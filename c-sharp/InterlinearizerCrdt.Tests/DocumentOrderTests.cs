@@ -1,0 +1,49 @@
+using TUnit.Assertions.Enums;
+
+namespace Interlinearizer.Crdt.Tests;
+
+public class DocumentOrderTests
+{
+    [Test]
+    public async Task OrdersBooksCanonicallyThenChapterVerseAndOffset()
+    {
+        var refs = DocumentOrder.FirstVerses(["EXO 1:1:0", "GEN 2:1:0", "GEN 1:10:0", "GEN 1:2:5", "GEN 1:2:0"]);
+
+        await Assert.That(refs).IsEquivalentTo(["GEN 1:2:0", "GEN 1:2:5", "GEN 1:10:0", "GEN 2:1:0", "EXO 1:1:0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task PutsAHeadingsTokensAfterAllOfItsVersesText()
+    {
+        var refs = DocumentOrder.FirstVerses(["GEN 1:1/s1-0:0", "GEN 1:1:40", "GEN 1:2:0"]);
+
+        await Assert.That(refs).IsEquivalentTo(["GEN 1:1:40", "GEN 1:1/s1-0:0", "GEN 1:2:0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task OrdersAVerseRangeByItsFirstVerse()
+    {
+        var refs = DocumentOrder.FirstVerses(["GEN 1:3:0", "GEN 1:2-4:0"]);
+
+        await Assert.That(refs).IsEquivalentTo(["GEN 1:2-4:0", "GEN 1:3:0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task PutsABookOutsideTheCanonFirst()
+    {
+        var refs = DocumentOrder.FirstVerses(["GEN 1:1:0", "ZZZ 1:1:0"]);
+
+        await Assert.That(refs).IsEquivalentTo(["ZZZ 1:1:0", "GEN 1:1:0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task ListsWholeVersesUntilTheyHoldTheSummaryPlaceCount()
+    {
+        var firstVerse = Enumerable.Range(0, DocumentOrder.SummaryPlaceCount - 1).Select(i => $"GEN 1:1:{i * 4}").ToList();
+        var secondVerse = new[] { "GEN 1:2:0", "GEN 1:2:4", "GEN 1:2:8" };
+
+        var refs = DocumentOrder.FirstVerses([.. secondVerse, .. firstVerse, "GEN 1:3:0"]);
+
+        await Assert.That(refs).IsEquivalentTo([.. firstVerse, .. secondVerse], CollectionOrdering.Matching);
+    }
+}

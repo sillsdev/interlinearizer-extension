@@ -240,6 +240,63 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         return byForm;
     }
 
+    /// <summary>Every token analysis, with totals of the token links to it.</summary>
+    public async Task<List<TokenAnalysisSummary>> SummarizeTokenAnalyses()
+    {
+        var analyses = await Query<TokenAnalysis>(q => q);
+        var links = (await Query<TokenAnalysisLink, LinkedToken>(q => q
+                .Where(l => l.Status == AssignmentStatus.Approved || l.Status == AssignmentStatus.Stale)
+                .Select(l => new LinkedToken(l.AnalysisId, l.Status, l.TokenRef))))
+            .ToLookup(l => l.AnalysisId);
+        return analyses.Select(analysis =>
+        {
+            var approved = TokensWith(links[analysis.Id], AssignmentStatus.Approved);
+            var stale = TokensWith(links[analysis.Id], AssignmentStatus.Stale);
+            return new TokenAnalysisSummary(
+                analysis,
+                CountByBook(approved),
+                CountByBook(stale),
+                DocumentOrder.FirstVerses(approved),
+                DocumentOrder.FirstVerses(stale));
+        }).ToList();
+    }
+
+    /// <summary>
+    /// How much text the analysis holds in each language, leaving out languages with none. Blank
+    /// text counts as none.
+    /// </summary>
+    public async Task<Dictionary<string, LanguageTextCounts>> CountTextByTag()
+    {
+        var glosses = new Dictionary<string, int>();
+        var freeTranslations = new Dictionary<string, int>();
+        foreach (var analysis in await Query<TokenAnalysis>(q => q))
+        {
+            Tally(glosses, analysis.Gloss);
+            foreach (var morpheme in analysis.Morphemes ?? []) Tally(glosses, morpheme.Gloss);
+        }
+        foreach (var gloss in await Query<PhraseAnalysis, MultiString?>(q => q.Select(a => a.Gloss))) Tally(glosses, gloss);
+        foreach (var text in await Query<SegmentAnalysis, MultiString?>(q => q.Select(a => a.FreeTranslation))) Tally(freeTranslations, text);
+        return glosses.Keys.Union(freeTranslations.Keys).ToDictionary(
+            tag => tag,
+            tag => new LanguageTextCounts(glosses.GetValueOrDefault(tag), freeTranslations.GetValueOrDefault(tag)));
+    }
+
+    private sealed record LinkedToken(Guid AnalysisId, AssignmentStatus Status, string TokenRef);
+
+    private static HashSet<string> TokensWith(IEnumerable<LinkedToken> links, AssignmentStatus status) =>
+        links.Where(l => l.Status == status).Select(l => l.TokenRef).ToHashSet();
+
+    private static Dictionary<string, int> CountByBook(IEnumerable<string> tokenRefs) =>
+        tokenRefs.GroupBy(Refs.BookOf).ToDictionary(book => book.Key, book => book.Count());
+
+    private static void Tally(Dictionary<string, int> counts, MultiString? text)
+    {
+        foreach (var (tag, value) in text ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(value)) counts[tag] = counts.GetValueOrDefault(tag) + 1;
+        }
+    }
+
     /// <summary>
     /// Whether <paramref name="link"/> beats <paramref name="rival"/> where one link must be
     /// picked from several, as an approval tie picks: the later update, then the smaller id, as

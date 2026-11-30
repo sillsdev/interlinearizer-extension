@@ -43,6 +43,7 @@ export const SENSE_CONTROL_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_senseLexiconGloss%',
   '%interlinearizer_analysisCatalog_senseNoMatch%',
   '%interlinearizer_analysisCatalog_senseSearchFailed%',
+  '%interlinearizer_analysisCatalog_senseListFailed%',
   '%interlinearizer_analysisCatalog_senseBack%',
   '%interlinearizer_analysisCatalog_senseCurrent%',
   '%interlinearizer_analysisCatalog_senseKeepPrompt%',
@@ -52,7 +53,7 @@ export const SENSE_CONTROL_STRING_KEYS = [
 ] as const satisfies `%${string}%`[];
 
 /** What the popover is showing. */
-type View = 'menu' | 'search' | 'otherEntry' | 'confirmUnlink';
+type View = 'menu' | 'entrySenses' | 'otherEntry' | 'confirmUnlink';
 
 /** Fetches the senses to pick from, `undefined` meaning there are none. */
 type FindCandidates = () => Promise<SenseCandidate[] | undefined>;
@@ -150,7 +151,7 @@ function StaticMark({
   );
 }
 
-/** One sense the search turned up, to pick. */
+/** One sense to pick, from a search or an entry's senses. */
 function CandidateButton({
   candidate,
   current,
@@ -243,6 +244,7 @@ function useCandidates(find: FindCandidates | undefined): {
 /** Lists the fetched senses to pick from. */
 function SearchView({
   outcome,
+  failedText,
   senseRef,
   analysisLanguage,
   localizedStrings,
@@ -250,6 +252,8 @@ function SearchView({
   onBack,
 }: Readonly<{
   outcome: SearchOutcome;
+  /** What the view says when the fetch fails. */
+  failedText: string;
   /** The sense the form links to now, which the list marks. */
   senseRef?: SenseRef;
   analysisLanguage: string;
@@ -263,7 +267,7 @@ function SearchView({
   else if (outcome.status === 'failed')
     body = (
       <p className="tw:text-sm" data-testid="catalog-sense-search-failed">
-        {localizedStrings['%interlinearizer_analysisCatalog_senseSearchFailed%']}
+        {failedText}
       </p>
     );
   else if (outcome.candidates.length === 0)
@@ -351,10 +355,17 @@ function PopoverBody({
     outcome.candidates.every((candidate) => sameSense(senseRef, candidate.senseRef));
 
   let content: ReactNode;
-  if ((view === 'search' || !linked) && canPick)
+  if ((view === 'entrySenses' || !linked) && canPick)
     content = (
       <SearchView
         analysisLanguage={analysisLanguage}
+        failedText={
+          localizedStrings[
+            linked
+              ? '%interlinearizer_analysisCatalog_senseListFailed%'
+              : '%interlinearizer_analysisCatalog_senseSearchFailed%'
+          ]
+        }
         localizedStrings={localizedStrings}
         outcome={outcome}
         senseRef={senseRef}
@@ -369,6 +380,7 @@ function PopoverBody({
     content = (
       <SearchView
         analysisLanguage={analysisLanguage}
+        failedText={localizedStrings['%interlinearizer_analysisCatalog_senseSearchFailed%']}
         localizedStrings={localizedStrings}
         outcome={withoutEntry(other.outcome, entryOf(senseRef, [outcome, other.outcome]))}
         onBack={() => setView('menu')}
@@ -436,7 +448,7 @@ function PopoverBody({
               variant="ghost"
               onClick={() => {
                 if (outcome.status === 'failed') retry();
-                setView('search');
+                setView('entrySenses');
               }}
             >
               {localizedStrings['%interlinearizer_analysisCatalog_senseChangeAction%']}

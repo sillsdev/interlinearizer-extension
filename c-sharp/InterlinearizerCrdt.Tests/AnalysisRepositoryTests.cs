@@ -537,6 +537,18 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
+    public async Task ApplyLeavesOutALinkThatAnEarlierCommitAtTheSameDateDeleted()
+    {
+        await ApplyNext(FullAnalysis());
+        var at = NextDate();
+        await ApplyAt(at, new ChangeSet { Intent = "deleteLink", TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Delete(TlGenAnd) });
+
+        var reply = await ApplyAt(at, new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaAnd) });
+
+        await Assert.That(reply.TokenAnalysisLinks!.Deletes).IsEquivalentTo([TlExoAnd]);
+    }
+
+    [Test]
     public async Task ApplyReportsALinkThatADeletedAnalysisTookBeforeALaterCommitMovedItOff()
     {
         await ApplyNext(FullAnalysis());

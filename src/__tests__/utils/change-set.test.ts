@@ -245,13 +245,23 @@ describe('applyChangeSet cascade', () => {
     expect(applied.segmentAnalysisLinks?.deletes).toStrictEqual(['sl']);
   });
 
-  it('leaves alone a link that the changes put, though it names an analysis they delete', () => {
-    const moved = { ...kept, status: 'suggested' as const };
+  it('refuses to put a link on an analysis that the changes delete', () => {
+    expect(() =>
+      applyChangeSet(draftWith({ tokenAnalyses: [payload('a')], tokenAnalysisLinks: [kept] }), {
+        intent: 'delete',
+        tokenAnalyses: { puts: [], deletes: ['a'] },
+        tokenAnalysisLinks: { puts: [{ ...kept, status: 'suggested' }], deletes: [] },
+      }),
+    ).toThrow('token analysis link kept');
+  });
+
+  it('leaves alone a link that the changes put on another analysis', () => {
+    const moved = { ...kept, analysisId: 'b' };
 
     const { draft, applied } = applyChangeSet(
-      draftWith({ tokenAnalyses: [payload('a')], tokenAnalysisLinks: [kept] }),
+      draftWith({ tokenAnalyses: [payload('a'), payload('b')], tokenAnalysisLinks: [kept] }),
       {
-        intent: 'delete',
+        intent: 'move',
         tokenAnalyses: { puts: [], deletes: ['a'] },
         tokenAnalysisLinks: { puts: [moved], deletes: [] },
       },

@@ -95,14 +95,23 @@ function applyRecordChanges<T extends { id: string }>(
 /**
  * `changes` to one link kind, with a delete added for each of `links` that names one of
  * `deletedAnalyses` and that `changes` leave alone.
+ *
+ * @throws {Error} If `changes` put a link that names one of `deletedAnalyses`.
  */
 function withCascade<T extends { id: string; analysisId: string }>(
   links: T[],
   changes: RecordChanges<T> | undefined,
   deletedAnalyses: RecordChanges<{ id: string }> | undefined,
+  kind: string,
 ): RecordChanges<T> | undefined {
   if (!deletedAnalyses || deletedAnalyses.deletes.length === 0) return changes;
   const deleted = new Set(deletedAnalyses.deletes);
+  const orphaned = changes?.puts.find(({ analysisId }) => deleted.has(analysisId));
+  if (orphaned) {
+    throw new Error(
+      `Interlinearizer: a change set cannot put ${kind} ${orphaned.id} on analysis ${orphaned.analysisId}, which it deletes`,
+    );
+  }
   const named = new Set([
     ...(changes?.puts ?? []).map(({ id }) => id),
     ...(changes?.deletes ?? []),
@@ -122,6 +131,7 @@ function withCascade<T extends { id: string; analysisId: string }>(
  *
  * @throws {Error} If an id appears more than once in one record kind's changes, or the scope's
  *   record names another source project.
+ * @throws {Error} If the changes put a link that names a stored analysis they delete.
  */
 export function applyChangeSet(draft: DraftProject, changes: ChangeSet): AppliedChanges {
   if (changes.scope && changes.scope.sourceProjectId !== draft.sourceProjectId) {
@@ -151,17 +161,28 @@ export function applyChangeSet(draft: DraftProject, changes: ChangeSet): Applied
       analysis.segmentAnalysisLinks,
       changes.segmentAnalysisLinks,
       segmentAnalyses.applied,
+      'segment analysis link',
     ),
     'segment analysis link',
   );
   const tokenAnalysisLinks = applyRecordChanges(
     analysis.tokenAnalysisLinks,
-    withCascade(analysis.tokenAnalysisLinks, changes.tokenAnalysisLinks, tokenAnalyses.applied),
+    withCascade(
+      analysis.tokenAnalysisLinks,
+      changes.tokenAnalysisLinks,
+      tokenAnalyses.applied,
+      'token analysis link',
+    ),
     'token analysis link',
   );
   const phraseAnalysisLinks = applyRecordChanges(
     analysis.phraseAnalysisLinks,
-    withCascade(analysis.phraseAnalysisLinks, changes.phraseAnalysisLinks, phraseAnalyses.applied),
+    withCascade(
+      analysis.phraseAnalysisLinks,
+      changes.phraseAnalysisLinks,
+      phraseAnalyses.applied,
+      'phrase analysis link',
+    ),
     'phrase analysis link',
   );
 

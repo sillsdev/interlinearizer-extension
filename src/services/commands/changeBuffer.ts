@@ -44,8 +44,9 @@ function emptyStaged<T>(): Staged<T> {
 /**
  * A command's changes, staged over a repository until they apply. Reads through the buffer answer
  * as if the changes had applied. Each read returns copies that the command may change. A stored
- * record is staged as an update from the record as first read to the record as last put, so a
- * stored record must be read through the buffer before it is put.
+ * record is staged as an update from the record as first read to the record as last put. So
+ * {@link ChangeBuffer.put} takes a stored record only once it is read through the buffer.
+ * {@link ChangeBuffer.update} takes the record as its caller read it.
  */
 export class ChangeBuffer {
   private readonly repository: AnalysisRepository;
@@ -233,8 +234,8 @@ export class ChangeBuffer {
   }
 
   /**
-   * Stages `record`'s removal, carrying the stored record as first read, or else `record`; removing
-   * one the buffer created stages nothing for it.
+   * Stages `record`'s removal, carrying the stored record as first read, or else `record`. Removing
+   * a record that the buffer created stages nothing for it.
    */
   delete<Kind extends RecordKind>(kind: Kind, record: RecordOf<Kind>): void {
     const staged = this.stagedOf(kind);

@@ -60,9 +60,8 @@ describe('ChangeBuffer', () => {
 
   it('answers with a staged put in place of the stored record', async () => {
     const buffer = await bufferOver({ tokenAnalyses: [payload('ta-1')] });
-    await buffer.getTokenAnalyses(['ta-1']);
 
-    buffer.put('tokenAnalyses', { ...payload('ta-1'), gloss: { en: 'one' } });
+    buffer.update('tokenAnalyses', payload('ta-1'), { ...payload('ta-1'), gloss: { en: 'one' } });
 
     await expect(buffer.getTokenAnalyses(['ta-1'])).resolves.toStrictEqual([
       { ...payload('ta-1'), gloss: { en: 'one' } },
@@ -163,10 +162,9 @@ describe('ChangeBuffer', () => {
       tokenAnalyses: [payload('ta-1')],
       tokenAnalysisLinks: [stored],
     });
-    await buffer.getTokenAnalyses(['ta-1']);
 
     buffer.create('tokenAnalyses', payload('ta-new'));
-    buffer.put('tokenAnalyses', { ...payload('ta-1'), gloss: { en: 'one' } });
+    buffer.update('tokenAnalyses', payload('ta-1'), { ...payload('ta-1'), gloss: { en: 'one' } });
     buffer.delete('tokenAnalysisLinks', stored);
 
     expect(buffer.toChangeSet('edit')).toStrictEqual({
@@ -453,9 +451,8 @@ describe('ChangeBuffer', () => {
 
     it('allows changes that stage no link and remove no analysis', async () => {
       const buffer = await bufferOver({ tokenAnalyses: [payload('ta-1')] });
-      await buffer.getTokenAnalyses(['ta-1']);
 
-      buffer.put('tokenAnalyses', payload('ta-1', 'b'));
+      buffer.update('tokenAnalyses', payload('ta-1'), payload('ta-1', 'b'));
 
       await expect(buffer.assertLinkedAnalysesStored()).resolves.toBeUndefined();
     });

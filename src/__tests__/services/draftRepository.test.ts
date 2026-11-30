@@ -536,7 +536,9 @@ describe('DraftRepository', () => {
               after: { ...payload, gloss: { en: 'and then' } },
             }),
             tokenAnalysisLinks: creating(
-              twoBookAnalysis().tokenAnalysisLinks.filter(({ id }) => id === 'tl-GEN'),
+              twoBookAnalysis()
+                .tokenAnalysisLinks.filter(({ id }) => id === 'tl-GEN')
+                .map((link) => ({ ...link, id: 'tl-GEN-new' })),
             ),
           }),
         ).rejects.toThrow('could not read the stored analysis of GEN');

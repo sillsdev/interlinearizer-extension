@@ -7,6 +7,8 @@ import type {
   InterlinearProject,
   PhraseAnalysisLink,
   Segment,
+  SegmentAnalysisLink,
+  TextAnalysis,
   Token,
   TokenAnalysisLink,
 } from 'interlinearizer';
@@ -23,8 +25,6 @@ import type { usePhraseDispatch } from '../cache/sessionEdits';
 import { summarizeProject } from '../services/projectSummaries';
 import type {
   AnalysisRepository,
-  AppliedChangeSet,
-  ChangeSet,
   KeyValueStorage,
   RecordChanges,
   WarningLogger,
@@ -538,6 +538,43 @@ export function makeTokenLink(
 }
 
 /**
+ * Builds a segment link fixture joining `segmentId` to the payload `analysisId`, approved unless
+ * `status` says otherwise.
+ */
+export function makeSegmentLink(
+  analysisId: string,
+  segmentId: string,
+  {
+    status = 'approved',
+    id = JSON.stringify([segmentId, analysisId, status]),
+  }: { status?: AssignmentStatus; id?: string } = {},
+): SegmentAnalysisLink {
+  return { ...FIXTURE_STAMPS, id, analysisId, status, segmentId };
+}
+
+/** Every record kind, named as {@link TextAnalysis} names its list. */
+export const RECORD_KINDS = [
+  'segmentAnalyses',
+  'segmentAnalysisLinks',
+  'tokenAnalyses',
+  'tokenAnalysisLinks',
+  'phraseAnalyses',
+  'phraseAnalysisLinks',
+] as const satisfies readonly (keyof TextAnalysis)[];
+
+/** `analysis`'s record of `kind` under `id`. */
+export function recordOf<Kind extends keyof TextAnalysis>(
+  analysis: TextAnalysis,
+  kind: Kind,
+  id: string,
+): TextAnalysis[Kind][number] {
+  const records: TextAnalysis[Kind][number][] = analysis[kind];
+  const record = records.find((candidate) => candidate.id === id);
+  if (!record) throw new Error(`No ${kind} record ${id}`);
+  return record;
+}
+
+/**
  * Reports the host as macOS to the user-agent check behind the platform's `isMacOs`, so a test can
  * assert the Mac wording of a keyboard hint.
  */
@@ -670,36 +707,6 @@ export function updating<T>(...updates: { before: T; after: T }[]): RecordChange
 /** One record kind's changes that delete `records`. */
 export function deleting<T>(records: T[]): RecordChanges<T> {
   return { creates: [], updates: [], deletes: records };
-}
-
-/**
- * `changes` as each record they leave stored and the id of each they delete, for a test that checks
- * what a command stages rather than what it read.
- */
-export function asPuts(changes: ChangeSet): AppliedChangeSet {
-  const flattened: AppliedChangeSet = {
-    intent: changes.intent,
-    ...(changes.scope && { scope: changes.scope.after }),
-  };
-  const kinds = [
-    'segmentAnalyses',
-    'segmentAnalysisLinks',
-    'tokenAnalyses',
-    'tokenAnalysisLinks',
-    'phraseAnalyses',
-    'phraseAnalysisLinks',
-  ] as const;
-  kinds.forEach((kind) => {
-    const kindChanges: RecordChanges<{ id: string }> | undefined = changes[kind];
-    if (!kindChanges) return;
-    Object.assign(flattened, {
-      [kind]: {
-        puts: [...kindChanges.creates, ...kindChanges.updates.map(({ after }) => after)],
-        deletes: kindChanges.deletes.map(({ id }) => id),
-      },
-    });
-  });
-  return flattened;
 }
 
 /** Stores `draft`, unsaved mark included, through `repository`, which must hold no draft yet. */

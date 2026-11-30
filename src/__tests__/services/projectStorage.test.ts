@@ -117,6 +117,12 @@ function bookDeletes(intent: string, bookCode: string): ChangeSet {
   };
 }
 
+/** The changes that delete `bookCode`'s link from {@link makeDraftSpanningBooks}. */
+function bookLinkDeletes(intent: string, bookCode: string): ChangeSet {
+  const { analysis } = makeDraftSpanningBooks('src-proj', bookCode);
+  return { intent, tokenAnalysisLinks: deleting(analysis.tokenAnalysisLinks) };
+}
+
 /** Applies `changes` to the source's stored draft, as a session edit does. */
 function applyToDraft(changes: ChangeSet) {
   return openDraftRepository(token, 'src-proj').apply(changes);
@@ -2058,12 +2064,9 @@ describe('projectStorage', () => {
         });
 
         const save = saveDraftToProject(token, 'src-proj', 'proj-id');
-        const apply = openDraftRepository(token, 'src-proj').apply({
-          intent: 'deleteLink',
-          tokenAnalysisLinks: deleting(
-            makeDraftSpanningBooks('src-proj', 'GEN').analysis.tokenAnalysisLinks,
-          ),
-        });
+        const apply = openDraftRepository(token, 'src-proj').apply(
+          bookLinkDeletes('deleteLink', 'GEN'),
+        );
         await Promise.all([save, apply]);
 
         expect((await readStoredDraft(token, 'src-proj')).draft.dirty).toBe(true);
@@ -2172,7 +2175,6 @@ describe('projectStorage', () => {
           const stored = backStorageWithMap();
           storeListedProject(stored, makeStubProject('proj-id'));
           await storeDraft(token, 'src-proj', makeDraftSpanningBooks('src-proj', 'GEN'));
-          await applyToDraft({ intent: 'edit' });
           const writeThrough = __mockWriteUserData.getMockImplementation();
           __mockWriteUserData.mockImplementation(
             async (t: unknown, key: unknown, json: unknown) => {
@@ -2426,12 +2428,7 @@ describe('projectStorage', () => {
     it('applies changes to the stored draft', async () => {
       await storeDraft(token, 'src-proj', makeDraftSpanningBooks('src-proj', 'GEN'));
 
-      await openDraftRepository(token, 'src-proj').apply({
-        intent: 'deleteLink',
-        tokenAnalysisLinks: deleting(
-          makeDraftSpanningBooks('src-proj', 'GEN').analysis.tokenAnalysisLinks,
-        ),
-      });
+      await openDraftRepository(token, 'src-proj').apply(bookLinkDeletes('deleteLink', 'GEN'));
 
       const {
         draft: { analysis },

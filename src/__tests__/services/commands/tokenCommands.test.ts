@@ -6,7 +6,7 @@ import { approveAnalysisForToken, writeGloss } from '../../../services/commands/
 import { DraftRepository } from '../../../services/draftRepository';
 import { emptyAnalysis, emptyDraft } from '../../../types/empty-factories';
 import {
-  asPuts,
+  deleting,
   FIXTURE_STAMPS,
   memoryStorage,
   seedRepository,
@@ -58,9 +58,9 @@ describe('writeGloss', () => {
       analysisLanguage: 'en',
     });
 
-    expect(asPuts(buffer.toChangeSet('writeGloss'))).toStrictEqual({
+    expect(buffer.toChangeSet('writeGloss')).toStrictEqual({
       intent: 'writeGloss',
-      tokenAnalysisLinks: { puts: [], deletes: ['tl-1'] },
+      tokenAnalysisLinks: deleting([link('tl-1', 'GEN 1:1:0')]),
     });
   });
 
@@ -75,7 +75,7 @@ describe('writeGloss', () => {
       analysisLanguage: 'en',
     });
 
-    expect(asPuts(buffer.toChangeSet('writeGloss'))).toStrictEqual({ intent: 'writeGloss' });
+    expect(buffer.toChangeSet('writeGloss')).toStrictEqual({ intent: 'writeGloss' });
   });
 });
 
@@ -93,7 +93,7 @@ describe('approveAnalysisForToken', () => {
       analysisId: 'ta-in',
     });
 
-    expect(asPuts(buffer.toChangeSet('approve'))).toStrictEqual({ intent: 'approve' });
+    expect(buffer.toChangeSet('approve')).toStrictEqual({ intent: 'approve' });
   });
 
   it('refuses a token that folds unlike the payload', async () => {
@@ -120,7 +120,7 @@ describe('approveAnalysisForToken', () => {
       analysisId: 'ta-in',
     });
 
-    expect(asPuts(buffer.toChangeSet('approve')).tokenAnalysisLinks?.puts).toStrictEqual([
+    expect(buffer.toChangeSet('approve').tokenAnalysisLinks?.creates).toStrictEqual([
       expect.objectContaining({
         analysisId: 'ta-in',
         token: { tokenRef: 'GEN 1:1:1', surfaceText: 'in' },

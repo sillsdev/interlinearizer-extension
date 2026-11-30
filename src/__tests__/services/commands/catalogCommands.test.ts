@@ -20,7 +20,7 @@ import { ChangeBuffer } from '../../../services/commands/changeBuffer';
 import { DraftRepository } from '../../../services/draftRepository';
 import { emptyAnalysis, emptyDraft } from '../../../types/empty-factories';
 import {
-  asPuts,
+  deleting,
   FIXTURE_STAMPS,
   memoryStorage,
   seedRepository,
@@ -178,7 +178,7 @@ describe('catalog commands over an analysis that is not stored', () => {
 
     await command(buffer);
 
-    expect(asPuts(buffer.toChangeSet(intent))).toStrictEqual({ intent });
+    expect(buffer.toChangeSet(intent)).toStrictEqual({ intent });
   });
 });
 
@@ -237,9 +237,9 @@ describe('deleteAnalyses', () => {
 
     await deleteAnalyses(buffer, { analysisIds: ['ta-missing'] });
 
-    expect(asPuts(buffer.toChangeSet('deleteAnalyses'))).toStrictEqual({
+    expect(buffer.toChangeSet('deleteAnalyses')).toStrictEqual({
       intent: 'deleteAnalyses',
-      tokenAnalysisLinks: { puts: [], deletes: ['tl-in'] },
+      tokenAnalysisLinks: deleting([{ ...LINK, analysisId: 'ta-missing' }]),
     });
   });
 });

@@ -9,7 +9,7 @@ import {
 } from '../../../services/commands/discardCommands';
 import { DraftRepository } from '../../../services/draftRepository';
 import { emptyAnalysis, emptyDraft } from '../../../types/empty-factories';
-import { asPuts, FIXTURE_STAMPS, memoryStorage, silentLogger } from '../../test-helpers';
+import { FIXTURE_STAMPS, memoryStorage, silentLogger } from '../../test-helpers';
 
 function link(id: string, tokenRef: string): TokenAnalysisLink {
   return {
@@ -119,7 +119,7 @@ describe('discardAll', () => {
       analysisLanguages: [],
     });
 
-    expect(asPuts(buffer.toChangeSet('discardAll'))).toStrictEqual({ intent: 'discardAll' });
+    expect(buffer.toChangeSet('discardAll')).toStrictEqual({ intent: 'discardAll' });
     expect(changedBooks).toStrictEqual([]);
   });
 
@@ -147,7 +147,7 @@ describe('discardAll', () => {
       analysisLanguages: [],
     });
 
-    expect(asPuts(buffer.toChangeSet('discardAll'))).toStrictEqual({ intent: 'discardAll' });
+    expect(buffer.toChangeSet('discardAll')).toStrictEqual({ intent: 'discardAll' });
   });
 
   it('stages the scope with the restored boundaries', async () => {
@@ -206,7 +206,7 @@ describe('discardAll', () => {
 
     await discardAll(buffer, stored, undefined);
 
-    expect(asPuts(buffer.toChangeSet('discardAll'))).not.toHaveProperty('scope');
+    expect(buffer.toChangeSet('discardAll')).not.toHaveProperty('scope');
   });
 });
 
@@ -236,7 +236,7 @@ describe('discardBook', () => {
       analysisLanguages: [],
     });
 
-    expect(asPuts(buffer.toChangeSet('discardBook'))).toStrictEqual({ intent: 'discardBook' });
+    expect(buffer.toChangeSet('discardBook')).toStrictEqual({ intent: 'discardBook' });
     expect(changedBooks).toStrictEqual([]);
   });
 
@@ -250,6 +250,6 @@ describe('discardBook', () => {
       analysisLanguages: ['en'],
     });
 
-    expect(asPuts(buffer.toChangeSet('discardBook'))).not.toHaveProperty('scope');
+    expect(buffer.toChangeSet('discardBook')).not.toHaveProperty('scope');
   });
 });

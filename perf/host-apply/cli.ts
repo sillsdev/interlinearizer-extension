@@ -38,7 +38,7 @@ function chunks<T>(records: T[]): T[][] {
   return result;
 }
 
-/** Stores the draft's analysis, its analyses before the links that name them. */
+/** Stores the draft's analysis, creating analyses before the links that name them. */
 async function seed(repository: CSharpRepository, draft: DraftProject): Promise<void> {
   const { analysis } = draft;
   const creating = <T>(records: T[]) => ({ creates: records, updates: [], deletes: [] });

@@ -11,6 +11,7 @@ import {
   deleting,
   FIXTURE_STAMPS,
   makePhraseLink,
+  makeSegmentLink,
   makeTokenLink,
   makeVerseBook,
   memoryStorage,
@@ -38,6 +39,9 @@ function glossing(book: Book, word: string, linkId: string): TextAnalysis {
   };
 }
 
+/** Exodus with "delta" glossed under link `tl-exo`, as {@link storedDraft} holds it by default. */
+const EXODUS = glossing(verseBook('EXO 1:1', 'gamma delta'), 'delta', 'tl-exo');
+
 /**
  * Genesis glossed on "beta" and Exodus on "delta", stored in memory, with a history over the draft
  * that re-anchors what it restores.
@@ -45,13 +49,12 @@ function glossing(book: Book, word: string, linkId: string): TextAnalysis {
 async function storedDraft(extra: Partial<DraftProject> = {}) {
   const { storage } = memoryStorage();
   const genesis = glossing(verseBook('GEN 1:1', 'alpha beta'), 'beta', 'tl-gen');
-  const exodus = glossing(verseBook('EXO 1:1', 'gamma delta'), 'delta', 'tl-exo');
   const draft: DraftProject = {
     ...emptyDraft(SOURCE),
     analysis: {
       ...emptyAnalysis(),
-      tokenAnalyses: [...genesis.tokenAnalyses, ...exodus.tokenAnalyses],
-      tokenAnalysisLinks: [...genesis.tokenAnalysisLinks, ...exodus.tokenAnalysisLinks],
+      tokenAnalyses: [...genesis.tokenAnalyses, ...EXODUS.tokenAnalyses],
+      tokenAnalysisLinks: [...genesis.tokenAnalysisLinks, ...EXODUS.tokenAnalysisLinks],
     },
     ...extra,
   };
@@ -296,15 +299,13 @@ describe('reanchorStoredBook', () => {
   });
 });
 
-/** An undo that updates the stored link on Genesis's "beta" without changing it. */
+/** An update that leaves the stored link on Genesis's "beta" as it is. */
 function touchingGenesisLink() {
   const [link] = glossing(verseBook('GEN 1:1', 'alpha beta'), 'beta', 'tl-gen').tokenAnalysisLinks;
-  return { intent: 'undo', tokenAnalysisLinks: updating({ before: link, after: link }) };
+  return updating({ before: link, after: link });
 }
 
-/** Exodus with "delta" glossed under link `tl-exo`, as the default stored draft holds it. */
-const EXODUS = glossing(verseBook('EXO 1:1', 'gamma delta'), 'delta', 'tl-exo');
-
+/** An update that leaves the stored link on Exodus's "delta" as it is. */
 function touchingExodusLink() {
   const [link] = EXODUS.tokenAnalysisLinks;
   return updating({ before: link, after: link });
@@ -365,10 +366,10 @@ describe('reanchorRestored', () => {
   it('re-anchors to each book in turn', async () => {
     const { repository } = await storedDraft();
 
-    const changes = await reanchorRestored(repository)(touchingGenesisLink(), [
-      verseBook('GEN 1:1', 'alpha and beta'),
-      missingBook('EXO'),
-    ]);
+    const changes = await reanchorRestored(repository)(
+      { intent: 'undo', tokenAnalysisLinks: touchingGenesisLink() },
+      [verseBook('GEN 1:1', 'alpha and beta'), missingBook('EXO')],
+    );
 
     expect(
       changes?.tokenAnalysisLinks?.updates.map(({ after: { id, status } }) => [id, status]),
@@ -396,13 +397,7 @@ describe('reanchorRestored', () => {
     const restoring = {
       intent: 'undo',
       segmentAnalysisLinks: creating([
-        {
-          ...FIXTURE_STAMPS,
-          id: 'sl-1',
-          analysisId: 'sa-1',
-          status: 'approved' as const,
-          segmentId: before.segments[0].id,
-        },
+        makeSegmentLink('sa-1', before.segments[0].id, { id: 'sl-1' }),
       ]),
     };
 
@@ -466,7 +461,9 @@ describe('reanchorRestored', () => {
     const { repository } = await storedDraft();
 
     await expect(
-      reanchorRestored(repository)(touchingGenesisLink(), [verseBook('GEN 1:1', 'alpha beta')]),
+      reanchorRestored(repository)({ intent: 'undo', tokenAnalysisLinks: touchingGenesisLink() }, [
+        verseBook('GEN 1:1', 'alpha beta'),
+      ]),
     ).resolves.toBeUndefined();
   });
 

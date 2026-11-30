@@ -785,7 +785,7 @@ function analysisWithFreeTranslation(): TextAnalysis {
     id: 'sa-1',
     surfaceText:
       'Then Jacob went on his journey, and came into the land of the people of the east.',
-    freeTranslation: { en: 'Jacob travelled to the east.' },
+    freeTranslation: { en: 'Jacob traveled to the east.' },
   });
   return analysis;
 }

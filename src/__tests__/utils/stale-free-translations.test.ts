@@ -24,7 +24,7 @@ function stale(segmentId: string): StaleFreeTranslation {
   };
 }
 
-/** Verses of Genesis 1, each its own segment. */
+/** Verses of Genesis 29, each its own segment. */
 const verseBook = makeVerseBook([
   { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
   { sid: 'GEN 29:2', text: 'And he looked' },
@@ -440,7 +440,7 @@ describe('nextSegmentAmong', () => {
     const next = nextSegmentAmong(
       outlineOf(verseBook.segments),
       ['GEN 29:1', 'GEN 29:3'],
-      'GEN 39:9:0',
+      'GEN 29:9:0',
       atVerse(2),
     );
 
@@ -509,7 +509,7 @@ describe('nextSegmentAmong', () => {
 
   it('finds nothing when the book holds none of the segments', () => {
     expect(
-      nextSegmentAmong(outlineOf(verseBook.segments), ['GEN 39:9'], undefined, atVerse(1)),
+      nextSegmentAmong(outlineOf(verseBook.segments), ['GEN 29:9'], undefined, atVerse(1)),
     ).toBeUndefined();
   });
 });

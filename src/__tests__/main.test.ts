@@ -3923,7 +3923,7 @@ describe('main', () => {
               id: 'sa-1',
               ...FIXTURE_STAMPS,
               surfaceText: 'Then Jacob went',
-              freeTranslation: { en: 'At first' },
+              freeTranslation: { en: 'Jacob set out' },
             },
           ],
           segmentAnalysisLinks: [

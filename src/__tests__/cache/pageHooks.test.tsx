@@ -97,15 +97,15 @@ describe('usePageSelector', () => {
   });
 });
 
-/** "the beginning" as one phrase, whose payload resolves through {@link SENSE}. */
+/** "his journey" as one phrase, whose payload resolves through {@link SENSE}. */
 const PHRASE_WITH_SENSE: Partial<TextAnalysis> = {
   phraseAnalyses: [
-    { id: 'pa-beginning', ...FIXTURE_STAMPS, surfaceText: 'his journey', senseRef: SENSE },
+    { id: 'pa-journey', ...FIXTURE_STAMPS, surfaceText: 'his journey', senseRef: SENSE },
   ],
   phraseAnalysisLinks: [
     {
-      ...makePhraseLink('pl-beginning', [ref('his'), ref('journey')], ['the', 'journey']),
-      analysisId: 'pa-beginning',
+      ...makePhraseLink('pl-journey', [ref('his'), ref('journey')], ['his', 'journey']),
+      analysisId: 'pa-journey',
     },
   ],
 };
@@ -115,7 +115,7 @@ describe('usePageSelector over phrases', () => {
     const { wrapper } = await loadedClientOver(PHRASE_WITH_SENSE);
 
     const { result } = renderHook(
-      () => usePageSelector((state) => selectPhraseSenseRef(state, 'pl-beginning')),
+      () => usePageSelector((state) => selectPhraseSenseRef(state, 'pl-journey')),
       { wrapper },
     );
 

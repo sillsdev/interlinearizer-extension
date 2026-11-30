@@ -152,8 +152,8 @@ const ID = {
   paInThe: guid(11),
   saGen: guid(12),
   slGen: guid(13),
-  taJacob: guid(14),
-  tlGenJacob: guid(15),
+  taCreated: guid(14),
+  tlGenCreated: guid(15),
   paTheBeginning: guid(16),
   taLater: guid(17),
   tlAnd: guid(18),
@@ -340,10 +340,10 @@ function newRecords() {
       },
     ],
     tokenAnalyses: [
-      { id: ID.taJacob, ...FIXTURE_STAMPS, surfaceText: 'Jacob', gloss: { en: 'Jacob' } },
+      { id: ID.taCreated, ...FIXTURE_STAMPS, surfaceText: 'created', gloss: { en: 'made' } },
     ],
     tokenAnalysisLinks: [
-      makeTokenLink(ID.taJacob, 'GEN 1:1:17', { id: ID.tlGenJacob, surfaceText: 'Jacob' }),
+      makeTokenLink(ID.taCreated, 'GEN 1:1:21', { id: ID.tlGenCreated, surfaceText: 'created' }),
     ],
     phraseAnalyses: [
       {
@@ -810,11 +810,11 @@ export function describeAnalysisRepositoryConformance(
             ...FIXTURE_STAMPS,
             surfaceText: 'later',
           });
-          const [jacob] = changes.tokenAnalyses?.puts ?? [];
-          jacob.surfaceText = 'changed';
+          const [created] = changes.tokenAnalyses?.puts ?? [];
+          created.surfaceText = 'changed';
 
           await expect(
-            repository.getTokenAnalyses([ID.taJacob, ID.taLater]).then(unstampedInIdOrder),
+            repository.getTokenAnalyses([ID.taCreated, ID.taLater]).then(unstampedInIdOrder),
           ).resolves.toStrictEqual(unstampedInIdOrder(newRecords().tokenAnalyses));
         });
 
@@ -1277,9 +1277,9 @@ export function describeAnalysisRepositoryConformance(
           await repository.apply(mixedChanges());
 
           await expect(
-            repository.findLinksToAnalyses([ID.taBeginning, ID.taJacob]).then(linkIdsOf),
+            repository.findLinksToAnalyses([ID.taBeginning, ID.taCreated]).then(linkIdsOf),
           ).resolves.toStrictEqual({
-            tokenAnalysisLinks: [ID.tlGenJacob],
+            tokenAnalysisLinks: [ID.tlGenCreated],
             phraseAnalysisLinks: [],
             segmentAnalysisLinks: [],
           });

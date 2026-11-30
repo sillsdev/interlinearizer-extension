@@ -5169,9 +5169,9 @@ describe('AnalysisCatalogPanel', () => {
 
   describe('deleting a row', () => {
     const announceUndoable = jest.fn();
-    /** A text reading "ἀρχῇ" at GEN 1:1:0, GEN 1:3:4 and GEN 2:7:2, and "λόγος" at GEN 1:1:5. */
+    /** A text reading "ἀρχῇ" at GEN 1:1:0, GEN 1:3:4 and GEN 2:7:2, and "λίθος" at GEN 1:1:5. */
     const DELETION_TEXT = makeVerseBook([
-      { sid: 'GEN 1:1', text: 'ἀρχῇ λόγος' },
+      { sid: 'GEN 1:1', text: 'ἀρχῇ λίθος' },
       { sid: 'GEN 1:3', text: 'καὶ ἀρχῇ' },
       { sid: 'GEN 2:7', text: 'ἡ ἀρχῇ' },
     ]);
@@ -5179,7 +5179,7 @@ describe('AnalysisCatalogPanel', () => {
     const LONE: TextAnalysis = {
       ...emptyAnalysis(),
       tokenAnalyses: [
-        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος', gloss: { en: 'word' } },
+        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λίθος', gloss: { en: 'stone' } },
       ],
       tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:5')],
     };
@@ -5202,7 +5202,7 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({
         analysis: {
           ...emptyAnalysis(),
-          tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+          tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λίθος' }],
         },
       });
       await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
@@ -5210,7 +5210,7 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-delete'));
 
       expect(screen.getByTestId('catalog-delete-confirm-prompt')).toHaveTextContent(
-        'Delete λόγος?',
+        'Delete λίθος?',
       );
       expect(listedAnalysisIds()).toEqual(['ta-1']);
     });
@@ -5219,7 +5219,7 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({
         analysis: {
           ...emptyAnalysis(),
-          tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+          tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λίθος' }],
         },
       });
       await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
@@ -5372,7 +5372,7 @@ describe('AnalysisCatalogPanel', () => {
         analysis: TWO_HOMOGRAPHS,
         // Analyzed as "ἀρχῇ", but the text at GEN 1:3:4 now reads otherwise.
         book: makeVerseBook([
-          { sid: 'GEN 1:1', text: 'ἀρχῇ λόγος' },
+          { sid: 'GEN 1:1', text: 'ἀρχῇ λίθος' },
           { sid: 'GEN 1:3', text: 'καὶ ἀρχή' },
           { sid: 'GEN 2:7', text: 'ἡ ἀρχῇ' },
         ]),

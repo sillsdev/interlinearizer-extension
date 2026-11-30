@@ -231,7 +231,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useMorphemeBreakdownDispatch',
     () => {
       const write = useMorphemeBreakdownDispatch();
-      return () => write(ref('Jacob'), 'Jacob', ['G', 'od'], 'en');
+      return () => write(ref('Jacob'), 'Jacob', ['Ja', 'cob'], 'en');
     },
     'interlinearizer.writeMorphemes',
   ],
@@ -279,7 +279,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useSegmentFreeTranslationDispatch',
     () => {
       const write = useSegmentFreeTranslationDispatch();
-      return () => write('GEN 29:1', 'Then Jacob went on his journey', 'At first');
+      return () => write('GEN 29:1', 'Then Jacob went on his journey', 'Jacob set out');
     },
     'interlinearizer.writeSegmentFreeTranslation',
   ],
@@ -551,7 +551,7 @@ const READ_FIXTURE: Partial<TextAnalysis> = {
       id: 'sa-1',
       ...FIXTURE_STAMPS,
       surfaceText: 'Then Jacob went on his journey',
-      freeTranslation: { en: 'At first' },
+      freeTranslation: { en: 'Jacob set out' },
     },
     {
       id: 'sa-old',
@@ -592,11 +592,11 @@ const READS: [string, () => unknown, unknown][] = [
   ['usePhraseLinkForToken', () => usePhraseLinkForToken(ref('his'))?.id, 'pl-1'],
   ['usePhraseGloss', () => usePhraseGloss('pl-1'), 'in the'],
   ['usePhraseSenseRef', () => usePhraseSenseRef('pl-1'), PHRASE_SENSE],
-  ['useSegmentFreeTranslation', () => useSegmentFreeTranslation('GEN 29:1'), 'At first'],
+  ['useSegmentFreeTranslation', () => useSegmentFreeTranslation('GEN 29:1'), 'Jacob set out'],
   [
     'useFreeTranslationsBySegment',
     () => useFreeTranslationsBySegment(),
-    new Map([['GEN 29:1', 'At first']]),
+    new Map([['GEN 29:1', 'Jacob set out']]),
   ],
   ['useSegmentHasApprovedTranslation', () => useSegmentHasApprovedTranslation('GEN 29:1'), true],
   [

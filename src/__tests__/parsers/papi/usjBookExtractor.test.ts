@@ -171,21 +171,21 @@ describe('extractBookFromUsj', () => {
   it('includes text inside inline char nodes', () => {
     const usj: UsjDocument = {
       content: [
-        { type: 'book', code: 'JHN', content: [] },
+        { type: 'book', code: 'GEN', content: [] },
         {
           type: 'para',
           marker: 'p',
           content: [
-            { type: 'verse', sid: 'JHN 1:1' },
-            'In the beginning was the ',
-            { type: 'char', marker: 'nd', content: ['Word'] },
+            { type: 'verse', sid: 'GEN 29:1' },
+            'Then Jacob went on his ',
+            { type: 'char', marker: 'bd', content: ['journey'] },
             '.',
           ],
         },
       ],
     };
     const { segments: verses } = extractBookFromUsj(usj, WS);
-    expect(verses[0].text).toBe('In the beginning was the Word.');
+    expect(verses[0].text).toBe('Then Jacob went on his journey.');
   });
 
   it('excludes note content from verse text', () => {
@@ -715,32 +715,32 @@ describe('extractBookFromUsj', () => {
     // nested char nodes must still contribute their text.
     const usj: UsjDocument = {
       content: [
-        { type: 'book', code: 'JHN', content: [] },
+        { type: 'book', code: 'GEN', content: [] },
         {
           type: 'para',
           marker: 'p',
           content: [
-            { type: 'verse', sid: 'JHN 1:14' },
-            'And the ',
+            { type: 'verse', sid: 'GEN 29:4' },
+            'And ',
             {
               type: 'char',
               marker: 'em',
               content: [
                 {
                   type: 'char',
-                  marker: 'nd',
-                  content: ['Word'],
+                  marker: 'bd',
+                  content: ['Jacob'],
                 },
               ],
             },
-            ' became flesh.',
+            ' said.',
           ],
         },
       ],
     };
     const { segments: verses } = extractBookFromUsj(usj, WS);
     expect(verses).toHaveLength(1);
-    expect(verses[0].text).toBe('And the Word became flesh.');
+    expect(verses[0].text).toBe('And Jacob said.');
   });
 
   it('produces a stable contentHash when a node has an optional property explicitly set to undefined', () => {

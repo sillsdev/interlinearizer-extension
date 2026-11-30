@@ -174,13 +174,13 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useSegmentFreeTranslationDispatch adopting a stale one',
     () => {
       const write = useSegmentFreeTranslationDispatch();
-      return () => write('GEN 29:1', 'Then his', 'At first', 'sa-old');
+      return () => write('GEN 29:1', 'Then his', 'Jacob set out', 'sa-old');
     },
     'interlinearizer.writeSegmentFreeTranslation',
     {
       segmentId: 'GEN 29:1',
       surfaceText: 'Then his',
-      value: 'At first',
+      value: 'Jacob set out',
       adoptStaleAnalysisId: 'sa-old',
     },
   ],
@@ -188,10 +188,10 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useSegmentFreeTranslationDispatch adopting none',
     () => {
       const write = useSegmentFreeTranslationDispatch();
-      return () => write('GEN 29:1', 'Then his', 'At first');
+      return () => write('GEN 29:1', 'Then his', 'Jacob set out');
     },
     'interlinearizer.writeSegmentFreeTranslation',
-    { segmentId: 'GEN 29:1', surfaceText: 'Then his', value: 'At first' },
+    { segmentId: 'GEN 29:1', surfaceText: 'Then his', value: 'Jacob set out' },
   ],
   [
     'useStaleFreeTranslationDispatch.keep',

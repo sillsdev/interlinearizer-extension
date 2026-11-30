@@ -97,7 +97,7 @@ Flag a test that renders a component only to reach a hook or context. Tells: a t
 
 ### Fixture text
 
-Apply `### Test data` in AGENTS.md to every string a test builds: ids, surface texts, glosses, translations, and invented verses. Divine names count in every language and script (`God`, `Dieu`, `Dios`, `Gott`, `θεός`, `Lord`, `Yahweh`, `Jesus`, `Elohim`), as do passages about sex or violence. A name copied from a neighboring test is still a finding, and so is every other copy of it in the file. The fix replaces the whole verse with a neutral one under its real reference, or with an invented sentence. Swapping the name for another word in the same verse is not a fix, because the verse still reads as the original.
+Apply `### Test data` in AGENTS.md to every string a test builds: ids, surface texts, glosses, translations, and invented verses. Divine names count in every language and script (`God`, `Dieu`, `Dios`, `Gott`, `θεός`, `Lord`, `Yahweh`, `Jesus`, `Elohim`, and any text inside an `nd` marker), as do passages about sex or violence. A name copied from a neighboring test is still a finding, and so is every other copy of it in the file. The fix replaces the whole verse with a neutral one under its real reference, or with an invented sentence. Swapping the name for another word in the same verse is not a fix, because the verse still reads as the original.
 
 ### Fixture noise
 

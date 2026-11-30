@@ -197,10 +197,11 @@ function withCascade<T extends { id: string; analysisId: string }>(
 ): RecordChanges<T> | undefined {
   if (!deletedAnalyses || deletedAnalyses.deletes.length === 0) return changes;
   const deleted = new Set(deletedAnalyses.deletes);
-  const stored = new Map(links.map((link) => [link.id, link]));
+  const updates = changes?.updates ?? [];
+  const stored = new Map(updates.length > 0 ? links.map((link) => [link.id, link]) : []);
   const landing = [
     ...(changes?.creates ?? []).map(({ id, analysisId }) => ({ id, analysisId })),
-    ...(changes?.updates ?? []).flatMap(({ before, after }) => {
+    ...updates.flatMap(({ before, after }) => {
       const link = stored.get(after.id);
       if (!link) return [];
       return [

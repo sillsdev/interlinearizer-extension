@@ -416,6 +416,19 @@ beforeEach(async () => {
   );
 });
 
+/** Waits for the view's first page fetch, so that a later `mockClear` cannot race it. */
+async function waitForFirstPage(): Promise<void> {
+  await waitFor(() =>
+    expect(mockSendCommand).toHaveBeenCalledWith(
+      'interlinearizer.getSegments',
+      expect.anything(),
+      'GEN',
+      0,
+      32,
+    ),
+  );
+}
+
 /**
  * Lets every command the view has sent the fake host finish, and the view render its reply.
  *
@@ -1899,6 +1912,7 @@ describe('InterlinearizerLoader', () => {
     it('silences Save, Save As, and Discard Unsaved Changes while an import is open', async () => {
       mockImportCommands();
       await renderImportView();
+      await waitForFirstPage();
       mockSendCommand.mockClear();
 
       await userEvent.click(screen.getByTestId('tab-toolbar-save'));
@@ -2545,6 +2559,7 @@ describe('InterlinearizerLoader', () => {
       mockBookData({ book: ALPHA_BETA_BOOK });
       jest.useFakeTimers();
       await flushHost(async () => renderLoader());
+      expect(capturedInterlinearizerProps).toBeDefined();
       await flushHost(() => capturedInterlinearizerProps?.segmentationDispatch.split('GEN 1:1:6'));
       act(() => jest.advanceTimersByTime(300));
       fireEvent.click(screen.getByTestId('tab-toolbar-project-menu'));
@@ -2567,7 +2582,9 @@ describe('InterlinearizerLoader', () => {
     it('hands the import view a segmentation dispatch that cannot write the draft', async () => {
       mockImportCommands();
       await renderImportView();
+      await waitForFirstPage();
       mockSendCommand.mockClear();
+      expect(capturedInterlinearizerProps).toBeDefined();
 
       await flushHost(() => {
         capturedInterlinearizerProps?.segmentationDispatch.merge('GEN 1:2:0');
@@ -4016,7 +4033,7 @@ describe('InterlinearizerLoader', () => {
       });
       const activeProject = { ...STUB_ACTIVE_PROJECT, targetProjectId: 'target-1' };
       await act(async () => renderLoader({ useWebViewState: makeWebViewState({ activeProject }) }));
-
+      await waitForFirstPage();
       mockSendCommand.mockClear();
       await userEvent.click(screen.getByTestId('tab-toolbar-save'));
 

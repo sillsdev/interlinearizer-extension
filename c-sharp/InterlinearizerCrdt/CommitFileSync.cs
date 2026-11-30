@@ -20,6 +20,11 @@ namespace Interlinearizer.Crdt;
 /// only on the commit and the number of parts.
 /// </para>
 /// <para>
+/// Imported commits go straight into the database rather than through Harmony's two-way sync,
+/// whose sync state would mean reading every chunk. That gives up Harmony's recovery of commits a
+/// database lacks: a chunk older than the newest stored chunk of its client is never read.
+/// </para>
+/// <para>
 /// Call only from work that <see cref="OpenSources.Exclusive"/> runs for the source, because its
 /// database allows no overlapping operations.
 /// </para>

@@ -876,6 +876,23 @@ export function describeAnalysisRepositoryConformance(
           },
         );
 
+        it.each(keyedFields())(
+          'keeps a $name key that another apply changed after an update read it, though the update writes another key',
+          async ({ read, added, write, stored }) => {
+            const repository = await overFullDraft();
+            const [key] = Object.keys(read);
+            await repository.apply(write({ ...read, [key]: 'changed' }));
+
+            await repository.apply(write({ ...read, ...added }));
+
+            await expect(stored(repository)).resolves.toStrictEqual({
+              ...read,
+              ...added,
+              [key]: 'changed',
+            });
+          },
+        );
+
         it('undoes a gloss edit by writing back only the gloss', async () => {
           const repository = await overFullDraft();
           const read = fixture('tokenAnalyses', ID.taBeginning);

@@ -515,8 +515,8 @@ describe('ContinuousView initial render', () => {
     const book = makeBook();
     renderStrip(book, { focus: 'tok-2' });
 
-    const focusedBox = screen.getByText('beginning').closest('[data-phrase-box="true"]');
-    expect(focusedBox).toHaveAttribute('data-focus-state', 'default');
+    const phraseBox = screen.getByText('beginning').closest('[data-phrase-box="true"]');
+    expect(phraseBox).toHaveAttribute('data-focus-state', 'default');
   });
 
   it('passes the focused phrase to the arcs', () => {

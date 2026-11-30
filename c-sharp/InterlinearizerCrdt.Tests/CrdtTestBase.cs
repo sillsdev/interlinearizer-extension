@@ -71,6 +71,21 @@ public abstract class CrdtTestBase : IAsyncDisposable
     {
         // An apply may roll back its commit and redo it; the redo keeps this date.
         _timeProvider.HoldDateTime(dateTime);
+        return await ApplyWithHeldDate(changes);
+    }
+
+    /// <summary>
+    /// Applies through the repository at <paramref name="dateTime"/>, and dates a redo of a
+    /// rolled-back commit at <paramref name="redoAt"/>, as Harmony's clock would.
+    /// </summary>
+    protected async Task<AppliedChangeSet> ApplyAt(DateTimeOffset dateTime, DateTimeOffset redoAt, ChangeSet changes)
+    {
+        _timeProvider.HoldDateTime(dateTime, redoAt);
+        return await ApplyWithHeldDate(changes);
+    }
+
+    private async Task<AppliedChangeSet> ApplyWithHeldDate(ChangeSet changes)
+    {
         try
         {
             return await Repository.Apply(changes);
@@ -112,17 +127,24 @@ public abstract class CrdtTestBase : IAsyncDisposable
         public void SetNextDateTime(DateTimeOffset dateTime) => _next = new HybridDateTime(dateTime, 0);
 
         private bool _holdNext;
+        private HybridDateTime? _thenHold;
 
-        /// <summary>Dates every commit at <paramref name="dateTime"/> until <see cref="ClearNextDateTime"/>.</summary>
-        public void HoldDateTime(DateTimeOffset dateTime)
+        /// <summary>
+        /// Dates the next commit at <paramref name="dateTime"/>, and every later one at
+        /// <paramref name="thenHold"/>, until <see cref="ClearNextDateTime"/>. Without
+        /// <paramref name="thenHold"/>, every later commit is dated at <paramref name="dateTime"/> too.
+        /// </summary>
+        public void HoldDateTime(DateTimeOffset dateTime, DateTimeOffset? thenHold = null)
         {
             _next = new HybridDateTime(dateTime, 0);
+            _thenHold = thenHold is { } then ? new HybridDateTime(then, 0) : null;
             _holdNext = true;
         }
 
         public void ClearNextDateTime()
         {
             _next = null;
+            _thenHold = null;
             _holdNext = false;
         }
 
@@ -131,6 +153,7 @@ public abstract class CrdtTestBase : IAsyncDisposable
             if (_next is null) return new HybridDateTime(DateTimeOffset.UtcNow, 0);
             var result = _next;
             if (!_holdNext) _next = null;
+            else if (_thenHold is not null) (_next, _thenHold) = (_thenHold, null);
             return result;
         }
 

@@ -302,6 +302,14 @@ function touchingGenesisLink() {
   return { intent: 'undo', tokenAnalysisLinks: updating({ before: link, after: link }) };
 }
 
+/** Exodus with "delta" glossed under link `tl-exo`, as the default stored draft holds it. */
+const EXODUS = glossing(verseBook('EXO 1:1', 'gamma delta'), 'delta', 'tl-exo');
+
+function touchingExodusLink() {
+  const [link] = EXODUS.tokenAnalysisLinks;
+  return updating({ before: link, after: link });
+}
+
 describe('reanchorRestored', () => {
   it('re-anchors what the changes would restore, applying nothing', async () => {
     const { repository, stored } = await storedDraft();
@@ -414,11 +422,12 @@ describe('reanchorRestored', () => {
       {
         intent: 'undo',
         tokenAnalyses: deleting([{ ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'beta' }]),
+        tokenAnalysisLinks: touchingExodusLink(),
       },
-      [verseBook('GEN 1:1', 'alpha and beta')],
+      [verseBook('GEN 1:1', 'alpha and beta'), verseBook('EXO 1:1', 'gamma and delta')],
     );
 
-    expect(changes).toBeUndefined();
+    expect(changes?.tokenAnalysisLinks?.updates.map(({ after: { id } }) => id)).toEqual(['tl-exo']);
   });
 
   it('leaves out a link that a deleted phrase analysis takes with it', async () => {
@@ -427,6 +436,8 @@ describe('reanchorRestored', () => {
     const { repository } = await storedDraft({
       analysis: {
         ...emptyAnalysis(),
+        tokenAnalyses: EXODUS.tokenAnalyses,
+        tokenAnalysisLinks: EXODUS.tokenAnalysisLinks,
         phraseAnalyses: [phrase],
         phraseAnalysisLinks: [
           makePhraseLink(
@@ -439,11 +450,16 @@ describe('reanchorRestored', () => {
     });
 
     const changes = await reanchorRestored(repository)(
-      { intent: 'undo', phraseAnalyses: deleting([phrase]) },
-      [verseBook('GEN 1:1', 'alpha and beta')],
+      {
+        intent: 'undo',
+        phraseAnalyses: deleting([phrase]),
+        tokenAnalysisLinks: touchingExodusLink(),
+      },
+      [verseBook('GEN 1:1', 'alpha and beta'), verseBook('EXO 1:1', 'gamma and delta')],
     );
 
-    expect(changes).toBeUndefined();
+    expect(changes?.phraseAnalysisLinks).toBeUndefined();
+    expect(changes?.tokenAnalysisLinks?.updates.map(({ after: { id } }) => id)).toEqual(['tl-exo']);
   });
 
   it('gives nothing when what the changes would restore already reads as the books do', async () => {

@@ -123,6 +123,30 @@ describe('useRowSelection', () => {
     expect([...result.current.checkedIds]).toEqual(['ta-b']);
   });
 
+  it('leaves unchecked a row that the reader unchecks while checking every row is pending', async () => {
+    const { result } = await renderSelection();
+    const release = holding('interlinearizer.locateCatalogRows');
+    act(() => result.current.setAllChecked(true));
+
+    act(() => result.current.setChecked('ta-b', false));
+    release();
+    await settle();
+
+    expect([...result.current.checkedIds]).toEqual([]);
+  });
+
+  it('checks nothing when the reader unchecks every row while checking every row is pending', async () => {
+    const { result } = await renderSelection();
+    const release = holding('interlinearizer.locateCatalogRows');
+    act(() => result.current.setAllChecked(true));
+
+    act(() => result.current.setAllChecked(false));
+    release();
+    await settle();
+
+    expect([...result.current.checkedIds]).toEqual([]);
+  });
+
   it('logs, checking nothing, when the host cannot list the rows to check', async () => {
     const { result } = await renderSelection();
     failing('interlinearizer.locateCatalogRows');

@@ -1,5 +1,5 @@
 import { logger } from '@papi/frontend';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { fetchCatalogPositions, useCatalogPositions } from '../cache/catalogHooks';
 import { useNamedChanges } from '../cache/namedQueryHooks';
 import { usePageSession } from '../cache/pageHooks';
@@ -24,7 +24,10 @@ export type RowSelection = Readonly<{
   /** Asks the host again to confirm the checked rows; present only after it could not. */
   retry: (() => void) | undefined;
   setChecked: (analysisId: string, checked: boolean) => void;
-  /** Checks every row the listing keeps, once the host lists them, or unchecks them all. */
+  /**
+   * Checks every row the listing keeps, once the host lists them, or unchecks them all. A selection
+   * edit made before the host lists the rows cancels checking them.
+   */
   setAllChecked: (checked: boolean) => void;
 }>;
 
@@ -55,6 +58,12 @@ export default function useRowSelection(
       }>
     | undefined
   >(undefined);
+
+  /**
+   * Counts the reader's selection edits, so that an edit made while Check All is pending cancels
+   * it.
+   */
+  const editsRef = useRef(0);
 
   const changes = useNamedChanges('getCatalogRows');
   const changesRef = useLatestRef(changes);
@@ -93,6 +102,7 @@ export default function useRowSelection(
   }, [chosenIds, positions]);
 
   const setChecked = useCallback((analysisId: string, checked: boolean) => {
+    editsRef.current += 1;
     setChosenIds((ids) => {
       const rest = ids.filter((id) => id !== analysisId);
       return checked ? [...rest, analysisId] : rest;
@@ -101,15 +111,18 @@ export default function useRowSelection(
 
   const setAllChecked = useCallback(
     (checked: boolean) => {
+      editsRef.current += 1;
       if (!checked) {
         setChosenIds([]);
         return;
       }
       // Read before the fetch starts, so a change that lands during the fetch discards the positions.
       const changesAsked = changesRef.current;
+      const editsAsked = editsRef.current;
       (async () => {
         try {
           const all = await fetchCatalogPositions(sessionId, request);
+          if (editsRef.current !== editsAsked) return;
           const ids = all.map(([analysisId]) => analysisId);
           setChosenIds(ids);
           setCheckedAll({ ids, request, changes: changesAsked, positions: new Map(all) });

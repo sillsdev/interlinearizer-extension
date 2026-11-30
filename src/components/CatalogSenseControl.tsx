@@ -1,9 +1,10 @@
-import type { MultiString, SenseRef } from 'interlinearizer';
+import type { EntryRef, MultiString, SenseRef } from 'interlinearizer';
 import type { SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
 import { BookAlert, BookOpen, TextSearch } from 'lucide-react';
 import {
   Button,
   Checkbox,
+  DisabledActionTooltip,
   Input,
   Label,
   Popover,
@@ -18,12 +19,18 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { useLexiconSearch, useLinkedGloss, type LinkedGloss } from './LexiconSenses';
+import {
+  useEntrySenses,
+  useLexiconSearch,
+  useLinkedGloss,
+  type LinkedGloss,
+} from './LexiconSenses';
 import LocalizedTooltip from './LocalizedTooltip';
 import { ModalShell } from './modals/ModalShell';
 import { multiStringTextByLanguage } from '../utils/multi-string';
@@ -36,11 +43,14 @@ export const SENSE_CONTROL_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_noGloss%',
   '%interlinearizer_analysisCatalog_senseAddLink%',
   '%interlinearizer_analysisCatalog_senseChangeAction%',
+  '%interlinearizer_analysisCatalog_senseNoOther%',
+  '%interlinearizer_analysisCatalog_senseOtherEntryAction%',
   '%interlinearizer_analysisCatalog_senseAdoptGloss%',
   '%interlinearizer_analysisCatalog_senseUnlink%',
   '%interlinearizer_analysisCatalog_senseLexiconGloss%',
   '%interlinearizer_analysisCatalog_senseNoMatch%',
   '%interlinearizer_analysisCatalog_senseSearchFailed%',
+  '%interlinearizer_analysisCatalog_senseListFailed%',
   '%interlinearizer_analysisCatalog_senseBack%',
   '%interlinearizer_analysisCatalog_senseCurrent%',
   '%interlinearizer_analysisCatalog_senseKeepPrompt%',
@@ -62,9 +72,12 @@ export const SENSE_CONTROL_STRING_KEYS = [
 ] as const satisfies `%${string}%`[];
 
 /** What the popover is showing. */
-type View = 'menu' | 'search' | 'confirmUnlink';
+type View = 'menu' | 'entrySenses' | 'otherEntry' | 'confirmUnlink';
 
-/** How a candidate search stands. */
+/** Fetches the senses to pick from, `undefined` meaning there are none. */
+type FindCandidates = () => Promise<SenseCandidate[] | undefined>;
+
+/** How fetching the candidates stands. */
 type SearchOutcome =
   | { status: 'pending' }
   | { status: 'failed' }
@@ -118,7 +131,6 @@ function anyText(value: MultiString | undefined, language: string): string {
   );
 }
 
-/** Whether two refs name the same sense. */
 function sameSense(a: SenseRef | undefined, b: SenseRef): boolean {
   return (
     a !== undefined &&
@@ -126,6 +138,32 @@ function sameSense(a: SenseRef | undefined, b: SenseRef): boolean {
     a.projectId === b.projectId &&
     a.senseId === b.senseId
   );
+}
+
+function sameEntry(a: EntryRef, b: EntryRef): boolean {
+  return a.authority === b.authority && a.projectId === b.projectId && a.entryId === b.entryId;
+}
+
+/** `outcome` with the senses of `entry` left out, or `outcome` unchanged when `entry` is unknown. */
+function withoutEntry(outcome: SearchOutcome, entry: EntryRef | undefined): SearchOutcome {
+  if (outcome.status !== 'found' || !entry) return outcome;
+  return {
+    status: 'found',
+    candidates: outcome.candidates.filter((candidate) => !sameEntry(candidate.entryRef, entry)),
+  };
+}
+
+/**
+ * Finds the entry of the sense that `senseRef` names, in whichever outcome lists that sense. Gives
+ * `undefined` when no outcome lists it.
+ */
+function entryOf(
+  senseRef: SenseRef | undefined,
+  outcomes: readonly SearchOutcome[],
+): EntryRef | undefined {
+  return outcomes
+    .flatMap((outcome) => (outcome.status === 'found' ? outcome.candidates : []))
+    .find((candidate) => sameSense(senseRef, candidate.senseRef))?.entryRef;
 }
 
 /** A link that offers nothing to do, showing the link's state as a mark. */
@@ -152,7 +190,7 @@ function StaticMark({
   );
 }
 
-/** One sense the search turned up, to pick. */
+/** One sense to pick, from a search or an entry's senses. */
 function CandidateButton({
   candidate,
   current,
@@ -200,10 +238,56 @@ function CandidateButton({
   );
 }
 
-/** The senses the lexicon has for `query`, listed to pick from. */
+/**
+ * Fetches the senses to pick from through `find`. The outcome shows only an answer from the current
+ * `find`, fetched since the last `retry`. Until such an answer arrives, the outcome reads pending.
+ * Without `find`, the outcome stays pending.
+ *
+ * @returns The outcome, and `retry`, which fetches again.
+ */
+function useCandidates(find: FindCandidates | undefined): {
+  outcome: SearchOutcome;
+  retry: () => void;
+} {
+  const [attempt, setAttempt] = useState(0);
+  const [answer, setAnswer] = useState<{
+    find: FindCandidates;
+    attempt: number;
+    outcome: SearchOutcome;
+  }>();
+
+  useEffect(() => {
+    if (!find) return undefined;
+    let abandoned = false;
+    (async () => {
+      let outcome: SearchOutcome;
+      try {
+        outcome = { status: 'found', candidates: (await find()) ?? [] };
+      } catch {
+        outcome = { status: 'failed' };
+      }
+      if (!abandoned) setAnswer({ find, attempt, outcome });
+    })();
+    return () => {
+      abandoned = true;
+    };
+  }, [find, attempt]);
+
+  const current = find !== undefined && answer?.find === find && answer.attempt === attempt;
+  return {
+    outcome: current ? answer.outcome : { status: 'pending' },
+    retry: () => setAttempt((previous) => previous + 1),
+  };
+}
+
+/**
+ * Lists the fetched senses to pick from. Given the `query` they were searched by, the view says
+ * what it matches and offers to change it.
+ */
 function SearchView({
+  outcome,
+  failedText,
   query,
-  search,
   senseRef,
   analysisLanguage,
   localizedStrings,
@@ -211,43 +295,27 @@ function SearchView({
   onRefine,
   onBack,
 }: Readonly<{
-  query: SenseQuery;
-  search: (query: SenseQuery) => Promise<SenseCandidate[]>;
+  outcome: SearchOutcome;
+  /** What the view says when the fetch fails. */
+  failedText: string;
+  /** The search the senses were found by; omitted when they were listed rather than searched. */
+  query?: SenseQuery;
   /** The sense the form links to now, which the list marks. */
   senseRef?: SenseRef;
   analysisLanguage: string;
   localizedStrings: LanguageStrings;
   onPick: (candidate: SenseCandidate) => void;
   /** Asks to change what the search matches. */
-  onRefine: () => void;
+  onRefine?: () => void;
   /** Returns to the menu; without it, the view offers no way back. */
   onBack?: () => void;
 }>) {
-  // Kept with the query it answers, so the view reads as pending while a newer query is out.
-  const [answer, setAnswer] = useState<{ query: SenseQuery; outcome: SearchOutcome }>();
-  const outcome: SearchOutcome = answer?.query === query ? answer.outcome : { status: 'pending' };
-
-  useEffect(() => {
-    let abandoned = false;
-    (async () => {
-      try {
-        const candidates = await search(query);
-        if (!abandoned) setAnswer({ query, outcome: { status: 'found', candidates } });
-      } catch {
-        if (!abandoned) setAnswer({ query, outcome: { status: 'failed' } });
-      }
-    })();
-    return () => {
-      abandoned = true;
-    };
-  }, [query, search]);
-
   let body: ReactNode;
   if (outcome.status === 'pending') body = <Spinner className="tw:size-4" />;
   else if (outcome.status === 'failed')
     body = (
       <p className="tw:text-sm" data-testid="catalog-sense-search-failed">
-        {localizedStrings['%interlinearizer_analysisCatalog_senseSearchFailed%']}
+        {failedText}
       </p>
     );
   else if (outcome.candidates.length === 0)
@@ -283,26 +351,30 @@ function SearchView({
           {localizedStrings['%interlinearizer_analysisCatalog_senseBack%']}
         </Button>
       )}
-      <div className="tw:flex tw:items-center tw:gap-1">
-        <p
-          className="tw:min-w-0 tw:flex-1 tw:break-words tw:text-xs tw:text-muted-foreground"
-          data-testid="catalog-sense-query"
-        >
-          {queryLabel(query, localizedStrings)}
-        </p>
-        <LocalizedTooltip label={refineLabel}>
-          <Button
-            aria-label={refineLabel}
-            className="tw:shrink-0"
-            data-testid="catalog-sense-refine"
-            size="icon-xs"
-            variant="ghost"
-            onClick={onRefine}
+      {query && (
+        <div className="tw:flex tw:items-center tw:gap-1">
+          <p
+            className="tw:min-w-0 tw:flex-1 tw:break-words tw:text-xs tw:text-muted-foreground"
+            data-testid="catalog-sense-query"
           >
-            <TextSearch aria-hidden="true" className="tw:size-3" />
-          </Button>
-        </LocalizedTooltip>
-      </div>
+            {queryLabel(query, localizedStrings)}
+          </p>
+          {onRefine && (
+            <LocalizedTooltip label={refineLabel}>
+              <Button
+                aria-label={refineLabel}
+                className="tw:shrink-0"
+                data-testid="catalog-sense-refine"
+                size="icon-xs"
+                variant="ghost"
+                onClick={onRefine}
+              >
+                <TextSearch aria-hidden="true" className="tw:size-3" />
+              </Button>
+            </LocalizedTooltip>
+          )}
+        </div>
+      )}
       {body}
     </>
   );
@@ -403,14 +475,239 @@ function SenseQueryDialog({
 }
 
 /**
+ * The contents of the control's popover: the actions on the link, the senses to pick from, or the
+ * question of what to keep on unlinking.
+ *
+ * The candidates are fetched as the popover opens. The change of sense is disabled when the linked
+ * sense's entry has no other sense. The senses of other entries are searched for each time their
+ * list is opened. That list leaves out the linked sense's entry.
+ *
+ * Both searches, for an unlinked form and for another entry, run `query` and offer to change it.
+ */
+function PopoverBody({
+  find,
+  findOther,
+  query,
+  senseRef,
+  link,
+  canPick,
+  canUnlink,
+  canAdopt,
+  analysisLanguage,
+  localizedStrings,
+  onLink,
+  onUnlink,
+  onAdopt,
+  onRefine,
+  onMenu,
+  onClose,
+}: Readonly<{
+  /** Fetches the senses to link to, or to change the link to. */
+  find: FindCandidates | undefined;
+  /** Searches by `query` for a sense of any entry to replace the link with. */
+  findOther: FindCandidates | undefined;
+  /** What the searches look for. */
+  query: SenseQuery;
+  senseRef?: SenseRef;
+  link: LinkedGloss;
+  /** Whether the action that links, or changes the link, is offered. */
+  canPick: boolean;
+  canUnlink: boolean;
+  canAdopt: boolean;
+  analysisLanguage: string;
+  localizedStrings: LanguageStrings;
+  onLink: (candidate: SenseCandidate) => void;
+  onUnlink: (keepGloss?: string) => void;
+  onAdopt: (senseGloss: string) => void;
+  /** Asks to change what the searches look for. */
+  onRefine: () => void;
+  /** Called on returning to the menu. */
+  onMenu: () => void;
+  onClose: () => void;
+}>) {
+  const [view, setView] = useState<View>('menu');
+  const showMenu = () => {
+    setView('menu');
+    onMenu();
+  };
+  const { outcome, retry } = useCandidates(find);
+  const other = useCandidates(view === 'otherEntry' ? findOther : undefined);
+
+  const linked = senseRef !== undefined;
+  const noOther =
+    linked &&
+    outcome.status === 'found' &&
+    outcome.candidates.every((candidate) => sameSense(senseRef, candidate.senseRef));
+
+  let content: ReactNode;
+  if ((view === 'entrySenses' || !linked) && canPick)
+    content = (
+      <SearchView
+        analysisLanguage={analysisLanguage}
+        failedText={
+          localizedStrings[
+            linked
+              ? '%interlinearizer_analysisCatalog_senseListFailed%'
+              : '%interlinearizer_analysisCatalog_senseSearchFailed%'
+          ]
+        }
+        localizedStrings={localizedStrings}
+        outcome={outcome}
+        query={linked ? undefined : query}
+        senseRef={senseRef}
+        onBack={linked ? showMenu : undefined}
+        onPick={(candidate) => {
+          onLink(candidate);
+          onClose();
+        }}
+        onRefine={linked ? undefined : onRefine}
+      />
+    );
+  else if (view === 'otherEntry')
+    content = (
+      <SearchView
+        analysisLanguage={analysisLanguage}
+        failedText={localizedStrings['%interlinearizer_analysisCatalog_senseSearchFailed%']}
+        localizedStrings={localizedStrings}
+        outcome={withoutEntry(other.outcome, entryOf(senseRef, [outcome, other.outcome]))}
+        query={query}
+        onBack={showMenu}
+        onPick={(candidate) => {
+          onLink(candidate);
+          onClose();
+        }}
+        onRefine={onRefine}
+      />
+    );
+  else if (view === 'confirmUnlink')
+    content = (
+      <>
+        <p className="tw:text-sm" data-testid="catalog-sense-keep-prompt">
+          {formatReplacementString(
+            localizedStrings['%interlinearizer_analysisCatalog_senseKeepPrompt%'],
+            { gloss: link.senseGloss },
+          )}
+        </p>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            onUnlink(link.senseGloss);
+            onClose();
+          }}
+        >
+          {localizedStrings['%interlinearizer_analysisCatalog_senseKeepGloss%']}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            onUnlink();
+            onClose();
+          }}
+        >
+          {localizedStrings['%interlinearizer_analysisCatalog_senseRemoveGloss%']}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={showMenu}>
+          {localizedStrings['%interlinearizer_analysisCatalog_senseCancel%']}
+        </Button>
+      </>
+    );
+  else
+    content = (
+      <>
+        {linked && link.senseGloss !== '' && (
+          <p className="tw:text-sm" data-testid="catalog-sense-menu-gloss">
+            {formatReplacementString(
+              localizedStrings['%interlinearizer_analysisCatalog_senseLexiconGloss%'],
+              { gloss: link.senseGloss },
+            )}
+          </p>
+        )}
+        {canPick && (
+          <DisabledActionTooltip
+            className="tw:flex tw:flex-col"
+            disabled={noOther}
+            tooltipText={localizedStrings['%interlinearizer_analysisCatalog_senseNoOther%']}
+          >
+            <Button
+              className="tw:justify-start"
+              disabled={noOther}
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                if (outcome.status === 'failed') retry();
+                setView('entrySenses');
+              }}
+            >
+              {localizedStrings['%interlinearizer_analysisCatalog_senseChangeAction%']}
+            </Button>
+          </DisabledActionTooltip>
+        )}
+        {findOther && (
+          <Button
+            className="tw:justify-start"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              other.retry();
+              setView('otherEntry');
+            }}
+          >
+            {localizedStrings['%interlinearizer_analysisCatalog_senseOtherEntryAction%']}
+          </Button>
+        )}
+        {canAdopt && (
+          <Button
+            className="tw:justify-start"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              onAdopt(link.senseGloss);
+              onClose();
+            }}
+          >
+            {localizedStrings['%interlinearizer_analysisCatalog_senseAdoptGloss%']}
+          </Button>
+        )}
+        {canUnlink && (
+          <Button
+            className="tw:justify-start"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              if (link.fromLexicon) {
+                setView('confirmUnlink');
+                return;
+              }
+              onUnlink();
+              onClose();
+            }}
+          >
+            {localizedStrings['%interlinearizer_analysisCatalog_senseUnlink%']}
+          </Button>
+        )}
+      </>
+    );
+
+  return content;
+}
+
+/**
  * The control for the lexicon link of one analysis or morpheme, set beside its form. Its icon shows
  * whether the form is linked. On a linked form, the icon opens actions that change or drop the
  * link, and that adopt the sense's gloss as the typed gloss. On an unlinked form, the icon opens
  * the sense search at once, because linking is the only action. Where there is nothing to do, a
  * linked form shows only the mark, and an unlinked one shows nothing.
  *
- * The search first looks for entries whose form contains `form`, so a form with no text cannot be
- * linked. The user can then change the text, search glosses instead, or ask for an exact match.
+ * An unlinked form links to a sense that a search turns up, so a form with no text cannot be
+ * linked. A linked form can change to another sense of the linked sense's entry. It can also change
+ * to a sense of another entry that a search turns up. Either way the link is replaced in one edit,
+ * so the analysis never passes through its unlinked state.
+ *
+ * A search first looks for entries whose form contains `form`. The user can then change the text,
+ * search glosses instead, or ask for an exact match. The search goes back to `form` when the
+ * popover closes or returns to its menu.
  */
 export default function CatalogSenseControl({
   form,
@@ -447,8 +744,8 @@ export default function CatalogSenseControl({
 }>): ReactElement | undefined {
   const link = useLinkedGloss(gloss, senseRef, analysisLanguage);
   const search = useLexiconSearch();
+  const listEntrySenses = useEntrySenses();
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>('menu');
   const [editedQuery, setEditedQuery] = useState<SenseQuery>();
   const [refining, setRefining] = useState(false);
   const formQuery = useMemo<SenseQuery>(
@@ -456,138 +753,43 @@ export default function CatalogSenseControl({
     [form],
   );
   const query = editedQuery ?? formQuery;
+  // eslint-disable-next-line no-null/no-null
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const linked = senseRef !== undefined;
-  const canLink = !readOnly && search !== undefined && form !== '';
+  const canSearch = !readOnly && search !== undefined && form !== '';
+  const canLink = canSearch && !linked;
+  const canChange = !readOnly && link.senseFound;
   const canUnlink = !readOnly && linked && link.lexiconAnswered;
   const canAdopt =
     !readOnly && linked && link.senseGloss !== '' && (link.fromLexicon || link.differs);
+
+  const findByQuery = useMemo(
+    () => (canSearch && search ? () => search(query) : undefined),
+    [canSearch, search, query],
+  );
+  const findToChange = useMemo(
+    () => (canChange && senseRef ? () => listEntrySenses(senseRef) : undefined),
+    [canChange, senseRef, listEntrySenses],
+  );
 
   if (!linked && !canLink) return undefined;
 
   const label = linked
     ? linkLabel(link, localizedStrings)
     : localizedStrings['%interlinearizer_analysisCatalog_senseAddLink%'];
-  if (!canLink && !canUnlink && !canAdopt)
+  if (!canLink && !canChange && !canUnlink && !canAdopt)
     return <StaticMark className={className} label={label} link={link} style={style} />;
 
   const Icon = linked ? linkIcon(link) : BookOpen;
-  const showMenu = () => {
-    setView('menu');
+  const resetQuery = () => {
     setEditedQuery(undefined);
     setRefining(false);
   };
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
-    if (!next) showMenu();
+    if (!next) resetQuery();
   };
-  const close = () => handleOpenChange(false);
-
-  let content: ReactNode;
-  if ((view === 'search' || !linked) && search)
-    content = (
-      <SearchView
-        analysisLanguage={analysisLanguage}
-        localizedStrings={localizedStrings}
-        query={query}
-        search={search}
-        senseRef={senseRef}
-        onBack={linked ? showMenu : undefined}
-        onPick={(candidate) => {
-          onLink(candidate);
-          close();
-        }}
-        onRefine={() => setRefining(true)}
-      />
-    );
-  else if (view === 'confirmUnlink')
-    content = (
-      <>
-        <p className="tw:text-sm" data-testid="catalog-sense-keep-prompt">
-          {formatReplacementString(
-            localizedStrings['%interlinearizer_analysisCatalog_senseKeepPrompt%'],
-            { gloss: link.senseGloss },
-          )}
-        </p>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            onUnlink(link.senseGloss);
-            close();
-          }}
-        >
-          {localizedStrings['%interlinearizer_analysisCatalog_senseKeepGloss%']}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            onUnlink();
-            close();
-          }}
-        >
-          {localizedStrings['%interlinearizer_analysisCatalog_senseRemoveGloss%']}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setView('menu')}>
-          {localizedStrings['%interlinearizer_analysisCatalog_senseCancel%']}
-        </Button>
-      </>
-    );
-  else
-    content = (
-      <>
-        {linked && link.senseGloss !== '' && (
-          <p className="tw:text-sm" data-testid="catalog-sense-menu-gloss">
-            {formatReplacementString(
-              localizedStrings['%interlinearizer_analysisCatalog_senseLexiconGloss%'],
-              { gloss: link.senseGloss },
-            )}
-          </p>
-        )}
-        {canLink && (
-          <Button
-            className="tw:justify-start"
-            size="sm"
-            variant="ghost"
-            onClick={() => setView('search')}
-          >
-            {localizedStrings['%interlinearizer_analysisCatalog_senseChangeAction%']}
-          </Button>
-        )}
-        {canAdopt && (
-          <Button
-            className="tw:justify-start"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              onAdopt(link.senseGloss);
-              close();
-            }}
-          >
-            {localizedStrings['%interlinearizer_analysisCatalog_senseAdoptGloss%']}
-          </Button>
-        )}
-        {canUnlink && (
-          <Button
-            className="tw:justify-start"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              if (link.fromLexicon) {
-                setView('confirmUnlink');
-                return;
-              }
-              onUnlink();
-              close();
-            }}
-          >
-            {localizedStrings['%interlinearizer_analysisCatalog_senseUnlink%']}
-          </Button>
-        )}
-      </>
-    );
-
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <LocalizedTooltip label={label}>
@@ -607,7 +809,7 @@ export default function CatalogSenseControl({
       {open && (
         <PopoverContent
           align="start"
-          className="tw:flex tw:max-h-(--radix-popover-content-available-height) tw:w-72 tw:flex-col tw:gap-1 tw:p-2"
+          className="tw:flex tw:max-h-(--radix-popover-content-available-height) tw:w-72 tw:flex-col tw:p-2"
           data-testid="catalog-sense-popover"
           // Platform.Bible paints popovers above dialogs, so the popover would cover the search
           // dialog. It is hidden rather than closed, keeping it mounted to show what the dialog's
@@ -618,8 +820,39 @@ export default function CatalogSenseControl({
           onInteractOutside={(event) => {
             if (refining) event.preventDefault();
           }}
+          onOpenAutoFocus={(event) => {
+            // Opening focuses the menu rather than its first action. A disabled action's
+            // explanation shows on focus, and would otherwise cover the menu whenever that action
+            // is disabled.
+            event.preventDefault();
+            menuRef.current?.focus();
+          }}
         >
-          {content}
+          <div
+            className="tw:flex tw:min-h-0 tw:flex-col tw:gap-1 tw:outline-none"
+            data-testid="catalog-sense-menu"
+            ref={menuRef}
+            tabIndex={-1}
+          >
+            <PopoverBody
+              analysisLanguage={analysisLanguage}
+              canAdopt={canAdopt}
+              canPick={canLink || canChange}
+              canUnlink={canUnlink}
+              find={linked ? findToChange : findByQuery}
+              findOther={canChange ? findByQuery : undefined}
+              link={link}
+              localizedStrings={localizedStrings}
+              query={query}
+              senseRef={senseRef}
+              onAdopt={onAdopt}
+              onClose={() => handleOpenChange(false)}
+              onLink={onLink}
+              onMenu={resetQuery}
+              onRefine={() => setRefining(true)}
+              onUnlink={onUnlink}
+            />
+          </div>
         </PopoverContent>
       )}
       {open && refining && (

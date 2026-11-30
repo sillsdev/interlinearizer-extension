@@ -1,7 +1,12 @@
 /// <reference types="jest" />
 
 import type { DraftProject, TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
-import type { AnalysisLinks, AnalysisRepository, ChangeSet } from '../types/analysis-repository';
+import type {
+  AnalysisLinks,
+  AnalysisRepository,
+  ChangeSet,
+  TokenAnalysisSummary,
+} from '../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../types/empty-factories';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
 import { ReadOnlyAnalysisError } from '../types/read-only-analysis-error';
@@ -547,6 +552,16 @@ function changeInPlace(draft: DraftProject): void {
 /** The ids of `records`, sorted, since lookups promise no order. */
 function idsOf(records: readonly { id: string }[]): string[] {
   return records.map(({ id }) => id).sort();
+}
+
+/** Each summary's totals, keyed by its analysis's id. */
+function summaryTotals(summaries: readonly TokenAnalysisSummary[]) {
+  return Object.fromEntries(
+    summaries.map(({ analysis, approvalsByBook, staleByBook, firstApprovals, firstStale }) => [
+      analysis.id,
+      [approvalsByBook, staleByBook, firstApprovals, firstStale],
+    ]),
+  );
 }
 
 /** The ids of each kind of link in `links`, sorted, since lookups promise no order. */
@@ -1167,6 +1182,76 @@ export function describeAnalysisRepositoryConformance(
             {
               beginning: { 'GEN 1:1:0': ID.taAnd },
             },
+          );
+        });
+
+        it('summarizes every token analysis with totals of the token links to it', async () => {
+          const repository = await overFullDraft();
+
+          await expect(
+            repository.summarizeTokenAnalyses().then(summaryTotals),
+          ).resolves.toStrictEqual({
+            [ID.taAnd]: [{ GEN: 1, EXO: 1 }, {}, ['GEN 1:1:0', 'EXO 1:1:0'], []],
+            [ID.taBeginning]: [{}, {}, [], []],
+            [ID.taUnlinked]: [{}, {}, [], []],
+          });
+        });
+
+        it('summarizes each token analysis from its stored record', async () => {
+          const repository = await overFullDraft();
+
+          const summaries = await repository.summarizeTokenAnalyses();
+
+          expect(
+            unstampedAnalysis({
+              ...emptyAnalysis(),
+              tokenAnalyses: summaries.map(({ analysis }) => analysis),
+            }).tokenAnalyses,
+          ).toStrictEqual(unstampedAnalysis(fullAnalysis()).tokenAnalyses);
+        });
+
+        it('summarizes from the records the applied changes leave', async () => {
+          const repository = await overFullDraft();
+          await repository.summarizeTokenAnalyses();
+          const [, exoAnd] = fullAnalysis().tokenAnalysisLinks;
+
+          await repository.apply({
+            intent: 'staleAndDelete',
+            tokenAnalyses: { puts: [], deletes: [ID.taUnlinked] },
+            tokenAnalysisLinks: { puts: [{ ...exoAnd, status: 'stale' }], deletes: [] },
+          });
+
+          await expect(
+            repository.summarizeTokenAnalyses().then(summaryTotals),
+          ).resolves.toStrictEqual({
+            [ID.taAnd]: [{ GEN: 1 }, { EXO: 1 }, ['GEN 1:1:0'], ['EXO 1:1:0']],
+            [ID.taBeginning]: [{}, {}, [], []],
+          });
+        });
+
+        it('counts the text in each language, leaving out blank text', async () => {
+          const repository = await overFullDraft();
+          const [and] = fullAnalysis().tokenAnalyses;
+
+          await repository.apply({
+            intent: 'blankFrench',
+            tokenAnalyses: { puts: [{ ...and, gloss: { en: 'and', fr: '  ' } }], deletes: [] },
+          });
+
+          // The English glosses: "and", the gloss and morpheme gloss of "beginning", "spare", and the
+          // phrase's "in".
+          await expect(repository.countTextByTag()).resolves.toStrictEqual({
+            en: { glosses: 5, freeTranslations: 1 },
+          });
+        });
+
+        it('counts no text in a draft never saved', async () => {
+          await expect((await store.open(SOURCE)).countTextByTag()).resolves.toStrictEqual({});
+        });
+
+        it('summarizes nothing in a draft never saved', async () => {
+          await expect((await store.open(SOURCE)).summarizeTokenAnalyses()).resolves.toStrictEqual(
+            [],
           );
         });
 

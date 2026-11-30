@@ -7,6 +7,7 @@ import {
   getCatalogPlaces as catalogPlacesOf,
   getHomographRows as homographRowsOf,
   getRowsByIds,
+  locateCatalogRows as locateRows,
   restoreUntagged,
   summarizeSelection,
   type CatalogPageRequest,
@@ -146,11 +147,11 @@ export function sessionCatalogHandlers({
     return perfTimeAsync('getCatalogRows', () =>
       readSession(sessionId, 'serve the catalog', async (session) => {
         const { sourceProjectId } = session.scope;
-        const { analysis } = await session.repository.getWholeDraft();
+        const summaries = await session.repository.summarizeTokenAnalyses();
         const scope = await scopeOf(session, request.currentBook);
         const page = perfTime('getCatalogRows:query', () =>
           getCatalogPage(
-            analysis,
+            summaries,
             scope,
             { ...request, filters: restoreUntagged(request.filters) },
             (form) => isFormInText(sourceProjectId, form),
@@ -160,6 +161,35 @@ export function sessionCatalogHandlers({
           JSON.stringify({ ...page, rows: page.rows.map(wireRow) }),
         );
       }),
+    );
+  }
+
+  /**
+   * Where in the listing that `request` asks for each kept analysis sits: those of `analysisIds`,
+   * or every kept one when `analysisIds` is absent.
+   */
+  async function locate(
+    session: Session,
+    request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
+    analysisIds?: readonly string[],
+  ): Promise<[analysisId: string, index: number][]> {
+    const { sourceProjectId } = session.scope;
+    return locateRows(
+      await session.repository.summarizeTokenAnalyses(),
+      await scopeOf(session, request.currentBook),
+      { ...request, filters: restoreUntagged(request.filters) },
+      (form) => isFormInText(sourceProjectId, form),
+      analysisIds,
+    );
+  }
+
+  async function locateCatalogRows({
+    sessionId,
+    request,
+    analysisIds,
+  }: ArgsOf<'interlinearizer.locateCatalogRows'>): Promise<string> {
+    return readSession(sessionId, 'locate catalog rows', async (session) =>
+      JSON.stringify(await locate(session, request, analysisIds ?? undefined)),
     );
   }
 
@@ -225,12 +255,14 @@ export function sessionCatalogHandlers({
 
   async function getSelectionSummary({
     sessionId,
+    request,
     analysisIds,
   }: ArgsOf<'interlinearizer.getSelectionSummary'>): Promise<string> {
     return readSession(sessionId, 'summarize a selection', async (session) => {
+      const kept = (await locate(session, request, analysisIds)).map(([analysisId]) => analysisId);
       const scope = { analysisLanguage: session.analysisLanguage, currentBook: '' };
-      const analysis = await analysesWithLinks(session.repository, analysisIds);
-      return JSON.stringify(summarizeSelection(analysis, scope, analysisIds));
+      const analysis = await analysesWithLinks(session.repository, kept);
+      return JSON.stringify(summarizeSelection(analysis, scope, kept));
     });
   }
 
@@ -296,6 +328,7 @@ export function sessionCatalogHandlers({
 
   return {
     'interlinearizer.getCatalogRows': getCatalogRows,
+    'interlinearizer.locateCatalogRows': locateCatalogRows,
     'interlinearizer.previewDeletion': previewDeletion,
     'interlinearizer.getSelectionSummary': getSelectionSummary,
     'interlinearizer.countUsages': countUsages,

@@ -59,11 +59,11 @@ import useRowSelection from '../hooks/useRowSelection';
 import useRowWindow from '../hooks/useRowWindow';
 import { whenSettled, type Settles } from '../utils/settles';
 import {
+  useCatalogPositions,
   useCatalogReads,
   useCatalogRowsByIds,
   useCatalogView,
   useHomographRows,
-  useSelectionSummary,
 } from '../cache/catalogHooks';
 import { useTextReadStatus } from '../cache/concordanceHooks';
 import {
@@ -326,11 +326,8 @@ export default function AnalysisCatalogPanel({
     if (hasRows) perfMeasure('catalog-rows', 'catalog-start');
   }, [hasRows]);
   if (view && view.facets !== facets) setFacets(view.facets);
-  const keptIds = useMemo(() => view?.keptIds ?? [], [view]);
+  const keptCount = view?.keptCount ?? 0;
   const rowCount = view?.rowCount ?? 0;
-
-  /** The ids of the rows the listing keeps, in the shape the selection and the window take. */
-  const rows = useMemo(() => keptIds.map((analysisId) => ({ analysisId })), [keptIds]);
 
   /** Whether every book of the text has been read, none failing. */
   const isTextRead =
@@ -424,19 +421,24 @@ export default function AnalysisCatalogPanel({
    * Where the row to reveal sits in the listing, or `undefined` when there is none or the listing
    * does not hold it; that row can sit anywhere, so it is not otherwise within the mounted window.
    */
-  const revealedRowIndex = useMemo(() => {
-    if (!rowToReveal) return undefined;
-    const index = keptIds.indexOf(rowToReveal.analysisId);
-    /* v8 ignore next -- the window ignores -1 just as it does undefined */
-    return index === -1 ? undefined : index;
-  }, [keptIds, rowToReveal]);
+  const revealPositions = useCatalogPositions(request, rowToReveal && [rowToReveal.analysisId]);
+  const revealedRowIndex = rowToReveal && revealPositions?.get(rowToReveal.analysisId);
 
   // Capped at FETCH_AHEAD_COUNT past the rows that have arrived, but long enough to reach a revealed
   // row. Without the cap, a sentinel that stays in reach keeps growing the window while rows are
   // fetched. Each step then asks the host for more rows.
   const windowedRows = useMemo(
-    () => rows.slice(0, Math.max(sentRows.size + FETCH_AHEAD_COUNT, (revealedRowIndex ?? -1) + 1)),
-    [rows, sentRows, revealedRowIndex],
+    () =>
+      Array.from(
+        {
+          length: Math.min(
+            keptCount,
+            Math.max(sentRows.size + FETCH_AHEAD_COUNT, (revealedRowIndex ?? -1) + 1),
+          ),
+        },
+        (_unused, index) => index,
+      ),
+    [keptCount, sentRows, revealedRowIndex],
   );
 
   /**
@@ -505,16 +507,7 @@ export default function AnalysisCatalogPanel({
   const confirmMorphemes = useConfirmMorphemesDispatch();
   const readOnly = useAnalysisReadOnly();
 
-  const { checkedIds, setChecked, setAllChecked } = useRowSelection(rows);
-
-  /** The checked rows' ids in listing order, which picks a merge's survivor when uses tie. */
-  const orderedCheckedIds = useMemo(
-    () => keptIds.filter((analysisId) => checkedIds.has(analysisId)),
-    [keptIds, checkedIds],
-  );
-
-  /** What a bulk action over the checked rows reaches. */
-  const selection = useSelectionSummary(orderedCheckedIds);
+  const { checkedIds, summary: selection, setChecked, setAllChecked } = useRowSelection(request);
 
   /** How many uses the checked rows have between them, which is what a bulk action reaches. */
   const checkedUsageCount = selection?.usageCount ?? 0;
@@ -941,13 +934,14 @@ export default function AnalysisCatalogPanel({
   );
 
   const handleDeleteChecked = useCallback(() => {
-    const analysisIds = [...checkedIds];
+    /* v8 ignore next -- the bar disables Delete until the summary arrives */
+    const analysisIds = selection?.analysisIds ?? [];
     requestDiscard(
       'delete',
       () => analysisIds,
       () => deleteChecked(analysisIds),
     );
-  }, [checkedIds, deleteChecked, requestDiscard]);
+  }, [selection, deleteChecked, requestDiscard]);
 
   /**
    * Clears the glosses on `analysisIds` as one step, announcing how many of the records it removes,
@@ -1210,9 +1204,10 @@ export default function AnalysisCatalogPanel({
           />
         )}
 
-        {!readOnly && rows.length > 0 && (
+        {!readOnly && keptCount > 0 && (
           <CatalogSelectionBar
-            allChecked={checkedIds.size === rows.length}
+            actionsDisabled={!selection}
+            allChecked={checkedIds.size === keptCount}
             count={checkedIds.size}
             localizedStrings={localizedStrings}
             onCheckAll={setAllChecked}
@@ -1261,7 +1256,7 @@ export default function AnalysisCatalogPanel({
 
         {view &&
           !isAwaitingText &&
-          (rows.length === 0 ? (
+          (keptCount === 0 ? (
             // Two ways to have nothing to list, and they call for different answers: a draft that has
             // recorded nothing yet, and a query that kept none of what it did. Telling a reader the
             // draft is empty when they have merely mistyped would send them looking for lost work.
@@ -1277,7 +1272,7 @@ export default function AnalysisCatalogPanel({
           ) : (
             <CatalogList scrollRef={scrollRef} sentinelRef={sentinelRef}>
               {windowRows
-                .flatMap(({ analysisId }) => sentRows.get(analysisId) ?? [])
+                .flatMap((index) => view?.rows[index] ?? [])
                 .map((row) => (
                   <CatalogRowView
                     key={row.analysisId}

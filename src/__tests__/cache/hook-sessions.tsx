@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 
 import papi from '@papi/frontend';
-import type { TextAnalysis } from 'interlinearizer';
+import type { AnalysisQuery, SessionAnalysisChange, TextAnalysis } from 'interlinearizer';
 import type { ReactNode } from 'react';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { prepareAnalysis } from '../components/analysis-provider';
@@ -56,8 +56,22 @@ export function sessionIdOf(command: string): string {
 }
 
 /** A change to the session that names `queries`, and touched nothing else. */
-export function changeNaming(sessionId: string, queries: string[]) {
+export function changeNaming(sessionId: string, queries: AnalysisQuery[]): SessionAnalysisChange {
   return { sessionId, changeId: 'c', books: [], analysisIds: [], forms: [], queries };
+}
+
+/** Holds every request of `command` until the returned release is called. */
+export function holding(command: string): () => void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    if (call[0] === command) await held;
+    return serve?.(...call);
+  });
+  return () => release();
 }
 
 /** Makes the host fail `command` from now on, answering the rest as before. */

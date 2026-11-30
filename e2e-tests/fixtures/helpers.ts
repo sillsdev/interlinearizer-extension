@@ -1225,8 +1225,9 @@ export async function openInterlinearizerFromScriptureEditor(
 
   // The name is the resolved English of %interlinearizer_openForProject%, since the real app
   // resolves localized strings. With a project loaded, this opens the Interlinearizer directly (no
-  // papi.dialogs.selectProject, so no picker dialog).
-  await editorFrame.getByRole('menuitem', { name: 'Interlinearizer', exact: true }).first().click();
+  // papi.dialogs.selectProject, so no picker dialog). The editor opens its menu in the main window's
+  // overlay, not inside its own frame.
+  await page.getByRole('menuitem', { name: 'Interlinearizer', exact: true }).first().click();
 
   // Wait for the Interlinearizer tab to appear and focus it.
   const interlinearizerTab = interlinearizerTabLocator(page);

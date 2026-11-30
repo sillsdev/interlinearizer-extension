@@ -288,6 +288,15 @@ function createResolver(lexiconCode?: string): LexiconResolver {
       return sense ? toResolvedSense(sense) : undefined;
     },
 
+    listEntrySenses: async (ref) => {
+      if (!lexiconCode || ref.projectId !== lexiconCode) return undefined;
+      const service = await getEntryService();
+      const sense = await service?.getSense(lexiconCode, ref.senseId);
+      if (!service || !sense) return undefined;
+      const entry = await service.getEntry(lexiconCode, sense.entryId);
+      return entry ? toCandidates(entry, entry.senses, lexiconCode) : undefined;
+    },
+
     searchSenses: async (query) => {
       if (!lexiconCode) return [];
       const entries =

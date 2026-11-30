@@ -42,11 +42,11 @@ const SENSES: Record<string, ResolvedSense> = {
   's-fr': { gloss: { fr: 'eau' } },
 };
 
-/** A search hit for the sense `senseId`. */
+/** A candidate for the sense `senseId`, of entry `e-1`. */
 function candidate(senseId: string, overrides: Partial<SenseCandidate> = {}): SenseCandidate {
   return {
     gloss: { en: senseId },
-    entryRef: { authority: TEST_LEXICON_AUTHORITY, entryId: `e-${senseId}` },
+    entryRef: { authority: TEST_LEXICON_AUTHORITY, entryId: 'e-1' },
     senseRef: testSenseRef(senseId),
     ...overrides,
   };
@@ -74,19 +74,22 @@ async function settle() {
 
 /**
  * Renders the control beside a lexicon holding {@link SENSES}. The lexicon can search unless
- * `lexicon` says otherwise, and answers searches with `searchSenses`.
+ * `lexicon` says otherwise, answers searches with `searchSenses`, and lists an entry's senses with
+ * `listEntrySenses`.
  */
 function renderControl(
   props: Partial<ComponentProps<typeof CatalogSenseControl>> = {},
   lexicon: {
     canSearch?: boolean;
     searchSenses?: (query: SenseQuery) => Promise<SenseCandidate[]>;
+    listEntrySenses?: (ref: SenseRef) => Promise<SenseCandidate[] | undefined>;
     resolveSense?: (ref: SenseRef) => Promise<ResolvedSense | undefined>;
   } = {},
 ) {
   const {
     canSearch = true,
     searchSenses = jest.fn(async () => [candidate('s-1')]),
+    listEntrySenses = jest.fn(async () => [candidate('s-1')]),
     resolveSense = jest.fn(async ({ senseId }: SenseRef) => SENSES[senseId]),
   } = lexicon;
   const registry = createLexiconRegistry([
@@ -96,10 +99,11 @@ function renderControl(
       capabilities: { ...nullLexiconResolver.capabilities, search: canSearch },
       resolveSense,
       searchSenses,
+      listEntrySenses,
     },
   ]);
   const handlers = { onLink: jest.fn(), onUnlink: jest.fn(), onAdopt: jest.fn() };
-  const view = render(
+  const tree = (overrides: Partial<ComponentProps<typeof CatalogSenseControl>>) => (
     <TooltipProvider>
       <LexiconSensesProvider registry={registry}>
         <CatalogSenseControl
@@ -109,17 +113,21 @@ function renderControl(
           localizedStrings={STRINGS}
           readOnly={false}
           {...handlers}
-          {...props}
+          {...overrides}
         />
       </LexiconSensesProvider>
-    </TooltipProvider>,
+    </TooltipProvider>
   );
-  return { ...view, ...handlers, searchSenses, resolveSense };
+  const user = userEvent.setup();
+  const view = render(tree(props));
+  const rerenderWith = (next: Partial<ComponentProps<typeof CatalogSenseControl>>) =>
+    view.rerender(tree({ ...props, ...next }));
+  return { ...view, ...handlers, user, searchSenses, listEntrySenses, resolveSense, rerenderWith };
 }
 
-/** Opens the control's popover. */
-async function openPopover() {
-  await userEvent.click(await screen.findByTestId('catalog-sense-control'));
+/** Opens the control's popover as `user`. */
+async function openPopover(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByTestId('catalog-sense-control'));
 }
 
 describe('CatalogSenseControl', () => {
@@ -174,17 +182,17 @@ describe('CatalogSenseControl', () => {
       expect(screen.getByTestId('book-alert-icon')).toBeInTheDocument();
     });
 
-    it('shows a link no connected lexicon answers for as a mark where none can search', async () => {
-      renderControl({ senseRef: { authority: 'elsewhere', senseId: 's-1' } }, { canSearch: false });
+    it('shows a link no connected lexicon answers for as a mark', async () => {
+      renderControl({ senseRef: { authority: 'elsewhere', senseId: 's-1' } });
 
       expect(await screen.findByTestId('catalog-sense-link')).toBeInTheDocument();
       expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
-    it('shows a linked sense with nothing to do as a mark', async () => {
+    it('shows a link whose look-up failed as a mark', async () => {
       renderControl(
         { gloss: 'water', senseRef: testSenseRef('s-1') },
-        { canSearch: false, resolveSense: jest.fn().mockRejectedValue(new Error('down')) },
+        { resolveSense: jest.fn().mockRejectedValue(new Error('down')) },
       );
 
       await settle();
@@ -223,16 +231,16 @@ describe('CatalogSenseControl', () => {
 
   describe('the menu', () => {
     it('skips the menu for an unlinked form, opening the search with no way back', async () => {
-      renderControl();
-      await openPopover();
+      const { user } = renderControl();
+      await openPopover(user);
 
       expect(await screen.findByTestId('catalog-sense-candidate')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'senseBack' })).not.toBeInTheDocument();
     });
 
     it('offers a linked form a change of sense, and shows the sense’s gloss', async () => {
-      renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
-      await openPopover();
+      const { user } = renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
+      await openPopover(user);
 
       expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
       expect(await screen.findByTestId('catalog-sense-menu-gloss')).toHaveTextContent(
@@ -241,10 +249,10 @@ describe('CatalogSenseControl', () => {
     });
 
     it('offers to unlink a link the lexicon answers for, and unlinks at once over a typed gloss', async () => {
-      const { onUnlink } = renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
-      await openPopover();
+      const { onUnlink, user } = renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
+      await openPopover(user);
 
-      await userEvent.click(await screen.findByRole('button', { name: 'senseUnlink' }));
+      await user.click(await screen.findByRole('button', { name: 'senseUnlink' }));
 
       expect(onUnlink).toHaveBeenCalledTimes(1);
       expect(onUnlink).toHaveBeenCalledWith();
@@ -252,22 +260,22 @@ describe('CatalogSenseControl', () => {
     });
 
     it('offers no unlink and no adoption when the typed gloss matches the sense', async () => {
-      renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
+      const { user } = renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
       await settle();
-      await openPopover();
+      await openPopover(user);
 
       expect(await screen.findByRole('button', { name: 'senseUnlink' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'senseAdoptGloss' })).not.toBeInTheDocument();
     });
 
     it('offers to adopt the sense gloss over a typed gloss that differs, and does so at once', async () => {
-      const { onAdopt, onUnlink } = renderControl({
+      const { onAdopt, onUnlink, user } = renderControl({
         gloss: 'liquid',
         senseRef: testSenseRef('s-1'),
       });
-      await openPopover();
+      await openPopover(user);
 
-      await userEvent.click(await screen.findByRole('button', { name: 'senseAdoptGloss' }));
+      await user.click(await screen.findByRole('button', { name: 'senseAdoptGloss' }));
 
       expect(onAdopt).toHaveBeenCalledWith('water');
       expect(onUnlink).not.toHaveBeenCalled();
@@ -275,16 +283,16 @@ describe('CatalogSenseControl', () => {
     });
 
     it('offers to adopt a sense gloss where nothing is typed', async () => {
-      renderControl({ senseRef: testSenseRef('s-1') });
-      await openPopover();
+      const { user } = renderControl({ senseRef: testSenseRef('s-1') });
+      await openPopover(user);
 
       expect(await screen.findByRole('button', { name: 'senseAdoptGloss' })).toBeInTheDocument();
     });
 
     it('offers no adoption where the sense has no gloss in the language', async () => {
-      renderControl({ gloss: 'liquid', senseRef: testSenseRef('s-fr') });
+      const { user } = renderControl({ gloss: 'liquid', senseRef: testSenseRef('s-fr') });
       await settle();
-      await openPopover();
+      await openPopover(user);
 
       expect(await screen.findByRole('button', { name: 'senseUnlink' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'senseAdoptGloss' })).not.toBeInTheDocument();
@@ -292,80 +300,392 @@ describe('CatalogSenseControl', () => {
     });
 
     it('offers to unlink a sense the lexicon no longer has', async () => {
-      renderControl({ gloss: 'water', senseRef: testSenseRef('gone') });
-      await openPopover();
+      const { user } = renderControl({ gloss: 'water', senseRef: testSenseRef('gone') });
+      await openPopover(user);
 
       expect(await screen.findByRole('button', { name: 'senseUnlink' })).toBeInTheDocument();
     });
 
-    it('offers no unlink while the sense is being looked up', async () => {
+    it('shows a mark while the sense is being looked up, and offers its actions once it arrives', async () => {
       const pending = deferred<ResolvedSense | undefined>();
-      renderControl(
+      const { user } = renderControl(
         { gloss: 'water', senseRef: testSenseRef('s-1') },
         { resolveSense: () => pending.promise },
       );
-      await openPopover();
 
-      expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'senseUnlink' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('catalog-sense-link')).toBeInTheDocument();
       await act(async () => pending.resolve(SENSES['s-1']));
-      expect(await screen.findByRole('button', { name: 'senseUnlink' })).toBeInTheDocument();
-    });
-
-    it('offers no unlink after the look-up failed', async () => {
-      renderControl(
-        { gloss: 'water', senseRef: testSenseRef('s-1') },
-        { resolveSense: jest.fn().mockRejectedValue(new Error('down')) },
-      );
-      await settle();
-      await openPopover();
-
+      await openPopover(user);
       expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'senseUnlink' })).not.toBeInTheDocument();
-    });
-
-    it('offers a link with no form to unlink and to adopt, but not to link or change', async () => {
-      renderControl({ form: '', senseRef: testSenseRef('s-1') });
-      await openPopover();
-
-      expect(await screen.findByRole('button', { name: 'senseAdoptGloss' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'senseUnlink' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'senseChangeAction' })).not.toBeInTheDocument();
     });
 
-    it('offers a change of sense but no unlink for a link no connected lexicon answers for', async () => {
-      renderControl({ senseRef: { authority: 'elsewhere', senseId: 's-1' } });
-      await openPopover();
+    it('offers a link with no form a change of sense', async () => {
+      const { user } = renderControl({ form: '', senseRef: testSenseRef('s-1') });
+      await openPopover(user);
 
       expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'senseUnlink' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'senseLinkAction' })).not.toBeInTheDocument();
     });
 
-    it('offers no change of sense where no lexicon can search', async () => {
-      renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') }, { canSearch: false });
-      await openPopover();
+    it('offers a change of sense where no lexicon can search', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { canSearch: false },
+      );
+      await openPopover(user);
+
+      expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
+    });
+
+    it('offers no change of sense for a sense the lexicon no longer has', async () => {
+      const { user } = renderControl({ gloss: 'water', senseRef: testSenseRef('gone') });
+      await openPopover(user);
 
       expect(await screen.findByRole('button', { name: 'senseUnlink' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'senseChangeAction' })).not.toBeInTheDocument();
+    });
+
+    it('disables the change of sense, saying why, when the entry has no other sense', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: async () => [candidate('s-1')] },
+      );
+      await openPopover(user);
+      await settle();
+
+      expect(screen.getByRole('button', { name: 'senseChangeAction' })).toBeDisabled();
+      expect(screen.getByRole('group', { name: 'senseNoOther' })).toBeInTheDocument();
+    });
+
+    it('disables the change of sense when the lexicon lists no entry for the sense', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: async () => undefined },
+      );
+      await openPopover(user);
+      await settle();
+
+      expect(screen.getByRole('button', { name: 'senseChangeAction' })).toBeDisabled();
+    });
+
+    it('focuses the menu rather than its first action on opening', async () => {
+      const { user } = renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
+      await openPopover(user);
+      await settle();
+
+      expect(screen.getByTestId('catalog-sense-menu')).toHaveFocus();
+    });
+
+    it('offers the change of sense when the entry has another sense', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: async () => [candidate('s-1'), candidate('s-2')] },
+      );
+      await openPopover(user);
+      await settle();
+
+      expect(screen.getByRole('button', { name: 'senseChangeAction' })).toBeEnabled();
+      expect(screen.queryByRole('group', { name: 'senseNoOther' })).not.toBeInTheDocument();
+    });
+
+    it('offers the change of sense while the entry’s senses are being listed', async () => {
+      const pending = deferred<SenseCandidate[]>();
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: () => pending.promise },
+      );
+      await openPopover(user);
+
+      expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeEnabled();
+      await act(async () => pending.resolve([]));
     });
 
     it('returns to the menu when the popover closes and opens again', async () => {
-      renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
-      await openPopover();
-      await userEvent.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
-      await screen.findByTestId('catalog-sense-candidate');
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: async () => [candidate('s-1'), candidate('s-2')] },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
+      await screen.findAllByTestId('catalog-sense-candidate');
 
-      await userEvent.click(screen.getByTestId('catalog-sense-control'));
-      await userEvent.click(screen.getByTestId('catalog-sense-control'));
+      await user.click(screen.getByTestId('catalog-sense-control'));
+      await user.click(screen.getByTestId('catalog-sense-control'));
 
       expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
     });
   });
 
+  describe('changing the sense', () => {
+    it('lists the linked sense’s entry once, as the menu opens, rather than searching by form', async () => {
+      const { listEntrySenses, searchSenses, user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: jest.fn(async () => [candidate('s-1'), candidate('s-2')]) },
+      );
+      await openPopover(user);
+      await settle();
+
+      await user.click(screen.getByRole('button', { name: 'senseChangeAction' }));
+
+      expect(screen.getAllByTestId('catalog-sense-candidate')).toHaveLength(2);
+      expect(listEntrySenses).toHaveBeenCalledTimes(1);
+      expect(listEntrySenses).toHaveBeenCalledWith(testSenseRef('s-1'));
+      expect(searchSenses).not.toHaveBeenCalled();
+    });
+
+    it('says so when the entry’s senses cannot be listed', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: jest.fn().mockRejectedValue(new Error('down')) },
+      );
+      await openPopover(user);
+      await settle();
+
+      await user.click(screen.getByRole('button', { name: 'senseChangeAction' }));
+
+      expect(await screen.findByTestId('catalog-sense-search-failed')).toHaveTextContent(
+        'senseListFailed',
+      );
+    });
+
+    it('lists the entry’s senses again when Change sense is chosen again after a failure', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        {
+          listEntrySenses: jest
+            .fn()
+            .mockRejectedValueOnce(new Error('down'))
+            .mockRejectedValueOnce(new Error('down'))
+            .mockResolvedValue([candidate('s-1')]),
+        },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
+      await screen.findByTestId('catalog-sense-search-failed');
+
+      await user.click(screen.getByRole('button', { name: 'senseBack' }));
+      await user.click(screen.getByRole('button', { name: 'senseChangeAction' }));
+
+      expect(await screen.findByTestId('catalog-sense-candidate')).toBeInTheDocument();
+    });
+
+    it('marks the sense the form links to now, and no other', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: async () => [candidate('s-1'), candidate('s-2')] },
+      );
+      await openPopover(user);
+
+      await user.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
+
+      const [current, other] = await screen.findAllByTestId('catalog-sense-candidate');
+      expect(current).toHaveAttribute('aria-current', 'true');
+      expect(current).toHaveTextContent('senseCurrent');
+      expect(other).not.toHaveAttribute('aria-current');
+      expect(other).not.toHaveTextContent('senseCurrent');
+    });
+
+    it('does not mark a sense of the same id in another lexicon project', async () => {
+      const { user } = renderControl(
+        { senseRef: { ...testSenseRef('s-1'), projectId: 'p-1' } },
+        { listEntrySenses: async () => [candidate('s-1')] },
+      );
+      await openPopover(user);
+
+      await user.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
+
+      expect(await screen.findByTestId('catalog-sense-candidate')).not.toHaveAttribute(
+        'aria-current',
+      );
+    });
+
+    it('goes back to a linked form’s menu without linking', async () => {
+      const { onLink, user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: async () => [candidate('s-1'), candidate('s-2')] },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
+      await screen.findAllByTestId('catalog-sense-candidate');
+
+      await user.click(screen.getByRole('button', { name: 'senseBack' }));
+
+      expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
+      expect(onLink).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('linking a linked form to another entry', () => {
+    /** A sense of an entry other than the linked sense's. */
+    const elsewhere = candidate('s-9', {
+      entryRef: { authority: TEST_LEXICON_AUTHORITY, entryId: 'e-9' },
+    });
+
+    it('searches by form only once the action is chosen', async () => {
+      const { searchSenses, user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses: jest.fn(async () => [elsewhere]) },
+      );
+      await openPopover(user);
+      await settle();
+      expect(searchSenses).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'senseOtherEntryAction' }));
+
+      expect(await screen.findByTestId('catalog-sense-candidate')).toHaveTextContent('s-9');
+      expect(searchSenses).toHaveBeenCalledWith(FORM_QUERY);
+    });
+
+    it('links the picked sense in place of the old one, without unlinking', async () => {
+      const { onLink, onUnlink, user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses: async () => [elsewhere] },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+
+      await user.click(await screen.findByTestId('catalog-sense-candidate'));
+
+      expect(onLink).toHaveBeenCalledTimes(1);
+      expect(onLink).toHaveBeenCalledWith(elsewhere);
+      expect(onUnlink).not.toHaveBeenCalled();
+    });
+
+    it('leaves out the senses of the linked sense’s entry', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses: async () => [candidate('s-2'), elsewhere] },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+
+      const candidates = await screen.findAllByTestId('catalog-sense-candidate');
+
+      expect(candidates.map((button) => button.textContent)).toEqual(['s-9']);
+    });
+
+    it('says nothing matches when only the linked sense’s entry does', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses: async () => [candidate('s-1'), candidate('s-2')] },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+
+      expect(await screen.findByTestId('catalog-sense-no-match')).toBeInTheDocument();
+      expect(screen.queryByTestId('catalog-sense-candidate')).not.toBeInTheDocument();
+    });
+
+    it('finds the linked sense’s entry in the search when its senses cannot be listed', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        {
+          listEntrySenses: jest.fn().mockRejectedValue(new Error('down')),
+          searchSenses: async () => [candidate('s-1'), elsewhere],
+        },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+
+      const candidates = await screen.findAllByTestId('catalog-sense-candidate');
+
+      expect(candidates.map((button) => button.textContent)).toEqual(['s-9']);
+    });
+
+    it('searches again each time the list is opened', async () => {
+      const searchSenses = jest
+        .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
+        .mockRejectedValueOnce(new Error('down'))
+        .mockResolvedValue([elsewhere]);
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+      await screen.findByTestId('catalog-sense-search-failed');
+
+      await user.click(screen.getByRole('button', { name: 'senseBack' }));
+      await user.click(screen.getByRole('button', { name: 'senseOtherEntryAction' }));
+
+      expect(await screen.findByTestId('catalog-sense-candidate')).toHaveTextContent('s-9');
+      expect(searchSenses).toHaveBeenCalledTimes(2);
+    });
+
+    it('searches with what the dialog asks for, still leaving out the linked sense’s entry', async () => {
+      const searchSenses = jest
+        .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
+        .mockResolvedValue([candidate('s-2'), elsewhere]);
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+      await screen.findByTestId('catalog-sense-candidate');
+      await user.click(screen.getByRole('button', { name: 'senseRefine' }));
+      const dialog = screen.getByRole('dialog', { name: 'senseRefineTitle' });
+
+      await user.click(within(dialog).getByLabelText('en gloss'));
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
+        'en gloss contains agua',
+      );
+      expect(searchSenses).toHaveBeenLastCalledWith({
+        ...FORM_QUERY,
+        field: 'gloss',
+        writingSystem: 'en',
+      });
+      const candidates = await screen.findAllByTestId('catalog-sense-candidate');
+      expect(candidates.map((button) => button.textContent)).toEqual(['s-9']);
+    });
+
+    it('searches the form again after going back to the menu', async () => {
+      const searchSenses = jest
+        .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
+        .mockResolvedValue([elsewhere]);
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+      await screen.findByTestId('catalog-sense-candidate');
+      await user.click(screen.getByRole('button', { name: 'senseRefine' }));
+      const dialog = screen.getByRole('dialog', { name: 'senseRefineTitle' });
+      await user.click(within(dialog).getByLabelText('senseRefineExact'));
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+      await screen.findByText('form is agua');
+
+      await user.click(screen.getByRole('button', { name: 'senseBack' }));
+      await user.click(screen.getByRole('button', { name: 'senseOtherEntryAction' }));
+
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
+        'form contains agua',
+      );
+      expect(searchSenses).toHaveBeenLastCalledWith(FORM_QUERY);
+    });
+
+    it('is not offered when the lexicon cannot search', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { canSearch: false },
+      );
+      await openPopover(user);
+
+      expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'senseOtherEntryAction' }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   describe('linking', () => {
     it('searches for the form as it stands, once', async () => {
-      const { searchSenses } = renderControl();
-      await openPopover();
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
 
       await screen.findByTestId('catalog-sense-candidate');
 
@@ -375,8 +695,8 @@ describe('CatalogSenseControl', () => {
 
     it('shows a spinner while the search is out', async () => {
       const pending = deferred<SenseCandidate[]>();
-      renderControl({}, { searchSenses: () => pending.promise });
-      await openPopover();
+      const { user } = renderControl({}, { searchSenses: () => pending.promise });
+      await openPopover(user);
 
       expect(await screen.findByTestId('spinner')).toBeInTheDocument();
       await act(async () => pending.resolve([]));
@@ -384,23 +704,66 @@ describe('CatalogSenseControl', () => {
     });
 
     it('says so when nothing matches', async () => {
-      renderControl({}, { searchSenses: async () => [] });
-      await openPopover();
+      const { user } = renderControl({}, { searchSenses: async () => [] });
+      await openPopover(user);
 
       expect(await screen.findByTestId('catalog-sense-no-match')).toHaveTextContent('senseNoMatch');
     });
 
     it('says so when the search fails', async () => {
-      renderControl({}, { searchSenses: jest.fn().mockRejectedValue(new Error('down')) });
-      await openPopover();
+      const { user } = renderControl(
+        {},
+        { searchSenses: jest.fn().mockRejectedValue(new Error('down')) },
+      );
+      await openPopover(user);
 
       expect(await screen.findByTestId('catalog-sense-search-failed')).toHaveTextContent(
         'senseSearchFailed',
       );
     });
 
+    it('drops the old candidates while the search for a changed form is out', async () => {
+      const second = deferred<SenseCandidate[]>();
+      const { rerenderWith, searchSenses, user } = renderControl(
+        {},
+        {
+          searchSenses: jest
+            .fn()
+            .mockResolvedValueOnce([candidate('s-1')])
+            .mockReturnValue(second.promise),
+        },
+      );
+      await openPopover(user);
+      await screen.findByTestId('catalog-sense-candidate');
+
+      rerenderWith({ form: 'agu' });
+
+      expect(screen.queryByTestId('catalog-sense-candidate')).not.toBeInTheDocument();
+      expect(screen.getByTestId('spinner')).toBeInTheDocument();
+      expect(searchSenses).toHaveBeenLastCalledWith({ ...FORM_QUERY, text: 'agu' });
+      await act(async () => second.resolve([]));
+    });
+
+    it('shows the answer to the search for a changed form', async () => {
+      const { rerenderWith, user } = renderControl(
+        {},
+        {
+          searchSenses: jest
+            .fn()
+            .mockResolvedValueOnce([candidate('s-1')])
+            .mockResolvedValue([]),
+        },
+      );
+      await openPopover(user);
+      await screen.findByTestId('catalog-sense-candidate');
+
+      rerenderWith({ form: 'agu' });
+
+      expect(await screen.findByTestId('catalog-sense-no-match')).toBeInTheDocument();
+    });
+
     it('lists each candidate by its gloss in the analysis language, with what tells it apart', async () => {
-      renderControl(
+      const { user } = renderControl(
         {},
         {
           searchSenses: async () => [
@@ -413,7 +776,7 @@ describe('CatalogSenseControl', () => {
           ],
         },
       );
-      await openPopover();
+      await openPopover(user);
 
       const item = await screen.findByTestId('catalog-sense-candidate');
       expect(item).toHaveTextContent('water');
@@ -422,80 +785,41 @@ describe('CatalogSenseControl', () => {
     });
 
     it('lists a candidate with no gloss in the analysis language by another one', async () => {
-      renderControl(
+      const { user } = renderControl(
         {},
         { searchSenses: async () => [candidate('s-fr', { gloss: { fr: 'eau' } })] },
       );
-      await openPopover();
+      await openPopover(user);
 
       expect(await screen.findByTestId('catalog-sense-candidate')).toHaveTextContent('eau');
     });
 
     it('lists a candidate with no gloss at all as having none', async () => {
-      renderControl({}, { searchSenses: async () => [candidate('s-x', { gloss: {} })] });
-      await openPopover();
+      const { user } = renderControl(
+        {},
+        { searchSenses: async () => [candidate('s-x', { gloss: {} })] },
+      );
+      await openPopover(user);
 
       const item = await screen.findByTestId('catalog-sense-candidate');
       expect(item).toHaveTextContent('noGloss');
       expect(item).not.toHaveTextContent('·');
     });
 
-    it('marks the sense the form links to now, and no other', async () => {
-      renderControl(
-        { gloss: 'water', senseRef: testSenseRef('s-1') },
-        { searchSenses: async () => [candidate('s-1'), candidate('s-2')] },
-      );
-      await openPopover();
-
-      await userEvent.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
-
-      const [current, other] = await screen.findAllByTestId('catalog-sense-candidate');
-      expect(current).toHaveAttribute('aria-current', 'true');
-      expect(current).toHaveTextContent('senseCurrent');
-      expect(other).not.toHaveAttribute('aria-current');
-      expect(other).not.toHaveTextContent('senseCurrent');
-    });
-
-    it('does not mark a sense of the same id in another lexicon project', async () => {
-      renderControl(
-        { senseRef: { ...testSenseRef('s-1'), projectId: 'p-1' } },
-        { searchSenses: async () => [candidate('s-1')] },
-      );
-      await openPopover();
-
-      await userEvent.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
-
-      expect(await screen.findByTestId('catalog-sense-candidate')).not.toHaveAttribute(
-        'aria-current',
-      );
-    });
-
     it('links the picked candidate and closes', async () => {
       const picked = candidate('s-2');
-      const { onLink } = renderControl(
+      const { onLink, user } = renderControl(
         {},
         { searchSenses: async () => [candidate('s-1'), picked] },
       );
-      await openPopover();
+      await openPopover(user);
 
       const items = await screen.findAllByTestId('catalog-sense-candidate');
-      await userEvent.click(items[1]);
+      await user.click(items[1]);
 
       expect(onLink).toHaveBeenCalledTimes(1);
       expect(onLink).toHaveBeenCalledWith(picked);
       expect(screen.queryByTestId('catalog-sense-popover')).not.toBeInTheDocument();
-    });
-
-    it('goes back to a linked form’s menu without linking', async () => {
-      const { onLink } = renderControl({ gloss: 'water', senseRef: testSenseRef('s-1') });
-      await openPopover();
-      await userEvent.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
-      await screen.findByTestId('catalog-sense-candidate');
-
-      await userEvent.click(screen.getByRole('button', { name: 'senseBack' }));
-
-      expect(await screen.findByRole('button', { name: 'senseChangeAction' })).toBeInTheDocument();
-      expect(onLink).not.toHaveBeenCalled();
     });
 
     it('ignores a search that answers after the popover closed', async () => {
@@ -505,12 +829,12 @@ describe('CatalogSenseControl', () => {
         .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
         .mockReturnValueOnce(first.promise)
         .mockReturnValueOnce(second.promise);
-      renderControl({}, { searchSenses });
-      await openPopover();
+      const { user } = renderControl({}, { searchSenses });
+      await openPopover(user);
       await screen.findByTestId('spinner');
-      await userEvent.click(screen.getByTestId('catalog-sense-control'));
+      await user.click(screen.getByTestId('catalog-sense-control'));
 
-      await openPopover();
+      await openPopover(user);
       await screen.findByTestId('spinner');
       await act(async () => first.resolve([candidate('stale')]));
 
@@ -522,10 +846,10 @@ describe('CatalogSenseControl', () => {
 
     it('ignores a search that fails after the popover closed', async () => {
       const pending = deferred<SenseCandidate[]>();
-      renderControl({}, { searchSenses: () => pending.promise });
-      await openPopover();
+      const { user } = renderControl({}, { searchSenses: () => pending.promise });
+      await openPopover(user);
       await screen.findByTestId('spinner');
-      await userEvent.click(screen.getByTestId('catalog-sense-control'));
+      await user.click(screen.getByTestId('catalog-sense-control'));
 
       await act(async () => pending.reject(new Error('down')));
 
@@ -535,34 +859,52 @@ describe('CatalogSenseControl', () => {
 
   describe('changing the search', () => {
     /** Opens the dialog that changes the search, from an unlinked form's popover. */
-    async function openDialog() {
-      await userEvent.click(await screen.findByRole('button', { name: 'senseRefine' }));
+    async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole('button', { name: 'senseRefine' }));
       return screen.getByRole('dialog', { name: 'senseRefineTitle' });
     }
 
     /** Fills in the dialog to search for glosses matching `text` exactly. */
-    async function askForWholeGloss(dialog: HTMLElement, text: string) {
+    async function askForWholeGloss(
+      user: ReturnType<typeof userEvent.setup>,
+      dialog: HTMLElement,
+      text: string,
+    ) {
       const input = within(dialog).getByLabelText('senseRefineText');
-      await userEvent.clear(input);
-      await userEvent.type(input, text);
-      await userEvent.click(within(dialog).getByLabelText('en gloss'));
-      await userEvent.click(within(dialog).getByLabelText('senseRefineExact'));
+      await user.clear(input);
+      await user.type(input, text);
+      await user.click(within(dialog).getByLabelText('en gloss'));
+      await user.click(within(dialog).getByLabelText('senseRefineExact'));
     }
 
     it('says the popover searches forms containing the form it sits beside', async () => {
-      renderControl();
-      await openPopover();
+      const { user } = renderControl();
+      await openPopover(user);
 
       expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
         'form contains agua',
       );
     });
 
-    it('opens a dialog on the search the popover shows, leaving the popover open', async () => {
-      renderControl();
-      await openPopover();
+    it('is not offered on the list of the linked entry’s senses, which is no search', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: async () => [candidate('s-1'), candidate('s-2')] },
+      );
+      await openPopover(user);
 
-      const dialog = await openDialog();
+      await user.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
+
+      await screen.findAllByTestId('catalog-sense-candidate');
+      expect(screen.queryByTestId('catalog-sense-query')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'senseRefine' })).not.toBeInTheDocument();
+    });
+
+    it('opens a dialog on the search the popover shows, leaving the popover open', async () => {
+      const { user } = renderControl();
+      await openPopover(user);
+
+      const dialog = await openDialog(user);
 
       expect(within(dialog).getByLabelText('senseRefineText')).toHaveValue('agua');
       expect(within(dialog).getByLabelText('senseRefineForm')).toBeChecked();
@@ -575,13 +917,13 @@ describe('CatalogSenseControl', () => {
         .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
         .mockResolvedValueOnce([candidate('s-1')])
         .mockResolvedValueOnce([candidate('s-2')]);
-      renderControl({}, { searchSenses });
-      await openPopover();
+      const { user } = renderControl({}, { searchSenses });
+      await openPopover(user);
       await screen.findByTestId('catalog-sense-candidate');
-      const dialog = await openDialog();
+      const dialog = await openDialog(user);
 
-      await askForWholeGloss(dialog, ' water ');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+      await askForWholeGloss(user, dialog, ' water ');
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
 
       expect(searchSenses).toHaveBeenLastCalledWith({
         text: 'water',
@@ -594,24 +936,24 @@ describe('CatalogSenseControl', () => {
     });
 
     it('says what a changed search matches', async () => {
-      renderControl();
-      await openPopover();
-      const dialog = await openDialog();
+      const { user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
 
-      await askForWholeGloss(dialog, 'water');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+      await askForWholeGloss(user, dialog, 'water');
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
 
       await screen.findByTestId('catalog-sense-candidate');
       expect(screen.getByTestId('catalog-sense-query')).toHaveTextContent('en gloss is water');
     });
 
     it('searches forms in every writing system rather than in the analysis language', async () => {
-      const { searchSenses } = renderControl();
-      await openPopover();
-      const dialog = await openDialog();
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
 
-      await userEvent.type(within(dialog).getByLabelText('senseRefineText'), 's');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+      await user.type(within(dialog).getByLabelText('senseRefineText'), 's');
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
 
       await screen.findByTestId('catalog-sense-candidate');
       expect(jest.mocked(searchSenses).mock.lastCall?.[0]).toStrictEqual({
@@ -621,14 +963,14 @@ describe('CatalogSenseControl', () => {
     });
 
     it('opens the dialog again on the search it last asked for', async () => {
-      renderControl();
-      await openPopover();
-      const first = await openDialog();
-      await askForWholeGloss(first, 'water');
-      await userEvent.click(within(first).getByRole('button', { name: 'senseRefineSubmit' }));
+      const { user } = renderControl();
+      await openPopover(user);
+      const first = await openDialog(user);
+      await askForWholeGloss(user, first, 'water');
+      await user.click(within(first).getByRole('button', { name: 'senseRefineSubmit' }));
       await screen.findByTestId('catalog-sense-candidate');
 
-      const second = await openDialog();
+      const second = await openDialog(user);
 
       expect(within(second).getByLabelText('senseRefineText')).toHaveValue('water');
       expect(within(second).getByLabelText('en gloss')).toBeChecked();
@@ -636,16 +978,16 @@ describe('CatalogSenseControl', () => {
     });
 
     it('goes back to searching forms when the dialog switches back to them', async () => {
-      const { searchSenses } = renderControl();
-      await openPopover();
-      const first = await openDialog();
-      await askForWholeGloss(first, 'water');
-      await userEvent.click(within(first).getByRole('button', { name: 'senseRefineSubmit' }));
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const first = await openDialog(user);
+      await askForWholeGloss(user, first, 'water');
+      await user.click(within(first).getByRole('button', { name: 'senseRefineSubmit' }));
       await screen.findByTestId('catalog-sense-candidate');
-      const second = await openDialog();
+      const second = await openDialog(user);
 
-      await userEvent.click(within(second).getByLabelText('senseRefineForm'));
-      await userEvent.click(within(second).getByRole('button', { name: 'senseRefineSubmit' }));
+      await user.click(within(second).getByLabelText('senseRefineForm'));
+      await user.click(within(second).getByRole('button', { name: 'senseRefineSubmit' }));
 
       await screen.findByTestId('catalog-sense-candidate');
       expect(jest.mocked(searchSenses).mock.lastCall?.[0]).toStrictEqual({
@@ -656,24 +998,24 @@ describe('CatalogSenseControl', () => {
     });
 
     it('cannot search for blank text', async () => {
-      renderControl();
-      await openPopover();
-      const dialog = await openDialog();
+      const { user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
 
-      await userEvent.clear(within(dialog).getByLabelText('senseRefineText'));
-      await userEvent.type(within(dialog).getByLabelText('senseRefineText'), '  ');
+      await user.clear(within(dialog).getByLabelText('senseRefineText'));
+      await user.type(within(dialog).getByLabelText('senseRefineText'), '  ');
 
       expect(within(dialog).getByRole('button', { name: 'senseRefineSubmit' })).toBeDisabled();
     });
 
     it('keeps the search and the popover when the dialog is canceled', async () => {
-      const { searchSenses } = renderControl();
-      await openPopover();
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
       await screen.findByTestId('catalog-sense-candidate');
-      const dialog = await openDialog();
+      const dialog = await openDialog(user);
 
-      await userEvent.type(within(dialog).getByLabelText('senseRefineText'), 's');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'senseCancel' }));
+      await user.type(within(dialog).getByLabelText('senseRefineText'), 's');
+      await user.click(within(dialog).getByRole('button', { name: 'senseCancel' }));
 
       expect(screen.queryByRole('dialog', { name: 'senseRefineTitle' })).not.toBeInTheDocument();
       expect(screen.getByTestId('catalog-sense-candidate')).toBeInTheDocument();
@@ -682,48 +1024,48 @@ describe('CatalogSenseControl', () => {
     });
 
     it('hides the popover while the dialog is open, so it cannot paint over the dialog', async () => {
-      renderControl();
-      await openPopover();
-      const dialog = await openDialog();
+      const { user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
 
       expect(screen.getByTestId('catalog-sense-popover')).not.toBeVisible();
 
-      await userEvent.click(within(dialog).getByRole('button', { name: 'senseCancel' }));
+      await user.click(within(dialog).getByRole('button', { name: 'senseCancel' }));
 
       expect(screen.getByTestId('catalog-sense-popover')).toBeVisible();
     });
 
     it('keeps the popover open while focus is in the dialog', async () => {
-      renderControl();
-      await openPopover();
-      await openDialog();
+      const { user } = renderControl();
+      await openPopover(user);
+      await openDialog(user);
 
-      await userEvent.click(screen.getByTestId('popover-focus-outside'));
+      await user.click(screen.getByTestId('popover-focus-outside'));
 
       expect(screen.getByTestId('catalog-sense-popover')).toBeInTheDocument();
       expect(screen.getByRole('dialog', { name: 'senseRefineTitle' })).toBeInTheDocument();
     });
 
     it('closes the popover when focus leaves it with no dialog open', async () => {
-      renderControl();
-      await openPopover();
+      const { user } = renderControl();
+      await openPopover(user);
       await screen.findByTestId('catalog-sense-candidate');
 
-      await userEvent.click(screen.getByTestId('popover-focus-outside'));
+      await user.click(screen.getByTestId('popover-focus-outside'));
 
       expect(screen.queryByTestId('catalog-sense-popover')).not.toBeInTheDocument();
     });
 
     it('searches the form again once the popover closes and opens', async () => {
-      const { searchSenses } = renderControl();
-      await openPopover();
-      const dialog = await openDialog();
-      await askForWholeGloss(dialog, 'water');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+      await askForWholeGloss(user, dialog, 'water');
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
       await screen.findByTestId('catalog-sense-candidate');
 
-      await userEvent.click(screen.getByTestId('catalog-sense-control'));
-      await openPopover();
+      await user.click(screen.getByTestId('catalog-sense-control'));
+      await openPopover(user);
 
       expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
         'form contains agua',
@@ -736,8 +1078,8 @@ describe('CatalogSenseControl', () => {
     /** Opens the confirmation over a link with nothing typed. */
     async function openConfirmation() {
       const handlers = renderControl({ senseRef: testSenseRef('s-1') });
-      await openPopover();
-      await userEvent.click(await screen.findByRole('button', { name: 'senseUnlink' }));
+      await openPopover(handlers.user);
+      await handlers.user.click(await screen.findByRole('button', { name: 'senseUnlink' }));
       return handlers;
     }
 
@@ -749,18 +1091,18 @@ describe('CatalogSenseControl', () => {
     });
 
     it('keeps the gloss as the typed gloss and closes', async () => {
-      const { onUnlink } = await openConfirmation();
+      const { onUnlink, user } = await openConfirmation();
 
-      await userEvent.click(screen.getByRole('button', { name: 'senseKeepGloss' }));
+      await user.click(screen.getByRole('button', { name: 'senseKeepGloss' }));
 
       expect(onUnlink).toHaveBeenCalledWith('water');
       expect(screen.queryByTestId('catalog-sense-popover')).not.toBeInTheDocument();
     });
 
     it('removes the gloss with the link and closes', async () => {
-      const { onUnlink } = await openConfirmation();
+      const { onUnlink, user } = await openConfirmation();
 
-      await userEvent.click(screen.getByRole('button', { name: 'senseRemoveGloss' }));
+      await user.click(screen.getByRole('button', { name: 'senseRemoveGloss' }));
 
       expect(onUnlink).toHaveBeenCalledTimes(1);
       expect(onUnlink).toHaveBeenCalledWith();
@@ -768,9 +1110,9 @@ describe('CatalogSenseControl', () => {
     });
 
     it('goes back to the menu on cancel, unlinking nothing', async () => {
-      const { onUnlink } = await openConfirmation();
+      const { onUnlink, user } = await openConfirmation();
 
-      await userEvent.click(screen.getByRole('button', { name: 'senseCancel' }));
+      await user.click(screen.getByRole('button', { name: 'senseCancel' }));
 
       expect(await screen.findByRole('button', { name: 'senseUnlink' })).toBeInTheDocument();
       expect(onUnlink).not.toHaveBeenCalled();

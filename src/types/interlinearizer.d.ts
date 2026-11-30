@@ -1145,14 +1145,39 @@ declare module 'papi-shared-types' {
     ) => Promise<string>;
 
     /**
-     * Summarizes the selected analyses of a session's draft for a bulk action over them. A tie in
-     * use for the merge's survivor goes to the analysis named first.
+     * Finds where in a page request's listing of a session's analysis catalog each kept analysis
+     * sits: those of `analysisIds`, or every kept one when `analysisIds` is absent or `null`.
+     *
+     * @returns A JSON string of `[analysisId, index]` pairs in listing order, leaving out an
+     *   analysis the request does not keep.
+     * @throws If the session is not open or its analysis cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.locateCatalogRows': (
+      args: import('interlinearizer').SessionCommandArgs & {
+        request: Omit<
+          import('../services/sessionCatalogHandlers').CatalogRowsRequest,
+          'offset' | 'count'
+        >;
+        analysisIds?: readonly string[] | null;
+      },
+    ) => Promise<string>;
+
+    /**
+     * Summarizes the selected analyses of a session's draft for a bulk action over them. It takes
+     * only those kept by the listing that `request` asks for, in listing order. A tie in use for
+     * the merge's survivor goes to the analysis listed first.
      *
      * @returns A JSON string of the `SelectionSummary`.
      * @throws If the session is not open or its analysis cannot be read (logged before rethrowing).
      */
     'interlinearizer.getSelectionSummary': (
-      args: import('interlinearizer').SessionCommandArgs & { analysisIds: readonly string[] },
+      args: import('interlinearizer').SessionCommandArgs & {
+        request: Omit<
+          import('../services/sessionCatalogHandlers').CatalogRowsRequest,
+          'offset' | 'count'
+        >;
+        analysisIds: readonly string[];
+      },
     ) => Promise<string>;
 
     /**
@@ -2666,7 +2691,10 @@ declare module 'interlinearizer' {
     books: ChangedBook[];
     /** The analyses whose payload, or whose links, the change put or removed. */
     analysisIds: string[];
-    /** The normalized surface forms whose pool buckets the change may have changed. */
+    /**
+     * The normalized surface forms whose pool buckets, or whose approvals, the change may have
+     * changed.
+     */
     forms: string[];
     /** The cross-book queries whose answers the change may have changed. */
     queries: AnalysisQuery[];

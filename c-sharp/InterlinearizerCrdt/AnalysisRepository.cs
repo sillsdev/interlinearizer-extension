@@ -22,9 +22,9 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// record in this project. An update writes only the fields that differ between its before and
     /// its after, key by key for a multistring or feature map, so a field that another commit
     /// changed since the read stands. An update writes nothing when none differs, and skips a
-    /// record not stored. The timestamps a record carries are ignored, because the commit stamps them. A delete
-    /// of a record not stored, or stored in another project, is skipped. A change set that changes
-    /// nothing writes no commit.
+    /// record not stored. The timestamps a record carries are ignored, because the commit stamps
+    /// them. A delete of a record not stored, or stored in another project, is skipped. A change
+    /// set that changes nothing writes no commit.
     /// </summary>
     /// <returns>
     /// What the commit changed, under the change set's intent: each record that it left stored, as

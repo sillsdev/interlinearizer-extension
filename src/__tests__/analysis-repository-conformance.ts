@@ -166,6 +166,8 @@ const ID = {
   plInThe: guid(24),
   plTheBeginning: guid(25),
   taAndCapitalized: guid(26),
+  tlGen1aAnd: guid(27),
+  tlGen1bAnd: guid(28),
 };
 
 /**
@@ -1194,6 +1196,32 @@ export function describeAnalysisRepositoryConformance(
             [ID.taAnd]: [{ GEN: 1, EXO: 1 }, {}, ['GEN 1:1:0', 'EXO 1:1:0'], []],
             [ID.taBeginning]: [{}, {}, [], []],
             [ID.taUnlinked]: [{}, {}, [], []],
+          });
+        });
+
+        it('orders first approvals that tie in document order by ref', async () => {
+          const repository = await overFullDraft();
+
+          await repository.apply({
+            intent: 'linkSuffixedVerses',
+            tokenAnalysisLinks: {
+              puts: [
+                makeTokenLink(ID.taAnd, 'GEN 1:1b:0', { id: ID.tlGen1bAnd, surfaceText: 'and' }),
+                makeTokenLink(ID.taAnd, 'GEN 1:1a:0', { id: ID.tlGen1aAnd, surfaceText: 'and' }),
+              ],
+              deletes: [],
+            },
+          });
+
+          await expect(
+            repository.summarizeTokenAnalyses().then(summaryTotals),
+          ).resolves.toMatchObject({
+            [ID.taAnd]: [
+              { GEN: 3, EXO: 1 },
+              {},
+              ['GEN 1:1:0', 'GEN 1:1a:0', 'GEN 1:1b:0', 'EXO 1:1:0'],
+              [],
+            ],
           });
         });
 

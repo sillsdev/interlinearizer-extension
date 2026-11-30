@@ -558,6 +558,25 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
+    public async Task ApplyLeavesOutALinkThatALaterCommitMovedOffWhenTheRedoIsDatedAfterIt()
+    {
+        await ApplyNext(FullAnalysis());
+        var earlier = NextDate();
+        var read = TokenLink(TlGenBeginning, TaBeginning, "GEN 1:1:9", "beginning", AssignmentStatus.Suggested);
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "move",
+            TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Update(
+                new RecordUpdate<TokenAnalysisLink>(read, TokenLink(TlGenBeginning, TaUnlinked, "GEN 1:1:9", "beginning", AssignmentStatus.Suggested))),
+        });
+
+        var reply = await ApplyAt(earlier, NextDate(), new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaBeginning) });
+
+        await Assert.That((await Repository.FindLinksToAnalyses([TaUnlinked])).TokenAnalysisLinks.Select(l => l.Id)).IsEquivalentTo([TlGenBeginning]);
+        await Assert.That(reply.TokenAnalysisLinks).IsNull();
+    }
+
+    [Test]
     public async Task ApplyDeletingAnAnalysisAtADateBeforeAnotherCommitWritesOneCommit()
     {
         await ApplyNext(FullAnalysis());

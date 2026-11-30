@@ -92,7 +92,15 @@ export function reanchorRestored(repository: AnalysisRepository): ReanchorBooks 
       books.map(({ bookRef }) => bookRef),
       changes.segmentAnalysisLinks?.puts,
     );
-    const restored = applyChangeSet(stored, changes).draft;
+    // The analyses that the changes delete take their links with them, as the apply would.
+    const tokenAnalyses = await repository.getTokenAnalyses(changes.tokenAnalyses?.deletes ?? []);
+    const phraseAnalyses = await repository.getPhraseAnalyses(
+      changes.phraseAnalyses?.deletes ?? [],
+    );
+    const restored = applyChangeSet(
+      { ...stored, analysis: { ...stored.analysis, tokenAnalyses, phraseAnalyses } },
+      changes,
+    ).draft;
     const linked = booksLinkedIn(restored.analysis);
     return reanchorInTurn(
       restored,

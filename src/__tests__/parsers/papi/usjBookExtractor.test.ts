@@ -59,8 +59,8 @@ describe('extractBookFromUsj', () => {
           type: 'para',
           marker: 'p',
           content: [
-            { type: 'verse', sid: 'GEN 1:1', number: '1' },
-            'In the beginning God created the heavens and the earth.',
+            { type: 'verse', sid: 'GEN 29:1', number: '1' },
+            'Then Jacob went on his journey, and came into the land of the people of the east.',
           ],
         },
       ],
@@ -69,9 +69,9 @@ describe('extractBookFromUsj', () => {
     expect(result.segments).toHaveLength(1);
     expect(result.segments[0]).toEqual({
       kind: 'verse',
-      sid: 'GEN 1:1',
+      sid: 'GEN 29:1',
       number: '1',
-      text: 'In the beginning God created the heavens and the earth.',
+      text: 'Then Jacob went on his journey, and came into the land of the people of the east.',
     });
   });
 
@@ -191,21 +191,21 @@ describe('extractBookFromUsj', () => {
   it('excludes note content from verse text', () => {
     const usj: UsjDocument = {
       content: [
-        { type: 'book', code: 'MAT', content: [] },
+        { type: 'book', code: 'GEN', content: [] },
         {
           type: 'para',
           marker: 'p',
           content: [
-            { type: 'verse', sid: 'MAT 1:1' },
-            'The book of the genealogy',
+            { type: 'verse', sid: 'GEN 29:2' },
+            'And he looked, and behold a well',
             { type: 'note', marker: 'f', content: ['Some footnote text.'] },
-            ' of Jesus Christ.',
+            ' in the field.',
           ],
         },
       ],
     };
     const { segments: verses } = extractBookFromUsj(usj, WS);
-    expect(verses[0].text).toBe('The book of the genealogy of Jesus Christ.');
+    expect(verses[0].text).toBe('And he looked, and behold a well in the field.');
   });
 
   it('produces an empty-text RawVerse when a verse marker has no following text', () => {
@@ -332,33 +332,36 @@ describe('extractBookFromUsj', () => {
   it('emits a heading after the verse whose text it follows', () => {
     const usj: UsjDocument = {
       content: [
-        { type: 'book', code: 'PHP', content: [] },
-        { type: 'chapter', number: '1', sid: 'PHP 1' },
+        { type: 'book', code: 'GEN', content: [] },
+        { type: 'chapter', number: '29', sid: 'GEN 29' },
         {
           type: 'para',
           marker: 'p',
-          content: [{ type: 'verse', sid: 'PHP 1:2', number: '2' }, 'Grace and peace to you. '],
+          content: [
+            { type: 'verse', sid: 'GEN 29:14', number: '14' },
+            'He lived with him for a month. ',
+          ],
         },
-        { type: 'para', marker: 's1', content: ['Thanksgiving and Prayer'] },
+        { type: 'para', marker: 's1', content: ['Jacob Serves Laban'] },
         {
           type: 'para',
           marker: 'p',
-          content: [{ type: 'verse', sid: 'PHP 1:3', number: '3' }, 'I thank my God.'],
+          content: [{ type: 'verse', sid: 'GEN 29:15', number: '15' }, 'Laban said to Jacob.'],
         },
       ],
     };
     expect(extractBookFromUsj(usj, WS).segments).toEqual([
-      { kind: 'verse', sid: 'PHP 1:2', number: '2', text: 'Grace and peace to you.' },
+      { kind: 'verse', sid: 'GEN 29:14', number: '14', text: 'He lived with him for a month.' },
       {
         kind: 'heading',
-        id: 'PHP 1:2/s1',
-        verseId: 'PHP 1:2',
-        verseNumber: '2',
+        id: 'GEN 29:14/s1',
+        verseId: 'GEN 29:14',
+        verseNumber: '14',
         marker: 's1',
-        charIndex: 23,
-        text: 'Thanksgiving and Prayer',
+        charIndex: 30,
+        text: 'Jacob Serves Laban',
       },
-      { kind: 'verse', sid: 'PHP 1:3', number: '3', text: 'I thank my God.' },
+      { kind: 'verse', sid: 'GEN 29:15', number: '15', text: 'Laban said to Jacob.' },
     ]);
   });
 
@@ -473,42 +476,54 @@ describe('extractBookFromUsj', () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'PSA', content: [] },
-        { type: 'chapter', number: '3', sid: 'PSA 3' },
-        { type: 'para', marker: 's1', content: ['Morning Prayer for Help'] },
-        { type: 'para', marker: 'd', content: ['A psalm by David.'] },
-        { type: 'para', marker: 'q1', content: [{ type: 'verse', sid: 'PSA 3:1' }, 'Yahweh.'] },
+        { type: 'chapter', number: '133', sid: 'PSA 133' },
+        { type: 'para', marker: 's1', content: ['Living Together in Unity'] },
+        { type: 'para', marker: 'd', content: ['A Song of Ascents. By David.'] },
+        {
+          type: 'para',
+          marker: 'q1',
+          content: [{ type: 'verse', sid: 'PSA 133:1' }, 'See how good and how pleasant it is.'],
+        },
       ],
     };
     expect(
       extractBookFromUsj(usj, WS).segments.map((segment) =>
         segment.kind === 'heading' ? segment.id : segment.sid,
       ),
-    ).toEqual(['PSA 3:0/s1', 'PSA 3:0', 'PSA 3:1']);
+    ).toEqual(['PSA 133:0/s1', 'PSA 133:0', 'PSA 133:1']);
   });
 
   it('gives each heading of a verse its own id, numbering a repeated marker', () => {
     const usj: UsjDocument = {
       content: [
-        { type: 'book', code: 'MRK', content: [] },
-        { type: 'chapter', number: '1', sid: 'MRK 1' },
-        { type: 'para', marker: 'p', content: [{ type: 'verse', sid: 'MRK 1:8' }, 'Spirit.'] },
+        { type: 'book', code: 'GEN', content: [] },
+        { type: 'chapter', number: '29', sid: 'GEN 29' },
+        {
+          type: 'para',
+          marker: 'p',
+          content: [{ type: 'verse', sid: 'GEN 29:14' }, 'He lived with him for a month.'],
+        },
         { type: 'para', marker: 'ms1', content: ['Part One'] },
-        { type: 'para', marker: 'mr', content: ['(1:9–8:26)'] },
-        { type: 'para', marker: 's1', content: ['The Baptism'] },
-        { type: 'para', marker: 'r', content: ['(Matthew 3:13-17)'] },
-        { type: 'para', marker: 's1', content: ['The Temptation'] },
-        { type: 'para', marker: 'p', content: [{ type: 'verse', sid: 'MRK 1:9' }, 'Jesus came.'] },
+        { type: 'para', marker: 'mr', content: ['(29:15–30:43)'] },
+        { type: 'para', marker: 's1', content: ['Jacob Serves Laban'] },
+        { type: 'para', marker: 'r', content: ['(Genesis 31:38-41)'] },
+        { type: 'para', marker: 's1', content: ['Jacob Marries Leah and Rachel'] },
+        {
+          type: 'para',
+          marker: 'p',
+          content: [{ type: 'verse', sid: 'GEN 29:15' }, 'Laban said to Jacob.'],
+        },
       ],
     };
     const headingIds = extractBookFromUsj(usj, WS).segments.flatMap((segment) =>
       segment.kind === 'heading' ? [segment.id] : [],
     );
     expect(headingIds).toEqual([
-      'MRK 1:8/ms1',
-      'MRK 1:8/mr',
-      'MRK 1:8/s1',
-      'MRK 1:8/r',
-      'MRK 1:8/s1#2',
+      'GEN 29:14/ms1',
+      'GEN 29:14/mr',
+      'GEN 29:14/s1',
+      'GEN 29:14/r',
+      'GEN 29:14/s1#2',
     ]);
   });
 
@@ -516,18 +531,26 @@ describe('extractBookFromUsj', () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'PSA', content: [] },
-        { type: 'chapter', number: '3', sid: 'PSA 3' },
+        { type: 'chapter', number: '133', sid: 'PSA 133' },
         { type: 'para', marker: 's1', content: ['First'] },
-        { type: 'para', marker: 'q1', content: [{ type: 'verse', sid: 'PSA 3:0' }, 'A psalm.'] },
+        {
+          type: 'para',
+          marker: 'q1',
+          content: [{ type: 'verse', sid: 'PSA 133:0' }, 'A Song of Ascents.'],
+        },
         { type: 'para', marker: 's1', content: ['Second'] },
-        { type: 'para', marker: 'q1', content: [{ type: 'verse', sid: 'PSA 3:1' }, 'Yahweh.'] },
+        {
+          type: 'para',
+          marker: 'q1',
+          content: [{ type: 'verse', sid: 'PSA 133:1' }, 'See how good and how pleasant it is.'],
+        },
       ],
     };
     expect(
       extractBookFromUsj(usj, WS).segments.map((segment) =>
         segment.kind === 'heading' ? segment.id : segment.sid,
       ),
-    ).toEqual(['PSA 3:0/s1', 'PSA 3:0', 'PSA 3:0/s1#2', 'PSA 3:1']);
+    ).toEqual(['PSA 133:0/s1', 'PSA 133:0', 'PSA 133:0/s1#2', 'PSA 133:1']);
   });
 
   it('takes heading text from inline char nodes, skipping notes, and trims it', () => {
@@ -903,18 +926,18 @@ describe('extractBookFromUsj', () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'PSA', content: [] },
-        { type: 'chapter', number: '3', sid: 'PSA 3' },
+        { type: 'chapter', number: '133', sid: 'PSA 133' },
         {
           type: 'para',
           marker: 'd',
-          content: ['A Psalm by David, when he fled from Absalom his son.'],
+          content: ['A Song of Ascents. By David.'],
         },
         {
           type: 'para',
           marker: 'q1',
           content: [
-            { type: 'verse', sid: 'PSA 3:1' },
-            'Yahweh, how my adversaries have increased!',
+            { type: 'verse', sid: 'PSA 133:1' },
+            'See how good and how pleasant it is for brothers to live together in unity!',
           ],
         },
       ],
@@ -923,15 +946,15 @@ describe('extractBookFromUsj', () => {
     expect(verses).toHaveLength(2);
     expect(verses[0]).toEqual({
       kind: 'verse',
-      sid: 'PSA 3:0',
+      sid: 'PSA 133:0',
       number: '0',
-      text: 'A Psalm by David, when he fled from Absalom his son.',
+      text: 'A Song of Ascents. By David.',
     });
     expect(verses[1]).toEqual({
       kind: 'verse',
-      sid: 'PSA 3:1',
+      sid: 'PSA 133:1',
       number: '1',
-      text: 'Yahweh, how my adversaries have increased!',
+      text: 'See how good and how pleasant it is for brothers to live together in unity!',
     });
   });
 
@@ -974,15 +997,15 @@ describe('extractBookFromUsj', () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'PSA', content: [] },
-        { type: 'chapter', number: '3', sid: 'PSA 3' },
+        { type: 'chapter', number: '133', sid: 'PSA 133' },
         {
           type: 'para',
           marker: 'q1',
           content: [
-            { type: 'verse', sid: 'PSA 3:0' },
-            'A Psalm by David.',
-            { type: 'verse', sid: 'PSA 3:1' },
-            'Yahweh, how my adversaries have increased!',
+            { type: 'verse', sid: 'PSA 133:0' },
+            'A Song of Ascents. By David.',
+            { type: 'verse', sid: 'PSA 133:1' },
+            'See how good and how pleasant it is for brothers to live together in unity!',
           ],
         },
       ],
@@ -991,15 +1014,15 @@ describe('extractBookFromUsj', () => {
     expect(verses).toHaveLength(2);
     expect(verses[0]).toEqual({
       kind: 'verse',
-      sid: 'PSA 3:0',
+      sid: 'PSA 133:0',
       number: '0',
-      text: 'A Psalm by David.',
+      text: 'A Song of Ascents. By David.',
     });
     expect(verses[1]).toEqual({
       kind: 'verse',
-      sid: 'PSA 3:1',
+      sid: 'PSA 133:1',
       number: '1',
-      text: 'Yahweh, how my adversaries have increased!',
+      text: 'See how good and how pleasant it is for brothers to live together in unity!',
     });
   });
 
@@ -1007,19 +1030,23 @@ describe('extractBookFromUsj', () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'PSA', content: [] },
-        { type: 'chapter', number: '3', sid: 'PSA 3' },
-        // A `d` descriptive title opens a non-empty synthetic verse 0 (PSA 3:0)...
-        { type: 'para', marker: 'd', content: ['A Psalm by David.'] },
+        { type: 'chapter', number: '133', sid: 'PSA 133' },
+        // A `d` descriptive title opens a non-empty synthetic verse 0 (PSA 133:0)...
+        { type: 'para', marker: 'd', content: ['A Song of Ascents. By David.'] },
         // ...then an explicit verse-0 marker with the same SID is skipped rather than emitting a
-        // second PSA 3:0 verse.
-        { type: 'para', marker: 'q1', content: [{ type: 'verse', sid: 'PSA 3:0' }, 'Yahweh.'] },
+        // second PSA 133:0 verse.
+        {
+          type: 'para',
+          marker: 'q1',
+          content: [{ type: 'verse', sid: 'PSA 133:0' }, 'See how good and how pleasant it is.'],
+        },
       ],
     };
     const { segments: verses, duplicateVerseIds } = extractBookFromUsj(usj, WS);
     expect(verses).toEqual([
-      { kind: 'verse', sid: 'PSA 3:0', number: '0', text: 'A Psalm by David.' },
+      { kind: 'verse', sid: 'PSA 133:0', number: '0', text: 'A Song of Ascents. By David.' },
     ]);
-    expect(duplicateVerseIds).toEqual(['PSA 3:0']);
+    expect(duplicateVerseIds).toEqual(['PSA 133:0']);
   });
 
   it('drops a heading within a skipped duplicate marker', () => {

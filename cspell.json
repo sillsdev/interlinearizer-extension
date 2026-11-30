@@ -30,8 +30,8 @@
     "discontiguous",
     "eflomal",
     "elif",
-    "elohim",
     "endregion",
+    "erets",
     "eten",
     "fontsource",
     "hoverable",
@@ -88,6 +88,6 @@
     "worktrees",
     "ZWNJ"
   ],
-  "ignoreWords": ["Ελληνικά", "homme", "ʼelohim", "ʻokina"],
+  "ignoreWords": ["Ελληνικά", "homme", "ʼerets", "ʻokina"],
   "import": []
 }

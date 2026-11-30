@@ -50,7 +50,7 @@ describe('OrphanedFreeTranslationCard', () => {
 
   it("offers the translation's full text in a tooltip", () => {
     const longText =
-      'In the beginning God created the heavens and the earth, and the earth was void';
+      'And he looked, and behold a well in the field, and, lo, there were three flocks of sheep lying by it';
     renderCard(longText);
 
     expect(screen.getByText(longText)).toHaveAttribute('title', longText);

@@ -91,12 +91,12 @@ describe('useSessionPages', () => {
     made.onChange(relay);
 
     await act(async () => {
-      await made.edit('writeGloss', glossing('earth', 'land'));
+      await made.edit('writeGloss', glossing('well', 'spring'));
       await result.current.client?.settled();
     });
 
     expect(result.current.client?.heldAnalysis().tokenAnalyses.map(({ id }) => id)).toContain(
-      'ta-land',
+      'ta-spring',
     );
   });
 
@@ -123,7 +123,7 @@ describe('useSessionPages', () => {
     made.onChange(relay);
 
     await act(async () => {
-      await made.edit('writeGloss', glossing('earth', 'land'));
+      await made.edit('writeGloss', glossing('well', 'spring'));
       releasePages();
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -132,7 +132,7 @@ describe('useSessionPages', () => {
     });
 
     expect(result.current.client?.heldAnalysis().tokenAnalyses.map(({ id }) => id)).toContain(
-      'ta-land',
+      'ta-spring',
     );
   });
 

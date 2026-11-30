@@ -23,16 +23,20 @@ import {
 } from '../test-helpers';
 
 export const BOOK = makeVerseBook([
-  { sid: 'GEN 1:1', text: 'In the beginning God' },
-  { sid: 'GEN 1:2', text: 'And the earth' },
-  { sid: 'GEN 1:3', text: 'And God said' },
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+  { sid: 'GEN 29:2', text: 'And he looked, and behold a well' },
+  { sid: 'GEN 29:4', text: 'And Jacob said' },
 ]);
 export const ref = (surfaceText: string) => tokenRefOf(BOOK, surfaceText);
 export const NOW = '2026-06-01T00:00:00.000Z';
 
 export const GLOSSED: Partial<TextAnalysis> = {
-  tokenAnalyses: [{ id: 'ta-god', ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'God' } }],
-  tokenAnalysisLinks: [makeTokenLink('ta-god', ref('God'), { surfaceText: 'God', id: 'tl-god' })],
+  tokenAnalyses: [
+    { id: 'ta-jacob', ...FIXTURE_STAMPS, surfaceText: 'Jacob', gloss: { en: 'Jacob' } },
+  ],
+  tokenAnalysisLinks: [
+    makeTokenLink('ta-jacob', ref('Jacob'), { surfaceText: 'Jacob', id: 'tl-jacob' }),
+  ],
 };
 
 /** A change as a session reports it. */

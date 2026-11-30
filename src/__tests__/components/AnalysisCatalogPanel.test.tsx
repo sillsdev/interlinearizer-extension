@@ -1047,7 +1047,7 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalyses: [
           { ...FIXTURE_STAMPS, id: 'blank', surfaceText: 'λόγος', pos: '' },
           { ...FIXTURE_STAMPS, id: 'one-space', surfaceText: 'ἦν', pos: ' ' },
-          { ...FIXTURE_STAMPS, id: 'two-spaces', surfaceText: 'θεός', pos: '  ' },
+          { ...FIXTURE_STAMPS, id: 'two-spaces', surfaceText: 'λίθος', pos: '  ' },
           { ...FIXTURE_STAMPS, id: 'three-spaces', surfaceText: 'ἀρχή', pos: '   ' },
         ],
         tokenAnalysisLinks: [
@@ -5543,12 +5543,12 @@ describe('AnalysisCatalogPanel', () => {
       tokenAnalyses: [
         { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'ἀρχῇ', gloss: { en: 'beginning' } },
         { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'λόγος', gloss: { en: 'word' } },
-        { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'θεός', gloss: { en: 'God' } },
+        { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'λίθος', gloss: { en: 'stone' } },
       ],
       tokenAnalysisLinks: [
         link('ta-1', 'GEN 1:1:0'),
         link('ta-2', 'GEN 1:1:2', 'approved', 'λόγος'),
-        link('ta-3', 'GEN 1:1:4', 'approved', 'θεός'),
+        link('ta-3', 'GEN 1:1:4', 'approved', 'λίθος'),
       ],
     };
 
@@ -5651,7 +5651,9 @@ describe('AnalysisCatalogPanel', () => {
         'beginning',
       );
       expect(within(rowFor('ta-2')).getByTestId('catalog-row-gloss')).toHaveTextContent('word');
-      expect(within(rowFor('ta-3')).getByTestId('catalog-row-gloss')).not.toHaveTextContent('God');
+      expect(within(rowFor('ta-3')).getByTestId('catalog-row-gloss')).not.toHaveTextContent(
+        'stone',
+      );
     });
 
     it("clears the checked rows' glosses in one edit", async () => {
@@ -6012,7 +6014,7 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({ analysis: THREE_FORMS });
       await select('ta-1', 'ta-3');
 
-      await userEvent.type(searchBox(), 'θεός');
+      await userEvent.type(searchBox(), 'λίθος');
       await userEvent.clear(searchBox());
 
       expect(within(rowFor('ta-1')).getByTestId('catalog-row-check')).not.toBeChecked();

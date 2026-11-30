@@ -24,7 +24,7 @@ import {
 import { makePhraseLink } from '../test-helpers';
 import { sessionOver } from './session-source';
 
-const SNAPSHOTS = [{ tokenRef: 'GEN 1:1:0', surfaceText: 'In' }];
+const SNAPSHOTS = [{ tokenRef: 'GEN 29:1:0', surfaceText: 'Then' }];
 
 /** A provider over a session whose commands the tests send to a stubbed `sendCommand`. */
 async function sessionWrapper() {
@@ -48,28 +48,28 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useGlossCommand',
     () => {
       const write = useGlossCommand();
-      return () => write('GEN 1:1:0', 'In', 'au');
+      return () => write('GEN 29:1:0', 'Then', 'au');
     },
     'interlinearizer.writeGloss',
-    { tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' },
+    { tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'au' },
   ],
   [
     'useApproveAnalysisDispatch',
     () => {
       const approve = useApproveAnalysisDispatch();
-      return () => approve('GEN 1:1:0', 'In', 'ta-in');
+      return () => approve('GEN 29:1:0', 'Then', 'ta-in');
     },
     'interlinearizer.approveAnalysisForToken',
-    { tokenRef: 'GEN 1:1:0', surfaceText: 'In', analysisId: 'ta-in' },
+    { tokenRef: 'GEN 29:1:0', surfaceText: 'Then', analysisId: 'ta-in' },
   ],
   [
     'useConfirmMorphemesDispatch at a token',
     () => {
       const confirm = useConfirmMorphemesDispatch();
-      return () => confirm('ta-in', 'GEN 1:1:0');
+      return () => confirm('ta-in', 'GEN 29:1:0');
     },
     'interlinearizer.confirmAnalysisMorphemes',
-    { analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' },
+    { analysisId: 'ta-in', tokenRef: 'GEN 29:1:0' },
   ],
   [
     'useConfirmMorphemesDispatch at no token',
@@ -84,28 +84,28 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useMorphemeBreakdownDispatch',
     () => {
       const write = useMorphemeBreakdownDispatch();
-      return () => write('GEN 1:1:0', 'In', ['I', 'n'], 'en');
+      return () => write('GEN 29:1:0', 'Then', ['Th', 'en'], 'en');
     },
     'interlinearizer.writeMorphemes',
-    { tokenRef: 'GEN 1:1:0', surfaceText: 'In', forms: ['I', 'n'], writingSystem: 'en' },
+    { tokenRef: 'GEN 29:1:0', surfaceText: 'Then', forms: ['Th', 'en'], writingSystem: 'en' },
   ],
   [
     'useMorphemeDeleteDispatch',
     () => {
       const remove = useMorphemeDeleteDispatch();
-      return () => remove('GEN 1:1:0');
+      return () => remove('GEN 29:1:0');
     },
     'interlinearizer.deleteMorphemes',
-    { tokenRef: 'GEN 1:1:0' },
+    { tokenRef: 'GEN 29:1:0' },
   ],
   [
     'useMorphemeGlossDispatch',
     () => {
       const write = useMorphemeGlossDispatch();
-      return () => write('GEN 1:1:0', 'm-1', 'in');
+      return () => write('GEN 29:1:0', 'm-1', 'in');
     },
     'interlinearizer.writeMorphemeGloss',
-    { tokenRef: 'GEN 1:1:0', morphemeId: 'm-1', value: 'in' },
+    { tokenRef: 'GEN 29:1:0', morphemeId: 'm-1', value: 'in' },
   ],
   [
     'usePhraseGlossDispatch',
@@ -165,21 +165,21 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'usePhraseDispatch.splitPhrase',
     () => {
       const { splitPhrase } = usePhraseDispatch();
-      return () => splitPhrase(makePhraseLink('pl-1', ['GEN 1:1:0', 'GEN 1:1:2']), 'GEN 1:1:0');
+      return () => splitPhrase(makePhraseLink('pl-1', ['GEN 29:1:0', 'GEN 29:1:2']), 'GEN 29:1:0');
     },
     'interlinearizer.splitPhrase',
-    { phraseId: 'pl-1', splitAfterTokenRef: 'GEN 1:1:0' },
+    { phraseId: 'pl-1', splitAfterTokenRef: 'GEN 29:1:0' },
   ],
   [
     'useSegmentFreeTranslationDispatch adopting a stale one',
     () => {
       const write = useSegmentFreeTranslationDispatch();
-      return () => write('GEN 1:1', 'In the', 'At first', 'sa-old');
+      return () => write('GEN 29:1', 'Then his', 'At first', 'sa-old');
     },
     'interlinearizer.writeSegmentFreeTranslation',
     {
-      segmentId: 'GEN 1:1',
-      surfaceText: 'In the',
+      segmentId: 'GEN 29:1',
+      surfaceText: 'Then his',
       value: 'At first',
       adoptStaleAnalysisId: 'sa-old',
     },
@@ -188,19 +188,19 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useSegmentFreeTranslationDispatch adopting none',
     () => {
       const write = useSegmentFreeTranslationDispatch();
-      return () => write('GEN 1:1', 'In the', 'At first');
+      return () => write('GEN 29:1', 'Then his', 'At first');
     },
     'interlinearizer.writeSegmentFreeTranslation',
-    { segmentId: 'GEN 1:1', surfaceText: 'In the', value: 'At first' },
+    { segmentId: 'GEN 29:1', surfaceText: 'Then his', value: 'At first' },
   ],
   [
     'useStaleFreeTranslationDispatch.keep',
     () => {
       const { keep } = useStaleFreeTranslationDispatch();
-      return () => keep('sa-old', 'GEN 1:1', 'In the');
+      return () => keep('sa-old', 'GEN 29:1', 'Then his');
     },
     'interlinearizer.keepStaleFreeTranslation',
-    { analysisId: 'sa-old', segmentId: 'GEN 1:1', surfaceText: 'In the' },
+    { analysisId: 'sa-old', segmentId: 'GEN 29:1', surfaceText: 'Then his' },
   ],
   [
     'useStaleFreeTranslationDispatch.discard',
@@ -215,19 +215,24 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useStaleLocationDispatch.discard',
     () => {
       const { discard } = useStaleLocationDispatch();
-      return () => discard('ta-in', 'GEN 1:1:0');
+      return () => discard('ta-in', 'GEN 29:1:0');
     },
     'interlinearizer.discardStaleAnalysis',
-    { analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' },
+    { analysisId: 'ta-in', tokenRef: 'GEN 29:1:0' },
   ],
   [
     'useStaleLocationDispatch.reapply',
     () => {
       const { reapply } = useStaleLocationDispatch();
-      return () => reapply('ta-in', 'GEN 1:1:0', 'GEN 1:2:0', 'And');
+      return () => reapply('ta-in', 'GEN 29:1:0', 'GEN 29:2:0', 'And');
     },
     'interlinearizer.reapplyStaleAnalysis',
-    { analysisId: 'ta-in', staleTokenRef: 'GEN 1:1:0', tokenRef: 'GEN 1:2:0', surfaceText: 'And' },
+    {
+      analysisId: 'ta-in',
+      staleTokenRef: 'GEN 29:1:0',
+      tokenRef: 'GEN 29:2:0',
+      surfaceText: 'And',
+    },
   ],
 ];
 
@@ -255,11 +260,11 @@ describe('session edit hooks', () => {
     const { result } = renderHook(() => useMorphemeDeleteDispatch(), { wrapper });
 
     await act(async () => {
-      result.current('GEN 1:1:0');
+      result.current('GEN 29:1:0');
     });
 
     expect(logger.error).toHaveBeenCalledWith(
-      'Interlinearizer: failed to remove the breakdown of GEN 1:1:0',
+      'Interlinearizer: failed to remove the breakdown of GEN 29:1:0',
       expect.any(Error),
     );
   });
@@ -308,12 +313,14 @@ describe('useAnalysisRowDispatch', () => {
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
 
-    await expect(result.current.writeMorphemes('ta-in', ['I', 'n'], 'en')).resolves.toStrictEqual({
-      kind: 'edited',
-    });
+    await expect(result.current.writeMorphemes('ta-in', ['Th', 'en'], 'en')).resolves.toStrictEqual(
+      {
+        kind: 'edited',
+      },
+    );
     expect(papi.commands.sendCommand).toHaveBeenCalledWith(
       'interlinearizer.writeAnalysisMorphemes',
-      expect.objectContaining({ analysisId: 'ta-in', forms: ['I', 'n'], writingSystem: 'en' }),
+      expect.objectContaining({ analysisId: 'ta-in', forms: ['Th', 'en'], writingSystem: 'en' }),
     );
   });
 
@@ -460,13 +467,13 @@ describe('useBreakdownPreview', () => {
     jest.spyOn(logger, 'warn').mockImplementation(() => {});
     const { wrapper } = await sessionWrapper();
 
-    const { result } = renderHook(() => useBreakdownPreview('GEN 1:1:0', true), { wrapper });
+    const { result } = renderHook(() => useBreakdownPreview('GEN 29:1:0', true), { wrapper });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({ solelyOwned: true, resetLosesAnnotation: true }),
     );
     expect(logger.warn).toHaveBeenCalledWith(
-      'Interlinearizer: could not preview a breakdown edit at GEN 1:1:0',
+      'Interlinearizer: could not preview a breakdown edit at GEN 29:1:0',
       expect.any(Error),
     );
   });
@@ -482,18 +489,18 @@ describe('useRemovalPreviews', () => {
     [
       'a stale discard',
       (previews: ReturnType<typeof useRemovalPreviews>) =>
-        previews.discardStale('ta-in', 'GEN 1:1:0'),
-      { intent: 'discardStaleAnalysis', analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' },
+        previews.discardStale('ta-in', 'GEN 29:1:0'),
+      { intent: 'discardStaleAnalysis', analysisId: 'ta-in', tokenRef: 'GEN 29:1:0' },
     ],
     [
       'a stale reapply',
       (previews: ReturnType<typeof useRemovalPreviews>) =>
-        previews.reapplyStale('ta-in', 'GEN 1:1:0', 'GEN 1:2:0', 'And'),
+        previews.reapplyStale('ta-in', 'GEN 29:1:0', 'GEN 29:2:0', 'And'),
       {
         intent: 'reapplyStaleAnalysis',
         analysisId: 'ta-in',
-        staleTokenRef: 'GEN 1:1:0',
-        tokenRef: 'GEN 1:2:0',
+        staleTokenRef: 'GEN 29:1:0',
+        tokenRef: 'GEN 29:2:0',
         surfaceText: 'And',
       },
     ],

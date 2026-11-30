@@ -13,6 +13,7 @@ import {
   type SegmentationContextValue,
 } from '../../components/SegmentationStore';
 import { SEGMENT_STRING_KEYS, SegmentView, arePropsEqual } from '../../components/SegmentView';
+import { TextDirectionProvider, type TextDirection } from '../../components/TextDirectionContext';
 import type { ViewOptions } from '../../types/view-options';
 import {
   FIXTURE_STAMPS,
@@ -771,11 +772,6 @@ describe('SegmentView', () => {
   });
 
   describe('baseline-text split gestures', () => {
-    // `dir` is document state no mock reset clears, so an RTL case would leak into later tests.
-    afterEach(() => {
-      document.documentElement.removeAttribute('dir');
-    });
-
     /**
      * Renders a SegmentView in baseline-text mode wrapped in the segmentation provider, so the
      * split gap markers can be exercised.
@@ -787,6 +783,7 @@ describe('SegmentView', () => {
         straddledBoundaryRefs?: ReadonlySet<string>;
         formerBoundaries?: ReadonlyMap<string, string>;
         localizedStrings?: LanguageStrings;
+        textDirection?: TextDirection;
       } = {},
     ) {
       const segment = options.segment ?? WORD_SEGMENT;
@@ -801,16 +798,18 @@ describe('SegmentView', () => {
         unmergeableStarts: new Set(),
       };
       render(
-        <SegmentationProvider value={value}>
-          <SegmentView
-            {...requiredProps()}
-            displayMode="baseline-text"
-            segment={segment}
-            phraseMode={options.phraseMode ?? { kind: 'view' }}
-            onSelect={onSelect}
-            localizedStrings={options.localizedStrings ?? keyAsValueStrings()}
-          />
-        </SegmentationProvider>,
+        <TextDirectionProvider value={options.textDirection ?? 'ltr'}>
+          <SegmentationProvider value={value}>
+            <SegmentView
+              {...requiredProps()}
+              displayMode="baseline-text"
+              segment={segment}
+              phraseMode={options.phraseMode ?? { kind: 'view' }}
+              onSelect={onSelect}
+              localizedStrings={options.localizedStrings ?? keyAsValueStrings()}
+            />
+          </SegmentationProvider>
+        </TextDirectionProvider>,
         withEmptyAnalysis,
       );
       return { dispatch, onSelect };
@@ -1017,7 +1016,7 @@ describe('SegmentView', () => {
         .mockReturnValue(new DOMRect(0, 0, width, 0));
     }
 
-    it('shifts the blank gap tooltip back over the space in an LTR interface', () => {
+    it('shifts the blank gap tooltip back over the space in LTR text', () => {
       stubSpaceWidth(8);
       renderBaseline({
         localizedStrings: keyAsValueStrings({
@@ -1031,10 +1030,10 @@ describe('SegmentView', () => {
       );
     });
 
-    it('shifts the blank gap tooltip the opposite way in an RTL interface', () => {
-      document.documentElement.dir = 'rtl';
+    it('shifts the blank gap tooltip the opposite way in RTL text', () => {
       stubSpaceWidth(8);
       renderBaseline({
+        textDirection: 'rtl',
         localizedStrings: keyAsValueStrings({
           '%interlinearizer_boundaryControl_split%': 'Split segment here',
         }),

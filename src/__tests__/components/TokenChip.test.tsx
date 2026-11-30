@@ -209,6 +209,17 @@ describe('TokenChip', () => {
     ).toBeInTheDocument();
   });
 
+  it("flows its gloss by the gloss's own script, not the source text's direction", () => {
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} />
+      </MockAnalysisProvider>,
+    );
+    expect(
+      screen.getByRole('textbox', { name: '%interlinearizer_tokenChip_glossLabel%' }),
+    ).toHaveAttribute('dir', 'auto');
+  });
+
   it('marks its gloss input as holding nothing uncommitted', () => {
     render(
       <MockAnalysisProvider analysisLanguage="und">

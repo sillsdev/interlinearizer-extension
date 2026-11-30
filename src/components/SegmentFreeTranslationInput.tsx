@@ -153,6 +153,7 @@ export default function SegmentFreeTranslationInput({
         adopted && draft === adopted.text ? 'tw:gloss-stale' : 'tw:text-foreground'
       }`}
       data-testid="segment-free-translation-input"
+      dir="auto"
       placeholder={resolvedOrEmpty(
         localizedStrings['%interlinearizer_freeTranslationInput_placeholder%'],
       )}

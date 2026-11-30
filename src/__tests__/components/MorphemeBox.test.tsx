@@ -75,6 +75,11 @@ describe('MorphemeBox', () => {
     expect(screen.getAllByRole('textbox')).toHaveLength(2);
   });
 
+  it("flows each gloss by the gloss's own script, not the source text's direction", () => {
+    renderBox();
+    screen.getAllByRole('textbox').forEach((input) => expect(input).toHaveAttribute('dir', 'auto'));
+  });
+
   it('exposes a single "edit breakdown" control for the whole forms row', () => {
     renderBox();
     expect(screen.getByRole('button', { name: 'Edit parse for hello' })).toBeInTheDocument();

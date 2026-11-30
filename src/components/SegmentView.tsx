@@ -35,6 +35,7 @@ import { useAnalysisReadOnly, usePhraseLinkByIdMap, usePhraseLinkMap } from './A
 import MemoizedArcOverlay from './ArcOverlay';
 import { LinkLabelProvider, PhraseStripProvider } from './PhraseStripContext';
 import { PhraseStrip, VerseSuperscript, type StripItem } from './PhraseStripParts';
+import { useTextDirection } from './TextDirectionContext';
 import { useSegmentation } from './SegmentationStore';
 import SegmentFreeTranslationInput from './SegmentFreeTranslationInput';
 import type { StaleFreeTranslation } from '../utils/stale-free-translations';
@@ -288,7 +289,7 @@ function splitGapsByOffset(
 function SegmentGutter({ label }: { label: string | undefined }) {
   return (
     <span
-      className="tw:w-8 tw:shrink-0 tw:select-none tw:pt-0.5 tw:text-right tw:text-xs tw:font-semibold tw:leading-none tw:text-muted-foreground"
+      className="tw:w-8 tw:shrink-0 tw:select-none tw:pt-0.5 tw:text-end tw:text-xs tw:font-semibold tw:leading-none tw:text-muted-foreground"
       data-testid="segment-gutter-label"
     >
       {label}
@@ -357,10 +358,11 @@ function BaselineSplitGap({
   onSplit,
   gapSpaceWidth,
 }: BaselineSplitGapProps) {
+  const textDirection = useTextDirection();
   const isBlank = text.trim() === '';
-  // The caret sits half a space toward the start edge, which is leftward only in an LTR interface.
-  const halfSpaceShiftPx =
-    Math.round(gapSpaceWidth / 2) * (document.documentElement.dir === 'rtl' ? 1 : -1);
+  // The caret sits half a space toward the start edge, which is leftward only in LTR text. The
+  // tooltip renders outside the segment list, so it cannot inherit the list's direction.
+  const halfSpaceShiftPx = Math.round(gapSpaceWidth / 2) * (textDirection === 'rtl' ? 1 : -1);
   return (
     <>
       {/* Enclosed in the marker, the space would be an unbreakable box a wrap strands on its own line. */}
@@ -629,7 +631,7 @@ function SegmentBaselineView({
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div
       aria-current={isActive ? 'true' : undefined}
-      className={`${sharedClassName} tw:flex tw:flex-row tw:gap-2 tw:text-left`}
+      className={`${sharedClassName} tw:flex tw:flex-row tw:gap-2 tw:text-start`}
       data-segment-id={segment.id}
       data-testid="segment-container"
       onClick={handleBaselineClick}

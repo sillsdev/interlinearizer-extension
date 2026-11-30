@@ -460,6 +460,13 @@ describe('PhraseBox', () => {
     expect(screen.getByTestId('phrase-gloss-input')).toBeInTheDocument();
   });
 
+  it("flows the phrase gloss by its own script, not the source text's direction", () => {
+    mockUsePhraseLinkForToken.mockReturnValue(TEST_PHRASE_LINK);
+    renderBox(<PhraseBox {...requiredProps()} phraseLink={TEST_PHRASE_LINK} />);
+
+    expect(screen.getByTestId('phrase-gloss-input')).toHaveAttribute('dir', 'auto');
+  });
+
   it('shows edit and unlink buttons when phraseLink is set and mode is view', () => {
     mockUsePhraseLinkForToken.mockReturnValue(TEST_PHRASE_LINK);
     renderBox(<PhraseBox {...requiredProps()} phraseLink={TEST_PHRASE_LINK} />);

@@ -525,7 +525,7 @@ export const MemoizedPhraseGroup = memo(function PhraseGroup({
 export function VerseSuperscript({ label }: Readonly<{ label: string }>) {
   return (
     <sup
-      className="tw:mr-0.5 tw:align-super tw:text-[0.6em] tw:font-semibold tw:text-muted-foreground tw:pointer-events-none"
+      className="tw:me-0.5 tw:align-super tw:text-[0.6em] tw:font-semibold tw:text-muted-foreground tw:pointer-events-none"
       data-testid="verse-superscript"
     >
       {label}

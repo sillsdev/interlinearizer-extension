@@ -540,6 +540,7 @@ export function MorphemeGlossInput({
       data-draft-field={draft === committed ? 'committed' : 'pending'}
       className="tw:gloss-input tw:text-xs"
       data-morpheme-gloss="true"
+      dir="auto"
       disabled={disabled}
       placeholder="—"
       // `field-sizing: content` sizes the input to its current value and grows it as the user types,

@@ -49,6 +49,7 @@ import StaleScrollMarks from './StaleScrollMarks';
 import type { SegmentDisplayMode } from './SegmentView';
 import MemoizedSegmentView, { SEGMENT_STRING_KEYS } from './SegmentView';
 import PageLoadFailedBanner from './PageLoadFailedBanner';
+import { useTextDirection } from './TextDirectionContext';
 
 /** The list's own row spacing between one rendered segment and the next, in pixels. */
 const SEGMENT_ROW_GAP_PX = 8;
@@ -279,6 +280,7 @@ export default function SegmentListView({
   const { tokenRef: focusedTokenRef } = useFocus();
   const { selectSegment } = useFocusActions();
   const readOnly = useAnalysisReadOnly();
+  const textDirection = useTextDirection();
 
   const [localizedStrings] = useLocalizedStrings(LIST_STRING_KEYS);
   const recenterTooltip = tooltipContentOrUndefined(
@@ -698,6 +700,7 @@ export default function SegmentListView({
             <div
               ref={contentRef}
               className="tw:flex tw:flex-col tw:gap-2 tw:transition-opacity"
+              dir={textDirection}
               style={{ opacity: isFaded ? 0 : 1, ...RECENTER_FADE_TRANSITION_STYLE }}
             >
               {/* Paired with the trailing spacer below, these stand in for the unmounted segments so

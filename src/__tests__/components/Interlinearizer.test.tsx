@@ -21,6 +21,7 @@ import {
 } from '../../components/SegmentationStore';
 import type { SegmentDisplayMode } from '../../components/SegmentView';
 import { RECENTER_FADE_MS } from '../../components/recenter-fade';
+import { TextDirectionProvider, type TextDirection } from '../../components/TextDirectionContext';
 import { EXTEND_CHUNK, INITIAL_WINDOW_HALF } from '../../hooks/useSegmentWindow';
 import type { PageFailure, SegmentPages } from '../../types/segment-pages';
 import type { StaleFreeTranslation } from '../../utils/stale-free-translations';
@@ -434,6 +435,7 @@ function renderInterlinearizer({
   segmentationDispatch,
   formerBoundaries,
   unmergeableStarts,
+  textDirection,
 }: {
   book?: Book;
   pages?: SegmentPages;
@@ -445,24 +447,32 @@ function renderInterlinearizer({
   segmentationDispatch?: SegmentationDispatch;
   formerBoundaries?: ReadonlyMap<string, string>;
   unmergeableStarts?: ReadonlySet<string>;
+  textDirection?: TextDirection;
 } = {}) {
+  const view = (
+    <Interlinearizer
+      pages={pages}
+      continuousScroll={continuousScroll}
+      segmentationDispatch={segmentationDispatch}
+      formerBoundaries={formerBoundaries}
+      unmergeableStarts={unmergeableStarts}
+      scrRef={scrRef}
+      phraseMode={{ kind: 'view' }}
+      setPhraseMode={() => {}}
+      viewOptions={{
+        ...allFalseViewOptions,
+        showMorphology,
+        showFreeTranslation,
+      }}
+    />
+  );
   return render(
     withNav(
-      <Interlinearizer
-        pages={pages}
-        continuousScroll={continuousScroll}
-        segmentationDispatch={segmentationDispatch}
-        formerBoundaries={formerBoundaries}
-        unmergeableStarts={unmergeableStarts}
-        scrRef={scrRef}
-        phraseMode={{ kind: 'view' }}
-        setPhraseMode={() => {}}
-        viewOptions={{
-          ...allFalseViewOptions,
-          showMorphology,
-          showFreeTranslation,
-        }}
-      />,
+      textDirection === undefined ? (
+        view
+      ) : (
+        <TextDirectionProvider value={textDirection}>{view}</TextDirectionProvider>
+      ),
       navigate,
     ),
   );
@@ -511,6 +521,18 @@ describe('Interlinearizer', () => {
     renderInterlinearizer();
 
     expect(screen.getAllByTestId('segment-view')).toHaveLength(1);
+  });
+
+  it('lays the segments out left to right outside a direction provider', () => {
+    renderInterlinearizer();
+
+    expect(screen.getByTestId('segment-view').closest('[dir]')).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('lays the segments out right to left for RTL source text', () => {
+    renderInterlinearizer({ textDirection: 'rtl' });
+
+    expect(screen.getByTestId('segment-view').closest('[dir]')).toHaveAttribute('dir', 'rtl');
   });
 
   it('shows a no-verse message when the tokenized book has no segments at all', () => {

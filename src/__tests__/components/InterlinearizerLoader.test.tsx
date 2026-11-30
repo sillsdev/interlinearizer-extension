@@ -44,6 +44,7 @@ import { PT9_MANIFEST_TIMEOUT_MS } from '../../utils/pt9-manifest';
 import type { PhraseMode } from '../../types/phrase-mode';
 import type { ViewOptions } from '../../types/view-options';
 import type { SegmentationDispatch } from '../../components/SegmentationStore';
+import { useTextDirection } from '../../components/TextDirectionContext';
 import {
   EMPTY_GEN_BOOK,
   FIXTURE_STAMPS,
@@ -314,8 +315,12 @@ jest.mock('../../components/Interlinearizer', () => {
       useEffect(() => {
         interlinearizerMountCount += 1;
       }, []);
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- stub render fn acts as a component
+      const textDirection = useTextDirection();
       return (
-        <div data-testid="interlinearizer">{mountStoreProbe ? <StoreProbe /> : undefined}</div>
+        <div data-testid="interlinearizer" data-text-direction={textDirection}>
+          {mountStoreProbe ? <StoreProbe /> : undefined}
+        </div>
       );
     },
   };
@@ -1013,6 +1018,23 @@ describe('InterlinearizerLoader', () => {
       chapterNum: 3,
       verseNum: 1,
     });
+  });
+
+  it("lays the book out in the source project's text direction", async () => {
+    jest
+      .mocked(useProjectSetting)
+      .mockImplementation((_source, key, defaultState) => [
+        key === 'platform.textDirection' ? 'rtl' : defaultState,
+        jest.fn(),
+        jest.fn(),
+        false,
+      ]);
+
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    expect(screen.getByTestId('interlinearizer')).toHaveAttribute('data-text-direction', 'rtl');
   });
 
   it("resolves a verse-0 reference to the chapter's earliest verse when it lacks verse 1", async () => {

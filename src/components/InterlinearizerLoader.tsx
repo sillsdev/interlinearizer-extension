@@ -54,6 +54,7 @@ import useOptimisticBooleanSetting from '../hooks/useOptimisticBooleanSetting';
 import useProjectBookIds from '../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../hooks/useStaleAnalysisDismissal';
 import useWritingSystem from '../hooks/useWritingSystem';
+import useProjectTextDirection from '../hooks/useProjectTextDirection';
 import type { OutlineSegment } from '../types/segment-pages';
 import { heldSurfaceText } from '../utils/page-indexes';
 import { perfMark, perfTrack } from '../utils/perf-marks';
@@ -90,6 +91,7 @@ import { DiscardChangesModal, type DiscardScope } from './modals/DiscardChangesM
 import ScriptureNavControls from './controls/ScriptureNavControls';
 import { InterlinearNavProvider, useInterlinearNav, type FadePhase } from './InterlinearNavContext';
 import { RECENTER_FADE_TRANSITION_STYLE } from './recenter-fade';
+import { TextDirectionProvider } from './TextDirectionContext';
 import {
   firstVerseNumber,
   isSameVerse,
@@ -536,6 +538,7 @@ function InterlinearizerLoaderInner({
   useLayoutEffect(() => perfMark('book-change', { book: scrRef.book }), [scrRef.book]);
 
   const writingSystem = useWritingSystem(projectId);
+  const textDirection = useProjectTextDirection(projectId);
   const { bookIds: projectBookIds, isLoading: isProjectBookIdsLoading } =
     useProjectBookIds(projectId);
   const isBookMissing = !!projectBookIds && !projectBookIds.includes(scrRef.book);
@@ -1673,18 +1676,20 @@ function InterlinearizerLoaderInner({
       loadingOrErrorPanel
     ) : (
       <PendingViewWrapper isPending={isMorphologyPending}>
-        <Interlinearizer
-          key={pages.bookRef}
-          pages={pages}
-          continuousScroll={continuousScroll}
-          scrRef={activeScrRef}
-          phraseMode={isImportView ? VIEW_PHRASE_MODE : phraseMode}
-          setPhraseMode={setPhraseMode}
-          viewOptions={viewOptions}
-          segmentationDispatch={segmentationDispatch}
-          formerBoundaries={formerBoundaries}
-          unmergeableStarts={unmergeableStarts}
-        />
+        <TextDirectionProvider value={textDirection}>
+          <Interlinearizer
+            key={pages.bookRef}
+            pages={pages}
+            continuousScroll={continuousScroll}
+            scrRef={activeScrRef}
+            phraseMode={isImportView ? VIEW_PHRASE_MODE : phraseMode}
+            setPhraseMode={setPhraseMode}
+            viewOptions={viewOptions}
+            segmentationDispatch={segmentationDispatch}
+            formerBoundaries={formerBoundaries}
+            unmergeableStarts={unmergeableStarts}
+          />
+        </TextDirectionProvider>
       </PendingViewWrapper>
     );
 

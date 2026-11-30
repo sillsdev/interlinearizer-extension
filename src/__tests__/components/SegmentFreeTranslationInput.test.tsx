@@ -59,6 +59,12 @@ describe('SegmentFreeTranslationInput', () => {
     );
   });
 
+  it("flows the translation by its own script, not the source text's direction", () => {
+    render(<SegmentFreeTranslationInput segmentId="GEN 1:1" surfaceText="In the beginning" />);
+
+    expect(screen.getByTestId('segment-free-translation-input')).toHaveAttribute('dir', 'auto');
+  });
+
   it('marks the input as holding uncommitted text once typed into', async () => {
     render(<SegmentFreeTranslationInput segmentId="GEN 1:1" surfaceText="In the beginning" />);
 

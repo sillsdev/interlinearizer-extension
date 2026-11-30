@@ -85,6 +85,7 @@ function PhraseGlossInput({
       data-draft-field={draft === committed ? 'committed' : 'pending'}
       className="tw:mt-0.5 tw:gloss-input"
       data-testid="phrase-gloss-input"
+      dir="auto"
       disabled={disabled}
       placeholder={glossPlaceholder}
       style={{ fieldSizing: 'content' }}

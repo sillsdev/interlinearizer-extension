@@ -1163,14 +1163,21 @@ declare module 'papi-shared-types' {
     ) => Promise<string>;
 
     /**
-     * Summarizes the selected analyses of a session's draft for a bulk action over them. A tie in
-     * use for the merge's survivor goes to the analysis named first.
+     * Summarizes the selected analyses of a session's draft for a bulk action over them. It takes
+     * only those kept by the listing that `request` asks for, in listing order. A tie in use for
+     * the merge's survivor goes to the analysis listed first.
      *
      * @returns A JSON string of the `SelectionSummary`.
      * @throws If the session is not open or its analysis cannot be read (logged before rethrowing).
      */
     'interlinearizer.getSelectionSummary': (
-      args: import('interlinearizer').SessionCommandArgs & { analysisIds: readonly string[] },
+      args: import('interlinearizer').SessionCommandArgs & {
+        request: Omit<
+          import('../services/sessionCatalogHandlers').CatalogRowsRequest,
+          'offset' | 'count'
+        >;
+        analysisIds: readonly string[];
+      },
     ) => Promise<string>;
 
     /**

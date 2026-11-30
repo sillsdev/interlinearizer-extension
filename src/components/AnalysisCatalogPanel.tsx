@@ -64,7 +64,6 @@ import {
   useCatalogRowsByIds,
   useCatalogView,
   useHomographRows,
-  useSelectionSummary,
 } from '../cache/catalogHooks';
 import { useTextReadStatus } from '../cache/concordanceHooks';
 import {
@@ -423,7 +422,7 @@ export default function AnalysisCatalogPanel({
    * does not hold it; that row can sit anywhere, so it is not otherwise within the mounted window.
    */
   const revealPositions = useCatalogPositions(request, rowToReveal && [rowToReveal.analysisId]);
-  const revealedRowIndex = rowToReveal && revealPositions?.positions?.get(rowToReveal.analysisId);
+  const revealedRowIndex = rowToReveal && revealPositions?.get(rowToReveal.analysisId);
 
   // Capped at FETCH_AHEAD_COUNT past the rows that have arrived, but long enough to reach a revealed
   // row. Without the cap, a sentinel that stays in reach keeps growing the window while rows are
@@ -508,18 +507,7 @@ export default function AnalysisCatalogPanel({
   const confirmMorphemes = useConfirmMorphemesDispatch();
   const readOnly = useAnalysisReadOnly();
 
-  // Listing order picks a merge's survivor when uses tie.
-  const {
-    checkedIds,
-    orderedCheckedIds,
-    isSettled,
-    retry: retrySelection,
-    setChecked,
-    setAllChecked,
-  } = useRowSelection(request);
-
-  /** What a bulk action over the checked rows reaches. */
-  const selection = useSelectionSummary(orderedCheckedIds);
+  const { checkedIds, summary: selection, setChecked, setAllChecked } = useRowSelection(request);
 
   /** How many uses the checked rows have between them, which is what a bulk action reaches. */
   const checkedUsageCount = selection?.usageCount ?? 0;
@@ -946,13 +934,14 @@ export default function AnalysisCatalogPanel({
   );
 
   const handleDeleteChecked = useCallback(() => {
-    const analysisIds = [...checkedIds];
+    /* v8 ignore next -- the bar disables Delete until the summary arrives */
+    const analysisIds = selection?.analysisIds ?? [];
     requestDiscard(
       'delete',
       () => analysisIds,
       () => deleteChecked(analysisIds),
     );
-  }, [checkedIds, deleteChecked, requestDiscard]);
+  }, [selection, deleteChecked, requestDiscard]);
 
   /**
    * Clears the glosses on `analysisIds` as one step, announcing how many of the records it removes,
@@ -1217,7 +1206,7 @@ export default function AnalysisCatalogPanel({
 
         {!readOnly && keptCount > 0 && (
           <CatalogSelectionBar
-            actionsDisabled={!isSettled}
+            actionsDisabled={!selection}
             allChecked={checkedIds.size === keptCount}
             count={checkedIds.size}
             localizedStrings={localizedStrings}
@@ -1225,7 +1214,6 @@ export default function AnalysisCatalogPanel({
             onClearGloss={handleClearGlossChecked}
             onMerge={mergeChecked}
             onDelete={handleDeleteChecked}
-            onRetry={retrySelection}
             usageCount={checkedUsageCount}
           />
         )}

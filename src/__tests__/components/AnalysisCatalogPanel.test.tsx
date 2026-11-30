@@ -31,6 +31,7 @@ import AnalysisCatalogPanel, {
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
 import { readText, type FakeText } from '../cache/fake-host';
+import { holding } from '../cache/hook-sessions';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { normalizeSurfaceForm } from '../../utils/analysis-identity';
 import { defaultScrRef, FIXTURE_STAMPS, makeScrollGroupHook, makeVerseBook } from '../test-helpers';
@@ -1601,15 +1602,7 @@ describe('AnalysisCatalogPanel', () => {
      */
     async function renderPanelHoldingFirstPage(): Promise<() => void> {
       await prepare(MANY);
-      const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-        if (call[0] === 'interlinearizer.getCatalogRows') await held;
-        return serve?.(...call);
-      });
+      const release = holding('interlinearizer.getCatalogRows');
       render(
         <PanelProviders overrides={{}}>
           <CatalogPanel
@@ -5597,29 +5590,6 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.click(screen.getByTestId('catalog-check-all'));
 
       expect(screen.getByTestId('catalog-selection-summary')).toHaveTextContent('60 checked');
-    });
-
-    it('withholds the bulk actions until the host confirms a narrowed listing keeps the checked rows', async () => {
-      await renderPanel({ analysis: THREE_FORMS });
-      await select('ta-1', 'ta-2');
-      const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-        if (call[0] === 'interlinearizer.locateCatalogRows') await held;
-        return serve?.(...call);
-      });
-
-      await userEvent.type(searchBox(), 'λόγος');
-      await settle();
-
-      expect(listedAnalysisIds()).toEqual(['ta-2']);
-      expect(screen.getByTestId('catalog-selection-delete')).toBeDisabled();
-      release();
-      await settle();
-      expect(screen.getByTestId('catalog-selection-delete')).toBeEnabled();
     });
 
     it('offers nothing to check on a read-only analysis', async () => {

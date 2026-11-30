@@ -1,21 +1,14 @@
 /// <reference types="jest" />
 
-import papi, { logger } from '@papi/frontend';
+import { logger } from '@papi/frontend';
 import type { TextAnalysis } from 'interlinearizer';
 import { act, renderHook } from '@testing-library/react';
 import { useMemo } from 'react';
 import useRowSelection from '../../hooks/useRowSelection';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { settle } from '../components/analysis-provider';
-import { readText, relayChange } from '../cache/fake-host';
-import {
-  changeNaming,
-  failing,
-  holding,
-  sessionIdOf,
-  timesSent,
-  wrapperOver,
-} from '../cache/hook-sessions';
+import { readText } from '../cache/fake-host';
+import { failing, holding, timesSent, wrapperOver } from '../cache/hook-sessions';
 import { FIXTURE_STAMPS } from '../test-helpers';
 
 /** Three unused analyses, of the words "a", "b" and "c", which a surface sort lists in that order. */
@@ -83,26 +76,30 @@ describe('useRowSelection', () => {
     await settle();
   });
 
-  it('orders the checked rows as the listing does once the host places them', async () => {
+  it('has no summary while nothing is checked', async () => {
     const { result } = await renderSelection();
-    act(() => result.current.setChecked('ta-c', true));
-    act(() => result.current.setChecked('ta-a', true));
 
-    await settle();
-
-    expect(result.current.orderedCheckedIds).toEqual(['ta-a', 'ta-c']);
+    expect(result.current.summary).toBeUndefined();
   });
 
-  it('orders the rows the host has yet to place last, in the order they were checked', async () => {
+  it('summarizes the checked rows in listing order', async () => {
     const { result } = await renderSelection();
     act(() => result.current.setChecked('ta-c', true));
-    await settle();
-
-    act(() => result.current.setChecked('ta-b', true));
     act(() => result.current.setChecked('ta-a', true));
 
-    expect(result.current.orderedCheckedIds).toEqual(['ta-c', 'ta-b', 'ta-a']);
     await settle();
+
+    expect(result.current.summary?.analysisIds).toEqual(['ta-a', 'ta-c']);
+  });
+
+  it('asks the host only for the summary when a row is checked', async () => {
+    const { result } = await renderSelection();
+
+    act(() => result.current.setChecked('ta-b', true));
+    await settle();
+
+    expect(timesSent('interlinearizer.getSelectionSummary')).toBe(1);
+    expect(timesSent('interlinearizer.locateCatalogRows')).toBe(0);
   });
 
   it('checks every row the listing keeps at once', async () => {
@@ -162,105 +159,6 @@ describe('useRowSelection', () => {
       'Interlinearizer: could not list the catalog rows to check',
       expect.any(Error),
     );
-  });
-
-  it('places the rows it checks at once without asking the host again', async () => {
-    const { result } = await renderSelection();
-
-    act(() => result.current.setAllChecked(true));
-    await settle();
-
-    expect(timesSent('interlinearizer.locateCatalogRows')).toBe(1);
-    expect(result.current.orderedCheckedIds).toEqual(['ta-a', 'ta-b', 'ta-c']);
-  });
-
-  it('asks the host to place the rows it checked at once again after a change names the catalog', async () => {
-    const { result } = await renderSelection();
-    act(() => result.current.setAllChecked(true));
-    await settle();
-
-    act(() =>
-      relayChange(
-        changeNaming(sessionIdOf('interlinearizer.locateCatalogRows'), ['getCatalogRows']),
-      ),
-    );
-    await settle();
-
-    expect(timesSent('interlinearizer.locateCatalogRows')).toBe(2);
-  });
-
-  it('is settled while nothing is checked', async () => {
-    const { result } = await renderSelection();
-
-    expect(result.current.isSettled).toBe(true);
-  });
-
-  it('is unsettled until the host confirms the listing keeps the checked rows', async () => {
-    const { result } = await renderSelection();
-    const release = holding('interlinearizer.locateCatalogRows');
-
-    act(() => result.current.setChecked('ta-b', true));
-
-    expect(result.current.isSettled).toBe(false);
-    release();
-    await settle();
-    expect(result.current.isSettled).toBe(true);
-  });
-
-  it('is unsettled while the host confirms the checked rows again after a change names the catalog', async () => {
-    const { result } = await renderSelection();
-    act(() => result.current.setChecked('ta-b', true));
-    await settle();
-    const release = holding('interlinearizer.locateCatalogRows');
-
-    act(() =>
-      relayChange(
-        changeNaming(sessionIdOf('interlinearizer.locateCatalogRows'), ['getCatalogRows']),
-      ),
-    );
-
-    expect(result.current.isSettled).toBe(false);
-    release();
-    await settle();
-    expect(result.current.isSettled).toBe(true);
-  });
-
-  it('offers no retry while the host confirms the checked rows', async () => {
-    const { result } = await renderSelection();
-    const release = holding('interlinearizer.locateCatalogRows');
-
-    act(() => result.current.setChecked('ta-b', true));
-    await settle();
-
-    expect(result.current.retry).toBeUndefined();
-    release();
-    await settle();
-  });
-
-  it('offers a retry, staying unsettled, when the host cannot confirm the checked rows', async () => {
-    const { result } = await renderSelection();
-    failing('interlinearizer.locateCatalogRows');
-
-    act(() => result.current.setChecked('ta-b', true));
-    await settle();
-
-    expect(result.current.isSettled).toBe(false);
-    expect(result.current.retry).toEqual(expect.any(Function));
-  });
-
-  it('settles once a retry confirms the checked rows', async () => {
-    const { result } = await renderSelection();
-    const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-    failing('interlinearizer.locateCatalogRows');
-    act(() => result.current.setChecked('ta-b', true));
-    await settle();
-    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => serve?.(...call));
-
-    act(() => result.current.retry?.());
-    await settle();
-
-    expect(result.current.isSettled).toBe(true);
-    expect(result.current.retry).toBeUndefined();
   });
 
   it('unchecks every row at once', async () => {

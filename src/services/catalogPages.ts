@@ -269,6 +269,8 @@ export function getHomographRows(
 
 /** What a bulk action over the selected analyses would reach. */
 export interface SelectionSummary {
+  /** The selected analyses that a bulk action reaches, in the order they were named. */
+  analysisIds: readonly string[];
   /** How many distinct tokens approve any of the analyses. */
   usageCount: number;
   /** The analyses carrying a gloss in the analysis language, which a gloss clear reaches. */
@@ -281,8 +283,8 @@ export interface SelectionSummary {
 }
 
 /**
- * Summarizes the analyses `analysisIds` names for a bulk action over them. A tie in use for the
- * merge's survivor goes to the analysis named first.
+ * Summarizes the analyses `analysisIds` names for a bulk action over them, leaving out unstored
+ * ids. A tie in use for the merge's survivor goes to the analysis named first.
  */
 export function summarizeSelection(
   analysis: Pick<TextAnalysis, 'tokenAnalyses' | 'tokenAnalysisLinks'>,
@@ -295,6 +297,7 @@ export function summarizeSelection(
     rows.length > 1 && rows.every((row) => normalizeSurfaceForm(row.surfaceText) === form);
   const [survivor, ...merged] = rows.toSorted((a, b) => b.usageCount - a.usageCount);
   return {
+    analysisIds: rows.map((row) => row.analysisId),
     usageCount: countUsages(analysis, analysisIds),
     glossedIds: rows.filter((row) => row.gloss).map((row) => row.analysisId),
     ...(isMergeable && {

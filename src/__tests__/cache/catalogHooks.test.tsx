@@ -186,7 +186,7 @@ describe('useCatalogPositions', () => {
     });
     await settle();
 
-    expect(result.current?.positions).toStrictEqual(new Map([['ta-beginning', 0]]));
+    expect(result.current).toStrictEqual(new Map([['ta-beginning', 0]]));
   });
 
   it('fetches nothing while no ids are named', async () => {
@@ -210,75 +210,6 @@ describe('useCatalogPositions', () => {
 
     expect(timesSent('interlinearizer.locateCatalogRows')).toBe(before + 1);
   });
-
-  it('offers no retry while the positions arrive', async () => {
-    const wrapper = await wrapperOver();
-    const release = holding('interlinearizer.locateCatalogRows');
-
-    const { result } = renderHook(() => useCatalogPositions(REQUEST, ['ta-beginning']), {
-      wrapper,
-    });
-    await settle();
-
-    expect(result.current).toStrictEqual({
-      positions: undefined,
-      outdated: false,
-      retry: undefined,
-    });
-    release();
-    await settle();
-  });
-
-  it('offers a retry after a fetch of the positions fails', async () => {
-    const wrapper = await wrapperOver();
-    failing('interlinearizer.locateCatalogRows');
-
-    const { result } = renderHook(() => useCatalogPositions(REQUEST, ['ta-beginning']), {
-      wrapper,
-    });
-    await settle();
-
-    expect(result.current?.positions).toBeUndefined();
-    expect(result.current?.retry).toEqual(expect.any(Function));
-  });
-
-  it('fetches the positions again and offers no retry while that retry is under way', async () => {
-    const wrapper = await wrapperOver();
-    failing('interlinearizer.locateCatalogRows');
-    const { result } = renderHook(() => useCatalogPositions(REQUEST, ['ta-beginning']), {
-      wrapper,
-    });
-    await settle();
-    const before = timesSent('interlinearizer.locateCatalogRows');
-    const release = holding('interlinearizer.locateCatalogRows');
-
-    await act(async () => result.current?.retry?.());
-
-    expect(timesSent('interlinearizer.locateCatalogRows')).toBe(before + 1);
-    expect(result.current).toStrictEqual({
-      positions: undefined,
-      outdated: false,
-      retry: undefined,
-    });
-    release();
-    await settle();
-  });
-
-  it('offers a retry again once a retry of the positions fails', async () => {
-    const wrapper = await wrapperOver();
-    failing('interlinearizer.locateCatalogRows');
-    const { result } = renderHook(() => useCatalogPositions(REQUEST, ['ta-beginning']), {
-      wrapper,
-    });
-    await settle();
-    const before = timesSent('interlinearizer.locateCatalogRows');
-
-    await act(async () => result.current?.retry?.());
-    await settle();
-
-    expect(timesSent('interlinearizer.locateCatalogRows')).toBe(before + 1);
-    expect(result.current?.retry).toEqual(expect.any(Function));
-  });
 });
 
 describe('fetchCatalogPositions', () => {
@@ -297,7 +228,7 @@ describe('useSelectionSummary', () => {
   it('asks nothing while none is selected', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useSelectionSummary([]), { wrapper });
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, []), { wrapper });
     await settle();
 
     expect(result.current).toBeUndefined();
@@ -307,16 +238,37 @@ describe('useSelectionSummary', () => {
   it('summarizes the selected analyses', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useSelectionSummary(['ta-beginning']), { wrapper });
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), {
+      wrapper,
+    });
 
     await waitFor(() =>
-      expect(result.current).toStrictEqual({ usageCount: 1, glossedIds: ['ta-beginning'] }),
+      expect(result.current).toStrictEqual({
+        analysisIds: ['ta-beginning'],
+        usageCount: 1,
+        glossedIds: ['ta-beginning'],
+      }),
+    );
+  });
+
+  it('leaves out the selected analyses the listing does not keep', async () => {
+    const wrapper = await wrapperOver();
+
+    const { result } = renderHook(
+      () => useSelectionSummary({ ...REQUEST, search: 'elsewhere' }, ['ta-beginning']),
+      { wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current).toStrictEqual({ analysisIds: [], usageCount: 0, glossedIds: [] }),
     );
   });
 
   it('drops the last summary when fetching it again fails', async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useSelectionSummary(['ta-beginning']), { wrapper });
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), {
+      wrapper,
+    });
     await waitFor(() => expect(result.current).toBeDefined());
     failing('interlinearizer.getSelectionSummary');
 
@@ -332,7 +284,7 @@ describe('useSelectionSummary', () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.getSelectionSummary');
 
-    renderHook(() => useSelectionSummary(['ta-beginning']), { wrapper });
+    renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), { wrapper });
     await settle();
 
     expect(logger.warn).toHaveBeenCalledWith(
@@ -527,7 +479,9 @@ describe('a change of analysis language', () => {
 
   it('summarizes the selection again in the new language', async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useSelectionSummary(['ta-beginning']), { wrapper });
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), {
+      wrapper,
+    });
     await waitFor(() => expect(result.current?.glossedIds).toStrictEqual(['ta-beginning']));
 
     await setLanguage('interlinearizer.getSelectionSummary', 'fr');
@@ -537,7 +491,9 @@ describe('a change of analysis language', () => {
 
   it("drops the old language's summary when fetching it in the new language fails", async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useSelectionSummary(['ta-beginning']), { wrapper });
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), {
+      wrapper,
+    });
     await waitFor(() => expect(result.current?.glossedIds).toStrictEqual(['ta-beginning']));
     failing('interlinearizer.getSelectionSummary');
 

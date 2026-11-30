@@ -23,8 +23,8 @@ describe('firstInOrder', () => {
     ]);
   });
 
-  it('orders every item when asked for as many as there are, or more', () => {
-    expect(firstInOrder([3, 1, 2], 5, byNumber)).toEqual([1, 2, 3]);
+  it.each([3, 5])('orders every item when asked for %i of 3', (count) => {
+    expect(firstInOrder([3, 1, 2], count, byNumber)).toEqual([1, 2, 3]);
   });
 
   it('takes nothing when asked for none', () => {

@@ -90,43 +90,24 @@ export async function fetchCatalogPositions(
   );
 }
 
-/** What {@link useCatalogPositions} answers. */
-export type CatalogPositions = Readonly<{
-  /**
-   * Where each of the ids sits, by id, leaving out those the listing does not keep. `undefined`
-   * until the positions arrive, and after a fetch of them fails.
-   */
-  positions: ReadonlyMap<string, number> | undefined;
-  /** Whether a change to the catalog has arrived since the fetch of `positions` began. */
-  outdated: boolean;
-  /** Fetches the positions again; present only after a fetch of them failed, until a retry is sent. */
-  retry: (() => void) | undefined;
-}>;
-
 /**
- * Where in the listing of the session's catalog that `request` asks for each of `analysisIds` sits.
- * Fetched again whenever a change names the catalog. `undefined` while `analysisIds` is
- * `undefined`.
+ * Where in the listing of the session's catalog that `request` asks for each of `analysisIds` sits,
+ * by id, leaving out those the listing does not keep. Fetched again whenever a change names the
+ * catalog. `undefined` while `analysisIds` is `undefined`, until the positions arrive, and after a
+ * fetch of them fails.
  */
 export function useCatalogPositions(
   request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
   analysisIds: readonly string[] | undefined,
-): CatalogPositions | undefined {
+): ReadonlyMap<string, number> | undefined {
   const { sessionId } = usePageSession();
   const key = analysisIds === undefined ? undefined : JSON.stringify([request, analysisIds]);
-  const fetched = useNamedFetch(
+  return useNamedFetch(
     'getCatalogRows',
     'catalog positions',
     key,
     async () => new Map(await fetchCatalogPositions(sessionId, request, analysisIds)),
-  );
-  const positions = fetched?.value;
-  const outdated = fetched?.outdated;
-  const retry = fetched?.failed && !fetched.retrying ? fetched.retry : undefined;
-  return useMemo(
-    () => (outdated === undefined ? undefined : { positions, outdated, retry }),
-    [positions, outdated, retry],
-  );
+  )?.value;
 }
 
 /** The rows of the analyses `analysisIds` names, in that order, leaving out unstored ids. */
@@ -228,16 +209,20 @@ export function useCatalogPlaces(
 }
 
 /**
- * What a bulk action over the selected analyses would reach; `undefined` while none is selected,
- * until it arrives, and after a fetch of it fails.
+ * What a bulk action would reach over the selected analyses kept by the listing that `request` asks
+ * for; `undefined` while none is selected, until it arrives, and after a fetch of it fails.
  */
-export function useSelectionSummary(analysisIds: readonly string[]): SelectionSummary | undefined {
+export function useSelectionSummary(
+  request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
+  analysisIds: readonly string[],
+): SelectionSummary | undefined {
   const { sessionId } = usePageSession();
-  const key = analysisIds.length === 0 ? undefined : JSON.stringify(analysisIds);
+  const key = analysisIds.length === 0 ? undefined : JSON.stringify([request, analysisIds]);
   return useNamedFetch('getCatalogRows', 'the selection summary', key, async () =>
     JSON.parse(
       await papi.commands.sendCommand('interlinearizer.getSelectionSummary', {
         sessionId,
+        request,
         analysisIds,
       }),
     ),

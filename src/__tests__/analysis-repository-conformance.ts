@@ -554,17 +554,14 @@ function idsOf(records: readonly { id: string }[]): string[] {
   return records.map(({ id }) => id).sort();
 }
 
-/** Each summary's id and totals, in id order. */
+/** Each summary's totals, keyed by its analysis's id. */
 function summaryTotals(summaries: readonly TokenAnalysisSummary[]) {
-  return summaries
-    .map(({ analysis, approvalsByBook, staleByBook, firstApprovals, firstStale }) => [
+  return Object.fromEntries(
+    summaries.map(({ analysis, approvalsByBook, staleByBook, firstApprovals, firstStale }) => [
       analysis.id,
-      approvalsByBook,
-      staleByBook,
-      firstApprovals,
-      firstStale,
-    ])
-    .sort(([a], [b]) => String(a).localeCompare(String(b)));
+      [approvalsByBook, staleByBook, firstApprovals, firstStale],
+    ]),
+  );
 }
 
 /** The ids of each kind of link in `links`, sorted, since lookups promise no order. */
@@ -1193,31 +1190,24 @@ export function describeAnalysisRepositoryConformance(
 
           await expect(
             repository.summarizeTokenAnalyses().then(summaryTotals),
-          ).resolves.toStrictEqual(
-            [
-              [ID.taAnd, { GEN: 1, EXO: 1 }, {}, ['GEN 1:1:0', 'EXO 1:1:0'], []],
-              [ID.taBeginning, {}, {}, [], []],
-              [ID.taUnlinked, {}, {}, [], []],
-            ].sort(([a], [b]) => String(a).localeCompare(String(b))),
-          );
+          ).resolves.toStrictEqual({
+            [ID.taAnd]: [{ GEN: 1, EXO: 1 }, {}, ['GEN 1:1:0', 'EXO 1:1:0'], []],
+            [ID.taBeginning]: [{}, {}, [], []],
+            [ID.taUnlinked]: [{}, {}, [], []],
+          });
         });
 
         it('summarizes each token analysis from its stored record', async () => {
           const repository = await overFullDraft();
-          const [and] = fullAnalysis().tokenAnalyses;
 
           const summaries = await repository.summarizeTokenAnalyses();
 
           expect(
             unstampedAnalysis({
               ...emptyAnalysis(),
-              tokenAnalyses: summaries
-                .map(({ analysis }) => analysis)
-                .filter(({ id }) => id === ID.taAnd),
+              tokenAnalyses: summaries.map(({ analysis }) => analysis),
             }).tokenAnalyses,
-          ).toStrictEqual(
-            unstampedAnalysis({ ...emptyAnalysis(), tokenAnalyses: [and] }).tokenAnalyses,
-          );
+          ).toStrictEqual(unstampedAnalysis(fullAnalysis()).tokenAnalyses);
         });
 
         it('summarizes from the records the applied changes leave', async () => {
@@ -1233,12 +1223,10 @@ export function describeAnalysisRepositoryConformance(
 
           await expect(
             repository.summarizeTokenAnalyses().then(summaryTotals),
-          ).resolves.toStrictEqual(
-            [
-              [ID.taAnd, { GEN: 1 }, { EXO: 1 }, ['GEN 1:1:0'], ['EXO 1:1:0']],
-              [ID.taBeginning, {}, {}, [], []],
-            ].sort(([a], [b]) => String(a).localeCompare(String(b))),
-          );
+          ).resolves.toStrictEqual({
+            [ID.taAnd]: [{ GEN: 1 }, { EXO: 1 }, ['GEN 1:1:0'], ['EXO 1:1:0']],
+            [ID.taBeginning]: [{}, {}, [], []],
+          });
         });
 
         it('counts the text in each language, leaving out blank text', async () => {
@@ -1250,6 +1238,8 @@ export function describeAnalysisRepositoryConformance(
             tokenAnalyses: { puts: [{ ...and, gloss: { en: 'and', fr: '  ' } }], deletes: [] },
           });
 
+          // The English glosses: "and", the gloss and morpheme gloss of "beginning", "spare", and the
+          // phrase's "in".
           await expect(repository.countTextByTag()).resolves.toStrictEqual({
             en: { glosses: 5, freeTranslations: 1 },
           });

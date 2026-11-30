@@ -1,9 +1,8 @@
 import { logger } from '@papi/frontend';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { fetchCatalogPositions, useCatalogPositions } from '../cache/catalogHooks';
-import { useNamedChanges } from '../cache/namedQueryHooks';
+import { fetchCatalogPositions, useSelectionSummary } from '../cache/catalogHooks';
 import { usePageSession } from '../cache/pageHooks';
-import useLatestRef from './useLatestRef';
+import type { SelectionSummary } from '../services/catalogPages';
 import type { CatalogRowsRequest } from '../services/sessionCatalogHandlers';
 
 /** The rows a bulk action applies to, with the controls that choose them. */
@@ -11,18 +10,10 @@ export type RowSelection = Readonly<{
   /** The checked rows, by analysis id. */
   checkedIds: ReadonlySet<string>;
   /**
-   * The checked rows in listing order, those the host has yet to place coming last in the order
-   * they were checked.
+   * What a bulk action over the checked rows reaches, leaving out any that the listing no longer
+   * keeps. `undefined` while none is checked, until it arrives, and after a fetch of it fails.
    */
-  orderedCheckedIds: readonly string[];
-  /**
-   * Whether the host has confirmed, since the catalog last changed, that the listing keeps every
-   * checked row. Until it has, the checked rows may include some the listing has since dropped, so
-   * a bulk action must wait.
-   */
-  isSettled: boolean;
-  /** Asks the host again to confirm the checked rows; present only after it could not. */
-  retry: (() => void) | undefined;
+  summary: SelectionSummary | undefined;
   setChecked: (analysisId: string, checked: boolean) => void;
   /**
    * Checks every row the listing keeps, once the host lists them, or unchecks them all. A selection
@@ -46,60 +37,18 @@ export default function useRowSelection(
   const [chosenIds, setChosenIds] = useState<readonly string[]>([]);
 
   /**
-   * The positions that Check All fetched, which confirm the checked rows without a second fetch
-   * until the rows, the request or the catalog change.
-   */
-  const [checkedAll, setCheckedAll] = useState<
-    | Readonly<{
-        ids: readonly string[];
-        request: Omit<CatalogRowsRequest, 'offset' | 'count'>;
-        changes: number;
-        positions: ReadonlyMap<string, number>;
-      }>
-    | undefined
-  >(undefined);
-
-  /**
    * Counts the reader's selection edits, so that an edit made while Check All is pending cancels
    * it.
    */
   const editsRef = useRef(0);
 
-  const changes = useNamedChanges('getCatalogRows');
-  const changesRef = useLatestRef(changes);
-  const seeded =
-    checkedAll &&
-    checkedAll.ids === chosenIds &&
-    checkedAll.request === request &&
-    checkedAll.changes === changes
-      ? checkedAll.positions
-      : undefined;
-
-  const fetched = useCatalogPositions(
-    request,
-    !seeded && chosenIds.length > 0 ? chosenIds : undefined,
-  );
-  const positions = seeded ?? fetched?.positions;
-
-  const keptIds = positions && chosenIds.filter((id) => positions.has(id));
-  if (keptIds && keptIds.length < chosenIds.length) setChosenIds(keptIds);
+  const summary = useSelectionSummary(request, chosenIds);
+  if (summary && summary.analysisIds.length < chosenIds.length) {
+    const kept = new Set(summary.analysisIds);
+    setChosenIds(chosenIds.filter((id) => kept.has(id)));
+  }
 
   const checkedIds = useMemo(() => new Set(chosenIds), [chosenIds]);
-
-  const isSettled = chosenIds.length === 0 || (positions !== undefined && !fetched?.outdated);
-  const retry = fetched?.retry;
-
-  const orderedCheckedIds = useMemo(() => {
-    const placed = chosenIds.flatMap((id): [string, number][] => {
-      const index = positions?.get(id);
-      return index === undefined ? [] : [[id, index]];
-    });
-    placed.sort(([, a], [, b]) => a - b);
-    return [
-      ...placed.map(([id]) => id),
-      ...chosenIds.filter((id) => positions?.get(id) === undefined),
-    ];
-  }, [chosenIds, positions]);
 
   const setChecked = useCallback((analysisId: string, checked: boolean) => {
     editsRef.current += 1;
@@ -116,26 +65,22 @@ export default function useRowSelection(
         setChosenIds([]);
         return;
       }
-      // Read before the fetch starts, so a change that lands during the fetch discards the positions.
-      const changesAsked = changesRef.current;
       const editsAsked = editsRef.current;
       (async () => {
         try {
           const all = await fetchCatalogPositions(sessionId, request);
           if (editsRef.current !== editsAsked) return;
-          const ids = all.map(([analysisId]) => analysisId);
-          setChosenIds(ids);
-          setCheckedAll({ ids, request, changes: changesAsked, positions: new Map(all) });
+          setChosenIds(all.map(([analysisId]) => analysisId));
         } catch (e) {
           logger.warn('Interlinearizer: could not list the catalog rows to check', e);
         }
       })();
     },
-    [sessionId, request, changesRef],
+    [sessionId, request],
   );
 
   return useMemo(
-    () => ({ checkedIds, orderedCheckedIds, isSettled, retry, setChecked, setAllChecked }),
-    [checkedIds, orderedCheckedIds, isSettled, retry, setChecked, setAllChecked],
+    () => ({ checkedIds, summary, setChecked, setAllChecked }),
+    [checkedIds, summary, setChecked, setAllChecked],
   );
 }

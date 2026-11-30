@@ -1,7 +1,7 @@
 /**
- * The first `count` of `items` in the order `compare` gives, which must be a total order. Costs
- * about as many comparisons as there are items, rather than the many more a whole sort costs, when
- * `count` is small.
+ * The first `count` of `items` in the order `compare` gives. When `compare` ties items, which of
+ * them are taken, and in what order, is unspecified. Costs about as many comparisons as there are
+ * items, rather than the many more a whole sort costs, when `count` is small.
  */
 export function firstInOrder<T>(
   items: readonly T[],

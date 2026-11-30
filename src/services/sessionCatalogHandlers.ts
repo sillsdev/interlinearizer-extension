@@ -164,23 +164,33 @@ export function sessionCatalogHandlers({
     );
   }
 
+  /**
+   * Where in the listing that `request` asks for each kept analysis sits: those of `analysisIds`,
+   * or every kept one when `analysisIds` is absent.
+   */
+  async function locate(
+    session: Session,
+    request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
+    analysisIds?: readonly string[],
+  ): Promise<[analysisId: string, index: number][]> {
+    const { sourceProjectId } = session.scope;
+    return locateRows(
+      await session.repository.summarizeTokenAnalyses(),
+      await scopeOf(session, request.currentBook),
+      { ...request, filters: restoreUntagged(request.filters) },
+      (form) => isFormInText(sourceProjectId, form),
+      analysisIds,
+    );
+  }
+
   async function locateCatalogRows({
     sessionId,
     request,
     analysisIds,
   }: ArgsOf<'interlinearizer.locateCatalogRows'>): Promise<string> {
-    return readSession(sessionId, 'locate catalog rows', async (session) => {
-      const { sourceProjectId } = session.scope;
-      const summaries = await session.repository.summarizeTokenAnalyses();
-      const located = locateRows(
-        summaries,
-        await scopeOf(session, request.currentBook),
-        { ...request, filters: restoreUntagged(request.filters) },
-        (form) => isFormInText(sourceProjectId, form),
-        analysisIds ?? undefined,
-      );
-      return JSON.stringify(located);
-    });
+    return readSession(sessionId, 'locate catalog rows', async (session) =>
+      JSON.stringify(await locate(session, request, analysisIds ?? undefined)),
+    );
   }
 
   async function countUsages({
@@ -245,12 +255,14 @@ export function sessionCatalogHandlers({
 
   async function getSelectionSummary({
     sessionId,
+    request,
     analysisIds,
   }: ArgsOf<'interlinearizer.getSelectionSummary'>): Promise<string> {
     return readSession(sessionId, 'summarize a selection', async (session) => {
+      const kept = (await locate(session, request, analysisIds)).map(([analysisId]) => analysisId);
       const scope = { analysisLanguage: session.analysisLanguage, currentBook: '' };
-      const analysis = await analysesWithLinks(session.repository, analysisIds);
-      return JSON.stringify(summarizeSelection(analysis, scope, analysisIds));
+      const analysis = await analysesWithLinks(session.repository, kept);
+      return JSON.stringify(summarizeSelection(analysis, scope, kept));
     });
   }
 

@@ -268,9 +268,10 @@ export interface AnalysisRepository {
    *   record names another source project; nothing is applied.
    * @throws {Error} If the changes reach a book whose stored analysis could not be read; nothing is
    *   applied.
-   * @throws {Error} If the changes put a link that names an analysis that won't be stored once they
-   *   apply, in an implementation that refuses such a link rather than storing it; nothing is
+   * @throws {Error} If the changes put a link that names a stored analysis they delete; nothing
    *   applied.
+   * @throws {Error} If the changes put a link that names an analysis not stored, in an
+   *   implementation that refuses such a link rather than storing it; nothing is applied.
    * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
    * @throws {Error} If the stored draft was written by a newer build; nothing is applied.
    * @throws If storage rejects a read or a write. The draft as this repository holds it is

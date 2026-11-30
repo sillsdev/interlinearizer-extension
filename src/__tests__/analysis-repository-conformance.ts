@@ -27,8 +27,9 @@ import { FIXTURE_STAMPS, makePhraseLink, makeTokenLink } from './test-helpers';
  *   Without it, `apply` may report `wasDirty: false`, which no other group reads.
  * - `wholeRead`: {@link AnalysisRepository.exportAll} and {@link AnalysisRepository.getWholeDraft}
  *   themselves, and loading a draft again through `exportAll` after another repository changes it.
- * - `danglingLinks`: storing a link that names an analysis that the changes leave unstored, and
- *   passing over it in lookups. Without it, `apply` must refuse such a link, applying nothing.
+ * - `danglingLinks`: storing a link that names an analysis not stored, and passing over it in
+ *   lookups. Without it, `apply` must refuse such a link, applying nothing. Either way, `apply`
+ *   refuses a link that names a stored analysis the same changes delete.
  * - `storage`: how today's storage keeps a draft: unreadable books, the refusal of a newer build's
  *   draft, cleanup and leftovers, and the whole-draft save. It runs only alongside `scope`,
  *   `draftState`, and `wholeRead`, and needs {@link ConformanceStore.storage}.
@@ -904,24 +905,24 @@ export function describeAnalysisRepositoryConformance(
 
             await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
           });
-
-          it('refuses a link naming an analysis the same changes delete, applying nothing', async () => {
-            const repository = await overFullDraft();
-
-            await expect(
-              repository.apply({
-                intent: 'linkAndDelete',
-                tokenAnalyses: { puts: [], deletes: [ID.taUnlinked] },
-                tokenAnalysisLinks: {
-                  puts: [{ ...missingAnalysisLink(), analysisId: ID.taUnlinked }],
-                  deletes: [],
-                },
-              }),
-            ).rejects.toThrow();
-
-            await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
-          });
         }
+
+        it('refuses a link naming an analysis the same changes delete, applying nothing', async () => {
+          const repository = await overFullDraft();
+
+          await expect(
+            repository.apply({
+              intent: 'linkAndDelete',
+              tokenAnalyses: { puts: [], deletes: [ID.taUnlinked] },
+              tokenAnalysisLinks: {
+                puts: [{ ...missingAnalysisLink(), analysisId: ID.taUnlinked }],
+                deletes: [],
+              },
+            }),
+          ).rejects.toThrow();
+
+          await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
+        });
 
         it('keeps the drafts of different source projects apart', async () => {
           await store.seed(SOURCE, fullDraft());

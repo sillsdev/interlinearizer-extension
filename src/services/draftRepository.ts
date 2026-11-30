@@ -397,6 +397,8 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    *
    * @throws {Error} If an id appears more than once in one record kind's changes, or the scope's
    *   record names another source project; nothing is written.
+   * @throws {Error} If the changes put a link that names a stored analysis they delete; nothing is
+   *   written.
    * @throws {Error} If the changes reach a book whose shard could not be read; nothing is written.
    * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
    * @throws {Error} If the stored draft was written by a newer build; nothing is written.

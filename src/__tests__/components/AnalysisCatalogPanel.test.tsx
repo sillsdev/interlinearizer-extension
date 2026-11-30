@@ -32,6 +32,7 @@ import AnalysisCatalogPanel, {
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
 import { readText, type FakeText } from '../cache/fake-host';
+import { holding } from '../cache/hook-sessions';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { normalizeSurfaceForm } from '../../utils/analysis-identity';
 import { defaultScrRef, FIXTURE_STAMPS, makeScrollGroupHook, makeVerseBook } from '../test-helpers';
@@ -1606,15 +1607,7 @@ describe('AnalysisCatalogPanel', () => {
      */
     async function renderPanelHoldingFirstPage(): Promise<() => void> {
       await prepare(MANY);
-      const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-        if (call[0] === 'interlinearizer.getCatalogRows') await held;
-        return serve?.(...call);
-      });
+      const release = holding('interlinearizer.getCatalogRows');
       render(
         <PanelProviders overrides={{}}>
           <CatalogPanel

@@ -241,7 +241,8 @@ function offsetInVerse(usage: CatalogUsage): number {
  * Orders two usages by document position, taking books in canonical rather than alphabetical order.
  * A heading the scope places sits at its offset in its verse, ahead of the text starting there. An
  * unplaced heading's usages follow all of its verse's text, and those of several unplaced headings
- * under one verse are ordered by offset alone.
+ * under one verse are ordered by offset. Usages left tied, such as those at one offset of verses
+ * `1a` and `1b`, are ordered ordinally by ref.
  *
  * Total over the refs a tokenized book produces, whose parts are all present and whose book code is
  * canonical. A code outside the canon has no number to be placed by and would lead the list rather
@@ -255,7 +256,8 @@ export function compareDocumentOrder(a: CatalogUsage, b: CatalogUsage): number {
     offsetInVerse(a) - offsetInVerse(b) ||
     Number(!a.inHeading) - Number(!b.inHeading) ||
     (a.headingPlacement?.order ?? UNPLACED) - (b.headingPlacement?.order ?? UNPLACED) ||
-    a.charStart - b.charStart
+    a.charStart - b.charStart ||
+    (a.tokenRef < b.tokenRef ? -1 : Number(a.tokenRef > b.tokenRef))
   );
 }
 

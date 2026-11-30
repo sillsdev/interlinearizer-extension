@@ -8,7 +8,8 @@ namespace Interlinearizer.Crdt;
 /// orders them with no heading placements. Books come in canonical order, then chapters, verses
 /// and offsets. A heading's tokens follow all of its verse's text.
 ///
-/// Only tokens of two headings under one verse can tie; those are ordered ordinally by ref.
+/// Refs left tied, such as those at one offset of verses <c>1a</c> and <c>1b</c>, are ordered
+/// ordinally.
 /// </summary>
 public static partial class DocumentOrder
 {

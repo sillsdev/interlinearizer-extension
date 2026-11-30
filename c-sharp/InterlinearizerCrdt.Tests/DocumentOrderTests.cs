@@ -29,6 +29,14 @@ public class DocumentOrderTests
     }
 
     [Test]
+    public async Task OrdersRefsAtOneOffsetOfSuffixedVersesByRef()
+    {
+        var refs = DocumentOrder.FirstVerses(["GEN 1:1b:0", "GEN 1:1a:0"]);
+
+        await Assert.That(refs).IsEquivalentTo(["GEN 1:1a:0", "GEN 1:1b:0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task PutsABookOutsideTheCanonFirst()
     {
         var refs = DocumentOrder.FirstVerses(["GEN 1:1:0", "ZZZ 1:1:0"]);

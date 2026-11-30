@@ -311,7 +311,7 @@ describe('buildCatalogRows', () => {
     ]);
   });
 
-  it('orders usages in several unplaced headings under one verse by offset alone', () => {
+  it('orders usages in several unplaced headings under one verse by offset', () => {
     const analysis: TextAnalysis = {
       ...emptyAnalysis(),
       tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
@@ -321,6 +321,24 @@ describe('buildCatalogRows', () => {
     expect(buildCatalogRows(analysis, scope)[0].usages.map((u) => u.tokenRef)).toEqual([
       'GEN 1:2/r:2',
       'GEN 1:2/s1:5',
+    ]);
+  });
+
+  it('orders usages at one offset of suffixed verses by ref', () => {
+    const analysis: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+      tokenAnalysisLinks: [
+        link('ta-1', 'GEN 1:1b:0'),
+        link('ta-1', 'GEN 1:1c:0'),
+        link('ta-1', 'GEN 1:1a:0'),
+      ],
+    };
+
+    expect(buildCatalogRows(analysis, scope)[0].usages.map((u) => u.tokenRef)).toEqual([
+      'GEN 1:1a:0',
+      'GEN 1:1b:0',
+      'GEN 1:1c:0',
     ]);
   });
 

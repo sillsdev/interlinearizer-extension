@@ -84,6 +84,15 @@ describe('SegmentFreeTranslationInput', () => {
     expect(screen.queryByTestId('segment-free-translation-input')).not.toBeInTheDocument();
   });
 
+  it("flows a read-only translation by its own script, not the source text's direction", () => {
+    mockReadOnlyState.value = true;
+    mockCommittedState.value = '2 hommes';
+
+    render(<SegmentFreeTranslationInput segmentId="GEN 1:1" surfaceText="In the beginning" />);
+
+    expect(screen.getByTestId('readonly-free-translation')).toHaveAttribute('dir', 'auto');
+  });
+
   it('renders nothing when read-only with no stored translation', () => {
     mockReadOnlyState.value = true;
 
@@ -438,6 +447,18 @@ describe('SegmentFreeTranslationInput', () => {
       expect(rows[0]).toHaveTextContent('Au début');
       expect(rows[1]).toHaveTextContent('Dieu créa');
       expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('');
+    });
+
+    it("flows a stale translation by its own script, not the source text's direction", () => {
+      render(
+        <SegmentFreeTranslationInput
+          segmentId="GEN 1:1"
+          stale={[stale('sa-1', '2 hommes'), stale('sa-2', 'Dieu créa')]}
+          surfaceText="In the beginning"
+        />,
+      );
+
+      expect(screen.getByText('2 hommes')).toHaveAttribute('dir', 'auto');
     });
 
     it('lists a lone stale translation holding nothing in the active language', () => {

@@ -450,6 +450,15 @@ describe('MorphemeBox read-only', () => {
     expect(glosses[1]).toBeEmptyDOMElement();
   });
 
+  it("flows each read-only gloss by the gloss's own script, not the source text's direction", () => {
+    setMockAnalysisReadOnly(true);
+    renderBox();
+
+    screen
+      .getAllByTestId('readonly-morpheme-gloss')
+      .forEach((gloss) => expect(gloss).toHaveAttribute('dir', 'auto'));
+  });
+
   it('ignores clicks on the form cells', () => {
     setMockAnalysisReadOnly(true);
     const onEditBreakdown = jest.fn();

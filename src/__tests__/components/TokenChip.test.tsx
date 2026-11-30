@@ -1180,6 +1180,17 @@ describe('TokenChip read-only', () => {
     expect(screen.getByTestId('readonly-gloss')).toHaveClass('tw:min-h-lh');
   });
 
+  it("flows a read-only gloss by the gloss's own script, not the source text's direction", () => {
+    setMockAnalysisReadOnly(true);
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} />
+      </MockAnalysisProvider>,
+    );
+
+    expect(screen.getByTestId('readonly-gloss')).toHaveAttribute('dir', 'auto');
+  });
+
   it('renders an approved gloss in the approved color', () => {
     setMockAnalysisReadOnly(true);
     render(

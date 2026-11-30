@@ -139,6 +139,7 @@ export default function SegmentFreeTranslationInput({
       <div
         className="tw:mt-2 tw:w-full tw:px-1.5 tw:py-0.5 tw:text-sm tw:text-foreground"
         data-testid="readonly-free-translation"
+        dir="auto"
       >
         {committed}
       </div>
@@ -246,7 +247,7 @@ export default function SegmentFreeTranslationInput({
               data-testid="stale-free-translation"
               key={translation.linkId}
             >
-              <span className="tw:gloss-stale">
+              <span className="tw:gloss-stale" dir="auto">
                 {translation.text ||
                   localizedStrings['%interlinearizer_freeTranslationInput_staleNoText%']}
               </span>

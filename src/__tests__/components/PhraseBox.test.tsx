@@ -1313,4 +1313,13 @@ describe('PhraseBox read-only', () => {
 
     expect(screen.getByTestId('readonly-phrase-gloss')).toHaveClass('tw:min-h-lh');
   });
+
+  it("flows a read-only phrase gloss by the gloss's own script, not the source text's direction", () => {
+    mockAnalysisReadOnly.value = true;
+    mockUsePhraseGloss.mockReturnValue('2 people');
+    mockUsePhraseLinkForToken.mockReturnValue(TEST_PHRASE_LINK);
+    renderBox(<PhraseBox {...requiredProps()} phraseLink={TEST_PHRASE_LINK} />);
+
+    expect(screen.getByTestId('readonly-phrase-gloss')).toHaveAttribute('dir', 'auto');
+  });
 });

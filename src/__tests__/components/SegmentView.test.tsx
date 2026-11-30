@@ -381,6 +381,12 @@ describe('SegmentView', () => {
     expect(screen.getByTestId('segment-gutter-label')).toHaveTextContent('2–3');
   });
 
+  it('isolates the gutter label left to right, so an RTL list keeps a range in reading order', () => {
+    render(<SegmentView {...requiredProps()} gutterLabel="2–3" />, withEmptyAnalysis);
+
+    expect(screen.getByText('2–3')).toHaveAttribute('dir', 'ltr');
+  });
+
   it('renders the gutter label in baseline-text mode', () => {
     render(
       <SegmentView {...requiredProps()} displayMode="baseline-text" gutterLabel="2–3" />,

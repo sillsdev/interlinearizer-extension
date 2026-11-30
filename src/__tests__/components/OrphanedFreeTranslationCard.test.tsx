@@ -48,6 +48,12 @@ describe('OrphanedFreeTranslationCard', () => {
     expect(screen.getByTestId('orphaned-free-translation')).toHaveTextContent('Au début');
   });
 
+  it("flows the translation by its own script, not the source text's direction", () => {
+    renderCard();
+
+    expect(screen.getAllByText('Au début')[0]).toHaveAttribute('dir', 'auto');
+  });
+
   it("offers the translation's full text in a tooltip", () => {
     const longText =
       'In the beginning God created the heavens and the earth, and the earth was void';

@@ -73,6 +73,7 @@ function PhraseGlossInput({
       <span
         className="tw:mt-0.5 tw:min-h-lh tw:px-1 tw:text-center tw:text-sm tw:text-foreground"
         data-testid="readonly-phrase-gloss"
+        dir="auto"
       >
         {committed}
       </span>

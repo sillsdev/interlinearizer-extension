@@ -413,6 +413,7 @@ function ReadOnlyMorphemeGloss({
     <span
       className={`tw:min-h-lh tw:truncate tw:px-1 tw:text-center tw:text-xs ${glossStyle}`}
       data-testid={testId}
+      dir="auto"
       style={{ ...placement, minWidth: '2ch' }}
     >
       {gloss || noGlossLabel || ''}

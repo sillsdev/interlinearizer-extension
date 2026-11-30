@@ -292,7 +292,9 @@ function SegmentGutter({ label }: { label: string | undefined }) {
       className="tw:w-8 tw:shrink-0 tw:select-none tw:pt-0.5 tw:text-end tw:text-xs tw:font-semibold tw:leading-none tw:text-muted-foreground"
       data-testid="segment-gutter-label"
     >
-      {label}
+      {/* Without the isolate, an RTL paragraph shows a merged `2–3` as `3–2`; the en dash splits
+          its digits into separate runs. */}
+      <bdi dir="ltr">{label}</bdi>
     </span>
   );
 }

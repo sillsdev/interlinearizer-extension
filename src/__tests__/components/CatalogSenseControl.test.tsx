@@ -997,15 +997,33 @@ describe('CatalogSenseControl', () => {
       });
     });
 
-    it('cannot search for blank text', async () => {
-      const { user } = renderControl();
+    it('searches when Enter is pressed in the text', async () => {
+      const { searchSenses, user } = renderControl();
       await openPopover(user);
       const dialog = await openDialog(user);
 
+      await user.type(within(dialog).getByLabelText('senseRefineText'), 's{Enter}');
+
+      await screen.findByTestId('catalog-sense-candidate');
+      expect(jest.mocked(searchSenses).mock.lastCall?.[0]).toStrictEqual({
+        ...FORM_QUERY,
+        text: 'aguas',
+      });
+      expect(screen.queryByRole('dialog', { name: 'senseRefineTitle' })).not.toBeInTheDocument();
+    });
+
+    it('cannot search for blank text', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+      const callsBefore = jest.mocked(searchSenses).mock.calls.length;
+
       await user.clear(within(dialog).getByLabelText('senseRefineText'));
-      await user.type(within(dialog).getByLabelText('senseRefineText'), '  ');
+      await user.type(within(dialog).getByLabelText('senseRefineText'), '  {Enter}');
 
       expect(within(dialog).getByRole('button', { name: 'senseRefineSubmit' })).toBeDisabled();
+      expect(jest.mocked(searchSenses).mock.calls).toHaveLength(callsBefore);
+      expect(screen.getByRole('dialog', { name: 'senseRefineTitle' })).toBeInTheDocument();
     });
 
     it('keeps the search and the popover when the dialog is canceled', async () => {

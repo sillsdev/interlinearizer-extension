@@ -404,6 +404,16 @@ function SenseQueryDialog({
   const id = useId();
   const trimmed = text.trim();
 
+  const submit = () => {
+    if (trimmed === '') return;
+    onSubmit({
+      text: trimmed,
+      field,
+      exact,
+      ...(field === 'gloss' && { writingSystem: analysisLanguage }),
+    });
+  };
+
   return (
     <ModalShell
       title={localizedStrings['%interlinearizer_analysisCatalog_senseRefineTitle%']}
@@ -411,23 +421,23 @@ function SenseQueryDialog({
       width="tw:w-80"
       onClose={onClose}
     >
-      <form
-        className="tw:flex tw:flex-col tw:gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit({
-            text: trimmed,
-            field,
-            exact,
-            ...(field === 'gloss' && { writingSystem: analysisLanguage }),
-          });
-        }}
-      >
+      {/* No <form>: the WebView's sandbox blocks form submission before its submit event fires. */}
+      <div className="tw:flex tw:flex-col tw:gap-3">
         <div className="tw:flex tw:flex-col tw:gap-1">
           <Label htmlFor={`${id}-text`}>
             {localizedStrings['%interlinearizer_analysisCatalog_senseRefineText%']}
           </Label>
-          <Input id={`${id}-text`} value={text} onChange={(e) => setText(e.target.value)} />
+          <Input
+            id={`${id}-text`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              // Closing the dialog returns focus to its opener; the keypress would reopen it.
+              e.preventDefault();
+              submit();
+            }}
+          />
         </div>
         <RadioGroup
           aria-label={localizedStrings['%interlinearizer_analysisCatalog_senseRefineField%']}
@@ -465,11 +475,11 @@ function SenseQueryDialog({
           <Button type="button" variant="secondary" onClick={onClose}>
             {localizedStrings['%interlinearizer_analysisCatalog_senseCancel%']}
           </Button>
-          <Button disabled={trimmed === ''} type="submit">
+          <Button disabled={trimmed === ''} type="button" onClick={submit}>
             {localizedStrings['%interlinearizer_analysisCatalog_senseRefineSubmit%']}
           </Button>
         </div>
-      </form>
+      </div>
     </ModalShell>
   );
 }

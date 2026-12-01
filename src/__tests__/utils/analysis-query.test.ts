@@ -263,11 +263,9 @@ describe('buildCatalogRows', () => {
         ],
       };
 
-      expect(buildCatalogRows(analysis, scope)[0].usages.map((u) => u.tokenRef)).toEqual([
-        'LUK 3:3:0',
-        marked,
-        'LUK 3:5:0',
-      ]);
+      const { usages } = buildCatalogRows(analysis, scope)[0];
+      expect(usages.map((u) => u.tokenRef)).toEqual(['LUK 3:3:0', marked, 'LUK 3:5:0']);
+      expect(usages[1]).toMatchObject({ chapter: 3, verse: 4 });
     },
   );
 

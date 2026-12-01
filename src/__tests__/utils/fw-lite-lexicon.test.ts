@@ -758,11 +758,12 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
     expect(suffix.map((c) => c.entryRef.entryId)).toEqual(['e-suffix']);
   });
 
-  it('matches a query of affix markers alone as written', async () => {
+  it('matches a query of affix markers alone as written, inside a form or at its edge', async () => {
     serve(
       stubService({
         getEntries: jest.fn(async () => [
           entry({ id: 'e-dash', lexemeForm: { en: 'up-to-date' } }),
+          entry({ id: 'e-edge', lexemeForm: { en: 'un-' } }),
           entry({ id: 'e-plain', lexemeForm: { en: 'update' } }),
         ]),
       }),
@@ -770,7 +771,7 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
 
     const candidates = await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery('-'));
 
-    expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-dash']);
+    expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-dash', 'e-edge']);
   });
 
   it('names a candidate by its citation form where the entry has one, else by its lexeme form', async () => {

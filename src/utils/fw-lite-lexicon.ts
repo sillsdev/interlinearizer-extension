@@ -269,12 +269,12 @@ function toCandidates(
 function matchingSenses(entry: LexiconEntry, query: SenseQuery): LexiconSense[] {
   const senses = entry.senses ?? [];
   if (query.field === 'form') {
-    // A query of markers alone keeps them, rather than matching every form.
-    const text = withoutAffixMarkers(query.text) || query.text;
-    const matches = textMatcher({ ...query, text });
-    return entryForms(entry, query.writingSystem).map(withoutAffixMarkers).some(matches)
-      ? senses
-      : [];
+    // A query of markers alone is matched against the forms as written, markers included, rather
+    // than stripped to nothing and matching every form.
+    const stripped = withoutAffixMarkers(query.text);
+    const matches = textMatcher({ ...query, text: stripped || query.text });
+    const forms = entryForms(entry, query.writingSystem);
+    return (stripped ? forms.map(withoutAffixMarkers) : forms).some(matches) ? senses : [];
   }
   const matches = textMatcher(query);
   return senses.filter((sense) => senseGlosses(sense, query.writingSystem).some(matches));

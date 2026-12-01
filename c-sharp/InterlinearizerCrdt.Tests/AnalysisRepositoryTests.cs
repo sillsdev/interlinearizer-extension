@@ -502,7 +502,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
 
         await Assert.That(await Repository.GetSegmentAnalyses([SaExo])).IsEmpty();
         await Assert.That(await Repository.FindLinksBySegment(["EXO 1:1"])).IsEmpty();
-        await Assert.That(IdsOf(await Repository.FindLinksToAnalyses([TaAnd]).ContinueWith(t => t.Result.TokenAnalysisLinks)))
+        await Assert.That(IdsOf((await Repository.FindLinksToAnalyses([TaAnd])).TokenAnalysisLinks))
             .IsEquivalentTo([TlGenAnd]);
     }
 
@@ -576,7 +576,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
             TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Create([.. reply.TokenAnalysisLinks!.Taken!]),
         });
 
-        await Assert.That(IdsOf(await Repository.FindLinksToAnalyses([TaAnd]).ContinueWith(t => t.Result.TokenAnalysisLinks)))
+        await Assert.That(IdsOf((await Repository.FindLinksToAnalyses([TaAnd])).TokenAnalysisLinks))
             .IsEquivalentTo([TlGenAnd, TlExoAnd]);
     }
 
@@ -617,7 +617,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyReportsTheLinksADeletedAnalysisTookWithIt()
+    public async Task ApplyReportsTheLinksADeletedAnalysisTookWithItWholeAsStoredBefore()
     {
         await ApplyNext(FullAnalysis());
 
@@ -627,6 +627,10 @@ public class AnalysisRepositoryTests : CrdtTestBase
         await Assert.That(reply.TokenAnalyses!.Deletes).IsEquivalentTo([TaAnd]);
         await Assert.That(reply.TokenAnalysisLinks!.Deletes).IsEquivalentTo([TlGenAnd, TlExoAnd]);
         await Assert.That(reply.TokenAnalysisLinks.Puts).IsEmpty();
+        var taken = reply.TokenAnalysisLinks.Taken!;
+        await Assert.That(IdsOf(taken)).IsEquivalentTo([TlGenAnd, TlExoAnd]);
+        await Assert.That(taken.Select(l => l.DeletedAt)).All().Satisfy(d => d.IsNull());
+        await Assert.That(taken.Select(l => l.Token.TokenRef)).IsEquivalentTo(["GEN 1:1:0", "EXO 1:1:0"]);
     }
 
     [Test]
@@ -641,21 +645,8 @@ public class AnalysisRepositoryTests : CrdtTestBase
             TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Create(TokenLink(TlGenAnd, TaUnlinked, "GEN 1:1:0", "and")),
         });
 
-        await Assert.That(IdsOf(await Repository.FindLinksToAnalyses([TaUnlinked]).ContinueWith(t => t.Result.TokenAnalysisLinks)))
+        await Assert.That(IdsOf((await Repository.FindLinksToAnalyses([TaUnlinked])).TokenAnalysisLinks))
             .IsEquivalentTo([TlGenAnd]);
-    }
-
-    [Test]
-    public async Task ApplyReportsTheLinksADeletedAnalysisTookWithItWholeAsStoredBefore()
-    {
-        await ApplyNext(FullAnalysis());
-
-        var reply = await ApplyNext(new ChangeSet { Intent = "deleteAnd", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaAnd) });
-
-        var taken = reply.TokenAnalysisLinks!.Taken!;
-        await Assert.That(IdsOf(taken)).IsEquivalentTo([TlGenAnd, TlExoAnd]);
-        await Assert.That(taken.Select(l => l.DeletedAt)).All().Satisfy(d => d.IsNull());
-        await Assert.That(taken.Select(l => l.Token.TokenRef)).IsEquivalentTo(["GEN 1:1:0", "EXO 1:1:0"]);
     }
 
     [Test]
@@ -748,7 +739,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
 
         var reply = await ApplyAt(earlier, new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaBeginning) });
 
-        await Assert.That(await Repository.FindLinksToAnalyses([TaUnlinked]).ContinueWith(t => t.Result.TokenAnalysisLinks)).IsEmpty();
+        await Assert.That((await Repository.FindLinksToAnalyses([TaUnlinked])).TokenAnalysisLinks).IsEmpty();
         await Assert.That(reply.TokenAnalysisLinks!.Deletes).IsEquivalentTo([TlGenBeginning]);
         await Assert.That(IdsOf(reply.TokenAnalysisLinks.Taken!)).IsEquivalentTo([TlGenBeginning]);
     }

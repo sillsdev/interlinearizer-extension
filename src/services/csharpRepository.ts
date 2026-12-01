@@ -72,7 +72,7 @@ export class CSharpRepository implements AnalysisRepository {
     return this.notStored('exportForCopy');
   }
 
-  /** Nothing, since every apply is stored at once. */
+  /** Does nothing, because every apply is stored at once. */
   // eslint-disable-next-line @typescript-eslint/class-methods-use-this -- the seam's method, with nothing to mark
   markClean(): Promise<void> {
     return Promise.resolve();

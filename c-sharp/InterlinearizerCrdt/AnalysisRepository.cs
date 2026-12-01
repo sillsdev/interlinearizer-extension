@@ -32,8 +32,8 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// What the commit changed, under the change set's intent: each record that it left stored, as
     /// stored, and the id of each record that it deleted. The deleted ids include the links that a
     /// deleted analysis took with it. Those links are also reported whole, as stored before the
-    /// commit. A skipped update or delete, and an update that wrote nothing, are left out. So is a delete that
-    /// a later-dated create undid.
+    /// commit. A skipped update or delete, and an update that wrote nothing, are left out. So is a
+    /// delete that a later-dated create undid.
     /// </returns>
     /// <exception cref="ArgumentException">
     /// If any of these holds:

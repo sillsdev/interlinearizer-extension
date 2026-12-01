@@ -99,7 +99,7 @@ describe('CSharpRepository', () => {
     });
   });
 
-  it('applies through the host, reporting what the host applied, an inverse that restores nothing and a clean draft', async () => {
+  it('applies through the host, reporting what the host applied and a clean draft', async () => {
     const { send, repository } = createRepository();
     const applied = {
       intent: 'edit',

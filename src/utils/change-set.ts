@@ -75,8 +75,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * `stored` with each field that differs between `before` and `after` written as `after` holds it. A
- * field named in `keyed` is written key by key. A field that `after` lacks is removed, and so is a
- * keyed field left with no keys that `after` lacks.
+ * field named in `keyed` is written key by key. A field that `after` lacks is removed, but a keyed
+ * field is removed only once it has no keys left.
  */
 export function patchRecord<T extends object>(
   stored: T,

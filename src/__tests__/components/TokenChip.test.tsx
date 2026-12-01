@@ -1340,21 +1340,39 @@ describe('TokenChip read-only', () => {
     expect(screen.queryByTestId('readonly-morphology-slot-spacer')).not.toBeInTheDocument();
   });
 
-  it('keeps an open editor for an unanalyzed token, locked, when the view turns read-only', async () => {
-    // Fresh props on each render, so the memoized chip re-renders and reads the read-only mock.
-    const tree = () => (
-      <MockAnalysisProvider analysisLanguage="und">
-        <TokenChip {...requiredProps()} showMorphology />
-      </MockAnalysisProvider>
-    );
-    const { rerender } = render(tree());
-    await userEvent.click(
-      screen.getByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
-    );
-    const editor = screen.getByTestId('morpheme-popover');
+  const DEFINE_MORPHEMES = '%interlinearizer_tokenChip_defineMorphemes%';
 
+  /**
+   * A chip over the word `surfaceText`. Each call builds fresh props, so that the memoized chip
+   * re-renders and reads the read-only mock.
+   */
+  const chipTree = (surfaceText = 'hello') => (
+    <MockAnalysisProvider analysisLanguage="und">
+      <TokenChip
+        {...requiredProps()}
+        token={makeWordToken('GEN 1:1:0', surfaceText)}
+        showMorphology
+      />
+    </MockAnalysisProvider>
+  );
+
+  /**
+   * Renders {@link chipTree}, opens its breakdown editor through the button labeled `openLabel`,
+   * then turns the view read-only.
+   *
+   * @returns The render's `rerender`, and the editor as it stood before the view turned read-only.
+   */
+  async function openThenLock(openLabel: string) {
+    const { rerender } = render(chipTree());
+    await userEvent.click(screen.getByRole('button', { name: openLabel }));
+    const editor = screen.getByTestId('morpheme-popover');
     setMockAnalysisReadOnly(true);
-    rerender(tree());
+    rerender(chipTree());
+    return { rerender, editor };
+  }
+
+  it('keeps an open editor for an unanalyzed token, locked, when the view turns read-only', async () => {
+    const { editor } = await openThenLock(DEFINE_MORPHEMES);
 
     expect(screen.getByTestId('morpheme-popover')).toBe(editor);
     expect(editor).toHaveAttribute('data-locked', 'true');
@@ -1364,87 +1382,37 @@ describe('TokenChip read-only', () => {
     jest
       .spyOn(AnalysisStore, 'useMorphemes')
       .mockReturnValue([{ id: 'm-1', form: 'hel', writingSystem: 'und' }]);
-    const tree = () => (
-      <MockAnalysisProvider analysisLanguage="und">
-        <TokenChip {...requiredProps()} showMorphology />
-      </MockAnalysisProvider>
-    );
-    const { rerender } = render(tree());
-    await userEvent.click(screen.getByRole('button', { name: 'mock-edit-breakdown' }));
-    const editor = screen.getByTestId('morpheme-popover');
 
-    setMockAnalysisReadOnly(true);
-    rerender(tree());
+    const { editor } = await openThenLock('mock-edit-breakdown');
 
     expect(screen.getByTestId('morpheme-popover')).toBe(editor);
     expect(editor).toHaveAttribute('data-locked', 'true');
   });
 
   it('closes a locked editor when new text replaces the word under its ref', async () => {
-    const tree = (surfaceText: string) => (
-      <MockAnalysisProvider analysisLanguage="und">
-        <TokenChip
-          {...requiredProps()}
-          token={makeWordToken('GEN 1:1:0', surfaceText)}
-          showMorphology
-        />
-      </MockAnalysisProvider>
-    );
-    const { rerender } = render(tree('hello'));
-    await userEvent.click(
-      screen.getByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
-    );
-    setMockAnalysisReadOnly(true);
-    rerender(tree('hello'));
+    const { rerender } = await openThenLock(DEFINE_MORPHEMES);
 
-    rerender(tree('jello'));
+    rerender(chipTree('jello'));
 
     expect(screen.queryByTestId('morpheme-popover')).not.toBeInTheDocument();
   });
 
   it('keeps a locked editor open while the word under its ref is unchanged', async () => {
-    const tree = () => (
-      <MockAnalysisProvider analysisLanguage="und">
-        <TokenChip
-          {...requiredProps()}
-          token={makeWordToken('GEN 1:1:0', 'hello')}
-          showMorphology
-        />
-      </MockAnalysisProvider>
-    );
-    const { rerender } = render(tree());
-    await userEvent.click(
-      screen.getByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
-    );
-    const editor = screen.getByTestId('morpheme-popover');
-    setMockAnalysisReadOnly(true);
-    rerender(tree());
+    const { rerender, editor } = await openThenLock(DEFINE_MORPHEMES);
 
     // A fresh token object with the same word, as a refreshed page delivers.
-    rerender(tree());
+    rerender(chipTree());
 
     expect(screen.getByTestId('morpheme-popover')).toBe(editor);
   });
 
   it('shows the inert slot again once a locked editor closes', async () => {
-    const tree = () => (
-      <MockAnalysisProvider analysisLanguage="und">
-        <TokenChip {...requiredProps()} showMorphology />
-      </MockAnalysisProvider>
-    );
-    const { rerender } = render(tree());
-    await userEvent.click(
-      screen.getByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
-    );
-    setMockAnalysisReadOnly(true);
-    rerender(tree());
+    await openThenLock(DEFINE_MORPHEMES);
 
     await userEvent.click(screen.getByRole('button', { name: 'mock-close' }));
 
     expect(screen.getByTestId('readonly-morphology-slot-spacer')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: DEFINE_MORPHEMES })).not.toBeInTheDocument();
   });
 
   it('omits the unanalyzed token slot when the token has morphemes', () => {

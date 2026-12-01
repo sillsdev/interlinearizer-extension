@@ -61,6 +61,7 @@ import { isInterlinearProjectSummary } from '../types/type-guards';
 import { isPt9ImportReport, isPt9UnreadableFileList } from '../converters/pt9';
 import { toProjectSummary } from '../types/interlinear-project-summary';
 import useSubmitGuard from '../hooks/useSubmitGuard';
+import useSyncWriteLock from '../hooks/useSyncWriteLock';
 import { NO_OP_SEGMENTATION_DISPATCH, type SegmentationDispatch } from './SegmentationStore';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import Interlinearizer from './Interlinearizer';
@@ -310,6 +311,7 @@ const STRING_KEYS = [
   '%interlinearizer_banner_pt9Import%',
   '%interlinearizer_banner_sync%',
   '%interlinearizer_banner_copy%',
+  '%interlinearizer_banner_syncLocked%',
   '%interlinearizer_segmentation_lostBoundaries%',
   '%interlinearizer_segmentation_lostBoundaries_one%',
   '%interlinearizer_segmentation_lostBoundaries_dismiss%',
@@ -603,6 +605,9 @@ function InterlinearizerLoaderInner({
    */
   const isImportView = activeProject?.pt9Import !== undefined;
 
+  /** Whether Send/Receive blocks edits on the source. The draft renders read-only meanwhile. */
+  const isSyncLocked = useSyncWriteLock(projectId);
+
   /** Analysis languages of whichever analysis is the view: the import's or the draft's. */
   const viewLanguages =
     (isImportView ? activeProject?.analysisLanguages : draft?.analysisLanguages) ?? [];
@@ -786,13 +791,14 @@ function InterlinearizerLoaderInner({
 
   /**
    * Boundary-editing operations exposed through the segmentation context: the session's own, inert
-   * while an import is the view or the session has yet to open.
+   * while an import is the view, Send/Receive blocks edits, or the session has yet to open.
    */
   const segmentationDispatch = useMemo<SegmentationDispatch>(
     // An import is read-only, so a boundary edit reached from it has nowhere legitimate to land: the
     // controls are absent there, and this keeps any that slips through from reaching the draft.
-    () => (isImportView || !session ? NO_OP_SEGMENTATION_DISPATCH : session.boundaries),
-    [isImportView, session],
+    () =>
+      isImportView || isSyncLocked || !session ? NO_OP_SEGMENTATION_DISPATCH : session.boundaries,
+    [isImportView, isSyncLocked, session],
   );
 
   // The active reference handed to the interlinearizer. The host emits `verseNum: 0` both for a
@@ -903,9 +909,9 @@ function InterlinearizerLoaderInner({
   const announcementsRef = useRef(Promise.resolve());
 
   /**
-   * Runs an undo or redo, unless the view is not showing the draft or a dialog or editor open over
-   * it describes the draft as it stood when it opened. A dialog that shows the draft as it is now
-   * allows the move.
+   * Runs an undo or redo, unless the view is not showing the draft, Send/Receive blocks edits, or a
+   * dialog or editor open over it describes the draft as it stood when it opened. A dialog that
+   * shows the draft as it is now allows the move.
    *
    * @returns Whether the move ran.
    */
@@ -913,6 +919,7 @@ function InterlinearizerLoaderInner({
     (move: () => void) => {
       if (
         isImportView ||
+        isSyncLocked ||
         isDraftLoading ||
         document.querySelector(
           '[data-slot="dialog-content"]:not([data-allows-undo]), [data-blocks-undo]',
@@ -922,7 +929,7 @@ function InterlinearizerLoaderInner({
       move();
       return true;
     },
-    [isImportView, isDraftLoading],
+    [isImportView, isSyncLocked, isDraftLoading],
   );
 
   /**
@@ -1530,7 +1537,12 @@ function InterlinearizerLoaderInner({
         (item.command === 'interlinearizer.save' ||
           item.command === 'interlinearizer.openSaveAsModal' ||
           item.command === 'interlinearizer.openDiscardChangesModal');
-      if (draftCommandsInert) return;
+      // Discard does nothing while Send/Receive blocks edits either; its banner is the signal.
+      if (
+        draftCommandsInert ||
+        (isSyncLocked && item.command === 'interlinearizer.openDiscardChangesModal')
+      )
+        return;
       // A save copies the draft as it stood when it began, so nothing may replace or save the draft
       // until it ends. The toolbar shows the save running; the notification says why the command
       // did nothing.
@@ -1585,6 +1597,7 @@ function InterlinearizerLoaderInner({
       handleRedo,
       isImportView,
       isSaving,
+      isSyncLocked,
       setSidePanel,
     ],
   );
@@ -1678,7 +1691,7 @@ function InterlinearizerLoaderInner({
           pages={pages}
           continuousScroll={continuousScroll}
           scrRef={activeScrRef}
-          phraseMode={isImportView ? VIEW_PHRASE_MODE : phraseMode}
+          phraseMode={isImportView || isSyncLocked ? VIEW_PHRASE_MODE : phraseMode}
           setPhraseMode={setPhraseMode}
           viewOptions={viewOptions}
           segmentationDispatch={segmentationDispatch}
@@ -1772,7 +1785,7 @@ function InterlinearizerLoaderInner({
         sessionId={session.sessionId}
         analysisLanguage={analysisLanguage}
         onPendingEditsChange={setPendingEdits}
-        readOnly={session.readOnly}
+        readOnly={session.readOnly || isSyncLocked}
       >
         {pages && isLoaded && (
           <StaleAnalysesReporter bookRef={pages.bookRef} onReport={setStaleReport} />
@@ -1843,8 +1856,8 @@ function InterlinearizerLoaderInner({
                   className="tw:h-7 tw:w-7 tw:p-0"
                   onUndoClick={handleUndo}
                   onRedoClick={handleRedo}
-                  canUndo={canUndo}
-                  canRedo={canRedo}
+                  canUndo={canUndo && !isSyncLocked}
+                  canRedo={canRedo && !isSyncLocked}
                   localizedStrings={localizedStrings}
                 />
               )}
@@ -1893,6 +1906,14 @@ function InterlinearizerLoaderInner({
             <Button data-testid="pt9-copy-button" size="sm" onClick={() => setCopyModalOpen(true)}>
               {localizedStrings['%interlinearizer_banner_copy%']}
             </Button>
+          </span>
+        </div>
+      )}
+
+      {isSyncLocked && !isImportView && !stringsLoading && (
+        <div className={BANNER_STRIP_CLASS} data-testid="sync-locked-banner" role="status">
+          <span className="tw:text-sm tw:text-muted-foreground">
+            {localizedStrings['%interlinearizer_banner_syncLocked%']}
           </span>
         </div>
       )}

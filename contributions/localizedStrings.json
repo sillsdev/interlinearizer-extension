@@ -497,6 +497,7 @@
       "%interlinearizer_pt9ImportModal_close%": "Close",
       "%interlinearizer_banner_pt9Import%": "Imported from Paratext 9 · read-only · last synced {date}",
       "%interlinearizer_banner_sync%": "Sync",
+      "%interlinearizer_banner_syncLocked%": "Send/Receive is running · read-only until it finishes",
       "%interlinearizer_banner_copy%": "Copy to editable…",
       "%interlinearizer_copyModal_title%": "Copy to editable project",
       "%interlinearizer_copyModal_defaultName%": "Copy of Paratext 9 Interlinear",

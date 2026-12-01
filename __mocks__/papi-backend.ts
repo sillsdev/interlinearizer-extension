@@ -21,6 +21,7 @@ const mockProjectDataProvidersGet = jest.fn();
 const mockGetLocalizedString = jest.fn();
 const mockGetLocalizedProjectTitle = jest.fn();
 const mockCreateNetworkEventEmitterAsync = jest.fn();
+const mockGetNetworkEvent = jest.fn();
 const mockReloadWebView = jest.fn();
 const mockSettingsGet = jest.fn();
 const mockLogger = {
@@ -56,6 +57,7 @@ const papi = {
   },
   network: {
     createNetworkEventEmitterAsync: mockCreateNetworkEventEmitterAsync,
+    getNetworkEvent: mockGetNetworkEvent,
   },
   storage: {
     readUserData: mockReadUserData,
@@ -99,6 +101,7 @@ const defaultExport = {
   __mockGetLocalizedString: mockGetLocalizedString,
   __mockGetLocalizedProjectTitle: mockGetLocalizedProjectTitle,
   __mockCreateNetworkEventEmitterAsync: mockCreateNetworkEventEmitterAsync,
+  __mockGetNetworkEvent: mockGetNetworkEvent,
   __mockReloadWebView: mockReloadWebView,
   __mockSettingsGet: mockSettingsGet,
   __mockLogger: mockLogger,

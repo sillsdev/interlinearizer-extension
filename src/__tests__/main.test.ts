@@ -66,6 +66,8 @@ interface PapiBackendTestMock {
   __mockGetLocalizedString: jest.Mock;
   __mockGetLocalizedProjectTitle: jest.Mock;
   __mockCreateNetworkEventEmitterAsync: jest.Mock;
+  __mockGetNetworkEvent: jest.Mock;
+  __mockSendCommand: jest.Mock;
   __mockSettingsGet: jest.Mock;
   __mockReloadWebView: jest.Mock;
   __mockLogger: { debug: jest.Mock; error: jest.Mock; info: jest.Mock; warn: jest.Mock };
@@ -94,6 +96,8 @@ function isPapiBackendTestMock(m: unknown): m is PapiBackendTestMock {
     '__mockGetLocalizedString' in m &&
     '__mockGetLocalizedProjectTitle' in m &&
     '__mockCreateNetworkEventEmitterAsync' in m &&
+    '__mockGetNetworkEvent' in m &&
+    '__mockSendCommand' in m &&
     '__mockSettingsGet' in m &&
     '__mockReloadWebView' in m &&
     '__mockLogger' in m
@@ -115,6 +119,8 @@ const {
   __mockGetLocalizedString,
   __mockGetLocalizedProjectTitle,
   __mockCreateNetworkEventEmitterAsync,
+  __mockGetNetworkEvent,
+  __mockSendCommand,
   __mockSettingsGet,
   __mockReloadWebView,
   __mockLogger,
@@ -307,6 +313,7 @@ describe('main', () => {
     __mockOnDidCloseWebView.mockReturnValue(jest.fn());
     __mockNotificationsSend.mockResolvedValue('mock-notification-id');
     __mockCreateNetworkEventEmitterAsync.mockResolvedValue({ emit: jest.fn(), dispose: jest.fn() });
+    __mockGetNetworkEvent.mockReturnValue(() => jest.fn());
     jest.mocked(projectStorage.sweepPendingCleanup).mockResolvedValue(0);
     jest.mocked(projectStorage.getRememberedActiveProject).mockResolvedValue(undefined);
     jest.mocked(projectStorage.rememberActiveProject).mockResolvedValue();
@@ -457,6 +464,73 @@ describe('main', () => {
 
         expect(emitters.get('interlinearizer.onAnalysisChanged')?.dispose).toHaveBeenCalled();
         unsubscribers.forEach((unsubscribe) => expect(unsubscribe).toHaveBeenCalled());
+      });
+    });
+
+    describe('Send/Receive write lock', () => {
+      /** Captures the handler that activation subscribes to the write lock's event. */
+      function captureLockHandler(): { current?: (snapshot: unknown) => void } {
+        const captured: { current?: (snapshot: unknown) => void } = {};
+        __mockGetNetworkEvent.mockImplementation((eventType: string) => {
+          if (eventType !== 'paratextBibleSendReceive.onSyncWriteLockChanged')
+            return () => jest.fn();
+          return (handler: (snapshot: unknown) => void) => {
+            captured.current = handler;
+            return jest.fn();
+          };
+        });
+        return captured;
+      }
+
+      it('locks the sources that the event names', async () => {
+        const handler = captureLockHandler();
+        const setLocked = jest.spyOn(AnalysisSessions.prototype, 'setSyncLockedSources');
+        await activate(createTestActivationContext());
+
+        handler.current?.({ isBlocking: true, projectIds: ['src-1'] });
+
+        expect(setLocked).toHaveBeenLastCalledWith(['SRC-1']);
+      });
+
+      it('starts from the snapshot that the platform reports', async () => {
+        __mockSendCommand.mockResolvedValue({ isBlocking: true, projectIds: ['src-1'] });
+        const setLocked = jest.spyOn(AnalysisSessions.prototype, 'setSyncLockedSources');
+        await activate(createTestActivationContext());
+        await new Promise(process.nextTick);
+
+        expect(setLocked).toHaveBeenCalledWith(['SRC-1']);
+        expect(__mockSendCommand).toHaveBeenCalledWith(
+          'paratextBibleSendReceive.getAutoSyncBlocking',
+        );
+      });
+
+      it('keeps what the event said over a snapshot reported after it', async () => {
+        const handler = captureLockHandler();
+        let report: (snapshot: unknown) => void = () => {};
+        __mockSendCommand.mockReturnValue(
+          new Promise((resolve) => {
+            report = resolve;
+          }),
+        );
+        const setLocked = jest.spyOn(AnalysisSessions.prototype, 'setSyncLockedSources');
+        await activate(createTestActivationContext());
+
+        handler.current?.({ isBlocking: false, projectIds: [] });
+        report({ isBlocking: true, projectIds: ['src-1'] });
+        await new Promise(process.nextTick);
+
+        expect(setLocked.mock.calls).toEqual([[[]]]);
+      });
+
+      it('logs a snapshot that the platform cannot report', async () => {
+        __mockSendCommand.mockRejectedValue(new Error('not registered'));
+        await activate(createTestActivationContext());
+        await new Promise(process.nextTick);
+
+        expect(__mockLogger.warn).toHaveBeenCalledWith(
+          'Interlinearizer: could not read whether Send/Receive blocks edits',
+          expect.any(Error),
+        );
       });
     });
 
@@ -681,6 +755,7 @@ describe('main', () => {
         __mockRegisterCommand.mock.calls.length +
         __mockRegisterValidator.mock.calls.length +
         __mockCreateNetworkEventEmitterAsync.mock.calls.length +
+        __mockGetNetworkEvent.mock.calls.length +
         __mockOnDidOpenWebView.mock.calls.length +
         __mockOnDidUpdateWebView.mock.calls.length +
         __mockOnDidCloseWebView.mock.calls.length;

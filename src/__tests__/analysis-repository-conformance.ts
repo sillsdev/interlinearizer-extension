@@ -797,7 +797,7 @@ export function describeAnalysisRepositoryConformance(
           expect(applied.tokenAnalysisLinks).toBeUndefined();
         });
 
-        it('reports records the caller may change without changing what is stored', async () => {
+        it('reports applied records that the caller may change without changing what is stored', async () => {
           const repository = await overFullDraft();
           const { tokenAnalyses } = newRecords();
 

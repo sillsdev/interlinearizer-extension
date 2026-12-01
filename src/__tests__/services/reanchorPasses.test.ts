@@ -397,7 +397,7 @@ describe('reanchorRestored', () => {
     ]);
   });
 
-  it('leaves out a link that a token analysis the changes delete takes with it', async () => {
+  it('leaves out a link that a deleted token analysis takes with it', async () => {
     const { repository } = await storedDraft();
 
     const changes = await reanchorRestored(repository)(
@@ -408,7 +408,7 @@ describe('reanchorRestored', () => {
     expect(changes).toBeUndefined();
   });
 
-  it('leaves out a link that a phrase analysis the changes delete takes with it', async () => {
+  it('leaves out a link that a deleted phrase analysis takes with it', async () => {
     const before = verseBook('GEN 1:1', 'alpha beta');
     const { repository } = await storedDraft({
       analysis: {

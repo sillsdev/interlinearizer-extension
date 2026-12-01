@@ -268,7 +268,7 @@ export interface AnalysisRepository {
    *   record names another source project; nothing is applied.
    * @throws {Error} If the changes reach a book whose stored analysis could not be read; nothing is
    *   applied.
-   * @throws {Error} If the changes put a link that names a stored analysis they delete; nothing
+   * @throws {Error} If the changes put a link that names a stored analysis they delete; nothing is
    *   applied.
    * @throws {Error} If the changes put a link that names an analysis not stored, in an
    *   implementation that refuses such a link rather than storing it; nothing is applied.

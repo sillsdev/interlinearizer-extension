@@ -34,8 +34,8 @@ export function scopeRecordOf({ analysis, dirty, ...scope }: DraftProject): Scop
  * Applies one record kind's changes to `records`.
  *
  * @returns The records the changes leave, and the changes that restore what they replaced, absent
- *   when the changes replaced nothing and added nothing. Also the changes less each delete of a
- *   record not stored, absent when that leaves none.
+ *   when the changes replaced nothing and added nothing. Also what was applied: the changes less
+ *   each delete of a record not stored, absent when that leaves none.
  * @throws {Error} If an id appears more than once in the changes.
  */
 function applyRecordChanges<T extends { id: string }>(
@@ -93,10 +93,10 @@ function applyRecordChanges<T extends { id: string }>(
 }
 
 /**
- * `changes` to one link kind, with a delete added for each of `links` that names one of
- * `deletedAnalyses` and that `changes` leave alone.
+ * Returns `changes` plus a delete for each of `links` whose analysis `deletedAnalyses` deletes. A
+ * link that `changes` already put or delete is left as `changes` name it.
  *
- * @throws {Error} If `changes` put a link that names one of `deletedAnalyses`.
+ * @throws {Error} If `changes` put a link whose analysis `deletedAnalyses` deletes.
  */
 function withCascade<T extends { id: string; analysisId: string }>(
   links: T[],
@@ -127,7 +127,8 @@ function withCascade<T extends { id: string; analysisId: string }>(
  * Applies `changes` to `draft`, leaving `draft` as it was. Deleting an analysis also deletes each
  * link that names it and that `changes` leave alone; the inverse restores such links. The result is
  * marked unsaved. It shares the put records and any scope record with `changes`, and everything
- * else with `draft`, including the records the inverse restores.
+ * else with `draft`, including the records the inverse restores. What was applied shares the `puts`
+ * arrays of `changes` themselves.
  *
  * @throws {Error} If an id appears more than once in one record kind's changes, or the scope's
  *   record names another source project.

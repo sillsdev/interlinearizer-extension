@@ -429,7 +429,7 @@ export function TokenChip({
         </span>
         {/* The define-breakdown affordance is an editing control, so read-only drops it but keeps an
             inert slot, holding this token's gloss on its analyzed neighbors' line. */}
-        {showMorphology && readOnly && !hasMorphemes && (
+        {showMorphology && readOnly && !hasMorphemes && !popoverOpen && (
           <span aria-hidden="true" className="tw:morphology-slot tw:border-transparent">
             <span className="tw:whitespace-nowrap tw:font-mono tw:text-xs tw:italic tw:text-transparent">
               {token.surfaceText}
@@ -439,7 +439,8 @@ export function TokenChip({
             </span>
           </span>
         )}
-        {showMorphology && (!readOnly || hasMorphemes) && (
+        {/* An editor open when the view turns read-only stays open, so its draft survives. */}
+        {showMorphology && (!readOnly || hasMorphemes || popoverOpen) && (
           // The morpheme row is the popover anchor; the panel itself is portaled to document.body
           // by PopoverContent, so it escapes both the clipping of ancestor scroll viewports (e.g.
           // the continuous view's token strip) and the `token-row` stacking contexts that would
@@ -511,6 +512,7 @@ export function TokenChip({
                 }
                 onReset={hasMorphemes ? () => dispatchMorphemeDelete(token.ref) : undefined}
                 onSave={handleMorphemeSave}
+                locked={readOnly}
               />
             )}
           </Popover>

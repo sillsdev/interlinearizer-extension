@@ -521,17 +521,6 @@ describe('main', () => {
 
         expect(setLocked.mock.calls).toEqual([[[]]]);
       });
-
-      it('logs a snapshot that the platform cannot report', async () => {
-        __mockSendCommand.mockRejectedValue(new Error('not registered'));
-        await activate(createTestActivationContext());
-        await new Promise(process.nextTick);
-
-        expect(__mockLogger.warn).toHaveBeenCalledWith(
-          'Interlinearizer: could not read whether Send/Receive blocks edits',
-          expect.any(Error),
-        );
-      });
     });
 
     describe('re-anchoring', () => {

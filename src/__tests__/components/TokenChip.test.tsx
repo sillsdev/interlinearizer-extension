@@ -46,6 +46,7 @@ jest.mock('../../components/MorphemeEditor', () => ({
     onConfirm,
     needsResetConfirm,
     morphemes,
+    locked,
   }: Readonly<{
     onSave: (v: string) => void;
     onClose: () => void;
@@ -53,10 +54,12 @@ jest.mock('../../components/MorphemeEditor', () => ({
     onConfirm?: () => void;
     needsResetConfirm?: boolean;
     morphemes?: readonly { form: string }[];
+    locked?: boolean;
   }>) {
     return (
       <div
         data-testid="morpheme-popover"
+        data-locked={locked}
         data-needs-reset-confirm={needsResetConfirm}
         // Absent entirely when the chip withholds them, which is how a shared payload reads.
         data-resplit-morphemes={morphemes?.map((m) => m.form).join(' ')}
@@ -1335,6 +1338,67 @@ describe('TokenChip read-only', () => {
     );
 
     expect(screen.queryByTestId('readonly-morphology-slot-spacer')).not.toBeInTheDocument();
+  });
+
+  it('keeps an open editor for an unanalyzed token, locked, when the view turns read-only', async () => {
+    // Fresh props on each render, so the memoized chip re-renders and reads the read-only mock.
+    const tree = () => (
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} showMorphology />
+      </MockAnalysisProvider>
+    );
+    const { rerender } = render(tree());
+    await userEvent.click(
+      screen.getByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
+    );
+    const editor = screen.getByTestId('morpheme-popover');
+
+    setMockAnalysisReadOnly(true);
+    rerender(tree());
+
+    expect(screen.getByTestId('morpheme-popover')).toBe(editor);
+    expect(editor).toHaveAttribute('data-locked', 'true');
+  });
+
+  it('locks an open editor for an existing breakdown when the view turns read-only', async () => {
+    jest
+      .spyOn(AnalysisStore, 'useMorphemes')
+      .mockReturnValue([{ id: 'm-1', form: 'hel', writingSystem: 'und' }]);
+    const tree = () => (
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} showMorphology />
+      </MockAnalysisProvider>
+    );
+    const { rerender } = render(tree());
+    await userEvent.click(screen.getByRole('button', { name: 'mock-edit-breakdown' }));
+    const editor = screen.getByTestId('morpheme-popover');
+
+    setMockAnalysisReadOnly(true);
+    rerender(tree());
+
+    expect(screen.getByTestId('morpheme-popover')).toBe(editor);
+    expect(editor).toHaveAttribute('data-locked', 'true');
+  });
+
+  it('shows the inert slot again once a locked editor closes', async () => {
+    const tree = () => (
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} showMorphology />
+      </MockAnalysisProvider>
+    );
+    const { rerender } = render(tree());
+    await userEvent.click(
+      screen.getByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
+    );
+    setMockAnalysisReadOnly(true);
+    rerender(tree());
+
+    await userEvent.click(screen.getByRole('button', { name: 'mock-close' }));
+
+    expect(screen.getByTestId('readonly-morphology-slot-spacer')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
+    ).not.toBeInTheDocument();
   });
 
   it('omits the unanalyzed token slot when the token has morphemes', () => {

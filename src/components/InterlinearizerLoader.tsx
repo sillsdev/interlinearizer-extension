@@ -1341,6 +1341,12 @@ function InterlinearizerLoaderInner({
   /** Guards a confirmed discard until it ends, disabling the discard dialog meanwhile. */
   const { isSubmitting: isDiscarding, runGuarded: runDiscardGuarded } = useSubmitGuard();
 
+  // The session refuses a discard while Send/Receive blocks edits. So a dialog open when Send/Receive
+  // starts closes unanswered, unless its discard is already running.
+  useEffect(() => {
+    if (isSyncLocked && !isDiscarding) setDiscardChangesModalOpen(false);
+  }, [isSyncLocked, isDiscarding]);
+
   /**
    * Resets the chosen scope to the active project's stored content, or empties it when no project
    * is active. When the discard fails, it notifies the user and leaves the draft untouched. Either

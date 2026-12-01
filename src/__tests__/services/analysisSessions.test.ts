@@ -982,6 +982,39 @@ describe('AnalysisSessions', () => {
       });
     });
 
+    it('refuses an edit sent before the block, once its turn comes during it', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const earlier = sessions.run(sessionId, () => held);
+      const command = jest.fn(adding);
+      const queued = sessions.edit(sessionId, 'add', command);
+
+      sessions.setSyncLockedSources([SOURCE]);
+      release();
+      await earlier;
+
+      await expect(queued).rejects.toThrow(ReadOnlyAnalysisError);
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it('applies nothing when the block starts while the edit stages', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+
+      await expect(
+        sessions.edit(sessionId, 'add', async (buffer) => {
+          await adding(buffer);
+          sessions.setSyncLockedSources([SOURCE]);
+        }),
+      ).rejects.toThrow(ReadOnlyAnalysisError);
+      sessions.setSyncLockedSources([]);
+      await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
+    });
+
     it('refuses an undo', async () => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);

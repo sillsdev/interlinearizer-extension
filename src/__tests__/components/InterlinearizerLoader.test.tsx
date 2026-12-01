@@ -3344,14 +3344,44 @@ describe('InterlinearizerLoader', () => {
       expect(screen.queryByTestId('discard-changes-modal-panel')).not.toBeInTheDocument();
     });
 
-    it('says nothing of Send/Receive once the block lifts', async () => {
+    /** Renders the loader, returning a rerender that reads the mocked lock again. */
+    async function renderRelockable(): Promise<() => Promise<void>> {
+      const scrollGroupHook = makeScrollGroupHook();
+      const buildUi = () => (
+        <InterlinearizerLoader
+          projectId={testProjectId}
+          webViewId={testWebViewId}
+          useWebViewScrollGroupScrRef={scrollGroupHook}
+          useWebViewState={makeWebViewState()}
+          updateWebViewDefinition={jest.fn(() => true)}
+        />
+      );
+      const view = await act(async () => render(buildUi()));
+      await flushHost();
+      return () => flushHost(() => view.rerender(buildUi()));
+    }
+
+    it('restores editing once the block lifts', async () => {
+      const rerenderNow = await renderRelockable();
+
       jest.mocked(useSyncWriteLock).mockReturnValue(false);
-      await flushHost(async () => {
-        renderLoader();
-      });
+      await rerenderNow();
 
       expect(screen.queryByTestId('sync-locked-banner')).not.toBeInTheDocument();
       expect(capturedStoreProps?.readOnly).toBe(false);
+    });
+
+    it('closes a discard dialog left open when the block starts', async () => {
+      jest.mocked(useSyncWriteLock).mockReturnValue(false);
+      const rerenderNow = await renderRelockable();
+      await userEvent.click(screen.getByTestId('tab-toolbar-discard-changes'));
+      expect(screen.getByTestId('discard-changes-modal-panel')).toBeInTheDocument();
+
+      jest.mocked(useSyncWriteLock).mockReturnValue(true);
+      await rerenderNow();
+
+      expect(screen.queryByTestId('discard-changes-modal-panel')).not.toBeInTheDocument();
+      expect(editsSent()).toEqual([]);
     });
   });
 

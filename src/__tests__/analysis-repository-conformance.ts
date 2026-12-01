@@ -1199,7 +1199,7 @@ export function describeAnalysisRepositoryConformance(
           });
         });
 
-        it('orders first approvals that tie in document order by ref', async () => {
+        it('counts suffixed verses apart, ordering first approvals that tie in document order by ref', async () => {
           const repository = await overFullDraft();
 
           await repository.apply({
@@ -1213,13 +1213,13 @@ export function describeAnalysisRepositoryConformance(
             },
           });
 
-          const summaries = await repository.summarizeTokenAnalyses();
+          const totals = summaryTotals(await repository.summarizeTokenAnalyses());
 
-          expect(summaries.find((s) => s.analysis.id === ID.taAnd)?.firstApprovals).toStrictEqual([
-            'GEN 1:1:0',
-            'GEN 1:1a:0',
-            'GEN 1:1b:0',
-            'EXO 1:1:0',
+          expect(totals[ID.taAnd]).toStrictEqual([
+            { GEN: 3, EXO: 1 },
+            {},
+            ['GEN 1:1:0', 'GEN 1:1a:0', 'GEN 1:1b:0', 'EXO 1:1:0'],
+            [],
           ]);
         });
 

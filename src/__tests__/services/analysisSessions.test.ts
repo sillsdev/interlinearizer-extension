@@ -1015,23 +1015,17 @@ describe('AnalysisSessions', () => {
       await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
     });
 
-    it('refuses an undo', async () => {
+    it.each(['undo', 'redo'] as const)('refuses a %s', async (move) => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
       await sessions.edit(sessionId, 'add', adding);
-      sessions.setSyncLockedSources([SOURCE]);
-
-      await expect(sessions.undo(sessionId)).rejects.toThrow(ReadOnlyAnalysisError);
-    });
-
-    it('refuses a redo', async () => {
-      const { sessions } = makeSessions();
-      const { sessionId } = await sessions.open(SOURCE);
-      await sessions.edit(sessionId, 'add', adding);
+      await sessions.edit(sessionId, 'add', async (buffer) => {
+        buffer.create('tokenAnalyses', { id: 'b', ...FIXTURE_STAMPS, surfaceText: 'b' });
+      });
       await sessions.undo(sessionId);
       sessions.setSyncLockedSources([SOURCE]);
 
-      await expect(sessions.redo(sessionId)).rejects.toThrow(ReadOnlyAnalysisError);
+      await expect(sessions[move](sessionId)).rejects.toThrow(ReadOnlyAnalysisError);
     });
 
     it('still sets where the draft saves to', async () => {

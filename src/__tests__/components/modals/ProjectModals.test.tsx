@@ -254,7 +254,11 @@ jest.mock('../../../components/modals/ProjectMetadataModal', () => ({
     onClose: () => void;
     onProjectSaved?: (u: { name?: string; description?: string; updatedAt?: string }) => void;
   }) => (
-    <div data-testid="metadata-modal" data-languages={analysisLanguages.join(',')}>
+    <div
+      data-testid="metadata-modal"
+      data-languages={analysisLanguages.join(',')}
+      data-sync-locked={isSyncLocked}
+    >
       <button type="button" data-testid="metadata-close" onClick={onClose}>
         Close
       </button>
@@ -273,7 +277,7 @@ jest.mock('../../../components/modals/ProjectMetadataModal', () => ({
         <button
           type="button"
           data-testid="metadata-change-languages"
-          disabled={isSaveBlocked || isSyncLocked}
+          disabled={isSaveBlocked}
           onClick={() => onChangeLanguages(mockChange)}
         >
           Change languages
@@ -1391,14 +1395,14 @@ describe('ProjectModals', () => {
         expect(screen.getByTestId('metadata-change-languages')).toBeDisabled();
       });
 
-      it("holds the open project's language actions, but not Save, while Send/Receive blocks edits", () => {
+      it('tells Project Info that Send/Receive blocks edits, without blocking Save', () => {
         render(
           <ProjectModals
             {...buildProps({ modal: 'metadata', activeProject: MOCK_PROJECT, isSyncLocked: true })}
           />,
         );
 
-        expect(screen.getByTestId('metadata-change-languages')).toBeDisabled();
+        expect(screen.getByTestId('metadata-modal')).toHaveAttribute('data-sync-locked', 'true');
         expect(screen.getByTestId('metadata-save')).toBeEnabled();
       });
 

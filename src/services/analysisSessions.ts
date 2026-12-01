@@ -1028,8 +1028,8 @@ export class AnalysisSessions {
   }
 
   /**
-   * Runs `edit` as {@link runEdit} does. Also refuses it when Send/Receive blocks edits on the
-   * session's source at the moment its turn comes.
+   * Runs `edit` in the session's command queue. Refuses `edit` if, when `edit`'s turn comes,
+   * Send/Receive blocks edits on the session's source.
    */
   private runAnalysisEdit<T>(
     sessionId: string,

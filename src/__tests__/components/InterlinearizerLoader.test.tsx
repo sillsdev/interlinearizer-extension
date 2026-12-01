@@ -716,6 +716,23 @@ function renderLoader(
   return { ...result, updateWebViewDefinition };
 }
 
+/** Renders the loader, returning a rerender that rereads the {@link useSyncWriteLock} mock. */
+async function renderRelockable(): Promise<() => Promise<void>> {
+  const scrollGroupHook = makeScrollGroupHook();
+  const buildUi = () => (
+    <InterlinearizerLoader
+      projectId={testProjectId}
+      webViewId={testWebViewId}
+      useWebViewScrollGroupScrRef={scrollGroupHook}
+      useWebViewState={makeWebViewState()}
+      updateWebViewDefinition={jest.fn(() => true)}
+    />
+  );
+  const view = await act(async () => render(buildUi()));
+  await flushHost();
+  return () => flushHost(() => view.rerender(buildUi()));
+}
+
 /**
  * Builds a scroll-group hook whose reference can be restaged between rerenders. A fresh object
  * identity is required each change so the provider adopts it as a new `scrRef`.
@@ -3247,15 +3264,7 @@ describe('InterlinearizerLoader', () => {
 
   describe('while Send/Receive blocks edits', () => {
     beforeEach(() => {
-      jest.mocked(useSyncWriteLock).mockReturnValue(true);
-    });
-
-    it('asks about the source project', async () => {
-      await flushHost(async () => {
-        renderLoader();
-      });
-
-      expect(useSyncWriteLock).toHaveBeenCalledWith(testProjectId);
+      jest.mocked(useSyncWriteLock).mockImplementation((projectId) => projectId === testProjectId);
     });
 
     it('says why the view is read-only', async () => {
@@ -3313,15 +3322,6 @@ describe('InterlinearizerLoader', () => {
       expect(capturedInterlinearizerProps?.phraseMode).toEqual({ kind: 'view' });
     });
 
-    it('turns Undo and Redo off', async () => {
-      await flushHost(async () => {
-        renderLoader();
-      });
-
-      expect(screen.getByRole('button', { name: '%undoButton_tooltip%' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: '%redoButton_tooltip%' })).toBeDisabled();
-    });
-
     it('opens no discard dialog', async () => {
       await flushHost(async () => {
         renderLoader();
@@ -3331,23 +3331,6 @@ describe('InterlinearizerLoader', () => {
 
       expect(screen.queryByTestId('discard-changes-modal-panel')).not.toBeInTheDocument();
     });
-
-    /** Renders the loader, returning a rerender that reads the mocked lock again. */
-    async function renderRelockable(): Promise<() => Promise<void>> {
-      const scrollGroupHook = makeScrollGroupHook();
-      const buildUi = () => (
-        <InterlinearizerLoader
-          projectId={testProjectId}
-          webViewId={testWebViewId}
-          useWebViewScrollGroupScrRef={scrollGroupHook}
-          useWebViewState={makeWebViewState()}
-          updateWebViewDefinition={jest.fn(() => true)}
-        />
-      );
-      const view = await act(async () => render(buildUi()));
-      await flushHost();
-      return () => flushHost(() => view.rerender(buildUi()));
-    }
 
     it('restores editing once the block lifts', async () => {
       const rerenderNow = await renderRelockable();
@@ -6186,6 +6169,24 @@ describe('undo and redo', () => {
     await renderAndGloss();
 
     expect(screen.getByRole('button', { name: '%undoButton_tooltip%' })).toBeEnabled();
+  });
+
+  it('disables the toolbar undo and redo buttons while Send/Receive blocks edits', async () => {
+    jest.mocked(useSyncWriteLock).mockReturnValue(false);
+    const rerenderNow = await renderRelockable();
+    await flushHost(() => probeWriteGloss?.('GEN 1:1:0', 'Alpha', 'alpha'));
+    await flushHost(() => probeWriteGloss?.('GEN 1:1:0', 'Alpha', 'first'));
+    await flushHost(() => {
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    });
+    expect(screen.getByRole('button', { name: '%undoButton_tooltip%' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '%redoButton_tooltip%' })).toBeEnabled();
+
+    jest.mocked(useSyncWriteLock).mockReturnValue(true);
+    await rerenderNow();
+
+    expect(screen.getByRole('button', { name: '%undoButton_tooltip%' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '%redoButton_tooltip%' })).toBeDisabled();
   });
 });
 

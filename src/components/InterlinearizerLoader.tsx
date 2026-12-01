@@ -1543,7 +1543,8 @@ function InterlinearizerLoaderInner({
         (item.command === 'interlinearizer.save' ||
           item.command === 'interlinearizer.openSaveAsModal' ||
           item.command === 'interlinearizer.openDiscardChangesModal');
-      // Discard does nothing while Send/Receive blocks edits either; its banner is the signal.
+      // Discard does nothing while Send/Receive blocks edits either; the Send/Receive banner
+      // explains why.
       if (
         draftCommandsInert ||
         (isSyncLocked && item.command === 'interlinearizer.openDiscardChangesModal')

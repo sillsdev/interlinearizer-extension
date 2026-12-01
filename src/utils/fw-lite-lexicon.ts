@@ -162,9 +162,7 @@ function textMatcher({ text, exact }: SenseQuery): (value: string) => boolean {
 }
 
 /**
- * `text` without its nonspacing marks. FieldWorks Lite ignores diacritics only for a query that
- * carries none, so a query that does carry them would leave out entries spelled without them, and
- * no later filtering could bring those back.
+ * `text` without its nonspacing marks.
  *
  * Only nonspacing marks go: a fuller fold would also unify letters FieldWorks Lite keeps apart,
  * such as a final letter shape and its ordinary one, and so miss entries it would have matched.
@@ -174,6 +172,26 @@ function withoutDiacritics(text: string): string {
     .normalize('NFD')
     .replace(/\p{Mn}/gu, '')
     .normalize('NFC');
+}
+
+/**
+ * The spellings to ask FieldWorks Lite for so that it returns every entry `text` could match:
+ * `text` without its diacritics, and `text` itself where it carries any.
+ *
+ * FieldWorks Lite's search index drops Latin accents but keeps the marks of other scripts, such as
+ * Hebrew points. In those scripts a query only reaches entries written with the same marks, so a
+ * pointed query misses unpointed entries and an unpointed one misses pointed entries. An entry
+ * pointed differently from the query is reached by neither.
+ */
+function searchSpellings(text: string): string[] {
+  const bare = withoutDiacritics(text);
+  return bare === text.normalize('NFC') ? [bare] : [bare, text];
+}
+
+/** `entries` with each entry kept once, where it first appears. */
+function uniqueEntries(entries: readonly LexiconEntry[]): LexiconEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((entry) => !seen.has(entry.id) && !!seen.add(entry.id));
 }
 
 /**
@@ -299,12 +317,14 @@ function createResolver(lexiconCode?: string): LexiconResolver {
 
     searchSenses: async (query) => {
       if (!lexiconCode) return [];
-      const entries =
-        (await (
-          await getEntryService()
-        )?.getEntries(lexiconCode, {
-          surfaceForm: withoutDiacritics(query.text),
-        })) ?? [];
+      const service = await getEntryService();
+      if (!service) return [];
+      const results = await Promise.all(
+        searchSpellings(query.text).map((surfaceForm) =>
+          service.getEntries(lexiconCode, { surfaceForm }),
+        ),
+      );
+      const entries = uniqueEntries(results.flatMap((result) => result ?? []));
       // The backend matches the text within any form or gloss, in every writing system, and cannot
       // be told otherwise. So the query's field, exactness, and writing system narrow its results
       // here instead.

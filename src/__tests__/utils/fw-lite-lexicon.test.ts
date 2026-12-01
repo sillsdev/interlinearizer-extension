@@ -871,6 +871,36 @@ describe('fwLiteLexiconProvider searchSenses by gloss', () => {
     expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-cote']);
   });
 
+  it('also asks for a pointed query as written, so entries the lexicon indexes with points come back', async () => {
+    const pointedForm = 'שָׁלוֹם';
+    const bareForm = 'שלום';
+    const both = entry({ id: 'e-both', lexemeForm: { hbo: bareForm } });
+    const pointedOnly = entry({ id: 'e-pointed', lexemeForm: { hbo: pointedForm } });
+    const getEntries = jest.fn(async (_code: string, { surfaceForm }: { surfaceForm: string }) =>
+      surfaceForm === bareForm ? [both] : [both, pointedOnly],
+    );
+    serve(stubService({ getEntries }));
+
+    const candidates = await fwLiteLexiconProvider
+      .connect(LEXICON)
+      .searchSenses(formQuery(pointedForm));
+
+    expect(getEntries.mock.calls.map(([, { surfaceForm }]) => surfaceForm)).toEqual([
+      bareForm,
+      pointedForm,
+    ]);
+    expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-both', 'e-pointed']);
+  });
+
+  it('asks only once for a query that carries no diacritics', async () => {
+    const getEntries = jest.fn(async () => [entry()]);
+    serve(stubService({ getEntries }));
+
+    await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery('mayim'));
+
+    expect(getEntries).toHaveBeenCalledTimes(1);
+  });
+
   it('drops an entry the lexicon matched only by its form', async () => {
     serveSenses();
 

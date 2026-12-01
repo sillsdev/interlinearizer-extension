@@ -67,8 +67,8 @@ export function sessionEditHandlers({
    * Runs `command` as one edit of a session's analysis.
    *
    * @returns A JSON string of the {@link CommandReply}.
-   * @throws If the session is read-only or not open, or the edit is refused or fails. The error is
-   *   logged before rethrowing.
+   * @throws If the session is read-only or not open, Send/Receive blocks edits on its source, or
+   *   the edit is refused or fails. The error is logged before rethrowing.
    */
   async function runSessionEdit(
     target: EditTarget,
@@ -783,9 +783,9 @@ export function sessionEditHandlers({
    * the analysis would stay on the old segments until the text changes.
    *
    * @returns A JSON string of the {@link CommandReply}.
-   * @throws If the session is read-only or not open, the source project has no text for the book,
-   *   reading the book fails, or the edit is refused or fails. The error is logged before
-   *   rethrowing.
+   * @throws If the session is read-only or not open, Send/Receive blocks edits on its source, the
+   *   source project has no text for the book, reading the book fails, or the edit is refused or
+   *   fails. The error is logged before rethrowing.
    */
   function runBoundaryEdit(
     { sessionId, changeId }: EditTarget,
@@ -946,8 +946,9 @@ export function sessionEditHandlers({
    *   saves to a project.
    * @returns A JSON string of the {@link CommandReply}, with `hasFreeTranslations`: whether any
    *   segment of the draft the discard leaves has a free translation.
-   * @throws If the saved project cannot be read, the session is read-only or not open, or the edit
-   *   is refused or fails. The error is logged before rethrowing.
+   * @throws If the saved project cannot be read, the session is read-only or not open, Send/Receive
+   *   blocks edits on its source, or the edit is refused or fails. The error is logged before
+   *   rethrowing.
    */
   async function runDiscard(
     { sessionId, changeId, step }: EditTarget,

@@ -855,7 +855,8 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
   );
   const activeSessions = createSessions(emitter);
   sessions = activeSessions;
-  // A snapshot that the event brings supersedes the one asked for at startup, whichever arrives first.
+  // An event's snapshot overrides the one asked for at startup, even when that request settles after
+  // the event.
   let heardSyncLock = false;
   const syncLockUnsubscriber = papi.network.getNetworkEvent(
     'paratextBibleSendReceive.onSyncWriteLockChanged',

@@ -9,7 +9,8 @@ import { isSyncLocked, readSyncLockedProjects } from '../utils/sync-write-lock';
  */
 export default function useSyncWriteLock(projectId: string): boolean {
   const [lockedProjectIds, setLockedProjectIds] = useState<readonly string[]>([]);
-  // A snapshot that the event brings supersedes the one asked for on mount, whichever arrives first.
+  // An event's snapshot overrides the one asked for on mount, even when that request settles after
+  // the event.
   const heardRef = useRef(false);
   const event = useMemo(
     () => papi.network.getNetworkEvent('paratextBibleSendReceive.onSyncWriteLockChanged'),

@@ -188,11 +188,11 @@ export function TokenChip({
 
   // Clear popover-open state when the morpheme row unmounts (showMorphology off), since it lives on
   // the chip and would otherwise survive to silently reopen the popover when morphology returns.
-  // Also close it when the chip becomes disabled: the popover content renders on `popoverOpen`
-  // alone (not gated on `disabled`), so an open popover would otherwise stay editable.
+  // Also close it when the chip becomes disabled or read-only: the popover content renders on
+  // `popoverOpen` alone (not gated on either), so an open popover would otherwise stay editable.
   useEffect(() => {
-    if (!showMorphology || disabled) setPopoverOpen(false);
-  }, [showMorphology, disabled]);
+    if (!showMorphology || disabled || readOnly) setPopoverOpen(false);
+  }, [showMorphology, disabled, readOnly]);
 
   // New text can put a different word under the same ref. A draft typed for the old word must not
   // save on the new one.
@@ -435,7 +435,7 @@ export function TokenChip({
         </span>
         {/* The define-breakdown affordance is an editing control, so read-only drops it but keeps an
             inert slot, holding this token's gloss on its analyzed neighbors' line. */}
-        {showMorphology && readOnly && !hasMorphemes && !popoverOpen && (
+        {showMorphology && readOnly && !hasMorphemes && (
           <span aria-hidden="true" className="tw:morphology-slot tw:border-transparent">
             <span className="tw:whitespace-nowrap tw:font-mono tw:text-xs tw:italic tw:text-transparent">
               {token.surfaceText}
@@ -445,8 +445,7 @@ export function TokenChip({
             </span>
           </span>
         )}
-        {/* An editor open when the view turns read-only stays open, so its draft survives. */}
-        {showMorphology && (!readOnly || hasMorphemes || popoverOpen) && (
+        {showMorphology && (!readOnly || hasMorphemes) && (
           // The morpheme row is the popover anchor; the panel itself is portaled to document.body
           // by PopoverContent, so it escapes both the clipping of ancestor scroll viewports (e.g.
           // the continuous view's token strip) and the `token-row` stacking contexts that would
@@ -518,7 +517,6 @@ export function TokenChip({
                 }
                 onReset={hasMorphemes ? () => dispatchMorphemeDelete(token.ref) : undefined}
                 onSave={handleMorphemeSave}
-                locked={readOnly}
               />
             )}
           </Popover>

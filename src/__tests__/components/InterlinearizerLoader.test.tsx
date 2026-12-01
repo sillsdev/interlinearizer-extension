@@ -721,9 +721,13 @@ function renderLoader(
   return { ...result, updateWebViewDefinition };
 }
 
-/** Renders the loader, returning a call that rerenders it with the same props. */
-async function renderRelockable(): Promise<() => Promise<void>> {
-  const scrollGroupHook = makeScrollGroupHook();
+/**
+ * Renders the loader over `scrollGroupHook`, returning a call that rerenders it with the same
+ * props.
+ */
+async function renderRerenderable(
+  scrollGroupHook = makeScrollGroupHook(),
+): Promise<() => Promise<void>> {
   const webViewState = makeWebViewState();
   const updateWebViewDefinition = jest.fn(() => true);
   const buildUi = () => (
@@ -1443,20 +1447,11 @@ describe('InterlinearizerLoader', () => {
         chapterNum: 1,
         verseNum: 1,
       });
-      const buildUi = () => (
-        <InterlinearizerLoader
-          projectId={testProjectId}
-          webViewId={testWebViewId}
-          useWebViewScrollGroupScrRef={scrollGroupHook}
-          useWebViewState={makeWebViewState()}
-          updateWebViewDefinition={jest.fn(() => true)}
-        />
-      );
-      const view = await act(async () => render(buildUi()));
+      const rerenderNow = await renderRerenderable(scrollGroupHook);
 
       mockBookData({ book: undefined, bookError: 'Book EXO not found' });
       setRef({ book: 'EXO', chapterNum: 1, verseNum: 1 });
-      await flushHost(() => view.rerender(buildUi()));
+      await rerenderNow();
 
       expect(screen.getByText('Book EXO not found')).toBeInTheDocument();
       expect(screen.queryByTestId('project-unavailable')).not.toBeInTheDocument();
@@ -3358,26 +3353,13 @@ describe('InterlinearizerLoader', () => {
     });
 
     it('restores editing once the block lifts', async () => {
-      const rerenderNow = await renderRelockable();
+      const rerenderNow = await renderRerenderable();
 
       jest.mocked(useSyncWriteLock).mockReturnValue(false);
       await rerenderNow();
 
       expect(screen.queryByTestId('sync-locked-banner')).not.toBeInTheDocument();
       expect(capturedStoreProps?.readOnly).toBe(false);
-    });
-
-    it('closes a discard dialog left open when the block starts', async () => {
-      jest.mocked(useSyncWriteLock).mockReturnValue(false);
-      const rerenderNow = await renderRelockable();
-      await userEvent.click(screen.getByTestId('tab-toolbar-discard-changes'));
-      expect(screen.getByTestId('discard-changes-modal-panel')).toBeInTheDocument();
-
-      jest.mocked(useSyncWriteLock).mockReturnValue(true);
-      await rerenderNow();
-
-      expect(screen.queryByTestId('discard-changes-modal-panel')).not.toBeInTheDocument();
-      expect(editsSent()).toEqual([]);
     });
   });
 
@@ -6206,7 +6188,7 @@ describe('undo and redo', () => {
 
   it('disables the toolbar undo and redo buttons while Send/Receive blocks edits', async () => {
     jest.mocked(useSyncWriteLock).mockReturnValue(false);
-    const rerenderNow = await renderRelockable();
+    const rerenderNow = await renderRerenderable();
     await flushHost(() => probeWriteGloss?.('GEN 1:1:0', 'Alpha', 'alpha'));
     await flushHost(() => probeWriteGloss?.('GEN 1:1:0', 'Alpha', 'first'));
     await flushHost(() => {

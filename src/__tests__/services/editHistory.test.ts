@@ -489,7 +489,7 @@ describe("EditHistory's unsaved mark", () => {
       wasDirty: false,
       dirty: false,
     }));
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
 
     await expect(history.undo()).resolves.toMatchObject({ dirty: false });
   });

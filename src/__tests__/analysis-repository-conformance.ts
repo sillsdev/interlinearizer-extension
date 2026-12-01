@@ -1039,7 +1039,7 @@ export function describeAnalysisRepositoryConformance(
           expect(idsOf(tokenAnalysisLinks)).toStrictEqual([ID.tlGenAnd, ID.tlGenBeginning].sort());
         });
 
-        it('reports the records it puts as applied, leaving out a kind it left alone', async () => {
+        it('reports the records it creates as applied, leaving out a kind it left alone', async () => {
           const repository = await overFullDraft();
           const { tokenAnalyses } = newRecords();
 

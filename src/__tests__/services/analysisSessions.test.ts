@@ -1578,7 +1578,7 @@ describe('AnalysisSessions', () => {
       });
     });
 
-    it("does nothing on a Paratext 9 import's session", async () => {
+    it("resolves without error on a Paratext 9 import's session, which keeps no history", async () => {
       const { sessions } = makeSessions([makeImport()]);
       await sessions.open(SOURCE, undefined, 'import-id');
 

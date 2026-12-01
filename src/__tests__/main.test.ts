@@ -493,6 +493,17 @@ describe('main', () => {
         return () => undoEdit({ sessionId });
       }
 
+      /** Holds the startup snapshot back, returning a call that reports it. */
+      function holdSnapshot(): (snapshot: unknown) => void {
+        let report: (snapshot: unknown) => void = () => {};
+        __mockSendCommand.mockReturnValue(
+          new Promise((resolve) => {
+            report = resolve;
+          }),
+        );
+        return (snapshot) => report(snapshot);
+      }
+
       const REFUSAL = 'read-only while Send/Receive runs';
 
       it('refuses edits to a source that the event names', async () => {
@@ -515,14 +526,9 @@ describe('main', () => {
         );
       });
 
-      it('keeps what the event said over a snapshot reported after it', async () => {
+      it('keeps a lock that the event brought over an unlocked snapshot reported after it', async () => {
         const handler = captureLockHandler();
-        let report: (snapshot: unknown) => void = () => {};
-        __mockSendCommand.mockReturnValue(
-          new Promise((resolve) => {
-            report = resolve;
-          }),
-        );
+        const report = holdSnapshot();
         const undo = await undoInSession();
 
         handler.current?.({ isBlocking: true, projectIds: ['src-project'] });
@@ -530,6 +536,18 @@ describe('main', () => {
         await new Promise(process.nextTick);
 
         await expect(undo()).rejects.toThrow(REFUSAL);
+      });
+
+      it('keeps an unlock that the event brought over a locked snapshot reported after it', async () => {
+        const handler = captureLockHandler();
+        const report = holdSnapshot();
+        const undo = await undoInSession();
+
+        handler.current?.({ isBlocking: false, projectIds: [] });
+        report({ isBlocking: true, projectIds: ['src-project'] });
+        await new Promise(process.nextTick);
+
+        await expect(undo()).resolves.toBeUndefined();
       });
     });
 

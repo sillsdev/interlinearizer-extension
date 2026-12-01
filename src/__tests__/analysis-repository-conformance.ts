@@ -776,7 +776,10 @@ export function describeAnalysisRepositoryConformance(
           expect(idsOf(applied.tokenAnalysisLinks?.puts ?? [])).toStrictEqual([ID.tlGenAnd]);
           expect(applied.tokenAnalysisLinks?.deletes).toStrictEqual([ID.tlExoAnd]);
           await expect(repository.getTokenAnalyses([ID.taAnd])).resolves.toStrictEqual([]);
-          const { tokenAnalysisLinks } = await repository.findLinksToAnalyses([ID.taBeginning]);
+          const { tokenAnalysisLinks } = await repository.findLinksToAnalyses([
+            ID.taAnd,
+            ID.taBeginning,
+          ]);
           expect(idsOf(tokenAnalysisLinks)).toStrictEqual([ID.tlGenAnd, ID.tlGenBeginning].sort());
         });
 

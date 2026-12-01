@@ -117,8 +117,8 @@ export function scopeRecordOf({ analysis, dirty, ...scope }: DraftProject): Scop
 /**
  * Applies one record kind's changes to `records`.
  *
- * @returns The records the changes leave, and what the changes changed, absent when they changed
- *   nothing.
+ * @returns The records the changes leave, and what the changes changed. `applied` is absent when
+ *   they changed nothing.
  * @throws {Error} If an id appears more than once in the changes, an update's `before` and `after`
  *   name different ids, or a create names a stored record's id.
  */
@@ -247,7 +247,7 @@ function applyLinkChanges<T extends { id: string; analysisId: string }>(
  * @throws {Error} If an id appears more than once in one record kind's changes, an update's
  *   `before` and `after` name different ids, a create names a stored record's id, or the scope's
  *   record names another source project.
- * @throws {Error} If the changes put a link that names a stored analysis they delete.
+ * @throws {Error} If the changes create or update a link that names a stored analysis they delete.
  */
 export function applyChangeSet(draft: DraftProject, changes: ChangeSet): AppliedChanges {
   if (changes.scope && changes.scope.after.sourceProjectId !== draft.sourceProjectId) {

@@ -81,7 +81,10 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         await AssertUnstoredIdsReusable(kinds, putIds.Where(id => !storedKinds.ContainsKey(id)).ToList());
         await AssertLinkedAnalysesStored(kinds);
         var harmonyChanges = new List<IChange>();
-        foreach (var kind in kinds) kind.AddChanges(harmonyChanges, putMode, projectId, storedKinds);
+        foreach (var kind in kinds) kind.AddPuts(harmonyChanges, putMode, projectId, storedKinds);
+        // Links go before analyses, and every put before any delete, so that a delete cascades
+        // only onto the links that the changes leave on the analysis.
+        foreach (var kind in kinds.Reverse()) kind.AddDeletes(harmonyChanges, projectId);
         if (harmonyChanges.Count == 0) return new ChangeSet { Intent = changes.Intent };
 
         var commit = await dataModel.AddChanges(client.Id, harmonyChanges, new CommitMetadata { [IntentMetadataKey] = changes.Intent });
@@ -418,7 +421,10 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         /// <exception cref="ArgumentException">
         /// If a put names another project, or its id is stored as another kind or in another project.
         /// </exception>
-        void AddChanges(List<IChange> into, PutMode putMode, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds);
+        void AddPuts(List<IChange> into, PutMode putMode, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds);
+
+        /// <summary>Adds a delete for each record of this kind that the changes delete and this project stores.</summary>
+        void AddDeletes(List<IChange> into, Guid projectId);
     }
 
     private sealed class KindChanges<T>(
@@ -453,7 +459,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
             foreach (var id in _stored.Keys) storedKinds[id] = name;
         }
 
-        public void AddChanges(List<IChange> into, PutMode putMode, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds)
+        public void AddPuts(List<IChange> into, PutMode putMode, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds)
         {
             if (changes is null) return;
             foreach (var put in changes.Puts)
@@ -474,6 +480,11 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
                 else if (putMode == PutMode.Replace) into.Add(replace(put));
                 else if (diff(current, put) is { } patch) into.Add(patch);
             }
+        }
+
+        public void AddDeletes(List<IChange> into, Guid projectId)
+        {
+            if (changes is null) return;
             into.AddRange(changes.Deletes
                 .Where(id => _stored.TryGetValue(id, out var stored) && stored.ProjectId == projectId)
                 .Select(delete));

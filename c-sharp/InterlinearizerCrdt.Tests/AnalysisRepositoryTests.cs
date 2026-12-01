@@ -350,6 +350,26 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
+    public async Task ApplyKeepsALinkTheSameChangesMoveOffADeletedAnalysis()
+    {
+        await ApplyNext(FullAnalysis());
+
+        var reply = await ApplyNext(new ChangeSet
+        {
+            Intent = "merge",
+            TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaAnd),
+            TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Put(
+                TokenLink(TlGenAnd, TaBeginning, "GEN 1:1:0", "and"),
+                TokenLink(TlExoAnd, TaBeginning, "EXO 1:1:0", "and")),
+        });
+
+        await Assert.That(IdsOf((await Repository.FindLinksToAnalyses([TaBeginning])).TokenAnalysisLinks))
+            .IsEquivalentTo([TlGenAnd, TlExoAnd, TlGenBeginning]);
+        await Assert.That(IdsOf(reply.TokenAnalysisLinks!.Puts)).IsEquivalentTo([TlGenAnd, TlExoAnd]);
+        await Assert.That(reply.TokenAnalysisLinks.Deletes).IsEmpty();
+    }
+
+    [Test]
     public async Task ApplyReportsEachPutAsStored()
     {
         var reply = await ApplyNext(FullAnalysis());

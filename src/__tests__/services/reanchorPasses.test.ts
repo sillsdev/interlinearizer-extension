@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 
-import type { Book, DraftProject, TextAnalysis, TokenAnalysis } from 'interlinearizer';
+import type { Book, DraftProject, TextAnalysis } from 'interlinearizer';
 import { DraftRepository } from '../../services/draftRepository';
 import { EditHistory } from '../../services/editHistory';
 import { reanchorRestored, reanchorStoredBook } from '../../services/reanchorPasses';
@@ -299,18 +299,6 @@ describe('reanchorStoredBook', () => {
   });
 });
 
-/** An update that leaves the stored link on Genesis's "beta" as it is. */
-function touchingGenesisLink() {
-  const [link] = glossing(verseBook('GEN 1:1', 'alpha beta'), 'beta', 'tl-gen').tokenAnalysisLinks;
-  return updating({ before: link, after: link });
-}
-
-/** An update that leaves the stored link on Exodus's "delta" as it is. */
-function touchingExodusLink() {
-  const [link] = EXODUS.tokenAnalysisLinks;
-  return updating({ before: link, after: link });
-}
-
 describe('reanchorRestored', () => {
   it('re-anchors what the changes would restore, applying nothing', async () => {
     const { repository, stored } = await storedDraft();
@@ -366,10 +354,10 @@ describe('reanchorRestored', () => {
   it('re-anchors to each book in turn', async () => {
     const { repository } = await storedDraft();
 
-    const changes = await reanchorRestored(repository)(
-      { intent: 'undo', tokenAnalysisLinks: touchingGenesisLink() },
-      [verseBook('GEN 1:1', 'alpha and beta'), missingBook('EXO')],
-    );
+    const changes = await reanchorRestored(repository)({ intent: 'undo' }, [
+      verseBook('GEN 1:1', 'alpha and beta'),
+      missingBook('EXO'),
+    ]);
 
     expect(
       changes?.tokenAnalysisLinks?.updates.map(({ after: { id, status } }) => [id, status]),
@@ -417,7 +405,6 @@ describe('reanchorRestored', () => {
       {
         intent: 'undo',
         tokenAnalyses: deleting([{ ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'beta' }]),
-        tokenAnalysisLinks: touchingExodusLink(),
       },
       [verseBook('GEN 1:1', 'alpha and beta'), verseBook('EXO 1:1', 'gamma and delta')],
     );
@@ -448,7 +435,6 @@ describe('reanchorRestored', () => {
       {
         intent: 'undo',
         phraseAnalyses: deleting([phrase]),
-        tokenAnalysisLinks: touchingExodusLink(),
       },
       [verseBook('GEN 1:1', 'alpha and beta'), verseBook('EXO 1:1', 'gamma and delta')],
     );
@@ -461,26 +447,7 @@ describe('reanchorRestored', () => {
     const { repository } = await storedDraft();
 
     await expect(
-      reanchorRestored(repository)({ intent: 'undo', tokenAnalysisLinks: touchingGenesisLink() }, [
-        verseBook('GEN 1:1', 'alpha beta'),
-      ]),
+      reanchorRestored(repository)({ intent: 'undo' }, [verseBook('GEN 1:1', 'alpha beta')]),
     ).resolves.toBeUndefined();
-  });
-
-  it('gives nothing, reading nothing, when the changes touch no link, segment analysis or boundary edit', async () => {
-    const { repository } = await storedDraft();
-    const findLinksInBooks = jest.spyOn(repository, 'findLinksInBooks');
-    const read: TokenAnalysis = { ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'beta' };
-
-    await expect(
-      reanchorRestored(repository)(
-        {
-          intent: 'undo',
-          tokenAnalyses: updating({ before: read, after: { ...read, gloss: { en: 'second' } } }),
-        },
-        [verseBook('GEN 1:1', 'alpha and beta')],
-      ),
-    ).resolves.toBeUndefined();
-    expect(findLinksInBooks).not.toHaveBeenCalled();
   });
 });

@@ -92,7 +92,7 @@ function isShardJournal(value: unknown): value is ShardJournal {
 }
 
 /** The record kinds a shard holds, as {@link TextAnalysis} names its lists. */
-const RECORD_KINDS = [
+export const RECORD_KINDS = [
   'tokenAnalyses',
   'tokenAnalysisLinks',
   'phraseAnalyses',

@@ -117,7 +117,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyPutsNewRecordsOfEveryKind()
+    public async Task ApplyCreatesNewRecordsOfEveryKind()
     {
         await ApplyNext(FullAnalysis());
 
@@ -212,30 +212,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyKeepsBothFieldsOfCommitsThatChangeDifferentFieldsWhenTheEarlierArrivesLater()
-    {
-        await ApplyNext(FullAnalysis());
-        var read = Token(TaBeginning, "beginning", "start");
-        var earlier = NextDate();
-        await ApplyNext(new ChangeSet
-        {
-            Intent = "gloss",
-            TokenAnalyses = RecordChanges<TokenAnalysis>.Update(new RecordUpdate<TokenAnalysis>(read, Token(TaBeginning, "beginning", "origin"))),
-        });
-
-        await ApplyAt(earlier, new ChangeSet
-        {
-            Intent = "tag",
-            TokenAnalyses = RecordChanges<TokenAnalysis>.Update(new RecordUpdate<TokenAnalysis>(read, Tagged(read, "N"))),
-        });
-
-        var stored = (await Repository.GetTokenAnalyses([TaBeginning])).Single();
-        await Assert.That(stored.Pos).IsEqualTo("N");
-        await Assert.That(stored.Gloss!["en"]).IsEqualTo("origin");
-    }
-
-    [Test]
-    public async Task ApplyReportsAPutAsStoredThoughItsCommitLandsBeforeALaterOne()
+    public async Task ApplyKeepsAndReportsBothFieldsWhenAnEarlierCommitArrivesLater()
     {
         await ApplyNext(FullAnalysis());
         var read = Token(TaBeginning, "beginning", "start");
@@ -252,9 +229,12 @@ public class AnalysisRepositoryTests : CrdtTestBase
             TokenAnalyses = RecordChanges<TokenAnalysis>.Update(new RecordUpdate<TokenAnalysis>(read, Tagged(read, "N"))),
         });
 
-        var put = reply.TokenAnalyses!.Puts.Single();
-        await Assert.That(put.Pos).IsEqualTo("N");
-        await Assert.That(put.Gloss!["en"]).IsEqualTo("origin");
+        var stored = (await Repository.GetTokenAnalyses([TaBeginning])).Single();
+        await Assert.That(stored.Pos).IsEqualTo("N");
+        await Assert.That(stored.Gloss!["en"]).IsEqualTo("origin");
+        var reported = reply.TokenAnalyses!.Puts.Single();
+        await Assert.That(reported.Pos).IsEqualTo("N");
+        await Assert.That(reported.Gloss!["en"]).IsEqualTo("origin");
     }
 
     [Test]
@@ -727,7 +707,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyReportsALinkThatADeletedAnalysisTookWhenAReplayChecksMoreLinksThanSqliteTakesParameters()
+    public async Task ApplyReportsTakenLinksPastSqlitesParameterCap()
     {
         const int moreThanSqliteParameters = 32_767;
         await ApplyNext(FullAnalysis());
@@ -960,7 +940,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyRefusesAPutUnderAnIdStoredAsAnotherKindApplyingNothing()
+    public async Task ApplyRefusesACreateUnderAnIdStoredAsAnotherKindApplyingNothing()
     {
         await ApplyNext(FullAnalysis());
         var link = new PhraseAnalysisLink
@@ -1085,7 +1065,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyRefusesAnUpdateKeepingALinkOnItsStoredAnalysisTheSameChangesDeleteThoughTheReadLinkNamesAnotherApplyingNothing()
+    public async Task ApplyRefusesAnUpdateKeepingAMovedLinkOnADeletedAnalysis()
     {
         await ApplyNext(FullAnalysis());
         var read = TokenLink(TlGenBeginning, TaBeginning, "GEN 1:1:9", "beginning", AssignmentStatus.Suggested);
@@ -1152,7 +1132,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyRefusesAPutUnderAnIdDeletedAsAnotherKindApplyingNothing()
+    public async Task ApplyRefusesACreateUnderAnIdDeletedAsAnotherKindApplyingNothing()
     {
         await ApplyNext(FullAnalysis());
         await ApplyNext(new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaUnlinked) });
@@ -1169,7 +1149,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyRefusesAPutUnderAnIdDeletedInAnotherProjectApplyingNothing()
+    public async Task ApplyRefusesACreateUnderAnIdDeletedInAnotherProjectApplyingNothing()
     {
         await ApplyNext(FullAnalysis());
         await ApplyNext(new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaUnlinked) });
@@ -1215,7 +1195,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyRefusesAPutUnderAnIdStoredInAnotherProjectApplyingNothing()
+    public async Task ApplyRefusesACreateUnderAnIdStoredInAnotherProjectApplyingNothing()
     {
         await ApplyNext(FullAnalysis());
         var (other, _, _) = await OtherProject();
@@ -1245,7 +1225,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyRefusesAPutNamingAnotherProject()
+    public async Task ApplyRefusesAWriteNamingAnotherProject()
     {
         var put = new TokenAnalysis { Id = Guid.NewGuid(), ProjectId = OtherProjectId, SurfaceText = "and" };
 

@@ -44,7 +44,7 @@ type Step = {
   changes: ChangeSet;
   /** The step that the edit was recorded as. */
   step?: EditStep;
-  /** How many passes the step reflects: every pass up to this count, and possibly later ones. */
+  /** A lower bound on the passes that the step reflects: it reflects every pass up to this count. */
   passesSeen: number;
   /** The state that applying the step leads to. */
   state: number;
@@ -291,7 +291,8 @@ export class EditHistory {
     to.push({
       changes: inverse,
       ...(step.step && { step: step.step }),
-      // The inverse recreates each deleted record as the step read it, before any later pass.
+      // The inverse recreates each deleted record as the step read it. No later pass has
+      // re-anchored that copy.
       passesSeen: step.passesSeen,
       state: this.state,
     });

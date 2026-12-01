@@ -616,6 +616,12 @@ describe('AnalysisIndex', () => {
         { ...emptyDraft('src'), analysis: before },
         changes,
       );
+      expect(index.differencesFrom(draft.analysis)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ index: 'tokenAnalyses by summary', key: 'ta-and' }),
+          expect.objectContaining({ index: 'tokenAnalyses by summary', key: 'ta-And' }),
+        ]),
+      );
 
       index.apply(applied);
 

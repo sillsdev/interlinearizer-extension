@@ -178,8 +178,7 @@ export type ApplyResult = {
   /**
    * What the apply changed: each record created or updated, as stored, and the id of each record
    * deleted. A skipped update or delete is left out, and so is an update that changed nothing. A
-   * delete is added for each link that a deleted analysis took with it. Each such link is also
-   * listed under `taken`.
+   * delete is added for each link that a deleted analysis took with it.
    */
   applied: AppliedChangeSet;
   /** Whether the draft was marked unsaved before the changes applied. */

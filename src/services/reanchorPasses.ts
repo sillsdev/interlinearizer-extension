@@ -93,9 +93,8 @@ const ANCHORED_KINDS = [
 /**
  * Gives the {@link ReanchorBooks} for `repository`: the changes that re-anchor what an undo or redo
  * would restore there, without applying them. Skips each book that would hold neither links nor
- * boundary edits once the changes apply. Gives `undefined`, reading nothing, when the changes touch
- * no {@link ANCHORED_KINDS} record and no boundary edit, because the stored draft already reads as
- * its passes left it.
+ * boundary edits once the changes apply. Gives `undefined` when the changes touch no link, segment
+ * analysis or boundary edit, because the stored draft already reads as its passes left it.
  */
 export function reanchorRestored(repository: AnalysisRepository): ReanchorBooks {
   return async (changes, books) => {

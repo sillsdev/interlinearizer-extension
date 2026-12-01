@@ -221,10 +221,10 @@ export function MorphemeBreakdownPopover({
   };
 
   /**
-   * Resolves the current draft: an empty draft, or any draft while `locked`, does nothing; an
-   * unedited draft over an existing breakdown dismisses without rewriting it, and anything else
-   * saves — including an unedited pre-fill when there is no existing breakdown to leave unchanged,
-   * and first confirming when the save would strand an annotated form.
+   * Resolves the current draft. An empty draft, or any draft while `locked`, does nothing. An
+   * unedited draft over an existing breakdown dismisses without rewriting it. Anything else saves,
+   * including an unedited pre-fill when there is no existing breakdown to leave unchanged. A save
+   * that would strand an annotated form asks for confirmation first.
    */
   const handleSave = () => {
     if (isEmpty || locked) return;

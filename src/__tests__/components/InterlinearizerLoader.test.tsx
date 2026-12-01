@@ -721,7 +721,7 @@ function renderLoader(
   return { ...result, updateWebViewDefinition };
 }
 
-/** Renders the loader, returning a rerender that rereads the {@link useSyncWriteLock} mock. */
+/** Renders the loader, returning a call that rerenders it with the same props. */
 async function renderRelockable(): Promise<() => Promise<void>> {
   const scrollGroupHook = makeScrollGroupHook();
   const buildUi = () => (

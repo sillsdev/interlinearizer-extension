@@ -95,7 +95,7 @@ describe('useSyncWriteLock', () => {
     expect(result.current).toBe(false);
   });
 
-  it('logs a snapshot that the platform cannot report, staying unlocked', async () => {
+  it('logs a failed snapshot read and stays unlocked', async () => {
     jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('not registered'));
     const { result } = renderHook(() => useSyncWriteLock('p1'));
 

@@ -9,6 +9,7 @@ import {
   invertChangeSet,
   isEmptyChangeSet,
   mergeChangeSets,
+  mergeOverStaleRead,
   patchRecord,
   scopeRecordOf,
   touched,
@@ -738,7 +739,7 @@ describe('mergeChangeSets', () => {
     expect(merged.analysis.tokenAnalyses).toHaveLength(inTurn.analysis.tokenAnalyses.length);
   });
 
-  it('merges two updates of a record into one from the later read to the later edit', () => {
+  it('merges two updates of a record into one from the first read to the later edit', () => {
     const merged = mergeChangeSets(
       {
         intent: 'a',
@@ -751,23 +752,8 @@ describe('mergeChangeSets', () => {
     );
 
     expect(merged.tokenAnalyses).toStrictEqual(
-      updating({ before: payload('a', 'one'), after: payload('a', 'two') }),
+      updating({ before: payload('a'), after: payload('a', 'two') }),
     );
-  });
-
-  it('writes a field that the later change set returns to its first read, when storage held it otherwise', () => {
-    const approved = makeSegmentLink('fa', 'GEN 1:1', { id: 'l' });
-    const stale = { ...approved, status: 'stale' as const };
-    const draft = draftWith({ segmentAnalysisLinks: [stale] });
-
-    const merged = mergeChangeSets(
-      { intent: 'a', segmentAnalysisLinks: updating({ before: approved, after: stale }) },
-      { intent: 'b', segmentAnalysisLinks: updating({ before: stale, after: approved }) },
-    );
-
-    expect(applyChangeSet(draft, merged).draft.analysis.segmentAnalysisLinks).toStrictEqual([
-      approved,
-    ]);
   });
 
   it('reads a keyed field key by key, writing the keys that either change set changes', () => {
@@ -890,7 +876,7 @@ describe('mergeChangeSets', () => {
     expect(mergeChangeSets({ intent: 'first' }, { intent: 'then' }).intent).toBe('first');
   });
 
-  it("updates the scope's record from the later read to the later edit when both update it", () => {
+  it("updates the scope's record from the first read to the later edit when both update it", () => {
     const read = scopeRecordOf(draftOf());
     const earlier = { ...read, suggestedDescription: 'Earlier' };
     const later = { ...read, suggestedDescription: 'Later' };
@@ -900,7 +886,7 @@ describe('mergeChangeSets', () => {
         { intent: 'a', scope: { before: read, after: earlier } },
         { intent: 'b', scope: { before: earlier, after: later } },
       ).scope,
-    ).toStrictEqual({ before: earlier, after: later });
+    ).toStrictEqual({ before: read, after: later });
   });
 
   it('reads each scope field that the later change set changes as it read it', () => {
@@ -961,6 +947,53 @@ describe('mergeChangeSets', () => {
       tokenAnalyses: creating([payload('a')]),
       segmentAnalyses: deleting([{ id: 's', ...FIXTURE_STAMPS, surfaceText: 's' }]),
     });
+  });
+});
+
+describe('mergeOverStaleRead', () => {
+  it('merges two updates of a record into one from the later read to the later edit', () => {
+    const merged = mergeOverStaleRead(
+      {
+        intent: 'a',
+        tokenAnalyses: updating({ before: payload('a'), after: payload('a', 'one') }),
+      },
+      {
+        intent: 'b',
+        tokenAnalyses: updating({ before: payload('a', 'one'), after: payload('a', 'two') }),
+      },
+    );
+
+    expect(merged.tokenAnalyses).toStrictEqual(
+      updating({ before: payload('a', 'one'), after: payload('a', 'two') }),
+    );
+  });
+
+  it('writes a field that the later change set returns to its first read, when storage held it otherwise', () => {
+    const approved = makeSegmentLink('fa', 'GEN 1:1', { id: 'l' });
+    const stale = { ...approved, status: 'stale' as const };
+    const draft = draftWith({ segmentAnalysisLinks: [stale] });
+
+    const merged = mergeOverStaleRead(
+      { intent: 'a', segmentAnalysisLinks: updating({ before: approved, after: stale }) },
+      { intent: 'b', segmentAnalysisLinks: updating({ before: stale, after: approved }) },
+    );
+
+    expect(applyChangeSet(draft, merged).draft.analysis.segmentAnalysisLinks).toStrictEqual([
+      approved,
+    ]);
+  });
+
+  it("updates the scope's record from the later read to the later edit when both update it", () => {
+    const read = scopeRecordOf(draftOf());
+    const earlier = { ...read, suggestedDescription: 'Earlier' };
+    const later = { ...read, suggestedDescription: 'Later' };
+
+    expect(
+      mergeOverStaleRead(
+        { intent: 'a', scope: { before: read, after: earlier } },
+        { intent: 'b', scope: { before: earlier, after: later } },
+      ).scope,
+    ).toStrictEqual({ before: earlier, after: later });
   });
 });
 

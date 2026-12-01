@@ -410,18 +410,27 @@ function changesById<T extends { id: string }>(
   return byRecord;
 }
 
+/** How a merge reads a record that both change sets update. */
+type MergedRead = <T extends object>(
+  first: RecordUpdate<T>,
+  then: RecordUpdate<T>,
+  keyed: readonly string[],
+) => T;
+
+/**
+ * The record as it stood before both change sets: `then`'s read, with each field that `first`
+ * changes read as `first` read it.
+ */
+const originalRead: MergedRead = (first, then, keyed) =>
+  patchRecord(then.before, { before: first.after, after: first.before }, keyed);
+
 /**
  * `first`'s read of a record, with each field that `then` changes read as `then` read it. Storage
  * after `first` need not hold what `first` wrote, so only `then`'s read shows what `then` must
  * write.
  */
-function rebasedRead<T extends object>(
-  first: T,
-  then: RecordUpdate<T>,
-  keyed: readonly string[] = [],
-): T {
-  return patchRecord(first, { before: then.after, after: then.before }, keyed);
-}
+const rebasedRead: MergedRead = (first, then, keyed) =>
+  patchRecord(first.before, { before: then.after, after: then.before }, keyed);
 
 /**
  * The single change to a record that equals `first` followed by `then`, or `undefined` when
@@ -434,6 +443,7 @@ function mergeRecordChange<T extends { id: string }>(
   then: RecordChange<T>,
   kind: string,
   keyed: readonly string[],
+  read: MergedRead,
 ): RecordChange<T> | undefined {
   if (first.op === 'delete') {
     // An update or delete after a delete finds nothing stored, so it is skipped.
@@ -452,7 +462,7 @@ function mergeRecordChange<T extends { id: string }>(
     ? {
         op: 'update',
         update: {
-          before: rebasedRead(first.update.before, then.update, keyed),
+          before: read(first.update, then.update, keyed),
           after: then.update.after,
         },
       }
@@ -465,12 +475,13 @@ function mergeRecordChanges<T extends { id: string }>(
   then: RecordChanges<T> | undefined,
   kind: string,
   keyed: readonly string[],
+  read: MergedRead,
 ): RecordChanges<T> | undefined {
   if (!first || !then) return first ?? then;
   const merged = changesById(first);
   changesById(then).forEach((change, id) => {
     const earlier = merged.get(id);
-    const combined = earlier ? mergeRecordChange(earlier, change, kind, keyed) : change;
+    const combined = earlier ? mergeRecordChange(earlier, change, kind, keyed, read) : change;
     if (combined) merged.set(id, combined);
     else merged.delete(id);
   });
@@ -502,58 +513,56 @@ function assertNoAnalysisRestored(
   }
 }
 
-/**
- * Changes that apply as `first` and then `then` do, named by `first`'s intent. `then` must read the
- * records as `first` leaves them. Where both change a record, the merged change leaves it as `then`
- * does. It reads the record as `first` did, except for each field that `then` changes, which it
- * reads as `then` did.
- *
- * @throws {Error} If `then` creates an analysis that `first` deletes, or a record that `first`
- *   leaves stored.
- */
-export function mergeChangeSets(first: ChangeSet, then: ChangeSet): ChangeSet {
+/** `first` then `then` as one, reading each record that both update as `read` does. */
+function mergeWith(first: ChangeSet, then: ChangeSet, read: MergedRead): ChangeSet {
   assertNoAnalysisRestored(first.segmentAnalyses, then.segmentAnalyses, 'segment analysis');
   assertNoAnalysisRestored(first.tokenAnalyses, then.tokenAnalyses, 'token analysis');
   assertNoAnalysisRestored(first.phraseAnalyses, then.phraseAnalyses, 'phrase analysis');
   const scope =
     first.scope && then.scope
-      ? { before: rebasedRead(first.scope.before, then.scope), after: then.scope.after }
+      ? { before: read(first.scope, then.scope, []), after: then.scope.after }
       : (then.scope ?? first.scope);
   const segmentAnalyses = mergeRecordChanges(
     first.segmentAnalyses,
     then.segmentAnalyses,
     'segment analysis',
     KEYED_FIELDS.segmentAnalyses,
+    read,
   );
   const segmentAnalysisLinks = mergeRecordChanges(
     first.segmentAnalysisLinks,
     then.segmentAnalysisLinks,
     'segment analysis link',
     KEYED_FIELDS.segmentAnalysisLinks,
+    read,
   );
   const tokenAnalyses = mergeRecordChanges(
     first.tokenAnalyses,
     then.tokenAnalyses,
     'token analysis',
     KEYED_FIELDS.tokenAnalyses,
+    read,
   );
   const tokenAnalysisLinks = mergeRecordChanges(
     first.tokenAnalysisLinks,
     then.tokenAnalysisLinks,
     'token analysis link',
     KEYED_FIELDS.tokenAnalysisLinks,
+    read,
   );
   const phraseAnalyses = mergeRecordChanges(
     first.phraseAnalyses,
     then.phraseAnalyses,
     'phrase analysis',
     KEYED_FIELDS.phraseAnalyses,
+    read,
   );
   const phraseAnalysisLinks = mergeRecordChanges(
     first.phraseAnalysisLinks,
     then.phraseAnalysisLinks,
     'phrase analysis link',
     KEYED_FIELDS.phraseAnalysisLinks,
+    read,
   );
   return {
     intent: first.intent,
@@ -565,4 +574,31 @@ export function mergeChangeSets(first: ChangeSet, then: ChangeSet): ChangeSet {
     ...(phraseAnalyses && { phraseAnalyses }),
     ...(phraseAnalysisLinks && { phraseAnalysisLinks }),
   };
+}
+
+/**
+ * Changes that apply as `first` and then `then` do, named by `first`'s intent. `then` must read the
+ * records as `first` leaves them. `first` must read them as stored. Where both change a record, the
+ * merged change leaves it as `then` does. The merged change reads that record as it stood before
+ * both.
+ *
+ * @throws {Error} If `then` creates an analysis that `first` deletes, or a record that `first`
+ *   leaves stored.
+ */
+export function mergeChangeSets(first: ChangeSet, then: ChangeSet): ChangeSet {
+  return mergeWith(first, then, originalRead);
+}
+
+/**
+ * As {@link mergeChangeSets}, but `first` may have read records that storage no longer holds. Where
+ * both change a record, the merged change writes each field that `then` changes, even one that
+ * `then` returns to `first`'s read.
+ *
+ * The merged change's reads are not the records as they stood before both. To undo it, invert the
+ * result of {@link mergeChangeSets} instead.
+ *
+ * @throws As {@link mergeChangeSets} does.
+ */
+export function mergeOverStaleRead(first: ChangeSet, then: ChangeSet): ChangeSet {
+  return mergeWith(first, then, rebasedRead);
 }

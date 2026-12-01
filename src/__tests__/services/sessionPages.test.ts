@@ -442,7 +442,7 @@ describe('readSegmentPage', () => {
         makeTokenLink('ta-then', ref('Then')),
       ],
       phraseAnalyses: [{ id: 'pl-and', ...FIXTURE_STAMPS, surfaceText: 'And he looked' }],
-      phraseAnalysisLinks: [phrase, makePhraseLink('pl-in', [ref('Then'), ref('Jacob')])],
+      phraseAnalysisLinks: [phrase, makePhraseLink('pl-then', [ref('Then'), ref('Jacob')])],
       segmentAnalyses: [
         { id: 'sa-2', ...FIXTURE_STAMPS, surfaceText: 'And he looked' },
         { id: 'sa-1', ...FIXTURE_STAMPS, surfaceText: 'Then Jacob went on his journey' },
@@ -493,7 +493,7 @@ describe('readSegmentPage', () => {
     const phrase = makePhraseLink('pl', [ref('And'), ref('flocks'), 'GEN 29:9:0']);
     const repository = await repositoryOver({
       phraseAnalyses: [{ id: 'pl', ...FIXTURE_STAMPS, surfaceText: 'And flocks' }],
-      phraseAnalysisLinks: [phrase, makePhraseLink('pl-in', [ref('Then'), ref('went')])],
+      phraseAnalysisLinks: [phrase, makePhraseLink('pl-then', [ref('Then'), ref('went')])],
     });
     const flocks = book.segments[2].tokens.find((token) => token.surfaceText === 'flocks');
 

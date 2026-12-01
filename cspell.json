@@ -30,6 +30,7 @@
     "discontiguous",
     "eflomal",
     "elif",
+    "elim",
     "endregion",
     "erets",
     "eten",
@@ -40,6 +41,7 @@
     "interlinearization",
     "interlinearize",
     "interlinearizer",
+    "jakob",
     "labelable",
     "lightningcss",
     "morphosyntactic",
@@ -88,6 +90,6 @@
     "worktrees",
     "ZWNJ"
   ],
-  "ignoreWords": ["Ελληνικά", "homme", "ʼerets", "ʻokina"],
+  "ignoreWords": ["Ελληνικά", "homme", "λίθος", "ʼerets", "ʻokina"],
   "import": []
 }

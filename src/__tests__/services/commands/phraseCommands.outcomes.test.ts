@@ -99,13 +99,13 @@ describe('createPhrase', () => {
       'shares a stored payload whose content matches, as that payload stands',
       {
         analysis: analysisOf(
-          [payload('pa-in-the', 'and jacob')],
-          [link('pl-other', 'pa-in-the', run(2, 0, 1))],
+          [payload('pa-and-jacob', 'and jacob')],
+          [link('pl-other', 'pa-and-jacob', run(2, 0, 1))],
         ),
         input: run(1, 0, 1),
         expectResult: (result) => {
-          expect(result.phraseAnalyses).toStrictEqual([payload('pa-in-the', 'and jacob')]);
-          expect(linkOf(result, 'new-link')?.analysisId).toBe('pa-in-the');
+          expect(result.phraseAnalyses).toStrictEqual([payload('pa-and-jacob', 'and jacob')]);
+          expect(linkOf(result, 'new-link')?.analysisId).toBe('pa-and-jacob');
         },
       },
     ],
@@ -126,8 +126,8 @@ describe('createPhrase', () => {
       'makes a new payload when the stored one with the same text carries a gloss',
       {
         analysis: analysisOf(
-          [payload('pa-in-the', 'And Jacob', { gloss: { en: 'at first' } })],
-          [link('pl-other', 'pa-in-the', run(2, 0, 1))],
+          [payload('pa-and-jacob', 'And Jacob', { gloss: { en: 'at first' } })],
+          [link('pl-other', 'pa-and-jacob', run(2, 0, 1))],
         ),
         input: run(1, 0, 1),
         expectResult: (result) => {
@@ -139,7 +139,7 @@ describe('createPhrase', () => {
               surfaceText: 'And Jacob',
             },
             {
-              id: 'pa-in-the',
+              id: 'pa-and-jacob',
               createdAt: '2026-01-01T00:00:00.000Z',
               updatedAt: '2026-01-01T00:00:00.000Z',
               surfaceText: 'And Jacob',

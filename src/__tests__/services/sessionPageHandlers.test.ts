@@ -147,10 +147,14 @@ describe('getStaleSummary', () => {
       analysis: {
         ...ORPHANED,
         tokenAnalyses: [
-          { id: 'ta-in', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'at' } },
+          { id: 'ta-then', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'then' } },
         ],
         tokenAnalysisLinks: [
-          makeTokenLink('ta-in', 'GEN 29:1:0', { id: 'tl', surfaceText: 'Then', status: 'stale' }),
+          makeTokenLink('ta-then', 'GEN 29:1:0', {
+            id: 'tl',
+            surfaceText: 'Then',
+            status: 'stale',
+          }),
         ],
       },
       segmentation: SEGMENTATION,
@@ -160,7 +164,7 @@ describe('getStaleSummary', () => {
 
     expect(host.getOpenBook).toHaveBeenCalledWith('src', 'GEN', SEGMENTATION);
     expect(JSON.parse(json ?? '')).toStrictEqual({
-      glosses: [{ analysisId: 'ta-in', tokenRef: 'GEN 29:1:0' }],
+      glosses: [{ analysisId: 'ta-then', tokenRef: 'GEN 29:1:0' }],
       phrases: [],
       freeTranslations: [{ analysisId: 'sa-9', segmentId: 'GEN 29:2' }],
     });

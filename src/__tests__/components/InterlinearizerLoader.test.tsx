@@ -516,6 +516,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
     changeDraftAnalysisLanguages,
     defaultAnalysisLanguage,
     hasUnsavedWork,
+    isSyncLocked,
     onImportPt9,
     onOpenImport,
     openRequest,
@@ -529,6 +530,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
     changeDraftAnalysisLanguages: (change: AnalysisLanguagesChange) => Promise<unknown>;
     defaultAnalysisLanguage?: string;
     hasUnsavedWork: boolean;
+    isSyncLocked: boolean;
     getDraftSnapshot: () => DraftProject | undefined;
     commitDraft: (copy: (snapshot: DraftProject) => Promise<DraftCopyResult>) => Promise<boolean>;
     onImportPt9: () => void;
@@ -548,6 +550,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
         data-source-short-name={sourceShortName}
         data-default-lang={defaultAnalysisLanguage}
         data-has-unsaved-work={hasUnsavedWork}
+        data-sync-locked={isSyncLocked}
         data-active-project-name={activeProject?.name}
         data-active-project-updated={activeProject?.updatedAt}
         data-active-project-languages={activeProject?.analysisLanguages.join(',')}
@@ -3294,6 +3297,14 @@ describe('InterlinearizerLoader', () => {
       });
 
       expect(capturedStoreProps?.readOnly).toBe(true);
+    });
+
+    it('tells the project dialogs that edits are blocked', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(screen.getByTestId('project-modals')).toHaveAttribute('data-sync-locked', 'true');
     });
 
     it('keeps boundary edits from the session', async () => {

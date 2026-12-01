@@ -2004,6 +2004,7 @@ function InterlinearizerLoaderInner({
         defaultAnalysisLanguage={platformLanguage}
         hasUnsavedWork={hasUnsavedChanges}
         isDraftLoading={isDraftLoading}
+        isSyncLocked={isSyncLocked}
         getDraftSnapshot={getDraftSnapshot}
         detachFromProject={detachFromProject}
         commitDraft={commitDraft}

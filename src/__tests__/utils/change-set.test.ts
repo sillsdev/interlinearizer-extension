@@ -211,14 +211,18 @@ describe('applyChangeSet', () => {
     expect(applied).toStrictEqual({ intent: 'edit' });
   });
 
-  it('deletes a stored record', () => {
+  it('deletes a stored record, reporting it as stored rather than as the delete read it', () => {
     const { draft, applied } = applyChangeSet(draftOf(payload('a'), payload('b')), {
       intent: 'delete',
-      tokenAnalyses: deleting([payload('a')]),
+      tokenAnalyses: deleting([payload('a', 'one')]),
     });
 
     expect(draft.analysis.tokenAnalyses).toStrictEqual([payload('b')]);
-    expect(applied.tokenAnalyses).toStrictEqual({ puts: [], deletes: ['a'] });
+    expect(applied.tokenAnalyses).toStrictEqual({
+      puts: [],
+      deletes: ['a'],
+      removed: [payload('a')],
+    });
   });
 
   it('leaves out of what it applied a delete of a record not stored', () => {
@@ -365,6 +369,7 @@ describe('applyChangeSet', () => {
       expect(applied.tokenAnalysisLinks).toStrictEqual({
         puts: [],
         deletes: ['on-a'],
+        removed: [onA],
         taken: [onA],
       });
     });
@@ -477,7 +482,11 @@ describe('applyChangeSet', () => {
         },
       );
 
-      expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [], deletes: ['on-a'] });
+      expect(applied.tokenAnalysisLinks).toStrictEqual({
+        puts: [],
+        deletes: ['on-a'],
+        removed: [onA],
+      });
     });
 
     it("adds the links it takes to the changes' own link changes", () => {
@@ -499,6 +508,7 @@ describe('applyChangeSet', () => {
       expect(applied.tokenAnalysisLinks).toStrictEqual({
         puts: [added],
         deletes: ['other', 'on-a'],
+        removed: [other, onA],
         taken: [onA],
       });
     });
@@ -728,7 +738,7 @@ describe('mergeChangeSets', () => {
     expect(merged.analysis.tokenAnalyses).toHaveLength(inTurn.analysis.tokenAnalyses.length);
   });
 
-  it('merges two updates of a record into one from the first read to the later edit', () => {
+  it('merges two updates of a record into one from the later read to the later edit', () => {
     const merged = mergeChangeSets(
       {
         intent: 'a',
@@ -741,8 +751,37 @@ describe('mergeChangeSets', () => {
     );
 
     expect(merged.tokenAnalyses).toStrictEqual(
-      updating({ before: payload('a'), after: payload('a', 'two') }),
+      updating({ before: payload('a', 'one'), after: payload('a', 'two') }),
     );
+  });
+
+  it('writes a field that the later change set returns to its first read, when storage held it otherwise', () => {
+    const approved = makeSegmentLink('fa', 'GEN 1:1', { id: 'l' });
+    const stale = { ...approved, status: 'stale' as const };
+    const draft = draftWith({ segmentAnalysisLinks: [stale] });
+
+    const merged = mergeChangeSets(
+      { intent: 'a', segmentAnalysisLinks: updating({ before: approved, after: stale }) },
+      { intent: 'b', segmentAnalysisLinks: updating({ before: stale, after: approved }) },
+    );
+
+    expect(applyChangeSet(draft, merged).draft.analysis.segmentAnalysisLinks).toStrictEqual([
+      approved,
+    ]);
+  });
+
+  it('reads a keyed field key by key, writing the keys that either change set changes', () => {
+    const read = { ...payload('a'), gloss: { en: 'one', fr: 'un' } };
+    const draft = draftOf({ ...read, gloss: { en: 'teammate', fr: 'un' } });
+    const firstLeft = { ...read, gloss: { en: 'one', fr: 'deux' } };
+    const thenRead = { ...read, gloss: { en: 'teammate', fr: 'deux' } };
+
+    const merged = mergeChangeSets(
+      { intent: 'a', tokenAnalyses: updating({ before: read, after: firstLeft }) },
+      { intent: 'b', tokenAnalyses: updating({ before: thenRead, after: firstLeft }) },
+    );
+
+    expect(applyChangeSet(draft, merged).draft.analysis.tokenAnalyses).toStrictEqual([firstLeft]);
   });
 
   it('merges an update then a delete into a delete of the record as first read', () => {
@@ -851,7 +890,7 @@ describe('mergeChangeSets', () => {
     expect(mergeChangeSets({ intent: 'first' }, { intent: 'then' }).intent).toBe('first');
   });
 
-  it("updates the scope's record from the first read to the later edit when both update it", () => {
+  it("updates the scope's record from the later read to the later edit when both update it", () => {
     const read = scopeRecordOf(draftOf());
     const earlier = { ...read, suggestedDescription: 'Earlier' };
     const later = { ...read, suggestedDescription: 'Later' };
@@ -861,7 +900,20 @@ describe('mergeChangeSets', () => {
         { intent: 'a', scope: { before: read, after: earlier } },
         { intent: 'b', scope: { before: earlier, after: later } },
       ).scope,
-    ).toStrictEqual({ before: read, after: later });
+    ).toStrictEqual({ before: earlier, after: later });
+  });
+
+  it('reads each scope field that the later change set changes as it read it', () => {
+    const read = scopeRecordOf(draftOf());
+    const earlier = { ...read, suggestedDescription: 'Earlier' };
+    const stored = { ...earlier, analysisLanguages: ['fr'] };
+
+    expect(
+      mergeChangeSets(
+        { intent: 'a', scope: { before: read, after: earlier } },
+        { intent: 'b', scope: { before: stored, after: earlier } },
+      ).scope,
+    ).toStrictEqual({ before: { ...read, analysisLanguages: ['fr'] }, after: earlier });
   });
 
   it("keeps the first change set's scope update when only it has one", () => {
@@ -913,21 +965,21 @@ describe('mergeChangeSets', () => {
 });
 
 describe('touched', () => {
-  it('lists the applied puts, then the records the inverse creates and updates to', () => {
+  it('lists the applied puts, then the records removed as stored, then those the inverse updates to', () => {
     const put = { id: 'a' };
-    const restored = { id: 'b' };
+    const removed = { id: 'b', status: 'stale' };
     const reverted = { id: 'c' };
 
     expect(
       touched(
-        { puts: [put], deletes: ['b'] },
+        { puts: [put], deletes: ['b'], removed: [removed] },
         {
-          creates: [restored],
+          creates: [{ id: 'b', status: 'approved' }],
           updates: [{ before: { id: 'c' }, after: reverted }],
           deletes: [put],
         },
       ),
-    ).toStrictEqual([put, restored, reverted]);
+    ).toStrictEqual([put, removed, reverted]);
   });
 
   it('lists nothing for a kind that neither side changes', () => {

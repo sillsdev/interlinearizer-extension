@@ -84,10 +84,12 @@ export class CSharpRepository implements AnalysisRepository {
 
   /** Every record stored and the scope's record, in a draft marked saved, with no book unreadable. */
   async exportAll(): Promise<DraftExport> {
-    const analysis = await this.readAll();
-    const scope = await this.getScope();
+    const { scope, analysis } = await this.command<{ scope: HostScope; analysis: TextAnalysis }>(
+      'exportAll',
+      {},
+    );
     return {
-      draft: { ...emptyDraft(this.sourceProjectId), ...scope, analysis },
+      draft: { ...emptyDraft(this.sourceProjectId), ...this.fromHostScope(scope), analysis },
       unreadableBooks: [],
     };
   }

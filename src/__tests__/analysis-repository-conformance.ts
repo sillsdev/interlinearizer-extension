@@ -989,6 +989,25 @@ export function describeAnalysisRepositoryConformance(
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
         });
 
+        it('reports a record it deletes as stored, not as the delete read it', async () => {
+          const repository = await overFullDraft();
+          const read = fixture('tokenAnalysisLinks', ID.tlGenAnd);
+          const stale = { ...read, status: 'stale' as const };
+          await repository.apply({
+            intent: 'markStale',
+            tokenAnalysisLinks: updating({ before: read, after: stale }),
+          });
+
+          const { applied } = await repository.apply({
+            intent: 'deleteLink',
+            tokenAnalysisLinks: deleting([read]),
+          });
+
+          expect(applied.tokenAnalysisLinks?.removed?.map(unstamped)).toStrictEqual([
+            unstamped(stale),
+          ]);
+        });
+
         it('deletes the links of an analysis it deletes, reporting them as applied', async () => {
           const repository = await overFullDraft();
 
@@ -1007,6 +1026,9 @@ export function describeAnalysisRepositoryConformance(
               fixture('tokenAnalysisLinks', ID.tlGenAnd),
               fixture('tokenAnalysisLinks', ID.tlExoAnd),
             ]),
+          );
+          expect(unstampedInIdOrder(applied.tokenAnalysisLinks?.removed ?? [])).toStrictEqual(
+            unstampedInIdOrder(applied.tokenAnalysisLinks?.taken ?? []),
           );
           await expect(repository.findLinksToAnalyses([ID.taAnd])).resolves.toStrictEqual({
             tokenAnalysisLinks: [],

@@ -26,8 +26,8 @@ const KEYED_FIELDS: { [Kind in keyof TextAnalysis]: readonly string[] } = {
 };
 
 /**
- * Each record that a kind's applied changes left stored, and each that `inverse` would store again
- * as it was before them.
+ * Each record that a kind's applied changes left stored, each that they removed as stored before
+ * them, and each that `inverse` would update back to.
  */
 export function touched<T>(
   applied: AppliedRecords<T> | undefined,
@@ -35,7 +35,7 @@ export function touched<T>(
 ): T[] {
   return [
     ...(applied?.puts ?? []),
-    ...(inverse?.creates ?? []),
+    ...(applied?.removed ?? []),
     ...(inverse?.updates ?? []).map(({ after }) => after),
   ];
 }
@@ -165,7 +165,12 @@ function applyRecordChanges<T extends { id: string }>(
     const patched = patchRecord(prior, update, keyed);
     if (!deepEqual(patched, prior)) replaced.set(prior.id, patched);
   });
-  const deleted = new Set(changes.deletes.map(({ id }) => id).filter((id) => stored.has(id)));
+  const deleted = new Map(
+    changes.deletes.flatMap(({ id }) => {
+      const record = stored.get(id);
+      return record ? [[id, record] as const] : [];
+    }),
+  );
   // A replaced record keeps its place, so records nearby are left as they were.
   const next: T[] = [];
   records.forEach((record) => {
@@ -174,9 +179,11 @@ function applyRecordChanges<T extends { id: string }>(
   });
   changes.creates.forEach((record) => next.push(record));
 
+  const removed = [...deleted.values()];
   const applied: AppliedRecords<T> = {
     puts: [...replaced.values(), ...changes.creates],
-    deletes: [...deleted],
+    deletes: [...deleted.keys()],
+    ...(removed.length > 0 && { removed }),
     ...(taken.length > 0 && { taken }),
   };
   return {
@@ -404,6 +411,19 @@ function changesById<T extends { id: string }>(
 }
 
 /**
+ * `first`'s read of a record, with each field that `then` changes read as `then` read it. Storage
+ * after `first` need not hold what `first` wrote, so only `then`'s read shows what `then` must
+ * write.
+ */
+function rebasedRead<T extends object>(
+  first: T,
+  then: RecordUpdate<T>,
+  keyed: readonly string[] = [],
+): T {
+  return patchRecord(first, { before: then.after, after: then.before }, keyed);
+}
+
+/**
  * The single change to a record that equals `first` followed by `then`, or `undefined` when
  * together they change nothing.
  *
@@ -413,6 +433,7 @@ function mergeRecordChange<T extends { id: string }>(
   first: RecordChange<T>,
   then: RecordChange<T>,
   kind: string,
+  keyed: readonly string[],
 ): RecordChange<T> | undefined {
   if (first.op === 'delete') {
     // An update or delete after a delete finds nothing stored, so it is skipped.
@@ -428,7 +449,13 @@ function mergeRecordChange<T extends { id: string }>(
     return then.op === 'update' ? { op: 'create', record: then.update.after } : undefined;
   }
   return then.op === 'update'
-    ? { op: 'update', update: { before: first.update.before, after: then.update.after } }
+    ? {
+        op: 'update',
+        update: {
+          before: rebasedRead(first.update.before, then.update, keyed),
+          after: then.update.after,
+        },
+      }
     : { op: 'delete', record: first.update.before };
 }
 
@@ -437,12 +464,13 @@ function mergeRecordChanges<T extends { id: string }>(
   first: RecordChanges<T> | undefined,
   then: RecordChanges<T> | undefined,
   kind: string,
+  keyed: readonly string[],
 ): RecordChanges<T> | undefined {
   if (!first || !then) return first ?? then;
   const merged = changesById(first);
   changesById(then).forEach((change, id) => {
     const earlier = merged.get(id);
-    const combined = earlier ? mergeRecordChange(earlier, change, kind) : change;
+    const combined = earlier ? mergeRecordChange(earlier, change, kind, keyed) : change;
     if (combined) merged.set(id, combined);
     else merged.delete(id);
   });
@@ -475,8 +503,10 @@ function assertNoAnalysisRestored(
 }
 
 /**
- * Changes that apply as `first` and then `then` do, named by `first`'s intent. Where both change a
- * record, the merged change reads the record as `first` did and leaves it as `then` does.
+ * Changes that apply as `first` and then `then` do, named by `first`'s intent. `then` must read the
+ * records as `first` leaves them. Where both change a record, the merged change leaves it as `then`
+ * does. It reads the record as `first` did, except for each field that `then` changes, which it
+ * reads as `then` did.
  *
  * @throws {Error} If `then` creates an analysis that `first` deletes, or a record that `first`
  *   leaves stored.
@@ -487,37 +517,43 @@ export function mergeChangeSets(first: ChangeSet, then: ChangeSet): ChangeSet {
   assertNoAnalysisRestored(first.phraseAnalyses, then.phraseAnalyses, 'phrase analysis');
   const scope =
     first.scope && then.scope
-      ? { before: first.scope.before, after: then.scope.after }
+      ? { before: rebasedRead(first.scope.before, then.scope), after: then.scope.after }
       : (then.scope ?? first.scope);
   const segmentAnalyses = mergeRecordChanges(
     first.segmentAnalyses,
     then.segmentAnalyses,
     'segment analysis',
+    KEYED_FIELDS.segmentAnalyses,
   );
   const segmentAnalysisLinks = mergeRecordChanges(
     first.segmentAnalysisLinks,
     then.segmentAnalysisLinks,
     'segment analysis link',
+    KEYED_FIELDS.segmentAnalysisLinks,
   );
   const tokenAnalyses = mergeRecordChanges(
     first.tokenAnalyses,
     then.tokenAnalyses,
     'token analysis',
+    KEYED_FIELDS.tokenAnalyses,
   );
   const tokenAnalysisLinks = mergeRecordChanges(
     first.tokenAnalysisLinks,
     then.tokenAnalysisLinks,
     'token analysis link',
+    KEYED_FIELDS.tokenAnalysisLinks,
   );
   const phraseAnalyses = mergeRecordChanges(
     first.phraseAnalyses,
     then.phraseAnalyses,
     'phrase analysis',
+    KEYED_FIELDS.phraseAnalyses,
   );
   const phraseAnalysisLinks = mergeRecordChanges(
     first.phraseAnalysisLinks,
     then.phraseAnalysisLinks,
     'phrase analysis link',
+    KEYED_FIELDS.phraseAnalysisLinks,
   );
   return {
     intent: first.intent,

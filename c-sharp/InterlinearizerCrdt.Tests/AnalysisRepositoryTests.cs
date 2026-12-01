@@ -853,7 +853,17 @@ public class AnalysisRepositoryTests : CrdtTestBase
         await Assert.That(and.StaleByBook).IsEquivalentTo(new Dictionary<string, int> { ["EXO"] = 1 });
         await Assert.That(and.FirstApprovals).IsEquivalentTo(["GEN 1:1:0"]);
         await Assert.That(and.FirstStale).IsEquivalentTo(["EXO 1:1:0"]);
-        await Assert.That(summaries[TaBeginning].ApprovalsByBook).IsEmpty();
+    }
+
+    [Test]
+    public async Task SummarizesSuggestedLinksAsNeitherApprovedNorStale()
+    {
+        await ApplyNext(FullAnalysis());
+
+        var beginning = (await Repository.SummarizeTokenAnalyses()).Single(s => s.Analysis.Id == TaBeginning);
+
+        await Assert.That(beginning.ApprovalsByBook).IsEmpty();
+        await Assert.That(beginning.StaleByBook).IsEmpty();
     }
 
     [Test]
@@ -863,7 +873,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task CountsTheTextInEachLanguageLeavingOutBlankText()
+    public async Task CountsGlossesOfMorphemesTooAndLeavesOutBlankText()
     {
         await ApplyNext(FullAnalysis());
         await ApplyNext(new ChangeSet

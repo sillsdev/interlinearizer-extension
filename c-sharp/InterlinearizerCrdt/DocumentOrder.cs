@@ -9,11 +9,11 @@ namespace Interlinearizer.Crdt;
 /// and offsets. A heading's tokens follow all of its verse's text.
 ///
 /// Refs left tied, such as those at one offset of verses <c>1a</c> and <c>1b</c>, are ordered
-/// ordinally.
+/// ordinally by ref.
 /// </summary>
 public static partial class DocumentOrder
 {
-    /// <summary>How many places a <see cref="TokenAnalysisSummary"/> lists at least, as the TypeScript <c>SUMMARY_PLACE_COUNT</c>.</summary>
+    /// <summary>The fewest refs <see cref="FirstVerses"/> lists, unless it is given fewer, as the TypeScript <c>SUMMARY_PLACE_COUNT</c>.</summary>
     public const int SummaryPlaceCount = 12;
 
     /// <summary>

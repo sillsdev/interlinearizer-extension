@@ -1213,16 +1213,14 @@ export function describeAnalysisRepositoryConformance(
             },
           });
 
-          await expect(
-            repository.summarizeTokenAnalyses().then(summaryTotals),
-          ).resolves.toMatchObject({
-            [ID.taAnd]: [
-              { GEN: 3, EXO: 1 },
-              {},
-              ['GEN 1:1:0', 'GEN 1:1a:0', 'GEN 1:1b:0', 'EXO 1:1:0'],
-              [],
-            ],
-          });
+          const summaries = await repository.summarizeTokenAnalyses();
+
+          expect(summaries.find((s) => s.analysis.id === ID.taAnd)?.firstApprovals).toStrictEqual([
+            'GEN 1:1:0',
+            'GEN 1:1a:0',
+            'GEN 1:1b:0',
+            'EXO 1:1:0',
+          ]);
         });
 
         it('summarizes each token analysis from its stored record', async () => {

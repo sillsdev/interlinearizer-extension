@@ -14,6 +14,7 @@ import type { EditStep } from '../types/edit-step';
 import { booksMissingFrom } from '../utils/analysis-book';
 import { isEmptyChangeSet, mergeChangeSets } from '../utils/change-set';
 import { perfTimeAsync } from '../utils/perf-marks';
+import { isSyncLocked } from '../utils/sync-write-lock';
 import { missingBook, withFormCounts } from '../utils/reanchor-analysis';
 import {
   booksResegmented,
@@ -403,8 +404,19 @@ export class AnalysisSessions {
    */
   private readonly lifecycles = new Map<string, Promise<unknown>>();
 
+  /** The upper-cased ids of the source projects that Send/Receive blocks edits on. */
+  private syncLockedProjectIds: readonly string[] = [];
+
   constructor(host: SessionHost) {
     this.host = host;
+  }
+
+  /**
+   * Sets the source projects whose sessions refuse edits while Send/Receive runs, replacing those
+   * set before. Ids match ignoring case.
+   */
+  setSyncLockedSources(projectIds: readonly string[]): void {
+    this.syncLockedProjectIds = projectIds.map((id) => id.toUpperCase());
   }
 
   /**
@@ -611,7 +623,8 @@ export class AnalysisSessions {
    *
    * @returns The changes applied, naming `intent`, with the pool buckets they touched, the step
    *   they were recorded as, and what else `command` returns besides the books to re-anchor to.
-   * @throws {ReadOnlyAnalysisError} If the session is read-only.
+   * @throws {ReadOnlyAnalysisError} If the session is read-only, or Send/Receive blocks edits on
+   *   its source.
    * @throws {ApprovalRuleError} If the changes would give a token or segment a second approved
    *   link, or put a token in a second approved phrase; nothing is applied.
    * @throws {LinkedAnalysisDeleteError} If a link that the changes keep would name an analysis that
@@ -632,7 +645,7 @@ export class AnalysisSessions {
     const { changeId = crypto.randomUUID(), unsavedMark, step } = options ?? {};
     const entry = this.sessions.get(sessionId);
     const reply = await this.once(sessionId, changeId, (markApplied) =>
-      this.runEdit(sessionId, (session) =>
+      this.runAnalysisEdit(sessionId, (session) =>
         noticingApplies(session, markApplied, async (): Promise<EditReply> => {
           const editOptions = {
             unsavedMark: typeof unsavedMark === 'function' ? unsavedMark(session) : unsavedMark,
@@ -727,7 +740,8 @@ export class AnalysisSessions {
    *
    * @returns What the repository reports that the undo changed, re-anchoring included, with the
    *   pool buckets that the undo touched, or `undefined` when there is none.
-   * @throws {ReadOnlyAnalysisError} If the session is read-only.
+   * @throws {ReadOnlyAnalysisError} If the session is read-only, or Send/Receive blocks edits on
+   *   its source.
    * @throws {Error} If the session is not open.
    * @throws Whatever re-anchoring or applying the changes throws; nothing is applied, and the edit
    *   stays the next to undo.
@@ -753,7 +767,8 @@ export class AnalysisSessions {
    *
    * @returns What the repository reports that the redo changed, re-anchoring included, with the
    *   pool buckets that the redo touched, or `undefined` when there is none.
-   * @throws {ReadOnlyAnalysisError} If the session is read-only.
+   * @throws {ReadOnlyAnalysisError} If the session is read-only, or Send/Receive blocks edits on
+   *   its source.
    * @throws {Error} If the session is not open.
    * @throws Whatever re-anchoring or applying the changes throws; nothing is applied, and the edit
    *   stays the next to redo.
@@ -972,7 +987,7 @@ export class AnalysisSessions {
     move: (history: EditHistory) => Promise<HistoryMove | undefined>,
   ): Promise<CommandReply | undefined> {
     return this.once(sessionId, changeId, (markApplied) =>
-      this.runEdit(sessionId, (session) =>
+      this.runAnalysisEdit(sessionId, (session) =>
         noticingApplies(session, markApplied, async () => {
           const moved = await move(session.history);
           if (!moved) return undefined;
@@ -1008,6 +1023,25 @@ export class AnalysisSessions {
       if (!applied && entry.replies.get(changeId) === reply) entry.replies.delete(changeId);
     });
     return reply;
+  }
+
+  /**
+   * Runs `edit` as {@link runEdit} does, refusing it too while Send/Receive blocks edits on the
+   * session's source.
+   */
+  private runAnalysisEdit<T>(
+    sessionId: string,
+    edit: (session: Session) => Promise<T>,
+  ): Promise<T> {
+    const sourceProjectId = this.sessions.get(sessionId)?.session.scope.sourceProjectId;
+    if (sourceProjectId !== undefined && isSyncLocked(this.syncLockedProjectIds, sourceProjectId)) {
+      return Promise.reject(
+        new ReadOnlyAnalysisError(
+          `Interlinearizer: session ${sessionId} is read-only while Send/Receive runs`,
+        ),
+      );
+    }
+    return this.runEdit(sessionId, edit);
   }
 
   /** The source project's open session, unless it has none or only a read-only one. */

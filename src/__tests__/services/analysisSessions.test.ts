@@ -936,6 +936,80 @@ describe('AnalysisSessions', () => {
     });
   });
 
+  describe('while Send/Receive blocks edits', () => {
+    const adding = async (buffer: ChangeBuffer) => {
+      buffer.create('tokenAnalyses', { id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' });
+    };
+
+    it('refuses an edit to the blocked source without running it', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([SOURCE]);
+      const command = jest.fn(async () => {});
+
+      await expect(sessions.edit(sessionId, 'add', command)).rejects.toThrow(ReadOnlyAnalysisError);
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it('matches the blocked source ignoring case', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([SOURCE.toUpperCase()]);
+
+      await expect(sessions.edit(sessionId, 'add', adding)).rejects.toThrow(ReadOnlyAnalysisError);
+    });
+
+    it('edits a source that is not blocked', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([OTHER_SOURCE]);
+
+      await expect(sessions.edit(sessionId, 'add', adding)).resolves.toMatchObject({
+        changes: { intent: 'add' },
+      });
+    });
+
+    it('edits again once the block lifts', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([SOURCE]);
+      await expect(sessions.edit(sessionId, 'add', adding)).rejects.toThrow(ReadOnlyAnalysisError);
+
+      sessions.setSyncLockedSources([]);
+
+      await expect(sessions.edit(sessionId, 'add', adding)).resolves.toMatchObject({
+        changes: { intent: 'add' },
+      });
+    });
+
+    it('refuses an undo', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      await sessions.edit(sessionId, 'add', adding);
+      sessions.setSyncLockedSources([SOURCE]);
+
+      await expect(sessions.undo(sessionId)).rejects.toThrow(ReadOnlyAnalysisError);
+    });
+
+    it('refuses a redo', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      await sessions.edit(sessionId, 'add', adding);
+      await sessions.undo(sessionId);
+      sessions.setSyncLockedSources([SOURCE]);
+
+      await expect(sessions.redo(sessionId)).rejects.toThrow(ReadOnlyAnalysisError);
+    });
+
+    it('still sets where the draft saves to', async () => {
+      const { sessions } = makeSessions([makeStubProject('proj-1')]);
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([SOURCE]);
+
+      await expect(sessions.setSaveTarget(sessionId, 'proj-1')).resolves.toBeUndefined();
+    });
+  });
+
   describe('replies', () => {
     const payload = (id: string) => ({ id, ...FIXTURE_STAMPS, surfaceText: id });
     const linking = (buffer: ChangeBuffer, tokenRef: string) => {

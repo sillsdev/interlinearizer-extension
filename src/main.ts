@@ -48,6 +48,7 @@ import { BOOKLESS_PARTITION } from './utils/analysis-book';
 import { isEmptyDraft } from './utils/empty-draft';
 import type { InterlinearizerWebViewState } from './types/webview-state';
 import { perfTime, perfTimeAsync } from './utils/perf-marks';
+import { readSyncLockedProjects } from './utils/sync-write-lock';
 
 // #region WebView provider
 
@@ -854,6 +855,21 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
   );
   const activeSessions = createSessions(emitter);
   sessions = activeSessions;
+  // A snapshot that the event brings supersedes the one asked for at startup, whichever arrives first.
+  let heardSyncLock = false;
+  const syncLockUnsubscriber = papi.network.getNetworkEvent(
+    'paratextBibleSendReceive.onSyncWriteLockChanged',
+  )((snapshot) => {
+    heardSyncLock = true;
+    activeSessions.setSyncLockedSources(readSyncLockedProjects(snapshot));
+  });
+  context.registrations.add(syncLockUnsubscriber);
+  (async () => {
+    const snapshot = await papi.commands.sendCommand(
+      'paratextBibleSendReceive.getAutoSyncBlocking',
+    );
+    if (!heardSyncLock) activeSessions.setSyncLockedSources(readSyncLockedProjects(snapshot));
+  })().catch(warnOnFailure('Interlinearizer: could not read whether Send/Receive blocks edits'));
   const edits = sessionEditHandlers({
     sessions: activeSessions,
     logger,

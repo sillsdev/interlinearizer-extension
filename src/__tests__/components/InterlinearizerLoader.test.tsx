@@ -37,6 +37,7 @@ import useLostBoundaryDismissal from '../../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../../hooks/useOptimisticBooleanSetting';
 import useProjectBookIds from '../../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../../hooks/useStaleAnalysisDismissal';
+import useSyncWriteLock from '../../hooks/useSyncWriteLock';
 import type { StaleAnalysesReport } from '../../components/StaleAnalysesReporter';
 import type { DraftCopyResult } from '../../types/project-api';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
@@ -66,6 +67,7 @@ jest.mock('../../hooks/useLostBoundaryDismissal');
 jest.mock('../../hooks/useOptimisticBooleanSetting');
 jest.mock('../../hooks/useProjectBookIds');
 jest.mock('../../hooks/useStaleAnalysisDismissal');
+jest.mock('../../hooks/useSyncWriteLock');
 
 /** What the loader last handed the stale-analyses reporter, `undefined` until it mounts one. */
 let capturedReporterProps:
@@ -246,6 +248,8 @@ type CapturedStoreProps = {
   analysisLanguage: string;
   /** Called with whether any gloss input holds uncommitted text. */
   onPendingEditsChange?: (pending: boolean) => void;
+  /** Whether the subtree renders the analysis read-only. */
+  readOnly?: boolean;
   children: ReactNode;
 };
 /* eslint-enable react/no-unused-prop-types */
@@ -3261,6 +3265,96 @@ describe('InterlinearizerLoader', () => {
     });
   });
 
+  describe('while Send/Receive blocks edits', () => {
+    beforeEach(() => {
+      jest.mocked(useSyncWriteLock).mockReturnValue(true);
+    });
+
+    it('asks about the source project', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(useSyncWriteLock).toHaveBeenCalledWith(testProjectId);
+    });
+
+    it('says why the view is read-only', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(screen.getByTestId('sync-locked-banner')).toHaveTextContent(
+        '%interlinearizer_banner_syncLocked%',
+      );
+    });
+
+    it('renders the analysis read-only', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(capturedStoreProps?.readOnly).toBe(true);
+    });
+
+    it('keeps boundary edits from the session', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      const dispatch = capturedInterlinearizerProps?.segmentationDispatch;
+      if (!dispatch) throw new Error('expected a captured segmentationDispatch');
+
+      await flushHost(() => dispatch.merge('GEN 1:2:0'));
+
+      expect(editsSent()).toEqual([]);
+    });
+
+    it('keeps the view in view mode however the phrase mode is set under it', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      await flushHost(() => {
+        capturedInterlinearizerProps?.setPhraseMode({
+          kind: 'edit',
+          phraseId: 'phrase-1',
+          originalTokens: [{ tokenRef: 'GEN 1:1:0', surfaceText: 'In' }],
+        });
+      });
+
+      expect(capturedInterlinearizerProps?.phraseMode).toEqual({ kind: 'view' });
+    });
+
+    it('turns Undo and Redo off', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(screen.getByRole('button', { name: '%undoButton_tooltip%' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: '%redoButton_tooltip%' })).toBeDisabled();
+    });
+
+    it('opens no discard dialog', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      await userEvent.click(screen.getByTestId('tab-toolbar-discard-changes'));
+
+      expect(screen.queryByTestId('discard-changes-modal-panel')).not.toBeInTheDocument();
+    });
+
+    it('says nothing of Send/Receive once the block lifts', async () => {
+      jest.mocked(useSyncWriteLock).mockReturnValue(false);
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(screen.queryByTestId('sync-locked-banner')).not.toBeInTheDocument();
+      expect(capturedStoreProps?.readOnly).toBe(false);
+    });
+  });
+
   describe('segmentation dispatch', () => {
     /** A two-verse book so boundary edits produce real, non-default deltas. */
     const TWO_VERSE_BOOK: Book = {
@@ -5361,6 +5455,17 @@ describe('undo and redo', () => {
     await flushHost(() => {
       fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true });
     });
+    expect((await viewedAnalysis()).tokenAnalysisLinks).toHaveLength(1);
+  });
+
+  it('leaves the draft alone on Ctrl+Z while Send/Receive blocks edits', async () => {
+    jest.mocked(useSyncWriteLock).mockReturnValue(true);
+    await renderAndGloss();
+
+    await flushHost(() => {
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    });
+
     expect((await viewedAnalysis()).tokenAnalysisLinks).toHaveLength(1);
   });
 

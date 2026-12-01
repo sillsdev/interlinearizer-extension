@@ -114,6 +114,8 @@ function retagMessage(
  * @param props.isDraftLoading - Whether the draft is still loading. Project Info disables the
  *   active project's language actions and Save until the draft loads, because the project's
  *   analysis languages come from the draft.
+ * @param props.isSyncLocked - Whether Send/Receive blocks edits on the source. Project Info
+ *   disables the open project's language actions meanwhile, because the session refuses them.
  * @param props.hasUnsavedWork - Whether the draft has unsaved work — either committed-but-unsaved
  *   changes or uncommitted text still sitting in a gloss input (matching the tab's unsaved marker).
  *   When true, New / Open are gated behind the discard confirmation so neither kind of unsaved work
@@ -157,6 +159,7 @@ export default function ProjectModals({
   subscribeToDraftEdits,
   defaultAnalysisLanguage,
   isDraftLoading,
+  isSyncLocked,
   hasUnsavedWork,
   getDraftSnapshot,
   detachFromProject,
@@ -181,6 +184,7 @@ export default function ProjectModals({
   subscribeToDraftEdits: (listener: () => void) => () => void;
   defaultAnalysisLanguage?: string;
   isDraftLoading: boolean;
+  isSyncLocked: boolean;
   hasUnsavedWork: boolean;
   getDraftSnapshot: () => DraftEnvelope | undefined;
   detachFromProject: () => void;
@@ -691,6 +695,7 @@ export default function ProjectModals({
           updatedAt={resolvedMetadataProject.updatedAt}
           pt9ImportedAt={resolvedMetadataProject.pt9Import?.importedAt}
           isSaveBlocked={isDraftLoading && resolvedMetadataProject.id === activeProject?.id}
+          isSyncLocked={isSyncLocked}
           countLanguageText={metadataLanguagesInDraft ? countDraftLanguageText : undefined}
           subscribeToDraftEdits={metadataLanguagesInDraft ? subscribeToDraftEdits : undefined}
           onChangeLanguages={metadataLanguagesInDraft ? changeDraftLanguages : undefined}

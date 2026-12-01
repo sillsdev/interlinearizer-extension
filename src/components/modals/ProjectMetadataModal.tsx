@@ -51,6 +51,8 @@ type ProjectMetadataModalProps = Readonly<{
   pt9ImportedAt?: string;
   /** Whether the language actions and Save are disabled for a reason outside the form. */
   isSaveBlocked?: boolean;
+  /** Whether Send/Receive blocks edits on the source. It disables the language actions, not Save. */
+  isSyncLocked?: boolean;
   /** Counts the glosses and free translations of every language code that has any. */
   countLanguageText?: () => Promise<TextCountsByTag>;
   /**
@@ -86,6 +88,7 @@ export function ProjectMetadataModal({
   updatedAt,
   pt9ImportedAt,
   isSaveBlocked = false,
+  isSyncLocked = false,
   countLanguageText,
   subscribeToDraftEdits,
   onChangeLanguages,
@@ -233,7 +236,7 @@ export function ProjectMetadataModal({
               countText={countLanguageText}
               subscribeToEdits={subscribeToDraftEdits}
               onChange={handleChangeLanguages}
-              disabled={isSaveBlocked || isSubmitting}
+              disabled={isSaveBlocked || isSyncLocked || isSubmitting}
             />
             {!onChangeLanguages && (
               <p className="tw:text-xs tw:text-muted-foreground">

@@ -368,6 +368,14 @@ describe('ProjectMetadataModal', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
   });
 
+  it('disables only the language actions while Send/Receive blocks edits', () => {
+    render(<ProjectMetadataModal {...testProps} isSyncLocked onChangeLanguages={jest.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'en (primary) options' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^save$/i })).toBeEnabled();
+  });
+
   it('disables the Save button when the name field is empty', async () => {
     render(<ProjectMetadataModal {...testProps} />);
 

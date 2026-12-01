@@ -194,6 +194,12 @@ export function TokenChip({
     if (!showMorphology || disabled) setPopoverOpen(false);
   }, [showMorphology, disabled]);
 
+  // New text can put a different word under the same ref. A draft typed for the old word must not
+  // save on the new one.
+  useEffect(() => {
+    setPopoverOpen(false);
+  }, [token.surfaceText]);
+
   /**
    * Keeps a click on the gloss from scrolling the strip, leaving the React-controlled smooth
    * centering as the only scroller.

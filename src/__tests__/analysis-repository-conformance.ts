@@ -1930,6 +1930,40 @@ export function describeAnalysisRepositoryConformance(
           await expect(readStored()).resolves.toStrictEqual(deleted);
         });
 
+        /** Moves GEN's "and" link onto "beginning" and deletes "and", as a catalog merge does. */
+        function mergeAndIntoBeginning(): ChangeSet {
+          const before = fixture('tokenAnalysisLinks', ID.tlGenAnd);
+          return {
+            intent: 'merge',
+            tokenAnalyses: deleting([fixture('tokenAnalyses', ID.taAnd)]),
+            tokenAnalysisLinks: {
+              creates: [],
+              updates: [{ before, after: { ...before, analysisId: ID.taBeginning } }],
+              deletes: [],
+            },
+          };
+        }
+
+        it('moves a link back onto the analysis that the undo of a merge brings back', async () => {
+          const repository = await overFullDraft();
+          const inverse = await applyUndoably(repository, mergeAndIntoBeginning());
+
+          await repository.apply(inverse);
+
+          await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
+        });
+
+        it('moves the link off again when the undo of a merge is redone', async () => {
+          const repository = await overFullDraft();
+          const inverse = await applyUndoably(repository, mergeAndIntoBeginning());
+          const merged = await readStored();
+          const redo = await applyUndoably(repository, inverse);
+
+          await repository.apply(redo);
+
+          await expect(readStored()).resolves.toStrictEqual(merged);
+        });
+
         it('keeps indexes that match its records through undo and redo', async () => {
           const repository = await overFullDraft();
           await repository.findLinksInBooks(['GEN']);

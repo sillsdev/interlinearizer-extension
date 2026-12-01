@@ -122,7 +122,7 @@ export type RecordChanges<T> = {
 export type ChangeSet = {
   /** Names the command that made the changes. */
   intent: string;
-  /** The scope's record, which carries boundary changes; absent when it is left alone. */
+  /** The draft's record apart from its analysis, such as its boundaries; absent when left alone. */
   scope?: RecordUpdate<ScopeRecord>;
 } & {
   [Kind in keyof TextAnalysis]?: RecordChanges<TextAnalysis[Kind][number]>;

@@ -139,7 +139,7 @@ describe('EditHistory', () => {
     await expect(history.redo()).resolves.not.toHaveProperty('step');
   });
 
-  it('returns with an undo the links that the repository deleted with an analysis', async () => {
+  it('an undo returns the links that the repository deleted with an analysis', async () => {
     const { history, repository } = makeHistory();
     await history.apply(putting('a'));
     await repository.apply({

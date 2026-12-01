@@ -92,7 +92,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     }
 
     /// <summary>
-    /// The records that <paramref name="commit"/> wrote snapshots of, as a change set. A record
+    /// The records that <paramref name="commit"/> changed, as a change set. A record
     /// deleted before the commit, whose snapshot a cascade rewrote, is left out.
     /// </summary>
     private async Task<ChangeSet> ChangedBy(Commit commit, string intent)

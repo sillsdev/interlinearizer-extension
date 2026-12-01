@@ -198,150 +198,156 @@ describe('applyChangeSet', () => {
       ].map((records) => records.map(({ id }) => id)),
     ).toStrictEqual([['sa'], ['sl'], ['a'], ['tl'], ['pa'], ['pl']]);
   });
-});
 
-describe('applyChangeSet cascade', () => {
-  const kept = makeTokenLink('a', 'GEN 1:1:0', { id: 'kept' });
-  const other = makeTokenLink('b', 'GEN 1:1:1', { id: 'other' });
+  describe('cascade', () => {
+    const kept = makeTokenLink('a', 'GEN 1:1:0', { id: 'kept' });
+    const other = makeTokenLink('b', 'GEN 1:1:1', { id: 'other' });
 
-  it('deletes each link naming an analysis it deletes, reporting the delete and restoring the link', () => {
-    const { draft, inverse, applied } = applyChangeSet(
-      draftWith({ tokenAnalyses: [payload('a'), payload('b')], tokenAnalysisLinks: [kept, other] }),
-      { intent: 'delete', tokenAnalyses: { puts: [], deletes: ['a'] } },
-    );
+    it('deletes each link naming an analysis it deletes, reporting the delete and restoring the link', () => {
+      const { draft, inverse, applied } = applyChangeSet(
+        draftWith({
+          tokenAnalyses: [payload('a'), payload('b')],
+          tokenAnalysisLinks: [kept, other],
+        }),
+        { intent: 'delete', tokenAnalyses: { puts: [], deletes: ['a'] } },
+      );
 
-    expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([other]);
-    expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [], deletes: ['kept'] });
-    expect(inverse.tokenAnalysisLinks).toStrictEqual({ puts: [kept], deletes: [] });
-  });
+      expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([other]);
+      expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [], deletes: ['kept'] });
+      expect(inverse.tokenAnalysisLinks).toStrictEqual({ puts: [kept], deletes: [] });
+    });
 
-  it('deletes the phrase and segment links of the analyses it deletes', () => {
-    const phraseLink = makePhraseLink('pa', ['GEN 1:1:0']);
-    const segmentLink = {
-      id: 'sl',
-      analysisId: 'sa',
-      ...FIXTURE_STAMPS,
-      status: 'approved' as const,
-      segmentId: 'GEN 1:1',
-    };
+    it('deletes the phrase and segment links of the analyses it deletes', () => {
+      const phraseLink = { ...makePhraseLink('pa', ['GEN 1:1:0']), id: 'pl' };
+      const segmentLink = {
+        id: 'sl',
+        analysisId: 'sa',
+        ...FIXTURE_STAMPS,
+        status: 'approved' as const,
+        segmentId: 'GEN 1:1',
+      };
 
-    const { draft, applied } = applyChangeSet(
-      draftWith({
-        phraseAnalyses: [{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'In' }],
-        phraseAnalysisLinks: [phraseLink],
-        segmentAnalyses: [{ id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'In' }],
-        segmentAnalysisLinks: [segmentLink],
-      }),
-      {
+      const { draft, applied } = applyChangeSet(
+        draftWith({
+          phraseAnalyses: [{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'In' }],
+          phraseAnalysisLinks: [phraseLink],
+          segmentAnalyses: [{ id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'In' }],
+          segmentAnalysisLinks: [segmentLink],
+        }),
+        {
+          intent: 'delete',
+          phraseAnalyses: { puts: [], deletes: ['pa'] },
+          segmentAnalyses: { puts: [], deletes: ['sa'] },
+        },
+      );
+
+      expect(draft.analysis.phraseAnalysisLinks).toStrictEqual([]);
+      expect(draft.analysis.segmentAnalysisLinks).toStrictEqual([]);
+      expect(applied.phraseAnalysisLinks?.deletes).toStrictEqual(['pl']);
+      expect(applied.segmentAnalysisLinks?.deletes).toStrictEqual(['sl']);
+    });
+
+    it('refuses to put a link on an analysis that the changes delete', () => {
+      expect(() =>
+        applyChangeSet(draftWith({ tokenAnalyses: [payload('a')], tokenAnalysisLinks: [kept] }), {
+          intent: 'delete',
+          tokenAnalyses: { puts: [], deletes: ['a'] },
+          tokenAnalysisLinks: { puts: [{ ...kept, status: 'suggested' }], deletes: [] },
+        }),
+      ).toThrow('token analysis link kept');
+    });
+
+    it('leaves alone a link that the changes put on another analysis', () => {
+      const moved = { ...kept, analysisId: 'b' };
+
+      const { draft, applied } = applyChangeSet(
+        draftWith({ tokenAnalyses: [payload('a'), payload('b')], tokenAnalysisLinks: [kept] }),
+        {
+          intent: 'move',
+          tokenAnalyses: { puts: [], deletes: ['a'] },
+          tokenAnalysisLinks: { puts: [moved], deletes: [] },
+        },
+      );
+
+      expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([moved]);
+      expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [moved], deletes: [] });
+    });
+
+    it('names once a link that the changes also delete', () => {
+      const { applied } = applyChangeSet(
+        draftWith({ tokenAnalyses: [payload('a')], tokenAnalysisLinks: [kept] }),
+        {
+          intent: 'delete',
+          tokenAnalyses: { puts: [], deletes: ['a'] },
+          tokenAnalysisLinks: { puts: [], deletes: ['kept'] },
+        },
+      );
+
+      expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [], deletes: ['kept'] });
+    });
+
+    it("adds the links it takes to the changes' own link changes", () => {
+      const added = makeTokenLink('b', 'GEN 1:1:2', { id: 'added' });
+
+      const { draft, applied } = applyChangeSet(
+        draftWith({
+          tokenAnalyses: [payload('a'), payload('b')],
+          tokenAnalysisLinks: [kept, other],
+        }),
+        {
+          intent: 'relink',
+          tokenAnalyses: { puts: [], deletes: ['a'] },
+          tokenAnalysisLinks: { puts: [added], deletes: ['other'] },
+        },
+      );
+
+      expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([added]);
+      expect(applied.tokenAnalysisLinks).toStrictEqual({
+        puts: [added],
+        deletes: ['other', 'kept'],
+      });
+    });
+
+    it('takes no link with a delete of an analysis not stored', () => {
+      const { draft, applied } = applyChangeSet(draftWith({ tokenAnalysisLinks: [kept] }), {
         intent: 'delete',
-        phraseAnalyses: { puts: [], deletes: ['pa'] },
-        segmentAnalyses: { puts: [], deletes: ['sa'] },
-      },
-    );
-
-    expect(draft.analysis.phraseAnalysisLinks).toStrictEqual([]);
-    expect(draft.analysis.segmentAnalysisLinks).toStrictEqual([]);
-    expect(applied.phraseAnalysisLinks?.deletes).toStrictEqual(['pa']);
-    expect(applied.segmentAnalysisLinks?.deletes).toStrictEqual(['sl']);
-  });
-
-  it('refuses to put a link on an analysis that the changes delete', () => {
-    expect(() =>
-      applyChangeSet(draftWith({ tokenAnalyses: [payload('a')], tokenAnalysisLinks: [kept] }), {
-        intent: 'delete',
         tokenAnalyses: { puts: [], deletes: ['a'] },
-        tokenAnalysisLinks: { puts: [{ ...kept, status: 'suggested' }], deletes: [] },
-      }),
-    ).toThrow('token analysis link kept');
-  });
+      });
 
-  it('leaves alone a link that the changes put on another analysis', () => {
-    const moved = { ...kept, analysisId: 'b' };
-
-    const { draft, applied } = applyChangeSet(
-      draftWith({ tokenAnalyses: [payload('a'), payload('b')], tokenAnalysisLinks: [kept] }),
-      {
-        intent: 'move',
-        tokenAnalyses: { puts: [], deletes: ['a'] },
-        tokenAnalysisLinks: { puts: [moved], deletes: [] },
-      },
-    );
-
-    expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([moved]);
-    expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [moved], deletes: [] });
-  });
-
-  it('names a link that the changes delete themselves once', () => {
-    const { applied } = applyChangeSet(
-      draftWith({ tokenAnalyses: [payload('a')], tokenAnalysisLinks: [kept] }),
-      {
-        intent: 'delete',
-        tokenAnalyses: { puts: [], deletes: ['a'] },
-        tokenAnalysisLinks: { puts: [], deletes: ['kept'] },
-      },
-    );
-
-    expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [], deletes: ['kept'] });
-  });
-
-  it("adds the links it takes to the changes' own link changes", () => {
-    const added = makeTokenLink('b', 'GEN 1:1:2', { id: 'added' });
-
-    const { draft, applied } = applyChangeSet(
-      draftWith({ tokenAnalyses: [payload('a'), payload('b')], tokenAnalysisLinks: [kept, other] }),
-      {
-        intent: 'relink',
-        tokenAnalyses: { puts: [], deletes: ['a'] },
-        tokenAnalysisLinks: { puts: [added], deletes: ['other'] },
-      },
-    );
-
-    expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([added]);
-    expect(applied.tokenAnalysisLinks).toStrictEqual({
-      puts: [added],
-      deletes: ['other', 'kept'],
+      expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([kept]);
+      expect(applied).toStrictEqual({ intent: 'delete' });
     });
   });
 
-  it('takes no link with a delete of an analysis not stored', () => {
-    const { draft, applied } = applyChangeSet(draftWith({ tokenAnalysisLinks: [kept] }), {
-      intent: 'delete',
-      tokenAnalyses: { puts: [], deletes: ['a'] },
+  describe('applied', () => {
+    it('reports the changes as given when every delete names a stored record', () => {
+      const changes = {
+        intent: 'edit',
+        tokenAnalyses: { puts: [payload('b')], deletes: ['a'] },
+      };
+
+      expect(applyChangeSet(draftOf(payload('a')), changes).applied).toStrictEqual(changes);
     });
 
-    expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([kept]);
-    expect(applied).toStrictEqual({ intent: 'delete' });
-  });
-});
+    it('leaves out each delete of a record not stored', () => {
+      const { applied } = applyChangeSet(draftOf(payload('a')), {
+        intent: 'edit',
+        tokenAnalyses: { puts: [payload('b')], deletes: ['missing'] },
+      });
 
-describe('applyChangeSet applied', () => {
-  it('reports the changes as given when every delete names a stored record', () => {
-    const changes = {
-      intent: 'edit',
-      tokenAnalyses: { puts: [payload('b')], deletes: ['a'] },
-    };
-
-    expect(applyChangeSet(draftOf(payload('a')), changes).applied).toStrictEqual(changes);
-  });
-
-  it('leaves out each delete of a record not stored', () => {
-    const { applied } = applyChangeSet(draftOf(payload('a')), {
-      intent: 'edit',
-      tokenAnalyses: { puts: [payload('b')], deletes: ['missing'] },
+      expect(applied).toStrictEqual({
+        intent: 'edit',
+        tokenAnalyses: { puts: [payload('b')], deletes: [] },
+      });
     });
 
-    expect(applied).toStrictEqual({
-      intent: 'edit',
-      tokenAnalyses: { puts: [payload('b')], deletes: [] },
-    });
-  });
+    it("carries the scope's record the changes put", () => {
+      const scope = { ...scopeRecordOf(draftOf()), suggestedDescription: 'Draft' };
 
-  it("carries the scope's record the changes put", () => {
-    const scope = { ...scopeRecordOf(draftOf()), suggestedDescription: 'Draft' };
-
-    expect(applyChangeSet(draftOf(), { intent: 'describe', scope }).applied).toStrictEqual({
-      intent: 'describe',
-      scope,
+      expect(applyChangeSet(draftOf(), { intent: 'describe', scope }).applied).toStrictEqual({
+        intent: 'describe',
+        scope,
+      });
     });
   });
 });

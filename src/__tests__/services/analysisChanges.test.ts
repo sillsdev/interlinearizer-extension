@@ -1,6 +1,12 @@
 /// <reference types="jest" />
 
-import type { Book, TextAnalysis } from 'interlinearizer';
+import type {
+  Book,
+  PhraseAnalysis,
+  SegmentAnalysis,
+  TextAnalysis,
+  TokenAnalysis,
+} from 'interlinearizer';
 import { describeChange, describeScriptureEdit } from '../../services/analysisChanges';
 import { DraftRepository } from '../../services/draftRepository';
 import type { AppliedChangeSet, ChangeSet } from '../../types/analysis-repository';
@@ -8,8 +14,10 @@ import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { scopeRecordOf } from '../../utils/change-set';
 import {
   creating,
+  deleting,
   FIXTURE_STAMPS,
   makePhraseLink,
+  makeSegmentLink,
   makeTokenLink,
   makeVerseBook,
   memoryStorage,
@@ -45,9 +53,7 @@ describe('describeChange', () => {
       intent: 'writeGloss',
       tokenAnalysisLinks: { puts: [link], deletes: [] },
     };
-    const inverse: ChangeSet = {
-      intent: 'writeGloss',
-    };
+    const inverse: ChangeSet = { intent: 'writeGloss', tokenAnalysisLinks: deleting([link]) };
 
     const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
 
@@ -85,7 +91,11 @@ describe('describeChange', () => {
     };
     const inverse: ChangeSet = {
       intent: 'move',
-      tokenAnalysisLinks: updating({ before: after, after: before }),
+      tokenAnalysisLinks: {
+        creates: [],
+        updates: [{ before: after, after: before }],
+        deletes: [elsewhere],
+      },
     };
 
     const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
@@ -100,9 +110,7 @@ describe('describeChange', () => {
       intent: 'x',
       tokenAnalysisLinks: { puts: [link], deletes: [] },
     };
-    const inverse: ChangeSet = {
-      intent: 'x',
-    };
+    const inverse: ChangeSet = { intent: 'x', tokenAnalysisLinks: deleting([link]) };
 
     const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
 
@@ -127,6 +135,7 @@ describe('describeChange', () => {
         before: { ...scope, segmentation: split },
         after: { ...scope, segmentation: { removedVerseStarts: ['EXO 1:2:0'], addedStarts: [] } },
       },
+      tokenAnalysisLinks: deleting([link]),
     };
 
     const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
@@ -153,10 +162,7 @@ describe('describeChange', () => {
       intent: 'x',
       phraseAnalysisLinks: { puts: [link], deletes: [] },
     };
-    const inverse: ChangeSet = {
-      intent: 'x',
-      phraseAnalysisLinks: creating([]),
-    };
+    const inverse: ChangeSet = { intent: 'x', phraseAnalysisLinks: deleting([link]) };
 
     const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
 
@@ -177,15 +183,14 @@ describe('describeChange', () => {
   });
 
   it('names a payload change by its analysis alone', async () => {
+    const edited: TokenAnalysis = { id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'And' };
     const changes: AppliedChangeSet = {
       intent: 'writeAnalysisGloss',
-      tokenAnalyses: { puts: [{ id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'And' }], deletes: [] },
+      tokenAnalyses: { puts: [edited], deletes: [] },
     };
     const inverse: ChangeSet = {
       intent: 'writeAnalysisGloss',
-      tokenAnalyses: creating([
-        { id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'And', gloss: { en: 'x' } },
-      ]),
+      tokenAnalyses: updating({ before: edited, after: { ...edited, gloss: { en: 'x' } } }),
     };
 
     const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
@@ -200,13 +205,7 @@ describe('describeChange', () => {
 
   describe('a segment link', () => {
     async function rangesFor(segmentId: string, status: 'stale' | 'approved' = 'stale') {
-      const link = {
-        id: 'sl',
-        analysisId: 'sa',
-        segmentId,
-        status,
-        ...FIXTURE_STAMPS,
-      };
+      const link = makeSegmentLink('sa', segmentId, { id: 'sl', status });
       const changes: AppliedChangeSet = {
         intent: 'x',
         segmentAnalysisLinks: { puts: [], deletes: ['sl'] },
@@ -250,21 +249,12 @@ describe('describeChange', () => {
 
     it('names nothing in a book holding no text to show it beside', async () => {
       const empty: Book = { ...book, segments: [] };
-      const link = {
-        id: 'sl',
-        analysisId: 'sa',
-        segmentId: 'GEN 29:2',
-        status: 'stale' as const,
-        ...FIXTURE_STAMPS,
-      };
+      const link = makeSegmentLink('sa', 'GEN 29:2', { id: 'sl', status: 'stale' });
       const changes: AppliedChangeSet = {
         intent: 'x',
         segmentAnalysisLinks: { puts: [link], deletes: [] },
       };
-      const inverse: ChangeSet = {
-        intent: 'x',
-        segmentAnalysisLinks: creating([]),
-      };
+      const inverse: ChangeSet = { intent: 'x', segmentAnalysisLinks: deleting([link]) };
 
       const change = await describeChange(
         await repositoryOver(),
@@ -283,7 +273,10 @@ describe('describeChange', () => {
         intent: 'x',
         tokenAnalysisLinks: { puts: [{ ...link, status: 'stale' }], deletes: [] },
       };
-      const inverse: ChangeSet = { intent: 'x', tokenAnalysisLinks: creating([link]) };
+      const inverse: ChangeSet = {
+        intent: 'x',
+        tokenAnalysisLinks: updating({ before: { ...link, status: 'stale' }, after: link }),
+      };
 
       const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
 
@@ -296,7 +289,10 @@ describe('describeChange', () => {
         intent: 'x',
         tokenAnalysisLinks: { puts: [{ ...link, status: 'stale' }], deletes: [] },
       };
-      const inverse: ChangeSet = { intent: 'x', tokenAnalysisLinks: creating([link]) };
+      const inverse: ChangeSet = {
+        intent: 'x',
+        tokenAnalysisLinks: updating({ before: { ...link, status: 'stale' }, after: link }),
+      };
 
       const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
 
@@ -326,7 +322,10 @@ describe('describeChange', () => {
         intent: 'x',
         tokenAnalysisLinks: { puts: [{ ...link, status: 'stale' }], deletes: [] },
       };
-      const inverse: ChangeSet = { intent: 'x', tokenAnalysisLinks: creating([link]) };
+      const inverse: ChangeSet = {
+        intent: 'x',
+        tokenAnalysisLinks: updating({ before: { ...link, status: 'stale' }, after: link }),
+      };
 
       const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
 
@@ -343,7 +342,7 @@ describe('describeChange', () => {
       };
       const inverse: ChangeSet = {
         intent: 'x',
-        phraseAnalysisLinks: creating([link]),
+        phraseAnalysisLinks: updating({ before: { ...link, status: 'stale' }, after: link }),
       };
 
       const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
@@ -361,7 +360,7 @@ describe('describeChange', () => {
       };
       const inverse: ChangeSet = {
         intent: 'x',
-        phraseAnalysisLinks: creating([{ ...link, status: 'stale' }]),
+        phraseAnalysisLinks: updating({ before: link, after: { ...link, status: 'stale' } }),
       };
 
       const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
@@ -372,7 +371,11 @@ describe('describeChange', () => {
     });
 
     it('is named when a phrase payload a stale link names changes', async () => {
-      const phrasePayload = { id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'created the' };
+      const phrasePayload: PhraseAnalysis = {
+        id: 'pa',
+        ...FIXTURE_STAMPS,
+        surfaceText: 'created the',
+      };
       const repository = await repositoryOver({
         phraseAnalyses: [phrasePayload],
         phraseAnalysisLinks: [
@@ -385,7 +388,10 @@ describe('describeChange', () => {
       };
       const inverse: ChangeSet = {
         intent: 'x',
-        phraseAnalyses: creating([phrasePayload]),
+        phraseAnalyses: updating({
+          before: { ...phrasePayload, gloss: { en: 'y' } },
+          after: phrasePayload,
+        }),
       };
 
       const change = await describeChange(repository, { changes, inverse }, held);
@@ -399,9 +405,7 @@ describe('describeChange', () => {
         intent: 'x',
         tokenAnalysisLinks: { puts: [link], deletes: [] },
       };
-      const inverse: ChangeSet = {
-        intent: 'x',
-      };
+      const inverse: ChangeSet = { intent: 'x', tokenAnalysisLinks: deleting([link]) };
 
       const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
 
@@ -411,12 +415,14 @@ describe('describeChange', () => {
     });
 
     it('is named when a payload a stale link names changes', async () => {
-      const segmentPayload = { id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'And he looked' };
+      const segmentPayload: SegmentAnalysis = {
+        id: 'sa',
+        ...FIXTURE_STAMPS,
+        surfaceText: 'And he looked',
+      };
       const repository = await repositoryOver({
         segmentAnalyses: [segmentPayload],
-        segmentAnalysisLinks: [
-          { id: 'sl', analysisId: 'sa', segmentId: 'GEN 29:2', status: 'stale', ...FIXTURE_STAMPS },
-        ],
+        segmentAnalysisLinks: [makeSegmentLink('sa', 'GEN 29:2', { id: 'sl', status: 'stale' })],
       });
       const changes: AppliedChangeSet = {
         intent: 'x',
@@ -427,7 +433,10 @@ describe('describeChange', () => {
       };
       const inverse: ChangeSet = {
         intent: 'x',
-        segmentAnalyses: creating([segmentPayload]),
+        segmentAnalyses: updating({
+          before: { ...segmentPayload, freeTranslation: { en: 'y' } },
+          after: segmentPayload,
+        }),
       };
 
       const change = await describeChange(repository, { changes, inverse }, held);
@@ -436,18 +445,14 @@ describe('describeChange', () => {
     });
 
     it('is not named for a change no stale link reaches', async () => {
-      const segmentPayload = { id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'And he looked' };
+      const segmentPayload: SegmentAnalysis = {
+        id: 'sa',
+        ...FIXTURE_STAMPS,
+        surfaceText: 'And he looked',
+      };
       const repository = await repositoryOver({
         segmentAnalyses: [segmentPayload],
-        segmentAnalysisLinks: [
-          {
-            id: 'sl',
-            analysisId: 'sa',
-            segmentId: 'GEN 29:2',
-            status: 'approved',
-            ...FIXTURE_STAMPS,
-          },
-        ],
+        segmentAnalysisLinks: [makeSegmentLink('sa', 'GEN 29:2', { id: 'sl' })],
       });
       const changes: AppliedChangeSet = {
         intent: 'x',
@@ -458,7 +463,10 @@ describe('describeChange', () => {
       };
       const inverse: ChangeSet = {
         intent: 'x',
-        segmentAnalyses: creating([segmentPayload]),
+        segmentAnalyses: updating({
+          before: { ...segmentPayload, freeTranslation: { en: 'y' } },
+          after: segmentPayload,
+        }),
       };
 
       const change = await describeChange(repository, { changes, inverse }, held);

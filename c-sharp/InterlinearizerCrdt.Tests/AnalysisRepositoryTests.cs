@@ -156,7 +156,6 @@ public class AnalysisRepositoryTests : CrdtTestBase
         var stored = (await Repository.GetTokenAnalyses([TaBeginning])).Single();
         await Assert.That(stored.Gloss).IsNull();
         await Assert.That(stored.SurfaceText).IsEqualTo("beginning");
-        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(3);
     }
 
     [Test]
@@ -295,10 +294,11 @@ public class AnalysisRepositoryTests : CrdtTestBase
     {
         await ApplyNext(FullAnalysis());
         var read = Token(TaBeginning, "beginning", "earlier");
+        var commits = await DbContext.Commits.CountAsync();
 
         await ApplyNext(new ChangeSet { Intent = "noop", TokenAnalyses = RecordChanges<TokenAnalysis>.Update(new RecordUpdate<TokenAnalysis>(read, read)) });
 
-        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(2);
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
     }
 
     [Test]
@@ -395,6 +395,80 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
+    [Arguments("segment analysis")]
+    [Arguments("phrase analysis")]
+    [Arguments("segment link")]
+    [Arguments("phrase link")]
+    public async Task ApplyUpdatesAStoredRecordOfEachKindKeepingItsCreationTime(string kind)
+    {
+        await ApplyNext(FullAnalysis());
+        var created = await LatestCommit();
+        var read = FullAnalysis();
+        var edited = FullAnalysis();
+        var segment = edited.SegmentAnalyses!.Creates.Single();
+        segment.Producer = "editor";
+        segment.FreeTranslation!["fr"] = "Et voici les noms.";
+        var phrase = edited.PhraseAnalyses!.Creates.Single();
+        phrase.Producer = "editor";
+        phrase.Gloss!["fr"] = "dans";
+        var segmentLink = edited.SegmentAnalysisLinks!.Creates.Single();
+        segmentLink.Status = AssignmentStatus.Suggested;
+        var phraseLink = edited.PhraseAnalysisLinks!.Creates.Single();
+        phraseLink.Status = AssignmentStatus.Suggested;
+
+        await ApplyNext(kind switch
+        {
+            "segment analysis" => new ChangeSet
+            {
+                Intent = "update",
+                SegmentAnalyses = RecordChanges<SegmentAnalysis>.Update(new RecordUpdate<SegmentAnalysis>(read.SegmentAnalyses!.Creates.Single(), segment)),
+            },
+            "phrase analysis" => new ChangeSet
+            {
+                Intent = "update",
+                PhraseAnalyses = RecordChanges<PhraseAnalysis>.Update(new RecordUpdate<PhraseAnalysis>(read.PhraseAnalyses!.Creates.Single(), phrase)),
+            },
+            "segment link" => new ChangeSet
+            {
+                Intent = "update",
+                SegmentAnalysisLinks = RecordChanges<SegmentAnalysisLink>.Update(new RecordUpdate<SegmentAnalysisLink>(read.SegmentAnalysisLinks!.Creates.Single(), segmentLink)),
+            },
+            _ => new ChangeSet
+            {
+                Intent = "update",
+                PhraseAnalysisLinks = RecordChanges<PhraseAnalysisLink>.Update(new RecordUpdate<PhraseAnalysisLink>(read.PhraseAnalysisLinks!.Creates.Single(), phraseLink)),
+            },
+        });
+
+        var updated = await LatestCommit();
+        AnalysisRecord stored = kind switch
+        {
+            "segment analysis" => (await Repository.GetSegmentAnalyses([SaExo])).Single(),
+            "phrase analysis" => (await Repository.GetPhraseAnalyses([PaInThe])).Single(),
+            "segment link" => (await Repository.FindLinksBySegment(["EXO 1:1"])).Single(),
+            _ => (await Repository.FindLinksToAnalyses([PaInThe])).PhraseAnalysisLinks.Single(),
+        };
+        switch (stored)
+        {
+            case SegmentAnalysis a:
+                await Assert.That(a.Producer).IsEqualTo("editor");
+                await Assert.That(a.FreeTranslation!["en"]).IsEqualTo("And these are the names.");
+                await Assert.That(a.FreeTranslation!["fr"]).IsEqualTo("Et voici les noms.");
+                break;
+            case PhraseAnalysis a:
+                await Assert.That(a.Producer).IsEqualTo("editor");
+                await Assert.That(a.Gloss!["en"]).IsEqualTo("in");
+                await Assert.That(a.Gloss!["fr"]).IsEqualTo("dans");
+                break;
+            case AnalysisLink link:
+                await Assert.That(link.Status).IsEqualTo(AssignmentStatus.Suggested);
+                break;
+        }
+        await Assert.That(stored.CreatedAt).IsEqualTo(created.DateTime);
+        await Assert.That(stored.UpdatedAt).IsEqualTo(updated.DateTime);
+    }
+
+    [Test]
     public async Task ApplyKeepsTheCreationTimeOfAnUpdatedRecord()
     {
         await ApplyNext(FullAnalysis());
@@ -406,9 +480,10 @@ public class AnalysisRepositoryTests : CrdtTestBase
             TokenAnalyses = RecordChanges<TokenAnalysis>.Update(new RecordUpdate<TokenAnalysis>(Token(TaAnd, "and", "and"), Token(TaAnd, "and", "also"))),
         });
 
+        var updated = await LatestCommit();
         var stored = (await Repository.GetTokenAnalyses([TaAnd])).Single();
         await Assert.That(stored.CreatedAt).IsEqualTo(created.DateTime);
-        await Assert.That(stored.UpdatedAt).IsNotEqualTo(created.DateTime);
+        await Assert.That(stored.UpdatedAt).IsEqualTo(updated.DateTime);
     }
 
     [Test]
@@ -457,13 +532,15 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplySkipsADeleteOfARecordNotStored()
+    public async Task ApplySkipsADeleteOfARecordNotStoredReportingNoChange()
     {
         await ApplyNext(FullAnalysis());
+        var commits = await DbContext.Commits.CountAsync();
 
-        await ApplyNext(new ChangeSet { Intent = "deleteMissing", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(Guid.NewGuid()) });
+        var reply = await ApplyNext(new ChangeSet { Intent = "deleteMissing", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(Guid.NewGuid()) });
 
-        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(2);
+        await Assert.That(reply).IsEqualTo(new AppliedChangeSet { Intent = "deleteMissing" });
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
         await Assert.That(await DbContext.TokenAnalyses.CountAsync()).IsEqualTo(3);
     }
 
@@ -660,19 +737,10 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyReportsNoChangeForADeleteOfARecordNotStored()
-    {
-        await ApplyNext(FullAnalysis());
-
-        var reply = await ApplyNext(new ChangeSet { Intent = "deleteMissing", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(Guid.NewGuid()) });
-
-        await Assert.That(reply).IsEqualTo(new AppliedChangeSet { Intent = "deleteMissing" });
-    }
-
-    [Test]
     public async Task ApplyRefusesAnIdNamedTwiceInOneKindApplyingNothing()
     {
         await ApplyNext(FullAnalysis());
+        var commits = await DbContext.Commits.CountAsync();
 
         await Assert.That(async () => await ApplyNext(new ChangeSet
         {
@@ -683,7 +751,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
                 [new DeletedRecord(TaAnd)]),
         })).Throws<ArgumentException>();
 
-        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(2);
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
         var stored = (await Repository.GetTokenAnalyses([TaAnd])).Single();
         await Assert.That(stored.Gloss!["en"]).IsEqualTo("and");
     }
@@ -858,6 +926,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
             Tokens = [new TokenSnapshot("GEN 1:1:2", "in")],
             Status = AssignmentStatus.Approved,
         };
+        var commits = await DbContext.Commits.CountAsync();
 
         await Assert.That(async () => await ApplyNext(new ChangeSet
         {
@@ -866,7 +935,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
             PhraseAnalysisLinks = RecordChanges<PhraseAnalysisLink>.Create(link),
         })).Throws<ArgumentException>();
 
-        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(1);
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
     }
 
     [Test]
@@ -880,6 +949,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
             Tokens = [new TokenSnapshot("GEN 1:1:2", "in")],
             Status = AssignmentStatus.Approved,
         };
+        var commits = await DbContext.Commits.CountAsync();
 
         await Assert.That(async () => await ApplyNext(new ChangeSet
         {
@@ -887,7 +957,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
             PhraseAnalysisLinks = RecordChanges<PhraseAnalysisLink>.Create(link),
         })).Throws<ArgumentException>();
 
-        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(2);
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
         await Assert.That(IdsOf(await Repository.GetPhraseAnalyses([PaInThe]))).IsEquivalentTo([PaInThe]);
     }
 

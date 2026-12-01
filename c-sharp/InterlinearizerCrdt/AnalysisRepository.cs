@@ -20,7 +20,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// <summary>
     /// Applies <paramref name="changes"/> as one commit, so whole or not at all. A create stores its
     /// record in this project. An update writes only the fields that differ between its before and
-    /// its after, key by key for a multistring or feature map, so a field that another commit
+    /// its after, key by key for a multistring or feature map. So a field that another commit
     /// changed since the read stands. An update writes nothing when none differs, and skips a
     /// record not stored. The timestamps a record carries are ignored, because the commit stamps
     /// them. A delete of a record not stored, or stored in another project, is skipped. A change
@@ -33,15 +33,24 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// are left out. So is a delete that a later-dated create undid.
     /// </returns>
     /// <exception cref="ArgumentException">
-    /// If an id appears more than once in the changes, in one record kind or across kinds; if an
-    /// update's before and after name different ids; if a create's id is stored, or is or was stored
-    /// as a record of another kind or in another project; if an update's id is stored as another
-    /// kind or in another project; if a create or update names a project other than this one; if a
-    /// create places a link, or an update moves a stored one, onto an analysis stored in another
-    /// project, or onto one that will not be stored once the changes apply; or if an update leaves a
-    /// stored link on an analysis that the changes delete.
-    /// Nothing is applied. Harmony keeps every entity in one table, so two records cannot share an
-    /// id across kinds or projects, and a create under a deleted record's id brings that record back.
+    /// If any of these holds:
+    /// <list type="bullet">
+    /// <item>An id appears more than once in the changes, in one record kind or across kinds.</item>
+    /// <item>An update's before and after name different ids.</item>
+    /// <item>
+    /// A create's id is stored, or is or was stored as a record of another kind or in another
+    /// project.
+    /// </item>
+    /// <item>An update's id is stored as another kind or in another project.</item>
+    /// <item>A create or update names a project other than this one.</item>
+    /// <item>
+    /// A create places a link, or an update moves a stored one, onto an analysis stored in another
+    /// project, or onto one that will not be stored once the changes apply.
+    /// </item>
+    /// <item>An update leaves a stored link on an analysis that the changes delete.</item>
+    /// </list>
+    /// Nothing is applied. Harmony keeps every entity in one table. So two records cannot share an
+    /// id across kinds or projects. A create under a deleted record's id brings that record back.
     /// </exception>
     public async Task<AppliedChangeSet> Apply(ChangeSet changes)
     {
@@ -124,7 +133,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         dataModel.AddChanges(client.Id, harmonyChanges, new CommitMetadata { [IntentMetadataKey] = intent });
 
     /// <summary>
-    /// What the commit left of each kind. Each candidate link that is no longer stored is reported
+    /// What the commit changed in each kind. Each candidate link that is no longer stored is reported
     /// deleted too, unless the changes deleted it themselves.
     /// </summary>
     private async Task<AppliedChangeSet> Report(string intent,
@@ -521,9 +530,9 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
 
         /// <summary>
         /// The links of this kind that the changes create, and the stored ones that an update moves
-        /// to another analysis, as the update leaves them. An update that keeps its analysis writes
-        /// no analysis, so the stored one stands. Holds no update until <see cref="LoadStored"/> has
-        /// run.
+        /// to another analysis, as the update leaves them. An update that keeps its analysis leaves
+        /// the link's analysis id unwritten. So the stored id stands. Holds no update until
+        /// <see cref="LoadStored"/> has run.
         /// </summary>
         IEnumerable<AnalysisLink> WrittenLinks { get; }
 
@@ -540,8 +549,9 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
 
         /// <summary>
         /// Loads the records of this kind stored under any of <paramref name="allWrittenIds"/>,
-        /// whichever kind creates or updates them and whichever project holds them, or deleted
-        /// here, and files their ids under this kind in <paramref name="storedKinds"/>.
+        /// whichever kind creates or updates them and whichever project holds them, or under an id
+        /// that this kind's changes delete. Files their ids under this kind in
+        /// <paramref name="storedKinds"/>.
         /// </summary>
         Task LoadStored(AnalysisRepository repository, IReadOnlyCollection<Guid> allWrittenIds, Dictionary<Guid, string> storedKinds);
 
@@ -650,8 +660,9 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         }
 
         /// <summary>
-        /// What the commit of this kind's changes left of this kind, or null when it changed none.
-        /// The ids in <paramref name="taken"/> are reported deleted too. Each put is read as stored.
+        /// What the commit of this kind's changes changed in this kind, or null when it changed
+        /// none. The ids in <paramref name="taken"/> are reported deleted too. Each record in
+        /// <see cref="AppliedRecords{T}.Puts"/> is read as stored.
         /// </summary>
         public async Task<AppliedRecords<T>?> Applied(AnalysisRepository repository, IEnumerable<Guid> taken)
         {

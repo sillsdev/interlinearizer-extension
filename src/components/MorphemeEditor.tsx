@@ -104,6 +104,7 @@ export function MorphemeBreakdownPopover({
   morphemes = [],
   glossInputId,
   labels,
+  locked = false,
 }: Readonly<{
   /**
    * Pre-filled text for the input (current morpheme forms joined by spaces, or the full surface
@@ -156,6 +157,11 @@ export function MorphemeBreakdownPopover({
    * re-splitting the one token in hand. Defaults to the panel's own.
    */
   labels?: MorphemeEditorLabels;
+  /**
+   * Whether writes are blocked for now. The draft stays editable but nothing commits. An outside
+   * click then leaves an edited draft open rather than dropping it.
+   */
+  locked?: boolean;
 }>) {
   const [defaultStrings] = useLocalizedStrings(POPOVER_STRING_KEYS);
   const inputId = useId();
@@ -215,13 +221,13 @@ export function MorphemeBreakdownPopover({
   };
 
   /**
-   * Resolves the current draft: an empty draft does nothing, an unedited draft over an existing
-   * breakdown dismisses without rewriting it, and anything else saves — including an unedited
-   * pre-fill when there is no existing breakdown to leave unchanged, and first confirming when the
-   * save would strand an annotated form.
+   * Resolves the current draft: an empty draft, or any draft while `locked`, does nothing; an
+   * unedited draft over an existing breakdown dismisses without rewriting it, and anything else
+   * saves — including an unedited pre-fill when there is no existing breakdown to leave unchanged,
+   * and first confirming when the save would strand an annotated form.
    */
   const handleSave = () => {
-    if (isEmpty) return;
+    if (isEmpty || locked) return;
     if (onReset && isUnedited) {
       onConfirm?.();
       onClose();
@@ -247,9 +253,10 @@ export function MorphemeBreakdownPopover({
    * was not edited — then the interaction acts like Cancel, because an accidental outside click is
    * not a deliberate commit. An empty draft is likewise dismissed without writing: the commit path
    * refuses to interpret it and would otherwise leave the panel open, but an outside click on a
-   * modal popover must always dismiss. While either confirmation is showing, an outside click
-   * dismisses it without writing: a confirmation exists precisely because the loss is destructive,
-   * so it must not be answered by a stray click.
+   * modal popover must always dismiss. While `locked`, an edited draft stays open instead, because
+   * it cannot commit and dismissing would drop it. While either confirmation is showing, an outside
+   * click dismisses it without writing: a confirmation exists precisely because the loss is
+   * destructive, so it must not be answered by a stray click.
    *
    * Wired to `onPointerDownOutside` rather than the broader `onInteractOutside`, which also fires
    * when focus merely moves outside the panel. A modal popover is not supposed to dismiss on that
@@ -258,8 +265,10 @@ export function MorphemeBreakdownPopover({
    * user's draft and close the panel.
    */
   const handlePointerDownOutside = () => {
+    const dismisses = confirming || isUnedited || isEmpty;
+    if (locked && !dismisses) return;
     dismissedByOutsidePointerRef.current = true;
-    if (confirming || isUnedited || isEmpty) {
+    if (dismisses) {
       onClose();
       return;
     }
@@ -350,6 +359,7 @@ export function MorphemeBreakdownPopover({
                   ? 'morpheme-reset-confirm-action'
                   : 'morpheme-split-confirm-action'
               }
+              disabled={locked}
               onClick={
                 confirming === 'reset'
                   ? () => {
@@ -397,6 +407,7 @@ export function MorphemeBreakdownPopover({
               <Button
                 className="tw:me-auto tw:text-destructive"
                 data-testid="morpheme-breakdown-reset"
+                disabled={locked}
                 onClick={requestReset}
                 size="sm"
                 type="button"
@@ -416,7 +427,7 @@ export function MorphemeBreakdownPopover({
             </Button>
             <Button
               data-testid="morpheme-breakdown-save"
-              disabled={isEmpty}
+              disabled={isEmpty || locked}
               onClick={handleSave}
               size="sm"
               type="button"

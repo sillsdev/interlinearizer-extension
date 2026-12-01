@@ -654,6 +654,8 @@ export class AnalysisSessions {
           const buffer = new ChangeBuffer(session.repository);
           const { reanchorTo, reportsFreeTranslations, ...outcome } =
             (await perfTimeAsync(`${intent}:stage`, () => command(buffer, session))) ?? {};
+          // Send/Receive can start while the command stages.
+          this.refuseWhileSyncLocked(session);
           const freeTranslations = async () =>
             reportsFreeTranslations
               ? {
@@ -1026,22 +1028,26 @@ export class AnalysisSessions {
   }
 
   /**
-   * Runs `edit` as {@link runEdit} does, refusing it too while Send/Receive blocks edits on the
-   * session's source.
+   * Runs `edit` as {@link runEdit} does. Also refuses it when Send/Receive blocks edits on the
+   * session's source at the moment its turn comes.
    */
   private runAnalysisEdit<T>(
     sessionId: string,
     edit: (session: Session) => Promise<T>,
   ): Promise<T> {
-    const sourceProjectId = this.sessions.get(sessionId)?.session.scope.sourceProjectId;
-    if (sourceProjectId !== undefined && isSyncLocked(this.syncLockedProjectIds, sourceProjectId)) {
-      return Promise.reject(
-        new ReadOnlyAnalysisError(
-          `Interlinearizer: session ${sessionId} is read-only while Send/Receive runs`,
-        ),
+    return this.runEdit(sessionId, async (session) => {
+      this.refuseWhileSyncLocked(session);
+      return edit(session);
+    });
+  }
+
+  /** @throws {ReadOnlyAnalysisError} If Send/Receive blocks edits on the session's source. */
+  private refuseWhileSyncLocked(session: Session): void {
+    if (isSyncLocked(this.syncLockedProjectIds, session.scope.sourceProjectId)) {
+      throw new ReadOnlyAnalysisError(
+        `Interlinearizer: session ${session.id} is read-only while Send/Receive runs`,
       );
     }
-    return this.runEdit(sessionId, edit);
   }
 
   /** The source project's open session, unless it has none or only a read-only one. */

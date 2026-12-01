@@ -7,6 +7,9 @@ import useSyncWriteLock from '../../hooks/useSyncWriteLock';
 
 const LOCK_EVENT = () => () => true;
 
+/** The write gate's snapshot, as `getAutoSyncBlocking` reports it. */
+type SyncSnapshot = { isBlocking: boolean; projectIds: string[] };
+
 /** Relays `snapshot` to the hook's latest listener, as the platform does. */
 function relay(snapshot: unknown): void {
   const handler = [...jest.mocked(useEvent).mock.calls]
@@ -17,10 +20,10 @@ function relay(snapshot: unknown): void {
 }
 
 /** Makes the platform's snapshot wait until the test reports it. */
-function holdSnapshot(): (snapshot: unknown) => Promise<void> {
-  let report: (snapshot: unknown) => void = () => {};
+function holdSnapshot(): (snapshot: SyncSnapshot) => Promise<void> {
+  let report: (snapshot: SyncSnapshot) => void = () => {};
   jest.mocked(papi.commands.sendCommand).mockReturnValue(
-    new Promise((resolve) => {
+    new Promise<SyncSnapshot>((resolve) => {
       report = resolve;
     }),
   );

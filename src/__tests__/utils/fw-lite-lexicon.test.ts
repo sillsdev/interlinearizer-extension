@@ -518,6 +518,14 @@ describe('fwLiteLexiconProvider', () => {
           fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery('mayim')),
         ).resolves.toEqual([]);
       });
+
+      it('finds nothing when the Lexicon extension is not installed', async () => {
+        serveNothing();
+
+        await expect(
+          fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery('mayim')),
+        ).resolves.toEqual([]);
+      });
     });
 
     describe('createEntry', () => {

@@ -1566,7 +1566,7 @@ describe('AnalysisSessions', () => {
       await expect(sessions.redo(sessionId)).resolves.toBeUndefined();
     });
 
-    it("leaves another source project's session its history", async () => {
+    it("does nothing for a source project with no session open, leaving another's history", async () => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
       await sessions.runEdit(sessionId, (session) => session.history.apply(putting('a')));

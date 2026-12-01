@@ -2088,22 +2088,28 @@ export function describeAnalysisRepositoryConformance(
         });
 
         describe('apply', () => {
-          it('marks a clean draft unsaved', async () => {
+          it('marks a clean draft unsaved, and reports it so', async () => {
             await store.seed(SOURCE, exodusOnlyDraft());
 
-            await (await store.open(SOURCE)).apply(translatingExodus());
+            const result = await (await store.open(SOURCE)).apply(translatingExodus());
 
             const { dirty } = await readStored();
             expect(dirty).toBe(true);
+            expect(result).toMatchObject({ dirty: true });
           });
 
           it.each([false, true])(
-            'leaves a draft whose unsaved mark is %s as it was when asked to keep the mark',
+            'leaves a draft whose unsaved mark is %s as it was when asked to keep the mark, and reports it so',
             async (dirty) => {
               await store.seed(SOURCE, { ...exodusOnlyDraft(), dirty });
 
-              await (await store.open(SOURCE)).apply(translatingExodus(), { keepDirty: true });
+              const result = await (
+                await store.open(SOURCE)
+              ).apply(translatingExodus(), {
+                keepDirty: true,
+              });
 
+              expect(result).toMatchObject({ dirty });
               await expect(readStored()).resolves.toMatchObject({
                 dirty,
                 analysis: {
@@ -2123,25 +2129,6 @@ export function describeAnalysisRepositoryConformance(
               await expect(
                 (await store.open(SOURCE)).apply(translatingExodus()),
               ).resolves.toMatchObject({ wasDirty: dirty });
-            },
-          );
-
-          it('reports the draft as marked unsaved once the apply marks it', async () => {
-            await store.seed(SOURCE, exodusOnlyDraft());
-
-            await expect(
-              (await store.open(SOURCE)).apply(translatingExodus()),
-            ).resolves.toMatchObject({ dirty: true });
-          });
-
-          it.each([false, true])(
-            'reports the unsaved mark it kept when asked to keep the mark, when that mark was %s',
-            async (dirty) => {
-              await store.seed(SOURCE, { ...exodusOnlyDraft(), dirty });
-
-              await expect(
-                (await store.open(SOURCE)).apply(translatingExodus(), { keepDirty: true }),
-              ).resolves.toMatchObject({ dirty });
             },
           );
 

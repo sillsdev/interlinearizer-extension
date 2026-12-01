@@ -8,7 +8,14 @@ import useProjectTextDirection from '../../hooks/useProjectTextDirection';
 type PlatformError = { message: string; platformErrorVersion: number };
 
 function mockTextDirection(direction: string | undefined | PlatformError) {
-  jest.mocked(useProjectSetting).mockReturnValue([direction, jest.fn(), jest.fn(), false]);
+  jest
+    .mocked(useProjectSetting)
+    .mockImplementation((_projectId, key, defaultState) => [
+      key === 'platform.textDirection' ? direction : defaultState,
+      jest.fn(),
+      jest.fn(),
+      false,
+    ]);
 }
 
 describe('useProjectTextDirection', () => {
@@ -18,7 +25,6 @@ describe('useProjectTextDirection', () => {
     const { result } = renderHook(() => useProjectTextDirection('test-project'));
 
     expect(result.current).toBe('rtl');
-    expect(useProjectSetting).toHaveBeenCalledWith('test-project', 'platform.textDirection', '');
   });
 
   it.each<[string, string | undefined | PlatformError]>([

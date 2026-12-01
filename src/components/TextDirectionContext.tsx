@@ -3,10 +3,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 /** Which way a run of text flows. */
 export type TextDirection = 'ltr' | 'rtl';
 
-/**
- * Carries the direction of the source text, which can differ from the interface's. A missing
- * provider yields `'ltr'`, so a component can be unit-tested without wiring one.
- */
+/** Carries the direction of the source text, which can differ from the interface's. */
 const TextDirectionContext = createContext<TextDirection>('ltr');
 
 /** Props for {@link TextDirectionProvider}. */

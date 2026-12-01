@@ -51,7 +51,7 @@ describe('OrphanedFreeTranslationCard', () => {
   it("flows the translation by its own script, not the source text's direction", () => {
     renderCard();
 
-    expect(screen.getAllByText('Au début')[0]).toHaveAttribute('dir', 'auto');
+    expect(screen.getByText('Au début')).toHaveAttribute('dir', 'auto');
   });
 
   it("offers the translation's full text in a tooltip", () => {

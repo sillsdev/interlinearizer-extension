@@ -234,7 +234,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')]}
           surfaceText="In the beginning"
         />,
       );
@@ -253,7 +253,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')]}
           surfaceText="In the beginning"
         />,
       );
@@ -267,7 +267,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')]}
           surfaceText="In the beginning"
         />,
       );
@@ -281,7 +281,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')]}
           surfaceText="In the beginning"
         />,
       );
@@ -384,7 +384,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')]}
           surfaceText="In the beginning"
         />,
       );
@@ -402,7 +402,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')]}
           surfaceText="In the beginning"
         />,
       );
@@ -422,7 +422,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')]}
           surfaceText="In the beginning"
         />,
       );
@@ -430,7 +430,7 @@ describe('SegmentFreeTranslationInput', () => {
       const rows = screen.getAllByTestId('stale-free-translation');
       expect(rows).toHaveLength(2);
       expect(rows[0]).toHaveTextContent('Au début');
-      expect(rows[1]).toHaveTextContent('Dieu créa');
+      expect(rows[1]).toHaveTextContent('Tout au début');
       expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('');
     });
 

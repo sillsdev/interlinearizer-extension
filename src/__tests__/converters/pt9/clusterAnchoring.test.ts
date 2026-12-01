@@ -12,13 +12,13 @@ function countDrops(result: VerseAnchorResult, reason: Pt9ClusterDropReason): nu
 }
 
 /** A segment whose word tokens carry real offsets within the given text. */
-function segmentOf(text: string): ReturnType<typeof makeSegment> {
+function segmentOf(text: string, sid = 'GEN 1:1'): ReturnType<typeof makeSegment> {
   const tokens = Array.from(text.matchAll(/[^\s.,]+|[.,]/gu), (match) =>
     /[.,]/.test(match[0])
-      ? makePunctToken(`GEN 1:1:${match.index}`, match[0], match.index)
-      : makeWordToken(`GEN 1:1:${match.index}`, match[0], match.index),
+      ? makePunctToken(`${sid}:${match.index}`, match[0], match.index)
+      : makeWordToken(`${sid}:${match.index}`, match[0], match.index),
   );
-  return makeSegment('GEN 1:1', text, tokens);
+  return makeSegment(sid, text, tokens);
 }
 
 describe('classifyCluster', () => {
@@ -283,31 +283,42 @@ describe('anchorVerseClusters', () => {
     });
 
     it('keeps a footnote cluster from claiming a later token at the cost of the clusters before it', () => {
-      // Offsets index `\v 1 In the beginning\f + \ft Or when the Lord began\f* God created the
-      // heavens.` as PT9 writes it; the text layer leaves the footnote out.
-      const segment = segmentOf('In the beginning God created the heavens.');
+      // Offsets index `\v 27 They came to Elim,\f + \ft Or springs\f* where there were twelve
+      // springs of water.` as PT9 writes it; the text layer leaves the footnote out.
+      const segment = segmentOf(
+        'They came to Elim, where there were twelve springs of water.',
+        'EXO 15:27',
+      );
       const result = anchorVerseClusters(
         [segment],
         [
-          mkCluster(5, 2, [['Word:in', 'S-in']]),
-          mkCluster(8, 3, [['Word:the', 'S-the']]),
-          mkCluster(12, 9, [['Word:beginning', 'S-beginning']]),
-          mkCluster(38, 3, [['Word:the', 'S-note']]),
-          mkCluster(56, 3, [['Word:god', 'S-god']]),
-          mkCluster(60, 7, [['Word:created', 'S-created']]),
-          mkCluster(68, 3, [['Word:the', 'S-the']]),
-          mkCluster(72, 7, [['Word:heavens', 'S-heavens']]),
+          mkCluster(6, 4, [['Word:they', 'S-they']]),
+          mkCluster(11, 4, [['Word:came', 'S-came']]),
+          mkCluster(16, 2, [['Word:to', 'S-to']]),
+          mkCluster(19, 4, [['Word:elim', 'S-elim']]),
+          mkCluster(36, 7, [['Word:springs', 'S-note']]),
+          mkCluster(47, 5, [['Word:where', 'S-where']]),
+          mkCluster(53, 5, [['Word:there', 'S-there']]),
+          mkCluster(59, 4, [['Word:were', 'S-were']]),
+          mkCluster(64, 6, [['Word:twelve', 'S-twelve']]),
+          mkCluster(71, 7, [['Word:springs', 'S-springs']]),
+          mkCluster(79, 2, [['Word:of', 'S-of']]),
+          mkCluster(82, 5, [['Word:water', 'S-water']]),
         ],
       );
 
       expect(result.groups.map((g) => g.word?.lexeme.senseId)).toStrictEqual([
-        'S-in',
-        'S-the',
-        'S-beginning',
-        'S-god',
-        'S-created',
-        'S-the',
-        'S-heavens',
+        'S-they',
+        'S-came',
+        'S-to',
+        'S-elim',
+        'S-where',
+        'S-there',
+        'S-were',
+        'S-twelve',
+        'S-springs',
+        'S-of',
+        'S-water',
       ]);
       expect(countDrops(result, 'formMismatch')).toBe(1);
     });
@@ -398,20 +409,24 @@ describe('anchorVerseClusters', () => {
     });
 
     it('keeps a footnote phrase from claiming a later run at the cost of the phrases before it', () => {
-      // Offsets index `\v 1 In the beginning\f + \ft Or the Lord\f* God created and the Lord
-      // rested.` as PT9 writes it; the text layer leaves the footnote out.
-      const segment = segmentOf('In the beginning God created and the Lord rested.');
+      // Offsets index `\v 27 They came to Elim,\f + \ft Or palm trees\f* where there were twelve
+      // springs of water, and seventy palm trees.` as PT9 writes it; the text layer leaves the
+      // footnote out.
+      const segment = segmentOf(
+        'They came to Elim, where there were twelve springs of water, and seventy palm trees.',
+        'EXO 15:27',
+      );
       const result = anchorVerseClusters(
         [segment],
         [
-          mkCluster(33, 8, [['Phrase:the Lord']]),
-          mkCluster(45, 11, [['Phrase:God created']]),
-          mkCluster(61, 8, [['Phrase:the Lord']]),
+          mkCluster(36, 10, [['Phrase:palm trees']]),
+          mkCluster(67, 14, [['Phrase:twelve springs']]),
+          mkCluster(104, 10, [['Phrase:palm trees']]),
         ],
       );
 
       expect(result.phrases.map((p) => p.tokens.map((t) => t.surfaceText).join(' '))).toStrictEqual(
-        ['God created', 'the Lord'],
+        ['twelve springs', 'palm trees'],
       );
       expect(countDrops(result, 'formMismatch')).toBe(1);
     });
@@ -453,44 +468,45 @@ describe('anchorVerseClusters', () => {
   });
 
   describe('headings', () => {
-    const verseText = 'Grace and peace to you from God our Father and the Lord Jesus Christ.';
-    const headingText = 'Thanksgiving and Prayer';
+    const verseText =
+      'And Laban said to him, Surely thou art my bone and my flesh. And he abode with him the space of a month.';
+    const headingText = 'Jacob Marries Leah and Rachel';
     /** Where PT9's range indexes place the heading: behind the verse's marker and its own. */
-    const headingIndex = '\\v 2 '.length + verseText.length + '\n\\s '.length;
+    const headingIndex = '\\v 14 '.length + verseText.length + '\n\\s '.length;
 
-    /** PHP 1:2 and the heading filed under it, as the book tokenizes them. */
+    /** GEN 29:14 and the heading filed under it, as the book tokenizes them. */
     function verseWithHeading() {
       return makeVerseBook([
-        { sid: 'PHP 1:2', text: verseText },
-        { heading: 's', verseId: 'PHP 1:2', text: headingText },
+        { sid: 'GEN 29:14', text: verseText },
+        { heading: 's', verseId: 'GEN 29:14', text: headingText },
       ]).segments;
     }
 
     it('anchors the clusters of a verse and its heading, a form the two share included', () => {
       const result = anchorVerseClusters(verseWithHeading(), [
-        mkCluster(5, 5, [['Word:grace']]),
-        mkCluster(5 + 6, 3, [['Word:and']]),
-        mkCluster(5 + 43, 3, [['Word:and']]),
-        mkCluster(headingIndex, 12, [['Word:thanksgiving']]),
-        mkCluster(headingIndex + 13, 3, [['Word:and']]),
+        mkCluster(6, 3, [['Word:and']]),
+        mkCluster(6 + 4, 5, [['Word:laban']]),
+        mkCluster(6 + 47, 3, [['Word:and']]),
+        mkCluster(headingIndex, 5, [['Word:jacob']]),
+        mkCluster(headingIndex + 19, 3, [['Word:and']]),
       ]);
 
       expect(result.groups.map((g) => g.token.ref)).toEqual([
-        'PHP 1:2:0',
-        'PHP 1:2:6',
-        'PHP 1:2:43',
-        'PHP 1:2/s:0',
-        'PHP 1:2/s:13',
+        'GEN 29:14:0',
+        'GEN 29:14:4',
+        'GEN 29:14:47',
+        'GEN 29:14/s:0',
+        'GEN 29:14/s:19',
       ]);
       expect(countDrops(result, 'formMismatch')).toBe(0);
     });
 
     it('places a form repeated in the verse and the heading by where the cluster falls', () => {
       const result = anchorVerseClusters(verseWithHeading(), [
-        mkCluster(headingIndex + 13, 3, [['Word:and']]),
+        mkCluster(headingIndex + 19, 3, [['Word:and']]),
       ]);
 
-      expect(result.groups[0].token.ref).toBe('PHP 1:2/s:13');
+      expect(result.groups[0].token.ref).toBe('GEN 29:14/s:19');
       expect(result.groups[0].ambiguous).toBe(true);
     });
 
@@ -590,7 +606,7 @@ describe('anchorVerseClusters', () => {
 
     it('does not anchor a phrase across the edge of a heading', () => {
       const result = anchorVerseClusters(verseWithHeading(), [
-        mkCluster(40, 30, [['Phrase:Father Thanksgiving']]),
+        mkCluster(6 + verseText.indexOf('month'), 15, [['Phrase:month Jacob']]),
       ]);
 
       expect(result.phrases).toEqual([]);

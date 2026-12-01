@@ -146,21 +146,21 @@ describe('getCatalogRows', () => {
 
   it('serves what an edit in the session left', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
-    await edit('gloss', glossing('beginning', 'start'));
+    await edit('gloss', glossing('journey', 'trip'));
 
     const json = await handlers['interlinearizer.getCatalogRows']({
       sessionId,
       request: makeRequest(),
     });
 
-    expect(rowIds(json)).toEqual(['ta-start', 'ta-said']);
+    expect(rowIds(json)).toEqual(['ta-trip', 'ta-said']);
   });
 });
 
 describe('locateCatalogRows', () => {
   it('places every kept row in listing order when no ids are named', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
-    await edit('gloss', glossing('beginning', 'start'));
+    await edit('gloss', glossing('journey', 'trip'));
 
     const json = await handlers['interlinearizer.locateCatalogRows']({
       sessionId,
@@ -168,7 +168,7 @@ describe('locateCatalogRows', () => {
     });
 
     expect(JSON.parse(json)).toEqual([
-      ['ta-start', 0],
+      ['ta-trip', 0],
       ['ta-said', 1],
     ]);
   });
@@ -188,12 +188,12 @@ describe('locateCatalogRows', () => {
 
   it('places only the named rows that the request keeps', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
-    await edit('gloss', glossing('beginning', 'start'));
+    await edit('gloss', glossing('journey', 'trip'));
 
     const json = await handlers['interlinearizer.locateCatalogRows']({
       sessionId,
       request: makeRequest({ search: 'said' }),
-      analysisIds: ['ta-start', 'ta-said'],
+      analysisIds: ['ta-trip', 'ta-said'],
     });
 
     expect(JSON.parse(json)).toEqual([['ta-said', 0]]);
@@ -216,10 +216,10 @@ describe('locateCatalogRows', () => {
 describe('countUsages', () => {
   it('counts the distinct tokens in the session that approve any of the analyses', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
-    await edit('gloss', glossing('beginning', 'start'));
+    await edit('gloss', glossing('journey', 'trip'));
 
     await expect(
-      handlers['interlinearizer.countUsages']({ sessionId, analysisIds: ['ta-said', 'ta-start'] }),
+      handlers['interlinearizer.countUsages']({ sessionId, analysisIds: ['ta-said', 'ta-trip'] }),
     ).resolves.toBe(2);
   });
 });
@@ -313,25 +313,25 @@ describe('getSelectionSummary', () => {
 
   it('takes the selected analyses in listing order', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
-    await edit('gloss', glossing('beginning', 'start'));
+    await edit('gloss', glossing('journey', 'trip'));
 
     const json = await handlers['interlinearizer.getSelectionSummary']({
       sessionId,
       request: makeRequest(),
-      analysisIds: ['ta-said', 'ta-start'],
+      analysisIds: ['ta-said', 'ta-trip'],
     });
 
-    expect(JSON.parse(json).analysisIds).toEqual(['ta-start', 'ta-said']);
+    expect(JSON.parse(json).analysisIds).toEqual(['ta-trip', 'ta-said']);
   });
 
   it('leaves out the selected analyses the listing does not keep', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
-    await edit('gloss', glossing('beginning', 'start'));
+    await edit('gloss', glossing('journey', 'trip'));
 
     const json = await handlers['interlinearizer.getSelectionSummary']({
       sessionId,
       request: makeRequest({ search: 'said' }),
-      analysisIds: ['ta-said', 'ta-start'],
+      analysisIds: ['ta-said', 'ta-trip'],
     });
 
     expect(JSON.parse(json)).toEqual({

@@ -133,7 +133,7 @@ describe('useSessionProject', () => {
     const { result } = await renderCurrent();
     const reads = envelopeReads();
 
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
 
     expect(result.current.dirty).toBe(true);
     expect(envelopeReads()).toBe(reads);
@@ -160,10 +160,10 @@ describe('useSessionProject', () => {
       });
     });
     await waitFor(() => expect(result.current.session?.client).toBeDefined());
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
     const before = renders;
 
-    await glossEarth(result, 'ground');
+    await glossWell(result, 'ground');
 
     expect(renders).toBe(before);
   });
@@ -175,7 +175,7 @@ describe('useSessionProject', () => {
       await host.sessions.edit(
         result.current.session?.sessionId ?? '',
         'writeGloss',
-        glossing('earth', 'land'),
+        glossing('well', 'spring'),
       );
     });
 
@@ -211,9 +211,9 @@ describe('useSessionProject', () => {
   it('leaves the draft saved, reading nothing again, for a re-anchor pass the session reports', async () => {
     const { result, host } = await renderCurrent();
     const edited = makeVerseBook([
-      { sid: 'GEN 1:1', text: 'In the very beginning God' },
-      { sid: 'GEN 1:2', text: 'And the earth' },
-      { sid: 'GEN 1:3', text: 'And God said' },
+      { sid: 'GEN 29:1', text: 'Then Jacob went on his long journey' },
+      { sid: 'GEN 29:2', text: 'And he looked, and behold a well' },
+      { sid: 'GEN 29:4', text: 'And Jacob said' },
     ]);
     const reads = envelopeReads();
 
@@ -228,9 +228,9 @@ describe('useSessionProject', () => {
   it('reads nothing again for the passes of a Scripture edit the session reports', async () => {
     const { result, host } = await renderCurrent();
     const edited = makeVerseBook([
-      { sid: 'GEN 1:1', text: 'In the very beginning God' },
-      { sid: 'GEN 1:2', text: 'And the earth' },
-      { sid: 'GEN 1:3', text: 'And God said' },
+      { sid: 'GEN 29:1', text: 'Then Jacob went on his long journey' },
+      { sid: 'GEN 29:2', text: 'And he looked, and behold a well' },
+      { sid: 'GEN 29:4', text: 'And Jacob said' },
     ]);
     const reads = envelopeReads();
 
@@ -244,19 +244,16 @@ describe('useSessionProject', () => {
   });
 });
 
-/** Glosses "earth" through the hook's session, as a gloss input would. */
-async function glossEarth(
-  result: { current: ReturnType<typeof useSessionProject> },
-  value: string,
-) {
+/** Glosses "well" through the hook's session, as a gloss input would. */
+async function glossWell(result: { current: ReturnType<typeof useSessionProject> }, value: string) {
   await act(async () => {
     await result.current.session?.client?.send((changeId) =>
       papi.commands
         .sendCommand('interlinearizer.writeGloss', {
           sessionId: result.current.session?.sessionId ?? '',
           changeId,
-          tokenRef: ref('earth'),
-          surfaceText: 'earth',
+          tokenRef: ref('well'),
+          surfaceText: 'well',
           value,
         })
         .then((reply) => JSON.parse(reply)),
@@ -281,7 +278,7 @@ const EMPTY_REPLY = JSON.stringify({
 describe('useSessionProject history', () => {
   it('undoes an edit through the session, handing back its step', async () => {
     const { result } = await renderLoaded();
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
     expect(result.current.canUndo).toBe(true);
 
     let step: unknown;
@@ -289,13 +286,13 @@ describe('useSessionProject history', () => {
       step = await result.current.undo();
     });
 
-    expect(step).toStrictEqual({ location: ref('earth') });
+    expect(step).toStrictEqual({ location: ref('well') });
     expect(result.current).toMatchObject({ canUndo: false, canRedo: true });
   });
 
   it('shows an undo back to the saved draft as saved, without reading the draft again', async () => {
     const { result } = await renderCurrent();
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
     const reads = envelopeReads();
 
     await act(async () => {
@@ -308,7 +305,7 @@ describe('useSessionProject history', () => {
 
   it('shows a redo away from the saved draft as unsaved, without reading the draft again', async () => {
     const { result } = await renderCurrent();
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
     await act(async () => {
       await result.current.undo();
     });
@@ -324,7 +321,7 @@ describe('useSessionProject history', () => {
 
   it('redoes an undone edit through the session', async () => {
     const { result } = await renderLoaded();
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
     await act(async () => {
       await result.current.undo();
     });
@@ -334,7 +331,7 @@ describe('useSessionProject history', () => {
       step = await result.current.redo();
     });
 
-    expect(step).toStrictEqual({ location: ref('earth') });
+    expect(step).toStrictEqual({ location: ref('well') });
     expect(result.current).toMatchObject({ canUndo: true, canRedo: false });
   });
 
@@ -362,9 +359,9 @@ describe('useSessionProject history', () => {
     const unsubscribe = result.current.subscribeToHistoryRevisions(listener);
     const before = result.current.getHistoryRevision();
 
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
     unsubscribe();
-    await glossEarth(result, 'soil');
+    await glossWell(result, 'pit');
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(result.current.getHistoryRevision()).toBeGreaterThan(before);
@@ -386,7 +383,7 @@ describe('useSessionProject history', () => {
 
   it('keeps the edit to undo when an undo fails', async () => {
     const { result } = await renderLoaded();
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('closed'));
 
     await act(async () => {
@@ -398,7 +395,7 @@ describe('useSessionProject history', () => {
 
   it('keeps the edit to undo when there is nothing to redo', async () => {
     const { result } = await renderLoaded();
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
 
     let step: unknown = 'none yet';
     await act(async () => {
@@ -413,7 +410,7 @@ describe('useSessionProject history', () => {
 describe('useSessionProject saving', () => {
   it('saves the draft as it stands through its session, reading it again once saved', async () => {
     const { result } = await renderLoaded();
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
     const copy = jest.fn(async () => true);
 
     let saved: boolean | undefined;
@@ -472,7 +469,7 @@ describe('useSessionProject starting over', () => {
     const { result } = await renderLoaded();
     const { sessionId } = result.current.session ?? {};
     const version = result.current.draftVersion;
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
 
     await act(async () => {
       result.current.newDraft({ analysisLanguages: ['fr'], suggestedDescription: 'N' });
@@ -717,7 +714,7 @@ describe('useSessionProject starting over', () => {
 
   it('detaches its session from a deleted project, reading the draft again', async () => {
     const { result } = await renderLoaded();
-    await glossEarth(result, 'land');
+    await glossWell(result, 'spring');
 
     await act(async () => {
       await result.current.detachFromProject();
@@ -1042,20 +1039,20 @@ describe('useSessionProject edits sent to the session', () => {
     [
       'mergeSegments',
       (project: ReturnType<typeof useSessionProject>) =>
-        project.session?.boundaries.merge('GEN 1:2:0'),
-      { secondSegmentStartRef: 'GEN 1:2:0' },
+        project.session?.boundaries.merge('GEN 29:2:0'),
+      { secondSegmentStartRef: 'GEN 29:2:0' },
     ],
     [
       'splitSegment',
       (project: ReturnType<typeof useSessionProject>) =>
-        project.session?.boundaries.split('GEN 1:1:2'),
-      { tokenRef: 'GEN 1:1:2' },
+        project.session?.boundaries.split('GEN 29:1:2'),
+      { tokenRef: 'GEN 29:1:2' },
     ],
     [
       'moveBoundary',
       (project: ReturnType<typeof useSessionProject>) =>
-        project.session?.boundaries.move('GEN 1:2:0', 'GEN 1:2:1'),
-      { fromRef: 'GEN 1:2:0', toRef: 'GEN 1:2:1' },
+        project.session?.boundaries.move('GEN 29:2:0', 'GEN 29:2:1'),
+      { fromRef: 'GEN 29:2:0', toRef: 'GEN 29:2:1' },
     ],
   ])('sends %s to the session', async (command, edit, fields) => {
     const { result } = await renderAnswering();
@@ -1158,7 +1155,7 @@ describe('useSessionProject boundaries', () => {
                   ...(await buffer.getScope()),
                   segmentation: {
                     removedVerseStarts: [],
-                    addedStarts: [{ tokenRef: ref('beginning'), surfaceText: 'beginning' }],
+                    addedStarts: [{ tokenRef: ref('journey'), surfaceText: 'journey' }],
                   },
                 });
               },

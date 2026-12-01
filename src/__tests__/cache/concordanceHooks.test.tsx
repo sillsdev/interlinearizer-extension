@@ -79,14 +79,14 @@ describe('useConcordanceView', () => {
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
-        total: 7,
+        total: 13,
         bookCount: 1,
         rows: [
           {
             form: 'and',
             displayText: 'And',
-            occurrenceCount: 2,
-            occurrenceCountInBook: 2,
+            occurrenceCount: 3,
+            occurrenceCountInBook: 3,
             analyzedCount: 0,
             status: 'unanalyzed',
           },
@@ -119,7 +119,7 @@ describe('useConcordanceView', () => {
     relayChange(changeNaming(sessionIdOf('interlinearizer.getConcordance'), ['getTextReadStatus']));
     await settle();
 
-    expect(result.current?.total).toBe(7);
+    expect(result.current?.total).toBe(13);
   });
 
   it('fetches again when a change names a form on the page', async () => {
@@ -140,7 +140,7 @@ describe('useConcordanceView', () => {
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
-    relayTo('interlinearizer.getConcordance', ['beginning']);
+    relayTo('interlinearizer.getConcordance', ['journey']);
     await settle();
 
     expect(timesSent('interlinearizer.getConcordance')).toBe(before);
@@ -168,7 +168,7 @@ describe('useConcordanceView', () => {
     relayChange(changeNaming(sessionIdOf('interlinearizer.getConcordance'), ['getConcordance']));
     await settle();
 
-    expect(result.current?.total).toBe(7);
+    expect(result.current?.total).toBe(13);
     expect(warn).toHaveBeenCalledWith(
       'Interlinearizer: could not fetch the concordance',
       expect.any(Error),
@@ -197,23 +197,23 @@ describe('useConcordanceOccurrences', () => {
   it("serves the first occurrences of a form, glossed in the session's language", async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
-    const { result } = renderHook(() => useConcordanceOccurrences('beginning', 1), { wrapper });
+    const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
         total: 1,
-        tallies: [{ analysisId: 'ta-beginning', gloss: 'start', count: 1 }],
+        tallies: [{ analysisId: 'ta-journey', gloss: 'trip', count: 1 }],
         occurrences: [
           {
-            tokenRef: ref('beginning'),
+            tokenRef: ref('journey'),
             book: 'GEN',
-            chapter: 1,
+            chapter: 29,
             verse: 1,
-            surfaceText: 'beginning',
-            contextText: 'In the beginning God',
-            charStart: 7,
-            charEnd: 16,
-            analysisId: 'ta-beginning',
+            surfaceText: 'journey',
+            contextText: 'Then Jacob went on his journey',
+            charStart: 23,
+            charEnd: 30,
+            analysisId: 'ta-journey',
           },
         ],
       }),
@@ -232,8 +232,8 @@ describe('useConcordanceOccurrences', () => {
 
   it('glosses the tallies in the language that the session switches to', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    const { result } = renderHook(() => useConcordanceOccurrences('beginning', 1), { wrapper });
-    await waitFor(() => expect(result.current?.tallies[0].gloss).toBe('start'));
+    const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
+    await waitFor(() => expect(result.current?.tallies[0].gloss).toBe('trip'));
 
     await setLanguage('interlinearizer.getConcordance', 'fr');
 
@@ -242,11 +242,11 @@ describe('useConcordanceOccurrences', () => {
 
   it('fetches again when a change names the form', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceOccurrences('beginning', 1), { wrapper });
+    renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
-    relayTo('interlinearizer.getConcordance', ['beginning']);
+    relayTo('interlinearizer.getConcordance', ['journey']);
     await settle();
 
     expect(timesSent('interlinearizer.getConcordance')).toBe(before + 1);
@@ -254,7 +254,7 @@ describe('useConcordanceOccurrences', () => {
 
   it('skips a change that names only other forms', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceOccurrences('beginning', 1), { wrapper });
+    renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
@@ -266,7 +266,7 @@ describe('useConcordanceOccurrences', () => {
 
   it('keeps the last occurrences when a fetch fails', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    const { result } = renderHook(() => useConcordanceOccurrences('beginning', 1), { wrapper });
+    const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
     await settle();
     const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));

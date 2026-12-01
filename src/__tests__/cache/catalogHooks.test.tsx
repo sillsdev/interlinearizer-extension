@@ -41,7 +41,7 @@ describe('useCatalogView', () => {
     await settle();
 
     expect(result.current.view?.rows.map((row) => [row.analysisId, row.books])).toStrictEqual([
-      ['ta-beginning', new Set(['GEN'])],
+      ['ta-journey', new Set(['GEN'])],
     ]);
   });
 
@@ -114,7 +114,7 @@ describe('useCatalogView', () => {
     const shown = result.current.view?.rows.map((row) => row.analysisId);
     await settle();
 
-    expect(shown).toStrictEqual(['ta-beginning']);
+    expect(shown).toStrictEqual(['ta-journey']);
   });
 
   it('logs a page that could not be fetched', async () => {
@@ -173,7 +173,7 @@ describe('useCatalogView', () => {
     relayChange(changeNaming(sessionIdOf('interlinearizer.getCatalogRows'), ['getCatalogRows']));
     await settle();
 
-    expect(result.current.view?.rows.map((row) => row.analysisId)).toStrictEqual(['ta-beginning']);
+    expect(result.current.view?.rows.map((row) => row.analysisId)).toStrictEqual(['ta-journey']);
   });
 });
 
@@ -181,12 +181,12 @@ describe('useCatalogPositions', () => {
   it('places each named row the listing keeps, by id', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useCatalogPositions(REQUEST, ['ta-beginning', 'ta-x']), {
+    const { result } = renderHook(() => useCatalogPositions(REQUEST, ['ta-journey', 'ta-x']), {
       wrapper,
     });
     await settle();
 
-    expect(result.current).toStrictEqual(new Map([['ta-beginning', 0]]));
+    expect(result.current).toStrictEqual(new Map([['ta-journey', 0]]));
   });
 
   it('fetches nothing while no ids are named', async () => {
@@ -201,7 +201,7 @@ describe('useCatalogPositions', () => {
 
   it('fetches again when a change to the session names the catalog', async () => {
     const wrapper = await wrapperOver();
-    renderHook(() => useCatalogPositions(REQUEST, ['ta-beginning']), { wrapper });
+    renderHook(() => useCatalogPositions(REQUEST, ['ta-journey']), { wrapper });
     await settle();
     const before = timesSent('interlinearizer.locateCatalogRows');
 
@@ -220,7 +220,7 @@ describe('fetchCatalogPositions', () => {
 
     await expect(
       fetchCatalogPositions(sessionIdOf('interlinearizer.getCatalogRows'), REQUEST),
-    ).resolves.toStrictEqual([['ta-beginning', 0]]);
+    ).resolves.toStrictEqual([['ta-journey', 0]]);
   });
 });
 
@@ -238,15 +238,15 @@ describe('useSelectionSummary', () => {
   it('summarizes the selected analyses', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), {
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-journey']), {
       wrapper,
     });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
-        analysisIds: ['ta-beginning'],
+        analysisIds: ['ta-journey'],
         usageCount: 1,
-        glossedIds: ['ta-beginning'],
+        glossedIds: ['ta-journey'],
       }),
     );
   });
@@ -255,7 +255,7 @@ describe('useSelectionSummary', () => {
     const wrapper = await wrapperOver();
 
     const { result } = renderHook(
-      () => useSelectionSummary({ ...REQUEST, search: 'elsewhere' }, ['ta-beginning']),
+      () => useSelectionSummary({ ...REQUEST, search: 'elsewhere' }, ['ta-journey']),
       { wrapper },
     );
 
@@ -266,7 +266,7 @@ describe('useSelectionSummary', () => {
 
   it('drops the last summary when fetching it again fails', async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), {
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-journey']), {
       wrapper,
     });
     await waitFor(() => expect(result.current).toBeDefined());
@@ -284,7 +284,7 @@ describe('useSelectionSummary', () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.getSelectionSummary');
 
-    renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), { wrapper });
+    renderHook(() => useSelectionSummary(REQUEST, ['ta-journey']), { wrapper });
     await settle();
 
     expect(logger.warn).toHaveBeenCalledWith(
@@ -298,7 +298,7 @@ describe('useDeletionPreview', () => {
   it('is loading until the host answers', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useDeletionPreview('ta-beginning'), { wrapper });
+    const { result } = renderHook(() => useDeletionPreview('ta-journey'), { wrapper });
 
     expect(result.current).toStrictEqual({ status: 'loading' });
     await settle();
@@ -307,7 +307,7 @@ describe('useDeletionPreview', () => {
   it('states what deleting the analysis would do', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useDeletionPreview('ta-beginning'), { wrapper });
+    const { result } = renderHook(() => useDeletionPreview('ta-journey'), { wrapper });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
@@ -329,7 +329,7 @@ describe('useDeletionPreview', () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.previewDeletion');
 
-    const { result } = renderHook(() => useDeletionPreview('ta-beginning'), { wrapper });
+    const { result } = renderHook(() => useDeletionPreview('ta-journey'), { wrapper });
 
     await waitFor(() => expect(result.current.status).toBe('failed'));
     expect(logger.warn).toHaveBeenCalledWith(
@@ -342,7 +342,7 @@ describe('useDeletionPreview', () => {
     const wrapper = await wrapperOver();
     const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
     failing('interlinearizer.previewDeletion');
-    const { result } = renderHook(() => useDeletionPreview('ta-beginning'), { wrapper });
+    const { result } = renderHook(() => useDeletionPreview('ta-journey'), { wrapper });
     await waitFor(() => expect(result.current.status).toBe('failed'));
     jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => serve?.(...call));
 
@@ -357,7 +357,7 @@ describe('useDeletionPreview', () => {
   it('shows a retried preview as loading until the host answers', async () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.previewDeletion');
-    const { result } = renderHook(() => useDeletionPreview('ta-beginning'), { wrapper });
+    const { result } = renderHook(() => useDeletionPreview('ta-journey'), { wrapper });
     await waitFor(() => expect(result.current.status).toBe('failed'));
 
     const release = holding('interlinearizer.previewDeletion');
@@ -373,7 +373,7 @@ describe('useDeletionPreview', () => {
 
   it('fetches again when a change to the session names the catalog', async () => {
     const wrapper = await wrapperOver();
-    renderHook(() => useDeletionPreview('ta-beginning'), { wrapper });
+    renderHook(() => useDeletionPreview('ta-journey'), { wrapper });
     await settle();
 
     relayChange(changeNaming(sessionIdOf('interlinearizer.previewDeletion'), ['getCatalogRows']));
@@ -397,7 +397,7 @@ describe('useCatalogPlaces', () => {
   it('is loading until the host answers', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useCatalogPlaces('ta-beginning', 'GEN'), { wrapper });
+    const { result } = renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
 
     expect(result.current).toStrictEqual({ status: 'loading' });
     await settle();
@@ -406,12 +406,12 @@ describe('useCatalogPlaces', () => {
   it('lists every place of the analysis', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useCatalogPlaces('ta-beginning', 'GEN'), { wrapper });
+    const { result } = renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
 
     await waitFor(() => expect(result.current?.status).toBe('ready'));
     const { current } = result;
     expect(current?.status === 'ready' && current.places).toStrictEqual({
-      usages: [expect.objectContaining({ book: 'GEN', chapter: 1, verse: 1 })],
+      usages: [expect.objectContaining({ book: 'GEN', chapter: 29, verse: 1 })],
       staleLocations: [],
     });
   });
@@ -428,7 +428,7 @@ describe('useCatalogPlaces', () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.getCatalogPlaces');
 
-    const { result } = renderHook(() => useCatalogPlaces('ta-beginning', 'GEN'), { wrapper });
+    const { result } = renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
 
     await waitFor(() => expect(result.current?.status).toBe('failed'));
     expect(logger.warn).toHaveBeenCalledWith(
@@ -440,7 +440,7 @@ describe('useCatalogPlaces', () => {
   it('shows retried places as loading until the host answers', async () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.getCatalogPlaces');
-    const { result } = renderHook(() => useCatalogPlaces('ta-beginning', 'GEN'), { wrapper });
+    const { result } = renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
     await waitFor(() => expect(result.current?.status).toBe('failed'));
 
     const release = holding('interlinearizer.getCatalogPlaces');
@@ -456,7 +456,7 @@ describe('useCatalogPlaces', () => {
 
   it('fetches again when a change to the session names the catalog', async () => {
     const wrapper = await wrapperOver();
-    renderHook(() => useCatalogPlaces('ta-beginning', 'GEN'), { wrapper });
+    renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
     await settle();
 
     relayChange(changeNaming(sessionIdOf('interlinearizer.getCatalogPlaces'), ['getCatalogRows']));
@@ -470,7 +470,7 @@ describe('a change of analysis language', () => {
   it('fetches the catalog page again in the new language', async () => {
     const wrapper = await wrapperOver();
     const { result } = renderHook(() => useCatalogView(REQUEST, 10), { wrapper });
-    await waitFor(() => expect(result.current.view?.rows[0]?.gloss).toBe('start'));
+    await waitFor(() => expect(result.current.view?.rows[0]?.gloss).toBe('trip'));
 
     await setLanguage('interlinearizer.getCatalogRows', 'fr');
 
@@ -479,10 +479,10 @@ describe('a change of analysis language', () => {
 
   it('summarizes the selection again in the new language', async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), {
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-journey']), {
       wrapper,
     });
-    await waitFor(() => expect(result.current?.glossedIds).toStrictEqual(['ta-beginning']));
+    await waitFor(() => expect(result.current?.glossedIds).toStrictEqual(['ta-journey']));
 
     await setLanguage('interlinearizer.getSelectionSummary', 'fr');
 
@@ -491,10 +491,10 @@ describe('a change of analysis language', () => {
 
   it("drops the old language's summary when fetching it in the new language fails", async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-beginning']), {
+    const { result } = renderHook(() => useSelectionSummary(REQUEST, ['ta-journey']), {
       wrapper,
     });
-    await waitFor(() => expect(result.current?.glossedIds).toStrictEqual(['ta-beginning']));
+    await waitFor(() => expect(result.current?.glossedIds).toStrictEqual(['ta-journey']));
     failing('interlinearizer.getSelectionSummary');
 
     await act(() => setLanguage('interlinearizer.getSelectionSummary', 'fr'));
@@ -505,18 +505,18 @@ describe('a change of analysis language', () => {
 
   it('fetches the rows by id again in the new language', async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useCatalogRowsByIds(['ta-beginning'], 'GEN'), { wrapper });
-    await waitFor(() => expect(result.current?.get('ta-beginning')?.gloss).toBe('start'));
+    const { result } = renderHook(() => useCatalogRowsByIds(['ta-journey'], 'GEN'), { wrapper });
+    await waitFor(() => expect(result.current?.get('ta-journey')?.gloss).toBe('trip'));
 
     await setLanguage('interlinearizer.getCatalogRowsByIds', 'fr');
 
-    await waitFor(() => expect(result.current?.get('ta-beginning')?.gloss).toBe(''));
+    await waitFor(() => expect(result.current?.get('ta-journey')?.gloss).toBe(''));
   });
 
   it('fetches the homographs again in the new language', async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useHomographRows('ta-beginning', 'GEN'), { wrapper });
-    await waitFor(() => expect(result.current?.[0]?.gloss).toBe('start'));
+    const { result } = renderHook(() => useHomographRows('ta-journey', 'GEN'), { wrapper });
+    await waitFor(() => expect(result.current?.[0]?.gloss).toBe('trip'));
 
     await setLanguage('interlinearizer.getHomographRows', 'fr');
 
@@ -525,7 +525,7 @@ describe('a change of analysis language', () => {
 
   it('previews the deletion again', async () => {
     const wrapper = await wrapperOver();
-    const { result } = renderHook(() => useDeletionPreview('ta-beginning'), { wrapper });
+    const { result } = renderHook(() => useDeletionPreview('ta-journey'), { wrapper });
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     await setLanguage('interlinearizer.previewDeletion', 'fr');

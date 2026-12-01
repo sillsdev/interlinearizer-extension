@@ -482,26 +482,34 @@ describe('main', () => {
         return captured;
       }
 
-      it('locks the sources that the event names', async () => {
+      /**
+       * Activates the extension and opens a session on `src-project`, returning a call that undoes
+       * in it.
+       */
+      async function undoInSession(): Promise<() => Promise<string | undefined>> {
+        const [undoEdit, sessionId] = await activateInSession<
+          CommandHandlers['interlinearizer.undoEdit']
+        >('interlinearizer.undoEdit');
+        return () => undoEdit({ sessionId });
+      }
+
+      const REFUSAL = 'read-only while Send/Receive runs';
+
+      it('refuses edits to a source that the event names', async () => {
         const handler = captureLockHandler();
-        const setLocked = jest.spyOn(AnalysisSessions.prototype, 'setSyncLockedSources');
-        await activate(createTestActivationContext());
+        const undo = await undoInSession();
 
-        handler.current?.({ isBlocking: true, projectIds: ['src-1'] });
+        handler.current?.({ isBlocking: true, projectIds: ['SRC-PROJECT'] });
 
-        expect(setLocked).toHaveBeenLastCalledWith(['SRC-1']);
+        await expect(undo()).rejects.toThrow(REFUSAL);
       });
 
       it('starts from the snapshot that the platform reports', async () => {
-        __mockSendCommand.mockResolvedValue({ isBlocking: true, projectIds: ['src-1'] });
-        const setLocked = jest.spyOn(AnalysisSessions.prototype, 'setSyncLockedSources');
-        await activate(createTestActivationContext());
+        __mockSendCommand.mockResolvedValue({ isBlocking: true, projectIds: ['src-project'] });
+        const undo = await undoInSession();
         await new Promise(process.nextTick);
 
-        expect(setLocked).toHaveBeenCalledWith(['SRC-1']);
-        expect(__mockSendCommand).toHaveBeenCalledWith(
-          'paratextBibleSendReceive.getAutoSyncBlocking',
-        );
+        await expect(undo()).rejects.toThrow(REFUSAL);
       });
 
       it('keeps what the event said over a snapshot reported after it', async () => {
@@ -512,14 +520,13 @@ describe('main', () => {
             report = resolve;
           }),
         );
-        const setLocked = jest.spyOn(AnalysisSessions.prototype, 'setSyncLockedSources');
-        await activate(createTestActivationContext());
+        const undo = await undoInSession();
 
         handler.current?.({ isBlocking: false, projectIds: [] });
-        report({ isBlocking: true, projectIds: ['src-1'] });
+        report({ isBlocking: true, projectIds: ['src-project'] });
         await new Promise(process.nextTick);
 
-        expect(setLocked.mock.calls).toEqual([[[]]]);
+        await expect(undo()).resolves.toBeUndefined();
       });
     });
 

@@ -589,7 +589,7 @@ describe('MorphemeBreakdownPopover', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('turns off a confirmation that was showing when the lock arrived', async () => {
+    it('disables the confirmation that was showing when the lock arrived', async () => {
       const props = {
         initialValue: 'un- believ',
         morphemes: [glossed('m-1', 'un-'), glossed('m-2', 'believ')],

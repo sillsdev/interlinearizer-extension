@@ -8,7 +8,7 @@ public record RecordUpdate<T>(T Before, T After);
 
 /// <summary>
 /// Creates, updates and deletes of one record kind. An update writes only the fields that differ
-/// between its before and its after, key by key for a multistring or feature map, so a field that
+/// between its before and its after, key by key for a multistring or feature map. So a field that
 /// another commit changed since the read stands.
 /// </summary>
 /// <param name="Creates">Records to store under ids that no stored record has.</param>
@@ -27,8 +27,8 @@ public record RecordChanges<T>(IReadOnlyList<T> Creates, IReadOnlyList<RecordUpd
 public record DeletedRecord(Guid Id);
 
 /// <summary>
-/// One command's changes, applied all-or-nothing. A record kind it leaves alone is absent, and an
-/// id appears at most once in every kind's creates, updates and deletes together, since Harmony
+/// One command's changes, applied all-or-nothing. A record kind it leaves alone is absent. An id
+/// appears at most once in every kind's creates, updates and deletes together, because Harmony
 /// keeps every entity in one table.
 /// </summary>
 public record ChangeSet
@@ -44,7 +44,7 @@ public record ChangeSet
     public RecordChanges<PhraseAnalysisLink>? PhraseAnalysisLinks { get; init; }
 }
 
-/// <summary>What an apply left of one record kind.</summary>
+/// <summary>What an apply changed in one record kind.</summary>
 /// <param name="Puts">Each record created or changed, as stored.</param>
 /// <param name="Deletes">The id of each record deleted.</param>
 public record AppliedRecords<T>(IReadOnlyList<T> Puts, IReadOnlyList<Guid> Deletes);

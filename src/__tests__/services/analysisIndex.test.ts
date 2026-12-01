@@ -7,7 +7,14 @@ import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { BOOKLESS_PARTITION, splitAnalysisByBook } from '../../utils/analysis-book';
 import { normalizeSurfaceForm } from '../../utils/analysis-identity';
 import { applyChangeSet } from '../../utils/change-set';
-import { creating, deleting, FIXTURE_STAMPS, makePhraseLink, updating } from '../test-helpers';
+import {
+  creating,
+  deleting,
+  FIXTURE_STAMPS,
+  makePhraseLink,
+  recordOf,
+  updating,
+} from '../test-helpers';
 
 const link = { ...FIXTURE_STAMPS, status: 'approved' as const };
 
@@ -148,10 +155,7 @@ describe('AnalysisIndex', () => {
       kind: Kind,
       id: string,
     ): TextAnalysis[Kind][number] {
-      const records: TextAnalysis[Kind][number][] = withUnlinked()[kind];
-      const record = records.find((candidate) => candidate.id === id);
-      if (!record) throw new Error(`No ${kind} fixture ${id}`);
-      return record;
+      return recordOf(withUnlinked(), kind, id);
     }
 
     const cases: [string, ChangeSet, string[]][] = [

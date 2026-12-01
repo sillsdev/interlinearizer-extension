@@ -157,8 +157,11 @@ describe('RecordCache with phrases and stale translations', () => {
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
     const reshaped = await edit('reshape', async (buffer) => {
-      await buffer.getPhraseAnalysisLinks(['pl']);
-      buffer.put('phraseAnalysisLinks', phrase([ref('well'), ref('said')]));
+      buffer.update(
+        'phraseAnalysisLinks',
+        phrased.phraseAnalysisLinks[0],
+        phrase([ref('well'), ref('said')]),
+      );
     });
     const removed = await edit('remove', async (buffer) => {
       buffer.delete('phraseAnalysisLinks', phrase([ref('well'), ref('said')]));
@@ -175,8 +178,11 @@ describe('RecordCache with phrases and stale translations', () => {
     cache.absorb(await fetchPage(0, 1), cache.beginFetch());
 
     const reply = await edit('reshape', async (buffer) => {
-      await buffer.getPhraseAnalysisLinks(['pl']);
-      buffer.put('phraseAnalysisLinks', phrase([ref('Then'), ref('said')]));
+      buffer.update(
+        'phraseAnalysisLinks',
+        phrased.phraseAnalysisLinks[0],
+        phrase([ref('Then'), ref('said')]),
+      );
     });
 
     expect(cache.apply(reply)).toBe('pages');

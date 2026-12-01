@@ -125,7 +125,7 @@ export type ChangeSet = {
   [Kind in keyof TextAnalysis]?: RecordChanges<TextAnalysis[Kind][number]>;
 };
 
-/** What an apply left of one record kind. */
+/** What an apply changed in one record kind. */
 export type AppliedRecords<T> = {
   /** Records the apply created or updated, as stored. */
   puts: T[];
@@ -300,9 +300,9 @@ export interface AnalysisRepository {
    *   record names another source project; nothing is applied.
    * @throws {Error} If the changes reach a book whose stored analysis could not be read; nothing is
    *   applied.
-   * @throws {Error} If the changes put a link that names a stored analysis they delete; nothing is
-   *   applied.
-   * @throws {Error} If the changes put a link that names an analysis not stored, in an
+   * @throws {Error} If the changes create or update a link that names a stored analysis they
+   *   delete; nothing is applied.
+   * @throws {Error} If the changes create or update a link that names an analysis not stored, in an
    *   implementation that refuses such a link rather than storing it; nothing is applied.
    * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
    * @throws {Error} If the stored draft was written by a newer build; nothing is applied.

@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 
 import type { DraftProject, TextAnalysis, TokenAnalysis } from 'interlinearizer';
+import type { ChangeSet } from '../../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import {
   applyChangeSet,
@@ -16,7 +17,9 @@ import {
   deleting,
   FIXTURE_STAMPS,
   makePhraseLink,
+  makeSegmentLink,
   makeTokenLink,
+  RECORD_KINDS,
   updating,
 } from '../test-helpers';
 
@@ -145,7 +148,8 @@ describe('applyChangeSet', () => {
   });
 
   it('creates more records than a function call takes arguments', () => {
-    const many = Array.from({ length: 200_000 }, (_, index) => payload(`t${index}`));
+    const moreThanCallArguments = 200_000;
+    const many = Array.from({ length: moreThanCallArguments }, (_, index) => payload(`t${index}`));
 
     const { draft } = applyChangeSet(draftOf(), { intent: 'add', tokenAnalyses: creating(many) });
 
@@ -328,9 +332,7 @@ describe('applyChangeSet', () => {
     const { draft } = applyChangeSet(draftOf(), {
       intent: 'everyKind',
       segmentAnalyses: creating([{ id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'In' }]),
-      segmentAnalysisLinks: creating([
-        { ...link, id: 'sl', analysisId: 'sa', segmentId: 'GEN 1:1' },
-      ]),
+      segmentAnalysisLinks: creating([makeSegmentLink('sa', 'GEN 1:1', { id: 'sl' })]),
       tokenAnalyses: creating([payload('a')]),
       tokenAnalysisLinks: creating([
         { ...link, id: 'tl', token: { tokenRef: 'GEN 1:1:0', surfaceText: 'In' } },
@@ -362,6 +364,9 @@ describe('applyChangeSet', () => {
     const kept = makeTokenLink('a', 'GEN 1:1:0', { id: 'kept' });
     const other = makeTokenLink('b', 'GEN 1:1:1', { id: 'other' });
 
+    const phrase = { id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'In' };
+    const segment = { id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'In' };
+
     it('deletes each link naming an analysis it deletes, reporting the delete', () => {
       const { draft, applied } = applyChangeSet(
         draftWith({
@@ -375,37 +380,42 @@ describe('applyChangeSet', () => {
       expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [], deletes: ['kept'] });
     });
 
-    it('deletes the phrase and segment links of the analyses it deletes', () => {
-      const phraseLink = { ...makePhraseLink('pa', ['GEN 1:1:0']), id: 'pl' };
-      const phrase = { id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'In' };
-      const segment = { id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'In' };
-      const segmentLink = {
-        id: 'sl',
-        analysisId: 'sa',
-        ...FIXTURE_STAMPS,
-        status: 'approved' as const,
-        segmentId: 'GEN 1:1',
-      };
-
-      const { draft, applied } = applyChangeSet(
-        draftWith({
+    it.each<{
+      kind: string;
+      stored: Partial<TextAnalysis>;
+      changes: ChangeSet;
+      links: 'phraseAnalysisLinks' | 'segmentAnalysisLinks';
+      linkId: string;
+    }>([
+      {
+        kind: 'phrase',
+        stored: {
           phraseAnalyses: [phrase],
-          phraseAnalysisLinks: [phraseLink],
-          segmentAnalyses: [segment],
-          segmentAnalysisLinks: [segmentLink],
-        }),
-        {
-          intent: 'delete',
-          phraseAnalyses: deleting([phrase]),
-          segmentAnalyses: deleting([segment]),
+          phraseAnalysisLinks: [{ ...makePhraseLink('pa', ['GEN 1:1:0']), id: 'pl' }],
         },
-      );
+        changes: { intent: 'delete', phraseAnalyses: deleting([phrase]) },
+        links: 'phraseAnalysisLinks',
+        linkId: 'pl',
+      },
+      {
+        kind: 'segment',
+        stored: {
+          segmentAnalyses: [segment],
+          segmentAnalysisLinks: [makeSegmentLink('sa', 'GEN 1:1', { id: 'sl' })],
+        },
+        changes: { intent: 'delete', segmentAnalyses: deleting([segment]) },
+        links: 'segmentAnalysisLinks',
+        linkId: 'sl',
+      },
+    ])(
+      'deletes the $kind links of the analyses it deletes',
+      ({ stored, changes, links, linkId }) => {
+        const { draft, applied } = applyChangeSet(draftWith(stored), changes);
 
-      expect(draft.analysis.phraseAnalysisLinks).toStrictEqual([]);
-      expect(draft.analysis.segmentAnalysisLinks).toStrictEqual([]);
-      expect(applied.phraseAnalysisLinks?.deletes).toStrictEqual(['pl']);
-      expect(applied.segmentAnalysisLinks?.deletes).toStrictEqual(['sl']);
-    });
+        expect(draft.analysis[links]).toStrictEqual([]);
+        expect(applied[links]?.deletes).toStrictEqual([linkId]);
+      },
+    );
 
     it('refuses to create a link on an analysis that the changes delete', () => {
       expect(() =>
@@ -565,6 +575,46 @@ describe('invertChangeSet', () => {
     expect(invertChangeSet(changes, { intent: 'edit' })).toStrictEqual({ intent: 'edit' });
   });
 
+  it('undoes only what the apply reports applied, among changes of one kind it partly skipped', () => {
+    const changes = {
+      intent: 'edit',
+      tokenAnalyses: {
+        creates: [payload('a'), payload('b')],
+        updates: [
+          { before: payload('c'), after: payload('c', 'cee') },
+          { before: payload('d'), after: payload('d', 'dee') },
+        ],
+        deletes: [payload('e'), payload('f')],
+      },
+    };
+
+    expect(
+      invertChangeSet(changes, {
+        intent: 'edit',
+        tokenAnalyses: { puts: [payload('a'), payload('c', 'cee')], deletes: ['e'] },
+      }),
+    ).toStrictEqual({
+      intent: 'edit',
+      tokenAnalyses: {
+        creates: [payload('e')],
+        updates: [{ before: payload('c', 'cee'), after: payload('c') }],
+        deletes: [payload('a')],
+      },
+    });
+  });
+
+  it('does not restore a link that a deleted analysis took with it', () => {
+    const changes = { intent: 'delete', tokenAnalyses: deleting([payload('a')]) };
+
+    expect(
+      invertChangeSet(changes, {
+        intent: 'delete',
+        tokenAnalyses: { puts: [], deletes: ['a'] },
+        tokenAnalysisLinks: { puts: [], deletes: ['link-a'] },
+      }),
+    ).toStrictEqual({ intent: 'delete', tokenAnalyses: creating([payload('a')]) });
+  });
+
   it('leaves out a kind left with no changes to undo', () => {
     const changes = { intent: 'delete', tokenAnalyses: deleting([payload('a')]) };
 
@@ -584,27 +634,22 @@ describe('invertChangeSet', () => {
   });
 
   it('undoes every record kind', () => {
-    const kinds = [
-      'segmentAnalyses',
-      'segmentAnalysisLinks',
-      'tokenAnalyses',
-      'tokenAnalysisLinks',
-      'phraseAnalyses',
-      'phraseAnalysisLinks',
-    ] as const;
     const record = { id: 'x' };
 
     const inverse = invertChangeSet(
-      { intent: 'a', ...Object.fromEntries(kinds.map((kind) => [kind, creating([record])])) },
       {
         intent: 'a',
-        ...Object.fromEntries(kinds.map((kind) => [kind, { puts: [record], deletes: [] }])),
+        ...Object.fromEntries(RECORD_KINDS.map((kind) => [kind, creating([record])])),
+      },
+      {
+        intent: 'a',
+        ...Object.fromEntries(RECORD_KINDS.map((kind) => [kind, { puts: [record], deletes: [] }])),
       },
     );
 
     expect(inverse).toStrictEqual({
       intent: 'a',
-      ...Object.fromEntries(kinds.map((kind) => [kind, deleting([record])])),
+      ...Object.fromEntries(RECORD_KINDS.map((kind) => [kind, deleting([record])])),
     });
   });
 
@@ -823,16 +868,8 @@ describe('mergeChangeSets', () => {
   });
 
   it('merges every record kind both change sets change', () => {
-    const kinds = [
-      'segmentAnalyses',
-      'segmentAnalysisLinks',
-      'tokenAnalyses',
-      'tokenAnalysisLinks',
-      'phraseAnalyses',
-      'phraseAnalysisLinks',
-    ] as const;
     const deletingIn = (id: string) =>
-      Object.fromEntries(kinds.map((kind) => [kind, deleting([{ id }])]));
+      Object.fromEntries(RECORD_KINDS.map((kind) => [kind, deleting([{ id }])]));
 
     const merged = mergeChangeSets(
       { intent: 'a', ...deletingIn('x') },
@@ -841,7 +878,9 @@ describe('mergeChangeSets', () => {
 
     expect(merged).toStrictEqual({
       intent: 'a',
-      ...Object.fromEntries(kinds.map((kind) => [kind, deleting([{ id: 'x' }, { id: 'y' }])])),
+      ...Object.fromEntries(
+        RECORD_KINDS.map((kind) => [kind, deleting([{ id: 'x' }, { id: 'y' }])]),
+      ),
     });
   });
 

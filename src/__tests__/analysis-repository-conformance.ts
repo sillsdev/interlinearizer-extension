@@ -17,7 +17,9 @@ import {
   deleting,
   FIXTURE_STAMPS,
   makePhraseLink,
+  makeSegmentLink,
   makeTokenLink,
+  recordOf,
   updating,
 } from './test-helpers';
 
@@ -174,6 +176,13 @@ const ID = {
   plInThe: guid(24),
   plTheBeginning: guid(25),
   taAndCapitalized: guid(26),
+};
+
+/** A token analysis stored under no repository's draft. */
+const MISSING_TOKEN: TokenAnalysis = {
+  id: ID.taMissing,
+  ...FIXTURE_STAMPS,
+  surfaceText: 'missing',
 };
 
 /**
@@ -338,15 +347,7 @@ function newRecords() {
         freeTranslation: { en: 'At first' },
       },
     ],
-    segmentAnalysisLinks: [
-      {
-        id: ID.slGen,
-        analysisId: ID.saGen,
-        ...FIXTURE_STAMPS,
-        status: 'approved' as const,
-        segmentId: 'GEN 1:1',
-      },
-    ],
+    segmentAnalysisLinks: [makeSegmentLink(ID.saGen, 'GEN 1:1', { id: ID.slGen })],
     tokenAnalyses: [
       { id: ID.taCreated, ...FIXTURE_STAMPS, surfaceText: 'created', gloss: { en: 'made' } },
     ],
@@ -375,10 +376,80 @@ function fixture<Kind extends keyof TextAnalysis>(
   kind: Kind,
   id: string,
 ): TextAnalysis[Kind][number] {
-  const records: TextAnalysis[Kind][number][] = fullAnalysis()[kind];
-  const record = records.find((candidate) => candidate.id === id);
-  if (!record) throw new Error(`No ${kind} fixture ${id}`);
-  return record;
+  return recordOf(fullAnalysis(), kind, id);
+}
+
+/**
+ * Each field that an update writes key by key, as its {@link fullAnalysis} record holds it, with a
+ * key that the field lacks.
+ */
+function keyedFields(): {
+  name: string;
+  read: Record<string, string>;
+  added: Record<string, string>;
+  write: (field: Record<string, string>) => ChangeSet;
+  stored: (repository: AnalysisRepository) => Promise<Record<string, string> | undefined>;
+}[] {
+  const segment = fixture('segmentAnalyses', ID.saExo);
+  const token = fixture('tokenAnalyses', ID.taBeginning);
+  const phrase = fixture('phraseAnalyses', ID.paInThe);
+  return [
+    {
+      name: 'segment free translation',
+      read: segment.freeTranslation ?? {},
+      added: { fr: 'Et voici les noms.' },
+      write: (freeTranslation: Record<string, string>): ChangeSet => ({
+        intent: 'writeFreeTranslation',
+        segmentAnalyses: updating({ before: segment, after: { ...segment, freeTranslation } }),
+      }),
+      stored: async (repository: AnalysisRepository) =>
+        (await repository.getSegmentAnalyses([ID.saExo]))[0].freeTranslation,
+    },
+    {
+      name: 'segment literal translation',
+      read: segment.literalTranslation ?? {},
+      added: { fr: 'Et voici les noms.' },
+      write: (literalTranslation: Record<string, string>): ChangeSet => ({
+        intent: 'writeLiteralTranslation',
+        segmentAnalyses: updating({ before: segment, after: { ...segment, literalTranslation } }),
+      }),
+      stored: async (repository: AnalysisRepository) =>
+        (await repository.getSegmentAnalyses([ID.saExo]))[0].literalTranslation,
+    },
+    {
+      name: 'token gloss',
+      read: token.gloss ?? {},
+      added: { fr: 'début' },
+      write: (gloss: Record<string, string>): ChangeSet => ({
+        intent: 'writeGloss',
+        tokenAnalyses: updating({ before: token, after: { ...token, gloss } }),
+      }),
+      stored: async (repository: AnalysisRepository) =>
+        (await repository.getTokenAnalyses([ID.taBeginning]))[0].gloss,
+    },
+    {
+      name: 'token features',
+      read: token.features ?? {},
+      added: { gender: 'neuter' },
+      write: (features: Record<string, string>): ChangeSet => ({
+        intent: 'writeFeatures',
+        tokenAnalyses: updating({ before: token, after: { ...token, features } }),
+      }),
+      stored: async (repository: AnalysisRepository) =>
+        (await repository.getTokenAnalyses([ID.taBeginning]))[0].features,
+    },
+    {
+      name: 'phrase gloss',
+      read: phrase.gloss ?? {},
+      added: { fr: 'dans le' },
+      write: (gloss: Record<string, string>): ChangeSet => ({
+        intent: 'writeGloss',
+        phraseAnalyses: updating({ before: phrase, after: { ...phrase, gloss } }),
+      }),
+      stored: async (repository: AnalysisRepository) =>
+        (await repository.getPhraseAnalyses([ID.paInThe]))[0].gloss,
+    },
+  ];
 }
 
 /** Applies `changes` through `repository`, returning the changes that undo what it applied. */
@@ -390,8 +461,8 @@ async function applyUndoably(
   return invertChangeSet(changes, applied);
 }
 
-/** Creates {@link newRecords}, one list per record kind. */
-function puttingNewRecords(): ChangeSet {
+/** The changes that create {@link newRecords}, one list per record kind. */
+function creatingNewRecords(): ChangeSet {
   const records = newRecords();
   return {
     intent: 'putNewRecords',
@@ -747,7 +818,7 @@ export function describeAnalysisRepositoryConformance(
           await store.seed(SOURCE, fullDraft());
           const repository = await store.open(SOURCE);
 
-          await repository.apply(puttingNewRecords());
+          await repository.apply(creatingNewRecords());
 
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraftWithNewRecords()));
         });
@@ -788,25 +859,22 @@ export function describeAnalysisRepositoryConformance(
           );
         });
 
-        it('keeps the gloss languages that an update leaves alone, though another apply changed them after its read', async () => {
-          const repository = await overFullDraft();
-          const read = fixture('tokenAnalyses', ID.taBeginning);
-          await repository.apply({
-            intent: 'writeGloss',
-            tokenAnalyses: updating({
-              before: read,
-              after: { ...read, gloss: { ...read.gloss, fr: 'début' } },
-            }),
-          });
+        it.each(keyedFields())(
+          'keeps the $name keys that an update leaves alone, though another apply changed them after its read',
+          async ({ read, added, write, stored }) => {
+            const repository = await overFullDraft();
+            const [key] = Object.keys(read);
+            await repository.apply(write({ ...read, ...added }));
 
-          await repository.apply({
-            intent: 'writeGloss',
-            tokenAnalyses: updating({ before: read, after: { ...read, gloss: { en: 'origin' } } }),
-          });
+            await repository.apply(write({ ...read, [key]: 'changed' }));
 
-          const [stored] = await repository.getTokenAnalyses([ID.taBeginning]);
-          expect(stored.gloss).toStrictEqual({ en: 'origin', fr: 'début' });
-        });
+            await expect(stored(repository)).resolves.toStrictEqual({
+              ...read,
+              ...added,
+              [key]: 'changed',
+            });
+          },
+        );
 
         it('undoes a gloss edit by writing back only the gloss', async () => {
           const repository = await overFullDraft();
@@ -856,15 +924,13 @@ export function describeAnalysisRepositoryConformance(
 
         it('skips an update of a record that is not stored, reporting nothing applied', async () => {
           const repository = await overFullDraft();
-          const missing: TokenAnalysis = {
-            id: ID.taMissing,
-            ...FIXTURE_STAMPS,
-            surfaceText: 'missing',
-          };
 
           const { applied } = await repository.apply({
             intent: 'editMissing',
-            tokenAnalyses: updating({ before: missing, after: { ...missing, pos: 'noun' } }),
+            tokenAnalyses: updating({
+              before: MISSING_TOKEN,
+              after: { ...MISSING_TOKEN, pos: 'noun' },
+            }),
           });
 
           expect(applied).toStrictEqual({ intent: 'editMissing' });
@@ -893,17 +959,15 @@ export function describeAnalysisRepositoryConformance(
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraftWithoutExodus()));
         });
 
-        it('skips a delete of a record that is not stored', async () => {
-          await store.seed(SOURCE, fullDraft());
-          const repository = await store.open(SOURCE);
+        it('skips a delete of a record that is not stored, reporting nothing applied', async () => {
+          const repository = await overFullDraft();
 
-          await repository.apply({
+          const { applied } = await repository.apply({
             intent: 'deleteMissing',
-            tokenAnalyses: deleting([
-              { id: ID.taMissing, ...FIXTURE_STAMPS, surfaceText: 'missing' },
-            ]),
+            tokenAnalyses: deleting([MISSING_TOKEN]),
           });
 
+          expect(applied).toStrictEqual({ intent: 'deleteMissing' });
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
         });
 
@@ -985,29 +1049,16 @@ export function describeAnalysisRepositoryConformance(
           ).resolves.toStrictEqual(unstampedInIdOrder(newRecords().tokenAnalyses));
         });
 
-        it('leaves a delete it skipped out of what it reports as applied', async () => {
-          const repository = await overFullDraft();
-
-          const { applied } = await repository.apply({
-            intent: 'deleteMissing',
-            tokenAnalyses: deleting([
-              { id: ID.taMissing, ...FIXTURE_STAMPS, surfaceText: 'missing' },
-            ]),
-          });
-
-          expect(applied).toStrictEqual({ intent: 'deleteMissing' });
-        });
-
         it('applies to a draft this repository never loaded', async () => {
           await store.seed(SOURCE, fullDraft());
 
-          await (await store.open(SOURCE)).apply(puttingNewRecords());
+          await (await store.open(SOURCE)).apply(creatingNewRecords());
 
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraftWithNewRecords()));
         });
 
         it('applies to a draft never saved as to an empty one', async () => {
-          await (await store.open(SOURCE)).apply(puttingNewRecords());
+          await (await store.open(SOURCE)).apply(creatingNewRecords());
 
           await expect(readStored()).resolves.toStrictEqual(
             comparable({
@@ -1062,7 +1113,7 @@ export function describeAnalysisRepositoryConformance(
 
         it('stores what it was given, unaffected by later changes to the changes', async () => {
           const repository = await store.open(SOURCE);
-          const changes = puttingNewRecords();
+          const changes = creatingNewRecords();
           await repository.apply(changes);
 
           changes.tokenAnalyses?.creates.push({
@@ -1170,7 +1221,7 @@ export function describeAnalysisRepositoryConformance(
         it('keeps the drafts of different source projects apart', async () => {
           await store.seed(SOURCE, fullDraft());
 
-          await (await store.open('other-project')).apply(puttingNewRecords());
+          await (await store.open('other-project')).apply(creatingNewRecords());
 
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
           await expect(readStored('other-project')).resolves.toStrictEqual(
@@ -1381,6 +1432,8 @@ export function describeAnalysisRepositoryConformance(
         });
 
         it('counts from the records the applied changes leave', async () => {
+          // One repository takes every apply in turn, because the count warmed here must stay right
+          // through each of them.
           const repository = await overFullDraft();
           await repository.countApprovals([ID.taAnd]);
           const [, , beginning] = fullAnalysis().tokenAnalysisLinks;
@@ -2090,7 +2143,7 @@ export function describeAnalysisRepositoryConformance(
             const repository = await store.open(SOURCE);
             await repository.exportAll();
 
-            await repository.apply(puttingNewRecords());
+            await repository.apply(creatingNewRecords());
 
             await expect(load(repository)).resolves.toStrictEqual(
               comparable(fullDraftWithNewRecords()),
@@ -2143,7 +2196,7 @@ export function describeAnalysisRepositoryConformance(
             await expect(
               repository.getTokenAnalyses([ID.taAnd]).then(unstampedInIdOrder),
             ).resolves.toStrictEqual([unstamped(fullAnalysis().tokenAnalyses[0])]);
-            await repository.apply(puttingNewRecords());
+            await repository.apply(creatingNewRecords());
 
             await expect(
               readStored().then(({ analysis }) =>
@@ -2355,7 +2408,7 @@ export function describeAnalysisRepositoryConformance(
           it('leaves a draft written by a newer build in place, refusing to apply over it', async () => {
             await hooks.storeNewerBuildDraft(SOURCE);
 
-            await expect((await store.open(SOURCE)).apply(puttingNewRecords())).rejects.toThrow();
+            await expect((await store.open(SOURCE)).apply(creatingNewRecords())).rejects.toThrow();
 
             await expect((await store.open(SOURCE)).exportAll()).rejects.toThrow();
           });
@@ -2365,7 +2418,7 @@ export function describeAnalysisRepositoryConformance(
           it('refuses changes that reach the book, applying nothing', async () => {
             const repository = await loadedWithUnreadableGenesis();
 
-            await expect(repository.apply(puttingNewRecords())).rejects.toThrow();
+            await expect(repository.apply(creatingNewRecords())).rejects.toThrow();
 
             await expect(reloadForCopy()).resolves.toStrictEqual({
               draft: comparable(fullDraftWithoutGenesis()),
@@ -2501,7 +2554,7 @@ export function describeReadOnlyRepositoryConformance(
     it('refuses to apply changes, leaving what it loads unchanged', async () => {
       const repository = await store.openReadOnly(fullDraft());
 
-      await expect(repository.apply(puttingNewRecords())).rejects.toThrow(ReadOnlyAnalysisError);
+      await expect(repository.apply(creatingNewRecords())).rejects.toThrow(ReadOnlyAnalysisError);
 
       await expect(analysisLoadedBy(repository)).resolves.toStrictEqual(
         inIdOrder(fullDraft()).analysis,

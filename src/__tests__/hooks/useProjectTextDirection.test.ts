@@ -2,12 +2,10 @@
 
 import { useProjectSetting } from '@papi/frontend/react';
 import { renderHook } from '@testing-library/react';
+import type { PlatformError } from 'platform-bible-utils';
 import useProjectTextDirection from '../../hooks/useProjectTextDirection';
 
-/** Mock PlatformError shape */
-type PlatformError = { message: string; platformErrorVersion: number };
-
-function mockTextDirection(direction: string | undefined | PlatformError) {
+function mockTextDirection(direction: string | PlatformError) {
   jest
     .mocked(useProjectSetting)
     .mockImplementation((_projectId, key, defaultState) => [
@@ -27,7 +25,7 @@ describe('useProjectTextDirection', () => {
     expect(result.current).toBe('rtl');
   });
 
-  it.each<[string, string | undefined | PlatformError]>([
+  it.each<[string, string | PlatformError]>([
     ['a project whose text flows left to right', 'ltr'],
     ['a project that sets no direction', ''],
     ['a direction this build does not know', 'ttb'],

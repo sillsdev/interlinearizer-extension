@@ -552,16 +552,6 @@ export function makeSegmentLink(
   return { ...FIXTURE_STAMPS, id, analysisId, status, segmentId };
 }
 
-/** Every record kind, named as {@link TextAnalysis} names its list. */
-export const RECORD_KINDS = [
-  'segmentAnalyses',
-  'segmentAnalysisLinks',
-  'tokenAnalyses',
-  'tokenAnalysisLinks',
-  'phraseAnalyses',
-  'phraseAnalysisLinks',
-] as const satisfies readonly (keyof TextAnalysis)[];
-
 /** `analysis`'s record of `kind` under `id`. */
 export function recordOf<Kind extends keyof TextAnalysis>(
   analysis: TextAnalysis,

@@ -2,6 +2,7 @@
 
 import type { DraftProject, TextAnalysis, TokenAnalysis } from 'interlinearizer';
 import type { ChangeSet } from '../../types/analysis-repository';
+import { RECORD_KINDS } from '../../services/draftRepository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import {
   applyChangeSet,
@@ -19,7 +20,6 @@ import {
   makePhraseLink,
   makeSegmentLink,
   makeTokenLink,
-  RECORD_KINDS,
   updating,
 } from '../test-helpers';
 

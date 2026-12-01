@@ -626,7 +626,7 @@ describe('AnalysisSessions', () => {
   });
 
   describe('undo and redo', () => {
-    const putting = (id: string) => ({
+    const creatingPayload = (id: string) => ({
       intent: `put ${id}`,
       tokenAnalyses: creating([{ id, ...FIXTURE_STAMPS, surfaceText: id }]),
     });
@@ -640,7 +640,7 @@ describe('AnalysisSessions', () => {
     it("undoes and redoes an edit applied through the session's history", async () => {
       const { sessions, storage } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      await sessions.runEdit(sessionId, (session) => session.history.apply(putting('a')));
+      await sessions.runEdit(sessionId, (session) => session.history.apply(creatingPayload('a')));
 
       await expect(sessions.undo(sessionId)).resolves.toMatchObject({
         changes: { intent: 'put a', tokenAnalyses: { puts: [], deletes: ['a'] } },
@@ -658,7 +658,9 @@ describe('AnalysisSessions', () => {
     it('starts a reopened source with nothing to undo', async () => {
       const { sessions } = makeSessions();
       const earlier = await sessions.open(SOURCE);
-      await sessions.runEdit(earlier.sessionId, (session) => session.history.apply(putting('a')));
+      await sessions.runEdit(earlier.sessionId, (session) =>
+        session.history.apply(creatingPayload('a')),
+      );
 
       const { sessionId } = await sessions.open(SOURCE);
 

@@ -6,8 +6,8 @@ import type { PoolRead } from './segment-pages';
 /**
  * What a session answers an edit, an undo or a redo with.
  *
- * `poolBuckets` holds the bucket of each form whose payloads or token links the changes put,
- * replaced or deleted.
+ * `poolBuckets` holds the bucket of each form whose payloads or token links the changes created,
+ * updated or deleted.
  */
 export type CommandReply = {
   changeId: ChangeId;

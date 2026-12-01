@@ -106,8 +106,8 @@ export type RecordChanges<T> = {
   /** Edits to stored records; an edit of a record not stored is skipped. */
   updates: RecordUpdate<T>[];
   /**
-   * Records to remove, as read; a record not stored is skipped. Only the id reaches the store. The
-   * rest lets an undo create the record again.
+   * Records to remove, whole as read; a record not stored is skipped. Only the id reaches the
+   * store.
    */
   deletes: T[];
 };

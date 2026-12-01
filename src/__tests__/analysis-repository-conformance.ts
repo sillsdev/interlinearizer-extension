@@ -814,7 +814,7 @@ export function describeAnalysisRepositoryConformance(
 
     describe('required', () => {
       describe('apply', () => {
-        it('puts new records of every kind', async () => {
+        it('creates new records of every kind', async () => {
           await store.seed(SOURCE, fullDraft());
           const repository = await store.open(SOURCE);
 

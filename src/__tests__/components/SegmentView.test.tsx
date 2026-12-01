@@ -1492,9 +1492,13 @@ describe('SegmentView', () => {
 
 describe('arePropsEqual', () => {
   /** Two segments, each holding one word token, in document order. */
-  const FIRST = makeSegment('GEN 1:1', 'In the', [makeWordToken('a-0', 'In')]);
-  const SECOND = makeSegment('GEN 1:2', 'beginning God', [makeWordToken('b-0', 'beginning')]);
-  const THIRD = makeSegment('GEN 1:3', 'created light', [makeWordToken('c-0', 'created')]);
+  const FIRST = makeSegment('GEN 29:1', 'Then Jacob went on his journey', [
+    makeWordToken('a-0', 'Then'),
+  ]);
+  const SECOND = makeSegment('GEN 29:2', 'And he looked', [makeWordToken('b-0', 'And')]);
+  const THIRD = makeSegment('GEN 29:3', 'And thither were all the flocks gathered', [
+    makeWordToken('c-0', 'And'),
+  ]);
 
   const tokenSegmentMap = new Map([
     ['a-0', FIRST.id],

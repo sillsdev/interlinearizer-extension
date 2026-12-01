@@ -30,7 +30,7 @@ function stale(analysisId: string, text = 'Au début'): StaleFreeTranslation {
 }
 
 /** Two stale translations, which the input lists rather than adopting either. */
-const TWO_STALE = [stale('sa-1', 'Au début'), stale('sa-2', 'la terre')];
+const TWO_STALE = [stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')];
 
 describe('SegmentFreeTranslationInput', () => {
   beforeEach(() => {
@@ -448,7 +448,7 @@ describe('SegmentFreeTranslationInput', () => {
       const rows = screen.getAllByTestId('stale-free-translation');
       expect(rows).toHaveLength(2);
       expect(rows[0]).toHaveTextContent('Au début');
-      expect(rows[1]).toHaveTextContent('la terre');
+      expect(rows[1]).toHaveTextContent('Tout au début');
       expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('');
     });
 

@@ -345,16 +345,19 @@ describe('buildCatalogRows', () => {
 
   it('orders a usage in a placed mid-verse heading between the text either side of it', () => {
     const book = makeVerseBook([
-      { sid: 'GEN 1:2', text: 'Darkness was here. And the Spirit moved.' },
-      { heading: 's1', verseId: 'GEN 1:2', text: 'The Spirit', charIndex: 18 },
+      {
+        sid: 'EXO 15:27',
+        text: 'They came to Elim, where there were twelve springs of water, and seventy palm trees. They encamped there by the waters.',
+      },
+      { heading: 's1', verseId: 'EXO 15:27', text: 'The Waters', charIndex: 85 },
     ]);
     const analysis: TextAnalysis = {
       ...emptyAnalysis(),
-      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'Spirit' }],
+      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'waters' }],
       tokenAnalysisLinks: [
-        link('ta-1', 'GEN 1:2:27'),
-        link('ta-1', 'GEN 1:2/s1:4'),
-        link('ta-1', 'GEN 1:2:0'),
+        link('ta-1', 'EXO 15:27:112'),
+        link('ta-1', 'EXO 15:27/s1:4'),
+        link('ta-1', 'EXO 15:27:0'),
       ],
     };
 
@@ -363,22 +366,22 @@ describe('buildCatalogRows', () => {
         ...scope,
         headingPlacements: placeHeadings(book.segments),
       })[0].usages.map((u) => u.tokenRef),
-    ).toEqual(['GEN 1:2:0', 'GEN 1:2/s1:4', 'GEN 1:2:27']);
+    ).toEqual(['EXO 15:27:0', 'EXO 15:27/s1:4', 'EXO 15:27:112']);
   });
 
   it('keeps each placed heading at one offset together, in book order', () => {
     const book = makeVerseBook([
-      { sid: 'MAT 3:17', text: 'This is my Son.' },
-      { heading: 's1', verseId: 'MAT 3:17', text: 'The Temptation of Jesus' },
-      { heading: 'r', verseId: 'MAT 3:17', text: 'Mark 1 Luke 4' },
+      { sid: 'GEN 29:14', text: 'And he abode with him the space of a month.' },
+      { heading: 's1', verseId: 'GEN 29:14', text: 'The Wedding of Jacob' },
+      { heading: 'r', verseId: 'GEN 29:14', text: 'Genesis 24 Genesis 28' },
     ]);
     const analysis: TextAnalysis = {
       ...emptyAnalysis(),
       tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'word' }],
       tokenAnalysisLinks: [
-        link('ta-1', 'MAT 3:17/r:0'),
-        link('ta-1', 'MAT 3:17/s1:4'),
-        link('ta-1', 'MAT 3:17/s1:0'),
+        link('ta-1', 'GEN 29:14/r:0'),
+        link('ta-1', 'GEN 29:14/s1:4'),
+        link('ta-1', 'GEN 29:14/s1:0'),
       ],
     };
 
@@ -387,7 +390,7 @@ describe('buildCatalogRows', () => {
         ...scope,
         headingPlacements: placeHeadings(book.segments),
       })[0].usages.map((u) => u.tokenRef),
-    ).toEqual(['MAT 3:17/s1:0', 'MAT 3:17/s1:4', 'MAT 3:17/r:0']);
+    ).toEqual(['GEN 29:14/s1:0', 'GEN 29:14/s1:4', 'GEN 29:14/r:0']);
   });
 });
 
@@ -547,15 +550,15 @@ describe('placeUsages', () => {
 describe('placeHeadings', () => {
   it("maps each heading to its offset in its verse and its segment's position in the book", () => {
     const book = makeVerseBook([
-      { heading: 's1', verseId: 'PSA 3:0', text: 'A prayer', charIndex: 0 },
-      { sid: 'PSA 3:0', text: 'A psalm.' },
-      { sid: 'PSA 3:1', text: 'Yahweh.' },
-      { heading: 's2', verseId: 'PSA 3:1', text: 'Selah' },
+      { heading: 's1', verseId: 'PSA 133:0', text: 'A prayer', charIndex: 0 },
+      { sid: 'PSA 133:0', text: 'A Song of Ascents.' },
+      { sid: 'PSA 133:1', text: 'See how good and how pleasant it is.' },
+      { heading: 's2', verseId: 'PSA 133:1', text: 'Selah' },
     ]);
 
     expect([...placeHeadings(book.segments)]).toEqual([
-      ['PSA 3:0/s1', { charIndex: 0, order: 0 }],
-      ['PSA 3:1/s2', { charIndex: 7, order: 3 }],
+      ['PSA 133:0/s1', { charIndex: 0, order: 0 }],
+      ['PSA 133:1/s2', { charIndex: 36, order: 3 }],
     ]);
   });
 });

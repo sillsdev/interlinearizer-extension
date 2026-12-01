@@ -11,7 +11,7 @@ import { BOOK, glossing, ref, sessionOver } from '../cache/session-source';
 /** Stands in for the network event that the session reports changes on. */
 const ANALYSIS_CHANGED_EVENT = () => () => true;
 
-const SCR_REF = { book: 'GEN', chapterNum: 1, verseNum: 1 };
+const SCR_REF = { book: 'GEN', chapterNum: 29, verseNum: 1 };
 
 /** Props of a hook whose book can change. */
 type BookProps = { bookId: string | undefined };
@@ -91,12 +91,12 @@ describe('useSessionPages', () => {
     made.onChange(relay);
 
     await act(async () => {
-      await made.edit('writeGloss', glossing('earth', 'land'));
+      await made.edit('writeGloss', glossing('well', 'spring'));
       await result.current.client?.settled();
     });
 
     expect(result.current.client?.heldAnalysis().tokenAnalyses.map(({ id }) => id)).toContain(
-      'ta-land',
+      'ta-spring',
     );
   });
 
@@ -123,7 +123,7 @@ describe('useSessionPages', () => {
     made.onChange(relay);
 
     await act(async () => {
-      await made.edit('writeGloss', glossing('earth', 'land'));
+      await made.edit('writeGloss', glossing('well', 'spring'));
       releasePages();
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -132,7 +132,7 @@ describe('useSessionPages', () => {
     });
 
     expect(result.current.client?.heldAnalysis().tokenAnalyses.map(({ id }) => id)).toContain(
-      'ta-land',
+      'ta-spring',
     );
   });
 

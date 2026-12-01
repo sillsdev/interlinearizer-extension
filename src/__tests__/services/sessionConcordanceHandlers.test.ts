@@ -44,20 +44,20 @@ describe('getConcordance', () => {
     });
 
     expect(JSON.parse(json)).toEqual({
-      total: 7,
+      total: 13,
       bookCount: 1,
       rows: [
         {
           form: 'and',
           displayText: 'And',
-          occurrenceCount: 2,
-          occurrenceCountInBook: 2,
+          occurrenceCount: 3,
+          occurrenceCountInBook: 3,
           analyzedCount: 0,
           status: 'unanalyzed',
         },
         {
-          form: 'god',
-          displayText: 'God',
+          form: 'jacob',
+          displayText: 'Jacob',
           occurrenceCount: 2,
           occurrenceCountInBook: 2,
           analyzedCount: 1,
@@ -83,33 +83,33 @@ describe('getConcordance', () => {
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { form: 'god', offset: 0, count: 2 },
+      request: { form: 'jacob', offset: 0, count: 2 },
     });
 
     expect(JSON.parse(json)).toEqual({
       total: 2,
-      tallies: [{ analysisId: 'ta-god', gloss: 'God', count: 1 }],
+      tallies: [{ analysisId: 'ta-jacob', gloss: 'Jacob', count: 1 }],
       occurrences: [
         {
-          tokenRef: 'GEN 1:1:17',
+          tokenRef: 'GEN 29:1:5',
           book: 'GEN',
-          chapter: 1,
+          chapter: 29,
           verse: 1,
-          surfaceText: 'God',
-          contextText: 'In the beginning God',
-          charStart: 17,
-          charEnd: 20,
-          analysisId: 'ta-god',
+          surfaceText: 'Jacob',
+          contextText: 'Then Jacob went on his journey',
+          charStart: 5,
+          charEnd: 10,
+          analysisId: 'ta-jacob',
         },
         {
-          tokenRef: 'GEN 1:3:4',
+          tokenRef: 'GEN 29:4:4',
           book: 'GEN',
-          chapter: 1,
-          verse: 3,
-          surfaceText: 'God',
-          contextText: 'And God said',
+          chapter: 29,
+          verse: 4,
+          surfaceText: 'Jacob',
+          contextText: 'And Jacob said',
           charStart: 4,
-          charEnd: 7,
+          charEnd: 9,
         },
       ],
     });
@@ -164,7 +164,7 @@ describe('getConcordance', () => {
     const request = { currentBook: 'GEN', offset: 0, count: 1 };
     await handlers['interlinearizer.getConcordance']({ sessionId, request });
 
-    books = [indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'light' }]))];
+    books = [indexBook(makeVerseBook([{ sid: 'GEN 29:1', text: 'light' }]))];
     const json = await handlers['interlinearizer.getConcordance']({ sessionId, request });
 
     expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['light']);

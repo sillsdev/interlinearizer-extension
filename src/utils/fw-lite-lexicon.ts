@@ -175,8 +175,9 @@ function withoutDiacritics(text: string): string {
 }
 
 /**
- * The spellings to ask FieldWorks Lite for so that it returns every entry `text` could match:
- * `text` without its diacritics, and `text` itself where it carries any.
+ * The spellings to ask FieldWorks Lite for so that it returns the entries `text` could match,
+ * whether written with its marks or with none: `text` without its diacritics, and `text` itself
+ * where it carries any.
  *
  * FieldWorks Lite's search index drops Latin accents but keeps the marks of other scripts, such as
  * Hebrew points. In those scripts a query only reaches entries written with the same marks, so a

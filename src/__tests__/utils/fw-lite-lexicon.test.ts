@@ -876,7 +876,11 @@ describe('fwLiteLexiconProvider searchSenses by gloss', () => {
     const pointedForm = 'שָׁלוֹם';
     const bareForm = 'שלום';
     const both = entry({ id: 'e-both', lexemeForm: { hbo: bareForm } });
-    const pointedOnly = entry({ id: 'e-pointed', lexemeForm: { hbo: pointedForm } });
+    const pointedOnly = entry({
+      id: 'e-pointed',
+      lexemeForm: { hbo: pointedForm },
+      senses: [{ id: 's-pointed', entryId: 'e-pointed', gloss: { en: 'peace' } }],
+    });
     const getEntries = jest.fn(async (_code: string, { surfaceForm }: { surfaceForm: string }) =>
       surfaceForm === bareForm ? [both] : [both, pointedOnly],
     );
@@ -890,7 +894,10 @@ describe('fwLiteLexiconProvider searchSenses by gloss', () => {
       bareForm,
       pointedForm,
     ]);
-    expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-both', 'e-pointed']);
+    expect(candidates.map((c) => [c.entryRef.entryId, c.senseRef.senseId])).toEqual([
+      ['e-both', 's-1'],
+      ['e-pointed', 's-pointed'],
+    ]);
   });
 
   it('asks only once for a query that carries no diacritics', async () => {

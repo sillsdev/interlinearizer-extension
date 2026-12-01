@@ -293,9 +293,15 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     {
         foreach (var (tag, value) in text ?? [])
         {
-            if (!string.IsNullOrWhiteSpace(value)) counts[tag] = counts.GetValueOrDefault(tag) + 1;
+            if (!IsBlank(value)) counts[tag] = counts.GetValueOrDefault(tag) + 1;
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is blank as JavaScript's <c>trim</c> judges it. Unlike
+    /// <see cref="char.IsWhiteSpace(char)"/>, <c>trim</c> strips U+FEFF and keeps U+0085.
+    /// </summary>
+    private static bool IsBlank(string value) => value.All(c => c == '\uFEFF' || (c != '\u0085' && char.IsWhiteSpace(c)));
 
     /// <summary>
     /// Whether <paramref name="link"/> beats <paramref name="rival"/> where one link must be

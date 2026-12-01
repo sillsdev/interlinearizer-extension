@@ -1261,13 +1261,19 @@ export function describeAnalysisRepositoryConformance(
 
           await repository.apply({
             intent: 'blankFrench',
-            tokenAnalyses: { puts: [{ ...and, gloss: { en: 'and', fr: '  ' } }], deletes: [] },
+            tokenAnalyses: {
+              // JavaScript's trim strips U+FEFF but keeps U+0085, so the French gloss is blank and the
+              // German one is not.
+              puts: [{ ...and, gloss: { en: 'and', fr: ' \uFEFF ', de: '\u0085' } }],
+              deletes: [],
+            },
           });
 
           // The English glosses: "and", the gloss and morpheme gloss of "beginning", "spare", and the
           // phrase's "in".
           await expect(repository.countTextByTag()).resolves.toStrictEqual({
             en: { glosses: 5, freeTranslations: 1 },
+            de: { glosses: 1, freeTranslations: 0 },
           });
         });
 

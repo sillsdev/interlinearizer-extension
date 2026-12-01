@@ -9,16 +9,16 @@ import { FIXTURE_STAMPS, makeTokenLink } from '../test-helpers';
 import { BOOK, ref } from './session-source';
 import { readText } from './fake-host';
 
-/** A draft whose one analysis glosses "beginning". */
+/** A draft whose one analysis glosses "journey". */
 export const ANALYSIS: TextAnalysis = {
   ...emptyAnalysis(),
   tokenAnalyses: [
-    { id: 'ta-beginning', ...FIXTURE_STAMPS, surfaceText: 'beginning', gloss: { en: 'start' } },
+    { id: 'ta-journey', ...FIXTURE_STAMPS, surfaceText: 'journey', gloss: { en: 'trip' } },
   ],
   tokenAnalysisLinks: [
-    makeTokenLink('ta-beginning', ref('beginning'), {
-      surfaceText: 'beginning',
-      id: 'tl-beginning',
+    makeTokenLink('ta-journey', ref('journey'), {
+      surfaceText: 'journey',
+      id: 'tl-journey',
     }),
   ],
 };

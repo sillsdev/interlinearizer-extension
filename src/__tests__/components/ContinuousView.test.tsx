@@ -198,13 +198,13 @@ function makeBook(overrides?: Partial<Book>): Book {
     ...EMPTY_GEN_BOOK,
     textVersion: '1',
     segments: [
-      makeSegment('GEN 1:1', 'In the', [
-        makeWordToken('tok-0', 'In'),
-        makeWordToken('tok-1', 'the', 3),
+      makeSegment('GEN 29:1', 'Then Jacob', [
+        makeWordToken('tok-0', 'Then'),
+        makeWordToken('tok-1', 'Jacob', 5),
       ]),
-      makeSegment('GEN 1:2', 'beginning God', [
-        makeWordToken('tok-2', 'beginning'),
-        makeWordToken('tok-3', 'God', 10),
+      makeSegment('GEN 29:2', 'And he', [
+        makeWordToken('tok-2', 'And'),
+        makeWordToken('tok-3', 'he', 4),
       ]),
     ],
     ...overrides,
@@ -411,19 +411,19 @@ describe('ContinuousView initial render', () => {
     const book = makeBook();
     renderStrip(book);
 
-    expect(screen.getByText('In')).toBeInTheDocument();
-    expect(screen.getByText('the')).toBeInTheDocument();
-    expect(screen.getByText('beginning')).toBeInTheDocument();
-    expect(screen.getByText('God')).toBeInTheDocument();
+    expect(screen.getByText('Then')).toBeInTheDocument();
+    expect(screen.getByText('Jacob')).toBeInTheDocument();
+    expect(screen.getByText('And')).toBeInTheDocument();
+    expect(screen.getByText('he')).toBeInTheDocument();
   });
 
   it('renders an inline verse-number superscript at each verse start', () => {
     const book = makeBook();
     renderStrip(book);
 
-    // Verses 1 and 2; the first opens chapter 1, so its label is chapter-qualified (`1:1`).
+    // Verses 1 and 2; the first opens chapter 29, so its label is chapter-qualified (`29:1`).
     const sups = screen.getAllByTestId('verse-superscript');
-    expect(sups.map((s) => s.textContent)).toEqual(['1:1', '2']);
+    expect(sups.map((s) => s.textContent)).toEqual(['29:1', '2']);
   });
 
   it('renders no verse superscript at a mid-verse continuation start', () => {
@@ -431,34 +431,34 @@ describe('ContinuousView initial render', () => {
     const splitBook = makeBook({
       segments: [
         {
-          id: 'GEN 1:1',
-          startRef: { book: 'GEN', chapter: 1, verse: 1 },
-          endRef: { book: 'GEN', chapter: 1, verse: 1, charIndex: 3 },
-          baselineText: 'In',
-          tokens: [makeWordToken('tok-0', 'In')],
-          verseStarts: [{ charStart: 0, number: '1', chapter: 1 }],
+          id: 'GEN 29:1',
+          startRef: { book: 'GEN', chapter: 29, verse: 1 },
+          endRef: { book: 'GEN', chapter: 29, verse: 1, charIndex: 5 },
+          baselineText: 'Then',
+          tokens: [makeWordToken('tok-0', 'Then')],
+          verseStarts: [{ charStart: 0, number: '1', chapter: 29 }],
         },
         {
-          id: 'GEN 1:1:3',
-          startRef: { book: 'GEN', chapter: 1, verse: 1, charIndex: 3 },
-          endRef: { book: 'GEN', chapter: 1, verse: 1 },
-          baselineText: 'the',
-          tokens: [makeWordToken('tok-1', 'the')],
-          verseStarts: [{ charStart: 0, number: '1', chapter: 1, isContinuation: true }],
+          id: 'GEN 29:1:5',
+          startRef: { book: 'GEN', chapter: 29, verse: 1, charIndex: 5 },
+          endRef: { book: 'GEN', chapter: 29, verse: 1 },
+          baselineText: 'Jacob',
+          tokens: [makeWordToken('tok-1', 'Jacob')],
+          verseStarts: [{ charStart: 0, number: '1', chapter: 29, isContinuation: true }],
         },
       ],
     });
     renderStrip(splitBook);
 
     const sups = screen.getAllByTestId('verse-superscript');
-    expect(sups.map((s) => s.textContent)).toEqual(['1:1']);
+    expect(sups.map((s) => s.textContent)).toEqual(['29:1']);
   });
 
   it('does not render an extension-generated segment separator', () => {
     const book = makeBook();
     renderStrip(book);
 
-    expect(screen.queryByText('GEN 1:1')).not.toBeInTheDocument();
+    expect(screen.queryByText('GEN 29:1')).not.toBeInTheDocument();
   });
 
   it('renders a Previous word button and a Next word button', () => {
@@ -506,7 +506,7 @@ describe('ContinuousView initial render', () => {
     const book = makeBook();
     renderStrip(book, { focus: 'tok-2' });
 
-    const focusedBox = screen.getByText('beginning').closest('[data-phrase-box="true"]');
+    const focusedBox = screen.getByText('And').closest('[data-phrase-box="true"]');
     expect(focusedBox).toHaveAttribute('data-focus-state', 'focused');
   });
 
@@ -515,7 +515,7 @@ describe('ContinuousView initial render', () => {
     const book = makeBook();
     renderStrip(book, { focus: 'tok-2' });
 
-    const phraseBox = screen.getByText('beginning').closest('[data-phrase-box="true"]');
+    const phraseBox = screen.getByText('And').closest('[data-phrase-box="true"]');
     expect(phraseBox).toHaveAttribute('data-focus-state', 'default');
   });
 
@@ -600,7 +600,7 @@ describe('ContinuousView focus changes', () => {
     const book = makeBook();
     const strip = renderStrip(book, { focus: 'tok-0' });
 
-    const clickedPhraseBox = screen.getByText('beginning').closest('[data-phrase-box="true"]');
+    const clickedPhraseBox = screen.getByText('And').closest('[data-phrase-box="true"]');
     if (!clickedPhraseBox) throw new Error('Expected phrase box wrapper for token');
 
     await userEvent.click(clickedPhraseBox);
@@ -612,7 +612,7 @@ describe('ContinuousView focus changes', () => {
     const book = makeBook();
     const strip = renderStrip(book, { focus: 'tok-0' });
 
-    const firstPhraseBox = screen.getByText('In').closest('[data-phrase-box="true"]');
+    const firstPhraseBox = screen.getByText('Then').closest('[data-phrase-box="true"]');
     if (!firstPhraseBox) throw new Error('Expected phrase box wrapper for token');
 
     await userEvent.click(firstPhraseBox);
@@ -630,8 +630,8 @@ describe('ContinuousView focus changes', () => {
       analysisId: 'phrase-1',
       status: 'approved',
       tokens: [
-        { tokenRef: 'tok-0', surfaceText: 'In' },
-        { tokenRef: 'tok-1', surfaceText: 'the' },
+        { tokenRef: 'tok-0', surfaceText: 'Then' },
+        { tokenRef: 'tok-1', surfaceText: 'Jacob' },
       ],
     };
     phraseLinkMap.set('tok-0', phraseLink);
@@ -639,7 +639,7 @@ describe('ContinuousView focus changes', () => {
     const book = makeBook();
     const strip = renderStrip(book, { focus: 'tok-1' });
 
-    const groupedBox = screen.getByText('In').closest('[data-phrase-box="true"]');
+    const groupedBox = screen.getByText('Then').closest('[data-phrase-box="true"]');
     if (!groupedBox) throw new Error('Expected phrase box wrapper for grouped tokens');
 
     await userEvent.click(groupedBox);
@@ -652,7 +652,7 @@ describe('ContinuousView focus changes', () => {
     const book = makeBook();
     const strip = renderStrip(book);
 
-    const firstPhraseBox = screen.getByText('In').closest('[data-phrase-box="true"]');
+    const firstPhraseBox = screen.getByText('Then').closest('[data-phrase-box="true"]');
     if (!firstPhraseBox) throw new Error('Expected phrase box wrapper for token');
 
     await userEvent.click(firstPhraseBox);
@@ -900,7 +900,7 @@ describe('ContinuousView scroll behavior', () => {
       jest.useFakeTimers();
     });
     try {
-      // tok-1 shares GEN 1:1 with tok-0, so the active segment is unchanged by this jump.
+      // tok-1 shares GEN 29:1 with tok-0, so the active segment is unchanged by this jump.
       strip.setFocus('tok-1', 'list');
       // Complete the fade-out (RECENTER_FADE_MS) so the displayed focus updates and the instant
       // snap fires.
@@ -951,7 +951,7 @@ describe('ContinuousView scroll behavior', () => {
         jest.useFakeTimers();
       });
       try {
-        // tok-1 shares GEN 1:1 with tok-0, so the active segment is unchanged: only the scroll
+        // tok-1 shares GEN 29:1 with tok-0, so the active segment is unchanged: only the scroll
         // effect's own hold loop keeps the group pinned.
         strip.setFocus('tok-1', 'list');
         act(() => {
@@ -1000,7 +1000,7 @@ describe('ContinuousView scroll behavior', () => {
       });
       try {
         // Drive the hold loop via an external jump so it runs under fake-timer control (jsdom rAF on
-        // the initial real-timer mount is not deterministically advanceable). tok-1 shares GEN 1:1
+        // the initial real-timer mount is not deterministically advanceable). tok-1 shares GEN 29:1
         // with tok-0, so there's no committed-active-segment flip: only the scroll effect's own hold
         // pins the group, exercising the same observer lifetime as the initial mount.
         strip.setFocus('tok-1', 'request');
@@ -1063,7 +1063,7 @@ describe('ContinuousView scroll behavior', () => {
   it('reveals the strip after an external jump that lands in the group already displayed', async () => {
     // Both tokens belong to one phrase, so the jump leaves focusPhraseIndex untouched and the
     // scroll effect never re-runs.
-    const phraseLink = makePhraseLink('phrase-1', ['tok-2', 'tok-3'], ['beginning', 'God']);
+    const phraseLink = makePhraseLink('phrase-1', ['tok-2', 'tok-3'], ['And', 'he']);
     phraseLinkMap.set('tok-2', phraseLink);
     phraseLinkMap.set('tok-3', phraseLink);
     const strip = renderStrip(makeBook(), { focus: 'tok-2' });
@@ -1096,7 +1096,7 @@ describe('ContinuousView scroll behavior', () => {
     strip.setFocus('tok-3', 'list');
     expect(stripClass()).toContain('tw:opacity-0');
 
-    const box = screen.getByText('In').closest('[data-phrase-box="true"]');
+    const box = screen.getByText('Then').closest('[data-phrase-box="true"]');
     if (!box) throw new Error('Expected phrase box wrapper for token');
     await userEvent.click(box);
 
@@ -1104,7 +1104,7 @@ describe('ContinuousView scroll behavior', () => {
   });
 
   it('reveals the strip again when entering a phrase mode supersedes a jump mid-fade', async () => {
-    const phraseLink = makePhraseLink('phrase-1', ['tok-2', 'tok-3'], ['beginning', 'God']);
+    const phraseLink = makePhraseLink('phrase-1', ['tok-2', 'tok-3'], ['And', 'he']);
     phraseLinkMap.set('tok-2', phraseLink);
     phraseLinkMap.set('tok-3', phraseLink);
     const strip = renderStrip(makeBook(), { focus: 'tok-0' });
@@ -1149,8 +1149,8 @@ describe('ContinuousView scroll behavior', () => {
   });
 
   /**
-   * Renders ContinuousView focused at tok-1 (the last phrase of GEN 1:1) so a single Next step
-   * crosses into GEN 1:2. The slot between tok-0 and tok-1 lives in GEN 1:1 and shows a link icon
+   * Renders ContinuousView focused at tok-1 (the last phrase of GEN 29:1) so a single Next step
+   * crosses into GEN 29:2. The slot between tok-0 and tok-1 lives in GEN 29:1 and shows a link icon
    * only while that segment is active, so it's a clean probe for whether the active-segment
    * relayout has committed.
    */
@@ -1167,10 +1167,10 @@ describe('ContinuousView scroll behavior', () => {
     await waitFor(() =>
       expect(screen.getByTestId('strip-fade-wrapper').className).toContain('tw:opacity-100'),
     );
-    // GEN 1:1 is active, so its in-segment slot (between tok-0 and tok-1) shows a link icon.
+    // GEN 29:1 is active, so its in-segment slot (between tok-0 and tok-1) shows a link icon.
     expect(inSegmentIconMounted()).toBe(true);
 
-    // Step into GEN 1:2. The GEN 1:1 link icon must remain while the scroll animates (no relayout).
+    // Step into GEN 29:2. The GEN 29:1 link icon must remain while the scroll animates (no relayout).
     tokenLinkIconSpy.mockClear();
     fireEvent.click(
       screen.getByRole('button', { name: '%interlinearizer_continuousView_nextToken%' }),
@@ -1178,7 +1178,7 @@ describe('ContinuousView scroll behavior', () => {
     expect(inSegmentIconMounted()).toBe(true);
 
     // On `scrollend` (fired on the clipping viewport that actually scrolls), the active segment
-    // switches to GEN 1:2 and the GEN 1:1 icon disappears (its in-segment slot is now suppressed).
+    // switches to GEN 29:2 and the GEN 29:1 icon disappears (its in-segment slot is now suppressed).
     tokenLinkIconSpy.mockClear();
     act(() => {
       screen.getByTestId('strip-scroll-viewport').dispatchEvent(new Event('scrollend'));
@@ -1215,7 +1215,7 @@ describe('ContinuousView scroll behavior', () => {
       act(() => {
         jest.runOnlyPendingTimers();
       });
-      // GEN 1:1 is active, so its in-segment link icon shows.
+      // GEN 29:1 is active, so its in-segment link icon shows.
       expect(inSegmentIconMounted()).toBe(true);
 
       tokenLinkIconSpy.mockClear();
@@ -1246,7 +1246,7 @@ describe('ContinuousView scroll behavior', () => {
     const book = makeBook();
     const merged = resegmentBook(book, { removedVerseStarts: ['tok-2'], addedStarts: [] });
     const mergedLookups = buildLookups(merged);
-    /** Whether the tok-0/tok-1 link icon (in GEN 1:1) is mounted and visible. */
+    /** Whether the tok-0/tok-1 link icon (in GEN 29:1) is mounted and visible. */
     const inSegmentIconMounted = () => {
       const icon = document.querySelector<HTMLElement>(
         '[data-prev-ref="tok-0"][data-next-ref="tok-1"]',
@@ -1261,7 +1261,7 @@ describe('ContinuousView scroll behavior', () => {
       });
       expect(inSegmentIconMounted()).toBe(true);
 
-      // Step into GEN 1:2 (internal nav) — the scroll is now animating and its commit is pending.
+      // Step into GEN 29:2 (internal nav) — the scroll is now animating and its commit is pending.
       act(() => {
         fireEvent.click(
           screen.getByRole('button', { name: '%interlinearizer_continuousView_nextToken%' }),
@@ -1269,7 +1269,7 @@ describe('ContinuousView scroll behavior', () => {
       });
       expect(inSegmentIconMounted()).toBe(true);
 
-      // Boundary edit mid-glide: merge GEN 1:2 into GEN 1:1. Token refs survive so focus is
+      // Boundary edit mid-glide: merge GEN 29:2 into GEN 29:1. Token refs survive so focus is
       // unchanged; the reconcile defers rather than commit-and-relayout, so the old segment's
       // in-segment icon stays mounted.
       act(() => {
@@ -1372,10 +1372,10 @@ describe('ContinuousView segmentation edits', () => {
     const book = makeBook();
     const strip = renderStrip(book, { focus: 'tok-2' });
 
-    // Focus sits in GEN 1:2, so the slot between its two tokens is active and visible.
+    // Focus sits in GEN 29:2, so the slot between its two tokens is active and visible.
     expect(hasLinkIcon(strip.container, 'tok-2', 'tok-3')).toBe(true);
 
-    // Merge GEN 1:2 into GEN 1:1. Token refs survive, so focus stays put, but the focused token's
+    // Merge GEN 29:2 into GEN 29:1. Token refs survive, so focus stays put, but the focused token's
     // segment id changes.
     const merged = resegmentBook(book, { removedVerseStarts: ['tok-2'], addedStarts: [] });
     strip.update(buildLookups(merged));
@@ -1425,7 +1425,7 @@ describe('ContinuousView split marker', () => {
 
   it('dispatches a split on an Alt+click of the strip marker', () => {
     const dispatch = renderSplitMarker();
-    // The gap between "In" (tok-0) and "the" (tok-1) inside GEN 1:1 splits before the second word.
+    // The gap between "Then" (tok-0) and "Jacob" (tok-1) inside GEN 29:1 splits before the second word.
     fireEvent.click(screen.getAllByTestId('boundary-split-marker')[0], { altKey: true });
     expect(dispatch.split).toHaveBeenCalledWith('tok-1');
   });
@@ -2068,8 +2068,8 @@ describe('ContinuousView phrase grouping', () => {
       analysisId: 'phrase-1',
       status: 'approved',
       tokens: [
-        { tokenRef: 'tok-0', surfaceText: 'In' },
-        { tokenRef: 'tok-1', surfaceText: 'the' },
+        { tokenRef: 'tok-0', surfaceText: 'Then' },
+        { tokenRef: 'tok-1', surfaceText: 'Jacob' },
       ],
     });
     phraseLinkMap.set('tok-1', {
@@ -2078,8 +2078,8 @@ describe('ContinuousView phrase grouping', () => {
       analysisId: 'phrase-1',
       status: 'approved',
       tokens: [
-        { tokenRef: 'tok-0', surfaceText: 'In' },
-        { tokenRef: 'tok-1', surfaceText: 'the' },
+        { tokenRef: 'tok-0', surfaceText: 'Then' },
+        { tokenRef: 'tok-1', surfaceText: 'Jacob' },
       ],
     });
     const book = makeBook();
@@ -2097,8 +2097,8 @@ describe('ContinuousView phrase grouping', () => {
       analysisId: 'phrase-1',
       status: 'approved',
       tokens: [
-        { tokenRef: 'tok-0', surfaceText: 'In' },
-        { tokenRef: 'tok-2', surfaceText: 'beginning' },
+        { tokenRef: 'tok-0', surfaceText: 'Then' },
+        { tokenRef: 'tok-2', surfaceText: 'And' },
       ],
     };
     phraseLinkMap.set('tok-0', phraseLink);
@@ -2121,8 +2121,8 @@ describe('ContinuousView phrase grouping', () => {
       analysisId: 'phrase-1',
       status: 'approved',
       tokens: [
-        { tokenRef: 'tok-0', surfaceText: 'In' },
-        { tokenRef: 'tok-1', surfaceText: 'the' },
+        { tokenRef: 'tok-0', surfaceText: 'Then' },
+        { tokenRef: 'tok-1', surfaceText: 'Jacob' },
       ],
     };
     phraseLinkMap.set('tok-0', phraseLink);
@@ -2146,12 +2146,12 @@ describe('ContinuousView phrase grouping', () => {
 
   it('applies a click-driven focus move immediately, with no fade', async () => {
     // A move the strip made itself takes the internal branch, which applies it at once. The other
-    // branch would defer the display update behind a fade timeout, leaving 'In' (tok-0) focused.
+    // branch would defer the display update behind a fade timeout, leaving 'Then' (tok-0) focused.
     const book = makeBook();
     renderStrip(book, { focus: 'tok-0' });
 
-    // Sanity: tok-0's box ('In') is focused before the click.
-    expect(screen.getByText('In').closest('[data-phrase-box="true"]')).toHaveAttribute(
+    // Sanity: tok-0's box ('Then') is focused before the click.
+    expect(screen.getByText('Then').closest('[data-phrase-box="true"]')).toHaveAttribute(
       'data-focus-state',
       'focused',
     );
@@ -2160,12 +2160,12 @@ describe('ContinuousView phrase grouping', () => {
       screen.getByRole('button', { name: '%interlinearizer_continuousView_nextToken%' }),
     );
 
-    // The displayed focus moved synchronously to tok-1's box ('the') — the internal path.
-    expect(screen.getByText('the').closest('[data-phrase-box="true"]')).toHaveAttribute(
+    // The displayed focus moved synchronously to tok-1's box ('Jacob') — the internal path.
+    expect(screen.getByText('Jacob').closest('[data-phrase-box="true"]')).toHaveAttribute(
       'data-focus-state',
       'focused',
     );
-    expect(screen.getByText('In').closest('[data-phrase-box="true"]')).toHaveAttribute(
+    expect(screen.getByText('Then').closest('[data-phrase-box="true"]')).toHaveAttribute(
       'data-focus-state',
       'default',
     );
@@ -2178,8 +2178,8 @@ describe('ContinuousView phrase grouping', () => {
       analysisId: 'phrase-1',
       status: 'approved',
       tokens: [
-        { tokenRef: 'tok-2', surfaceText: 'beginning' },
-        { tokenRef: 'tok-3', surfaceText: 'God' },
+        { tokenRef: 'tok-2', surfaceText: 'And' },
+        { tokenRef: 'tok-3', surfaceText: 'he' },
       ],
     };
     phraseLinkMap.set('tok-2', phraseLink);
@@ -2223,8 +2223,8 @@ describe('ContinuousView phrase grouping', () => {
       analysisId: 'phrase-1',
       status: 'approved',
       tokens: [
-        { tokenRef: 'tok-0', surfaceText: 'In' },
-        { tokenRef: 'tok-1', surfaceText: 'the' },
+        { tokenRef: 'tok-0', surfaceText: 'Then' },
+        { tokenRef: 'tok-1', surfaceText: 'Jacob' },
       ],
     };
     phraseLinkMap.set('tok-0', phraseLink);
@@ -2258,8 +2258,8 @@ describe('ContinuousView phrase grouping', () => {
       analysisId: 'phrase-1',
       status: 'approved',
       tokens: [
-        { tokenRef: 'tok-0', surfaceText: 'In' },
-        { tokenRef: 'tok-1', surfaceText: 'the' },
+        { tokenRef: 'tok-0', surfaceText: 'Then' },
+        { tokenRef: 'tok-1', surfaceText: 'Jacob' },
       ],
     };
     phraseLinkMap.set('tok-0', phraseLink);
@@ -2282,11 +2282,11 @@ describe('ContinuousView phrase grouping', () => {
       }),
     );
     addPhraseLinkWithNewIdentity({
-      ...makePhraseLink('phrase-1', ['tok-0', 'tok-1'], ['In', 'the']),
+      ...makePhraseLink('phrase-1', ['tok-0', 'tok-1'], ['Then', 'Jacob']),
       analysisId: 'pa-shared',
     });
     addPhraseLinkWithNewIdentity({
-      ...makePhraseLink('phrase-2', ['tok-2', 'tok-3'], ['beginning', 'God']),
+      ...makePhraseLink('phrase-2', ['tok-2', 'tok-3'], ['And', 'he']),
       analysisId: 'pa-shared',
     });
     const book = makeBook();
@@ -2320,7 +2320,7 @@ describe('ContinuousView phrase grouping', () => {
       id: 'phrase-1',
       analysisId: 'phrase-1',
       status: 'approved',
-      tokens: [{ tokenRef: 'tok-0', surfaceText: 'In' }],
+      tokens: [{ tokenRef: 'tok-0', surfaceText: 'Then' }],
     };
     phraseLinkMap.set('tok-0', phraseLink);
     mockCandidateTokenRefs.current = new Set(['tok-0']);
@@ -2339,7 +2339,7 @@ describe('ContinuousView phrase grouping', () => {
       id: 'phrase-1',
       analysisId: 'phrase-1',
       status: 'approved',
-      tokens: [{ tokenRef: 'tok-0', surfaceText: 'In' }],
+      tokens: [{ tokenRef: 'tok-0', surfaceText: 'Then' }],
     };
     phraseLinkMap.set('tok-0', phraseLink);
     // No hovered candidate refs: the phrase exists, but nothing should resolve to it.

@@ -10,10 +10,10 @@ import { emptyAnalysis } from '../../types/empty-factories';
 import { makePhraseLink, makeVerseBook, tokenRefOf } from '../test-helpers';
 
 const BOOK = makeVerseBook([
-  { sid: 'GEN 1:1', text: 'In the beginning, God created.' },
-  { sid: 'GEN 1:2', text: 'And the earth was void.' },
-  { sid: 'GEN 1:3', text: 'And God said, light!' },
-  { sid: 'GEN 1:4', text: 'And there was light.' },
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey.' },
+  { sid: 'GEN 29:2', text: 'And he looked, and behold a well.' },
+  { sid: 'GEN 29:4', text: 'And Jacob said unto them.' },
+  { sid: 'GEN 29:5', text: 'And he said unto them.' },
 ]);
 const ref = (surfaceText: string, book: Book = BOOK) => tokenRefOf(book, surfaceText);
 
@@ -80,8 +80,8 @@ describe('buildPageIndexes', () => {
   });
 
   it('places the tokens of a phrase in a segment not held as the whole book places them', () => {
-    const link = makePhraseLink('pl', [ref('earth'), ref('God')]);
-    const spanned = [ref('earth'), ref('God')];
+    const link = makePhraseLink('pl', [ref('well'), ref('his')]);
+    const spanned = [ref('well'), ref('his')];
 
     const indexes = buildPageIndexes(outline, [pageOf(BOOK, 0, 1, [link])]);
 
@@ -100,11 +100,11 @@ describe('buildPageIndexes', () => {
   });
 
   it('guards by the members the book still holds of a phrase naming one it lacks', () => {
-    const link = makePhraseLink('pl', ['GEN 1:9:0', ref('In'), ref('the')]);
+    const link = makePhraseLink('pl', ['GEN 29:9:0', ref('Then'), ref('Jacob')]);
 
     const indexes = buildPageIndexes(outline, [pageOf(BOOK, 0, 1, [link])]);
 
-    expect(indexes.straddledBoundaryRefs).toStrictEqual(new Set([ref('the')]));
+    expect(indexes.straddledBoundaryRefs).toStrictEqual(new Set([ref('Jacob')]));
   });
 
   it('builds over pages carrying no analysis, spanning nothing', () => {
@@ -112,7 +112,7 @@ describe('buildPageIndexes', () => {
 
     const indexes = buildPageIndexes(outline, [{ start, segments }]);
 
-    expect(indexes.wordTokenByRef.size).toBe(5);
+    expect(indexes.wordTokenByRef.size).toBe(6);
     expect(indexes.straddledBoundaryRefs.size).toBe(0);
   });
 
@@ -121,12 +121,12 @@ describe('buildPageIndexes', () => {
 
     expect(indexes.segmentOrder).toStrictEqual(whole.segmentOrder);
     expect([...indexes.outlineSegmentById.values()]).toStrictEqual(outline);
-    expect(indexes.segmentById).toStrictEqual(new Map([['GEN 1:2', BOOK.segments[1]]]));
+    expect(indexes.segmentById).toStrictEqual(new Map([['GEN 29:2', BOOK.segments[1]]]));
   });
 
   it('guards the boundaries held that would cut a phrase, as the whole book does', () => {
-    const across = makePhraseLink('pl-across', [ref('beginning'), ref('earth')]);
-    const within = makePhraseLink('pl-within', [ref('said'), ref('light')]);
+    const across = makePhraseLink('pl-across', [ref('went'), ref('well')]);
+    const within = makePhraseLink('pl-within', [ref('said'), ref('them')]);
     const pages = [pageOf(BOOK, 0, 1, [across]), pageOf(BOOK, 2, 3, [within])];
     const held = [BOOK.segments[0], BOOK.segments[2]].flatMap((s) => s.tokens.map((t) => t.ref));
     const blocked = new Set<string>();
@@ -146,16 +146,16 @@ describe('buildPageIndexes', () => {
 
 describe('outlineRangeOf', () => {
   const headed = makeVerseBook([
-    { sid: 'GEN 1:1', text: 'In the ' },
-    { heading: 's1', verseId: 'GEN 1:1', text: 'The Creation', charIndex: 7 },
-    { sid: 'GEN 1:1', text: 'beginning God', charOffset: 7 },
-    { sid: 'GEN 1:2', text: 'And the earth was void.' },
-    { sid: 'GEN 1:3', text: 'And God said' },
-    { sid: 'GEN 1:4', text: 'And there was light.' },
+    { sid: 'GEN 29:1', text: 'Then Jacob ' },
+    { heading: 's1', verseId: 'GEN 29:1', text: 'Jacob Departs', charIndex: 11 },
+    { sid: 'GEN 29:1', text: 'went on his journey.', charOffset: 11 },
+    { sid: 'GEN 29:2', text: 'And he looked, and behold a well.' },
+    { sid: 'GEN 29:4', text: 'And Jacob said unto them.' },
+    { sid: 'GEN 29:5', text: 'And he said unto them.' },
   ]);
   const book = resegmentBook(headed, {
-    removedVerseStarts: ['GEN 1:4:0'],
-    addedStarts: [{ tokenRef: ref('was', headed), surfaceText: 'was' }],
+    removedVerseStarts: ['GEN 29:5:0'],
+    addedStarts: [{ tokenRef: ref('looked', headed), surfaceText: 'looked' }],
   });
   const outline = buildBookOutline(book, book.segments).segments;
   const { tokenSegmentMap, segmentOrder } = buildBookIndexes(book.segments);
@@ -174,32 +174,32 @@ describe('outlineRangeOf', () => {
   });
 
   it('finds a segment by its id', () => {
-    expect(outlineRangeOf(outline, 'GEN 1:3')).toStrictEqual({
-      start: segmentOrder.get('GEN 1:3'),
-      end: (segmentOrder.get('GEN 1:3') ?? 0) + 1,
+    expect(outlineRangeOf(outline, 'GEN 29:4')).toStrictEqual({
+      start: segmentOrder.get('GEN 29:4'),
+      end: (segmentOrder.get('GEN 29:4') ?? 0) + 1,
     });
   });
 
   it('finds the segment begun mid-verse that a later verse begins in, by the verse', () => {
     const verses = makeVerseBook([
-      { sid: 'GEN 1:1', text: 'In the beginning' },
-      { sid: 'GEN 1:2', text: 'And the earth' },
+      { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+      { sid: 'GEN 29:2', text: 'And he looked' },
     ]);
     const split = resegmentBook(verses, {
-      removedVerseStarts: ['GEN 1:2:0'],
-      addedStarts: [{ tokenRef: ref('beginning', verses), surfaceText: 'beginning' }],
+      removedVerseStarts: ['GEN 29:2:0'],
+      addedStarts: [{ tokenRef: ref('went', verses), surfaceText: 'went' }],
     });
     const splitOutline = buildBookOutline(split, split.segments).segments;
 
-    expect(outlineRangeOf(splitOutline, 'GEN 1:2')).toStrictEqual({ start: 1, end: 2 });
+    expect(outlineRangeOf(splitOutline, 'GEN 29:2')).toStrictEqual({ start: 1, end: 2 });
   });
 
   it('finds nothing for a token of a verse the book lacks', () => {
-    expect(outlineRangeOf(outline, 'GEN 1:9:0')).toBeUndefined();
+    expect(outlineRangeOf(outline, 'GEN 29:9:0')).toBeUndefined();
   });
 
   it('finds nothing for a heading the book lacks', () => {
-    expect(outlineRangeOf(outline, 'GEN 1:2/s1:0')).toBeUndefined();
+    expect(outlineRangeOf(outline, 'GEN 29:2/s1:0')).toBeUndefined();
   });
 });
 
@@ -211,11 +211,11 @@ describe('heldSurfaceText', () => {
   });
 
   it('reads the text of a token whose page has loaded', () => {
-    expect(heldSurfaceText(pagesHolding(1), ref('God'))).toBe('God');
+    expect(heldSurfaceText(pagesHolding(1), ref('his'))).toBe('his');
   });
 
   it('reads nothing for a token whose page has not loaded', () => {
-    expect(heldSurfaceText(pagesHolding(1), ref('earth'))).toBeUndefined();
+    expect(heldSurfaceText(pagesHolding(1), ref('well'))).toBeUndefined();
   });
 
   it('reads nothing for a token in a verse that the outline does not hold', () => {

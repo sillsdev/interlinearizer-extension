@@ -6,17 +6,17 @@ import { sessionOver } from '../cache/session-source';
 import { FIXTURE_STAMPS, makeTokenLink, makeVerseBook } from '../test-helpers';
 
 const VERSE_BOOK = makeVerseBook([
-  { sid: 'GEN 1:1', text: 'In the beginning God' },
-  { sid: 'GEN 1:2', text: 'And the earth' },
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+  { sid: 'GEN 29:2', text: 'And he looked, and behold a well' },
 ]);
 
-const SEGMENTATION: SegmentationDelta = { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] };
+const SEGMENTATION: SegmentationDelta = { removedVerseStarts: ['GEN 29:2:0'], addedStarts: [] };
 
 /** A free translation left on a verse that the book no longer holds. */
 const ORPHANED: Partial<TextAnalysis> = {
   segmentAnalyses: [{ id: 'sa-9', ...FIXTURE_STAMPS, surfaceText: 'lost' }],
   segmentAnalysisLinks: [
-    { id: 'sl-9', analysisId: 'sa-9', ...FIXTURE_STAMPS, status: 'stale', segmentId: 'GEN 1:9' },
+    { id: 'sl-9', analysisId: 'sa-9', ...FIXTURE_STAMPS, status: 'stale', segmentId: 'GEN 29:9' },
   ],
 };
 
@@ -95,7 +95,7 @@ describe('getBookOutline', () => {
     const { handlers, sessions, sessionId } = await handlersOver({
       analysis: {
         tokenAnalyses: [{ id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'Out' }],
-        tokenAnalysisLinks: [makeTokenLink('ta', 'GEN 1:1:0', { id: 'tl', surfaceText: 'Out' })],
+        tokenAnalysisLinks: [makeTokenLink('ta', 'GEN 29:1:0', { id: 'tl', surfaceText: 'Out' })],
       },
     });
 
@@ -146,9 +146,15 @@ describe('getStaleSummary', () => {
     const { handlers, host, sessionId } = await handlersOver({
       analysis: {
         ...ORPHANED,
-        tokenAnalyses: [{ id: 'ta-in', ...FIXTURE_STAMPS, surfaceText: 'In', gloss: { en: 'at' } }],
+        tokenAnalyses: [
+          { id: 'ta-then', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'then' } },
+        ],
         tokenAnalysisLinks: [
-          makeTokenLink('ta-in', 'GEN 1:1:0', { id: 'tl', surfaceText: 'In', status: 'stale' }),
+          makeTokenLink('ta-then', 'GEN 29:1:0', {
+            id: 'tl',
+            surfaceText: 'Then',
+            status: 'stale',
+          }),
         ],
       },
       segmentation: SEGMENTATION,
@@ -158,9 +164,9 @@ describe('getStaleSummary', () => {
 
     expect(host.getOpenBook).toHaveBeenCalledWith('src', 'GEN', SEGMENTATION);
     expect(JSON.parse(json ?? '')).toStrictEqual({
-      glosses: [{ analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' }],
+      glosses: [{ analysisId: 'ta-then', tokenRef: 'GEN 29:1:0' }],
       phrases: [],
-      freeTranslations: [{ analysisId: 'sa-9', segmentId: 'GEN 1:2' }],
+      freeTranslations: [{ analysisId: 'sa-9', segmentId: 'GEN 29:2' }],
     });
   });
 
@@ -201,7 +207,7 @@ describe('getSegments', () => {
     expect(page).toMatchObject({
       start: 1,
       segments: [VERSE_BOOK.segments[1]],
-      analysis: { staleFreeTranslations: { orphanedAfter: { 'GEN 1:2': ['sl-9'] } } },
+      analysis: { staleFreeTranslations: { orphanedAfter: { 'GEN 29:2': ['sl-9'] } } },
     });
   });
 

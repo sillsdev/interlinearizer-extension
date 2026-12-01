@@ -27,7 +27,7 @@ const { __mockProjectDataProvidersGet: mockPdpGet } = papiBackendMock;
 
 const SEEDS = Array.from({ length: 200 }, (_unused, i) => i);
 
-const WORDS = ['light', 'day', 'water', 'and', 'God', 'said', 'good', 'earth', 'the', 'night'];
+const WORDS = ['light', 'day', 'water', 'and', 'sheep', 'said', 'good', 'earth', 'the', 'night'];
 
 type VerseText = {
   words: string[];

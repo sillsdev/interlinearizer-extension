@@ -59,18 +59,20 @@ describe('indexBook', () => {
   });
 
   it('carries each occurrence with its verse text and location', () => {
-    const index = indexBook(makeVerseBook([{ sid: 'GEN 2:3', text: 'God rested' }]));
+    const index = indexBook(
+      makeVerseBook([{ sid: 'EXO 15:27', text: 'They encamped there by the waters.' }]),
+    );
 
-    expect(index.occurrencesByForm.get('rested')).toEqual([
+    expect(index.occurrencesByForm.get('encamped')).toEqual([
       {
-        tokenRef: 'GEN 2:3:4',
-        book: 'GEN',
-        chapter: 2,
-        verse: 3,
-        surfaceText: 'rested',
-        contextText: 'God rested',
-        charStart: 4,
-        charEnd: 10,
+        tokenRef: 'EXO 15:27:5',
+        book: 'EXO',
+        chapter: 15,
+        verse: 27,
+        surfaceText: 'encamped',
+        contextText: 'They encamped there by the waters.',
+        charStart: 5,
+        charEnd: 13,
       },
     ]);
   });
@@ -145,17 +147,17 @@ describe('buildConcordanceEntries', () => {
   });
 
   it('shows an entry by its most frequent spelling across books', () => {
-    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'LORD LORD Lord' }]));
-    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'Lord Lord' }]));
+    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'JACOB JACOB Jacob' }]));
+    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'Jacob Jacob' }]));
 
-    expect(buildConcordanceEntries([genesis, exodus], collator)[0].displayText).toBe('Lord');
+    expect(buildConcordanceEntries([genesis, exodus], collator)[0].displayText).toBe('Jacob');
   });
 
   it('shows an entry by the spelling earliest in the text when books tie, whatever their order', () => {
-    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'LORD' }]));
-    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'Lord' }]));
+    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'JACOB' }]));
+    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'Jacob' }]));
 
-    expect(buildConcordanceEntries([exodus, genesis], collator)[0].displayText).toBe('LORD');
+    expect(buildConcordanceEntries([exodus, genesis], collator)[0].displayText).toBe('JACOB');
   });
 });
 
@@ -348,10 +350,10 @@ describe('tallyAnalyses', () => {
 
 describe('contextLine', () => {
   it('keeps a short verse whole', () => {
-    expect(contextLine(occurrenceIn('In the beginning God', 'beginning'))).toEqual({
-      before: 'In the ',
-      form: 'beginning',
-      after: ' God',
+    expect(contextLine(occurrenceIn('Then Jacob went on his journey', 'went'))).toEqual({
+      before: 'Then Jacob ',
+      form: 'went',
+      after: ' on his journey',
       clippedBefore: false,
       clippedAfter: false,
     });
@@ -374,7 +376,7 @@ describe('contextLine', () => {
   it('keeps the whole word when the cut before the form lands on a space', () => {
     const word = 'b'.repeat(CONTEXT_RADIUS - 1);
 
-    const line = contextLine(occurrenceIn(`lead ${word} God`, 'God'));
+    const line = contextLine(occurrenceIn(`lead ${word} Jacob`, 'Jacob'));
 
     expect(line).toMatchObject({ before: `${word} `, clippedBefore: true });
   });
@@ -382,7 +384,7 @@ describe('contextLine', () => {
   it('keeps the whole word when the cut after the form lands on a space', () => {
     const word = 'b'.repeat(CONTEXT_RADIUS - 1);
 
-    const line = contextLine(occurrenceIn(`God ${word} tail`, 'God'));
+    const line = contextLine(occurrenceIn(`Jacob ${word} tail`, 'Jacob'));
 
     expect(line).toMatchObject({ after: ` ${word}`, clippedAfter: true });
   });

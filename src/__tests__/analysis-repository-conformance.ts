@@ -27,8 +27,9 @@ import { FIXTURE_STAMPS, makePhraseLink, makeTokenLink } from './test-helpers';
  *   Without it, `apply` may report `wasDirty: false`, which no other group reads.
  * - `wholeRead`: {@link AnalysisRepository.exportAll} and {@link AnalysisRepository.getWholeDraft}
  *   themselves, and loading a draft again through `exportAll` after another repository changes it.
- * - `danglingLinks`: storing a link that names an analysis that the changes leave unstored, and
- *   passing over it in lookups. Without it, `apply` must refuse such a link, applying nothing.
+ * - `danglingLinks`: storing a link that names an analysis not stored, and passing over it in
+ *   lookups. Without it, `apply` must refuse such a link, applying nothing. Either way, `apply`
+ *   refuses a link that names a stored analysis the same changes delete.
  * - `storage`: how today's storage keeps a draft: unreadable books, the refusal of a newer build's
  *   draft, cleanup and leftovers, and the whole-draft save. It runs only alongside `scope`,
  *   `draftState`, and `wholeRead`, and needs {@link ConformanceStore.storage}.
@@ -739,6 +740,94 @@ export function describeAnalysisRepositoryConformance(
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
         });
 
+        it('deletes the links of an analysis it deletes, reporting them as applied', async () => {
+          const repository = await overFullDraft();
+
+          const { applied } = await repository.apply({
+            intent: 'deleteAnd',
+            tokenAnalyses: { puts: [], deletes: [ID.taAnd] },
+          });
+
+          expect(applied.intent).toBe('deleteAnd');
+          expect(applied.tokenAnalyses?.deletes).toStrictEqual([ID.taAnd]);
+          expect([...(applied.tokenAnalysisLinks?.deletes ?? [])].sort()).toStrictEqual(
+            [ID.tlGenAnd, ID.tlExoAnd].sort(),
+          );
+          await expect(repository.findLinksToAnalyses([ID.taAnd])).resolves.toStrictEqual({
+            tokenAnalysisLinks: [],
+            phraseAnalysisLinks: [],
+            segmentAnalysisLinks: [],
+          });
+        });
+
+        it('keeps a link that the same changes move off an analysis they delete, deleting the rest', async () => {
+          const repository = await overFullDraft();
+          const moved = makeTokenLink(ID.taBeginning, 'GEN 1:1:0', {
+            id: ID.tlGenAnd,
+            surfaceText: 'and',
+          });
+
+          const { applied } = await repository.apply({
+            intent: 'merge',
+            tokenAnalyses: { puts: [], deletes: [ID.taAnd] },
+            tokenAnalysisLinks: { puts: [moved], deletes: [] },
+          });
+
+          expect(idsOf(applied.tokenAnalysisLinks?.puts ?? [])).toStrictEqual([ID.tlGenAnd]);
+          expect(applied.tokenAnalysisLinks?.deletes).toStrictEqual([ID.tlExoAnd]);
+          await expect(repository.getTokenAnalyses([ID.taAnd])).resolves.toStrictEqual([]);
+          const { tokenAnalysisLinks } = await repository.findLinksToAnalyses([
+            ID.taAnd,
+            ID.taBeginning,
+          ]);
+          expect(idsOf(tokenAnalysisLinks)).toStrictEqual([ID.tlGenAnd, ID.tlGenBeginning].sort());
+        });
+
+        it('reports the records it puts as applied, leaving out a kind it left alone', async () => {
+          const repository = await overFullDraft();
+          const { tokenAnalyses } = newRecords();
+
+          const { applied } = await repository.apply({
+            intent: 'put',
+            tokenAnalyses: { puts: tokenAnalyses, deletes: [] },
+          });
+
+          expect(unstampedInIdOrder(applied.tokenAnalyses?.puts ?? [])).toStrictEqual(
+            unstampedInIdOrder(tokenAnalyses),
+          );
+          expect(applied.tokenAnalyses?.deletes).toStrictEqual([]);
+          expect(applied.tokenAnalysisLinks).toBeUndefined();
+        });
+
+        it('reports applied records that the caller may change without changing what is stored', async () => {
+          const repository = await overFullDraft();
+          const { tokenAnalyses } = newRecords();
+
+          const { applied } = await repository.apply({
+            intent: 'put',
+            tokenAnalyses: { puts: tokenAnalyses, deletes: [] },
+          });
+          expect(applied.tokenAnalyses?.puts).toHaveLength(tokenAnalyses.length);
+          (applied.tokenAnalyses?.puts ?? []).forEach((record) => {
+            record.surfaceText = 'changed';
+          });
+
+          await expect(
+            repository.getTokenAnalyses(tokenAnalyses.map(({ id }) => id)).then(unstampedInIdOrder),
+          ).resolves.toStrictEqual(unstampedInIdOrder(newRecords().tokenAnalyses));
+        });
+
+        it('leaves a delete it skipped out of what it reports as applied', async () => {
+          const repository = await overFullDraft();
+
+          const { applied } = await repository.apply({
+            intent: 'deleteMissing',
+            tokenAnalyses: { puts: [], deletes: [ID.taMissing] },
+          });
+
+          expect(applied).toStrictEqual({ intent: 'deleteMissing' });
+        });
+
         it('applies to a draft this repository never loaded', async () => {
           await store.seed(SOURCE, fullDraft());
 
@@ -841,24 +930,24 @@ export function describeAnalysisRepositoryConformance(
 
             await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
           });
-
-          it('refuses a link naming an analysis the same changes delete, applying nothing', async () => {
-            const repository = await overFullDraft();
-
-            await expect(
-              repository.apply({
-                intent: 'linkAndDelete',
-                tokenAnalyses: { puts: [], deletes: [ID.taUnlinked] },
-                tokenAnalysisLinks: {
-                  puts: [{ ...missingAnalysisLink(), analysisId: ID.taUnlinked }],
-                  deletes: [],
-                },
-              }),
-            ).rejects.toThrow();
-
-            await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
-          });
         }
+
+        it('refuses a link naming an analysis the same changes delete, applying nothing', async () => {
+          const repository = await overFullDraft();
+
+          await expect(
+            repository.apply({
+              intent: 'linkAndDelete',
+              tokenAnalyses: { puts: [], deletes: [ID.taUnlinked] },
+              tokenAnalysisLinks: {
+                puts: [{ ...missingAnalysisLink(), analysisId: ID.taUnlinked }],
+                deletes: [],
+              },
+            }),
+          ).rejects.toThrow();
+
+          await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
+        });
 
         it('keeps the drafts of different source projects apart', async () => {
           await store.seed(SOURCE, fullDraft());
@@ -1523,6 +1612,19 @@ export function describeAnalysisRepositoryConformance(
               fullAnalysis().tokenAnalyses.filter(({ id }) => id !== ID.taBeginning),
             ),
           );
+        });
+
+        it('returns an inverse that restores the links an analysis delete took with it', async () => {
+          await store.seed(SOURCE, fullDraft());
+          const repository = await store.open(SOURCE);
+
+          const { inverse } = await repository.apply({
+            intent: 'deleteAnd',
+            tokenAnalyses: { puts: [], deletes: [ID.taAnd] },
+          });
+          await repository.apply(inverse);
+
+          await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
         });
 
         it('returns an inverse with nothing to restore for a delete it skipped', async () => {

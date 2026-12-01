@@ -8,6 +8,7 @@ import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { missingBook } from '../../utils/reanchor-analysis';
 import {
   FIXTURE_STAMPS,
+  makePhraseLink,
   makeTokenLink,
   makeVerseBook,
   memoryStorage,
@@ -394,6 +395,41 @@ describe('reanchorRestored', () => {
     expect(changes?.segmentAnalysisLinks?.puts).toEqual([
       expect.objectContaining({ id: 'sl-1', status: 'stale' }),
     ]);
+  });
+
+  it('leaves out a link that a deleted token analysis takes with it', async () => {
+    const { repository } = await storedDraft();
+
+    const changes = await reanchorRestored(repository)(
+      { intent: 'undo', tokenAnalyses: { puts: [], deletes: ['ta-beta'] } },
+      [verseBook('GEN 1:1', 'alpha and beta')],
+    );
+
+    expect(changes).toBeUndefined();
+  });
+
+  it('leaves out a link that a deleted phrase analysis takes with it', async () => {
+    const before = verseBook('GEN 1:1', 'alpha beta');
+    const { repository } = await storedDraft({
+      analysis: {
+        ...emptyAnalysis(),
+        phraseAnalyses: [{ ...FIXTURE_STAMPS, id: 'pa-1', surfaceText: 'alpha beta' }],
+        phraseAnalysisLinks: [
+          makePhraseLink(
+            'pa-1',
+            [tokenRefOf(before, 'alpha'), tokenRefOf(before, 'beta')],
+            ['alpha', 'beta'],
+          ),
+        ],
+      },
+    });
+
+    const changes = await reanchorRestored(repository)(
+      { intent: 'undo', phraseAnalyses: { puts: [], deletes: ['pa-1'] } },
+      [verseBook('GEN 1:1', 'alpha and beta')],
+    );
+
+    expect(changes).toBeUndefined();
   });
 
   it('gives nothing when what the changes would restore already reads as the books do', async () => {

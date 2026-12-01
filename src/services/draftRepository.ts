@@ -397,6 +397,8 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    *
    * @throws {Error} If an id appears more than once in one record kind's changes, or the scope's
    *   record names another source project; nothing is written.
+   * @throws {Error} If the changes put a link that names a stored analysis they delete; nothing is
+   *   written.
    * @throws {Error} If the changes reach a book whose shard could not be read; nothing is written.
    * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
    * @throws {Error} If the stored draft was written by a newer build; nothing is written.
@@ -405,10 +407,9 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
   async apply(changes: ChangeSet, options?: ApplyOptions): Promise<ApplyResult> {
     const { draft: base, index } = await this.indexed();
     const copied = jsonCopy(changes);
-    const applied = applyChangeSet(base, copied);
-    const { inverse } = applied;
-    const draft = options?.keepDirty ? { ...applied.draft, dirty: base.dirty } : applied.draft;
-    const reached = index.reach(copied);
+    const { draft: changed, inverse, applied } = applyChangeSet(base, copied);
+    const draft = options?.keepDirty ? { ...changed, dirty: base.dirty } : changed;
+    const reached = index.reach(applied);
     const storedBooks = await perfTimeAsync('saveDraft:read', () =>
       this.assertStoredDraftIsWritable(),
     );
@@ -418,7 +419,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
         `Interlinearizer: the draft for ${this.sourceProjectId} could not read the stored analysis of ${refused.join(', ')}, so it refuses changes there`,
       );
     }
-    index.apply(copied);
+    index.apply(applied);
     const anchored = new Map(this.anchored);
     if (options?.anchoredTo)
       anchored.set(options.anchoredTo.bookCode, options.anchoredTo.textVersion);
@@ -434,7 +435,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
     }
     this.current = { draft, index };
     this.anchored = anchored;
-    return { inverse, wasDirty: base.dirty };
+    return { inverse, applied: jsonCopy(applied), wasDirty: base.dirty };
   }
 
   /**

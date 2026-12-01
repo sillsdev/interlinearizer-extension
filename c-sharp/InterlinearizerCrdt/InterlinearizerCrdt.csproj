@@ -28,6 +28,8 @@
   <ItemGroup>
     <!-- The WebView folds surface forms by the same table. -->
     <EmbeddedResource Include="..\..\src\utils\case-folding.json" LogicalName="case-folding.json" />
+    <!-- The book codes of the @sillsdev/scripture canon, which a Jest test checks the file against. -->
+    <EmbeddedResource Include="..\..\src\utils\canon-book-ids.json" LogicalName="canon-book-ids.json" />
   </ItemGroup>
 
   <ItemGroup>

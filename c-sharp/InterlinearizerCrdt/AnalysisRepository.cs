@@ -287,7 +287,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         links.Where(l => l.Status == status).Select(l => l.TokenRef).ToHashSet();
 
     private static Dictionary<string, int> CountByBook(IEnumerable<string> tokenRefs) =>
-        tokenRefs.GroupBy(Refs.BookOf).ToDictionary(book => book.Key, book => book.Count());
+        tokenRefs.CountBy(Refs.BookOf).ToDictionary();
 
     private static void Tally(Dictionary<string, int> counts, MultiString? text)
     {

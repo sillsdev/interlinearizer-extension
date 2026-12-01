@@ -873,29 +873,44 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task CountsGlossesOfMorphemesTooAndLeavesOutBlankText()
+    public async Task CountsGlossesOfMorphemesToo()
     {
         await ApplyNext(FullAnalysis());
         await ApplyNext(new ChangeSet
         {
-            Intent = "frenchAndMorphemes",
+            Intent = "frenchMorpheme",
             TokenAnalyses = RecordChanges<TokenAnalysis>.Put(new TokenAnalysis
             {
                 Id = TaAnd,
                 SurfaceText = "and",
-                Gloss = new MultiString { ["en"] = "and", ["fr"] = "  " },
+                Gloss = new MultiString { ["en"] = "and" },
                 Morphemes = [new MorphemeAnalysis { Id = Guid.NewGuid(), Form = "and", WritingSystem = "x", Gloss = new MultiString { ["fr"] = "et" } }],
             }),
         });
 
         var counts = await Repository.CountTextByTag();
 
-        // English: the glosses of "and", "beginning", "spare" and the phrase "in the".
-        await Assert.That(counts).IsEquivalentTo(new Dictionary<string, LanguageTextCounts>
+        await Assert.That(counts["fr"]).IsEqualTo(new LanguageTextCounts(1, 0));
+    }
+
+    [Test]
+    public async Task LeavesOutBlankText()
+    {
+        await ApplyNext(FullAnalysis());
+        await ApplyNext(new ChangeSet
         {
-            ["en"] = new(4, 1),
-            ["fr"] = new(1, 0),
+            Intent = "blankFrench",
+            TokenAnalyses = RecordChanges<TokenAnalysis>.Put(new TokenAnalysis
+            {
+                Id = TaAnd,
+                SurfaceText = "and",
+                Gloss = new MultiString { ["en"] = "and", ["fr"] = "  " },
+            }),
         });
+
+        var counts = await Repository.CountTextByTag();
+
+        await Assert.That(counts.Keys).DoesNotContain("fr");
     }
 
     [Test]

@@ -66,7 +66,7 @@ public record TokenLinks(List<TokenAnalysisLink> TokenAnalysisLinks, List<Phrase
 /// </summary>
 /// <param name="ApprovalsByBook">How many tokens hold an approved link to the analysis, by book code, leaving out books with none.</param>
 /// <param name="StaleByBook">How many tokens hold a stale link to the analysis, by book code, leaving out books with none.</param>
-/// <param name="FirstApprovals">The approving tokens' refs in their first verses, as <see cref="DocumentOrder.FirstVerses"/> lists them.</param>
+/// <param name="FirstApprovals">The approving tokens' refs in the first verses holding them, in document order: whole verses, as few as hold <see cref="DocumentOrder.SummaryPlaceCount"/> refs, or all of them when fewer do.</param>
 /// <param name="FirstStale">As <paramref name="FirstApprovals"/>, for the tokens holding a stale link to the analysis.</param>
 public record TokenAnalysisSummary(
     TokenAnalysis Analysis,

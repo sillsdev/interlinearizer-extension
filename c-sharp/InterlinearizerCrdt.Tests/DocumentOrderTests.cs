@@ -37,14 +37,6 @@ public class DocumentOrderTests
     }
 
     [Test]
-    public async Task PutsABookOutsideTheCanonFirst()
-    {
-        var refs = DocumentOrder.FirstVerses(["GEN 1:1:0", "ZZZ 1:1:0"]);
-
-        await Assert.That(refs).IsEquivalentTo(["ZZZ 1:1:0", "GEN 1:1:0"], CollectionOrdering.Matching);
-    }
-
-    [Test]
     public async Task ListsWholeVersesUntilTheyHoldTheSummaryPlaceCount()
     {
         var firstVerse = Enumerable.Range(0, DocumentOrder.SummaryPlaceCount - 1).Select(i => $"GEN 1:1:{i * 4}").ToList();

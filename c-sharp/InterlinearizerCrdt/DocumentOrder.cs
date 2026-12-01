@@ -38,7 +38,7 @@ public static partial class DocumentOrder
     {
         public static Place Of(string tokenRef)
         {
-            var parts = tokenRef[(tokenRef.IndexOf(' ') + 1)..].Split(':');
+            var parts = tokenRef[(tokenRef.IndexOf(' ') + 1)..].Replace(RightToLeftMark, "").Split(':');
             return new Place(
                 tokenRef,
                 BookNumbers[Entities.Refs.BookOf(tokenRef)],
@@ -60,6 +60,9 @@ public static partial class DocumentOrder
             return order != 0 ? order : string.CompareOrdinal(TokenRef, other.TokenRef);
         }
     }
+
+    /// <summary>A mark that a sid may carry beside its chapter or verse number, as the scripture library accepts.</summary>
+    private const string RightToLeftMark = "\u200F";
 
     [GeneratedRegex("^[0-9]+")]
     private static partial Regex LeadingDigits();

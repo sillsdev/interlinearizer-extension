@@ -250,6 +250,27 @@ describe('buildCatalogRows', () => {
     expect(buildCatalogRows(analysis, scope)[0].usages[0].verse).toBe(3);
   });
 
+  it.each(['LUK 3\u200F:4:0', 'LUK 3:\u200F4:0'])(
+    'orders a usage whose ref %j carries a right-to-left mark by its numbers',
+    (marked) => {
+      const analysis: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+        tokenAnalysisLinks: [
+          link('ta-1', 'LUK 3:5:0'),
+          link('ta-1', marked),
+          link('ta-1', 'LUK 3:3:0'),
+        ],
+      };
+
+      expect(buildCatalogRows(analysis, scope)[0].usages.map((u) => u.tokenRef)).toEqual([
+        'LUK 3:3:0',
+        marked,
+        'LUK 3:5:0',
+      ]);
+    },
+  );
+
   // EXO precedes ACT canonically but follows it alphabetically, so the order cannot come from the
   // ref strings.
   it('orders usages by document position across books', () => {

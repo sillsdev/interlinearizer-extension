@@ -199,6 +199,9 @@ export function placeHeadings(
   return placements;
 }
 
+/** A mark that a sid may carry beside its chapter or verse number, as the scripture library accepts. */
+const RIGHT_TO_LEFT_MARK = '\u200F';
+
 /**
  * Reads the location a token ref names. A ref is a segment id plus the token's character offset
  * (`"GEN 1:1:0"`, or `"GEN 1:1/s1:0"` in a heading), so all but a heading's place within its verse
@@ -212,7 +215,10 @@ export function parseUsage(
   tokenRef: string,
   headingPlacements: ReadonlyMap<string, HeadingPlacement> | undefined,
 ): CatalogUsage {
-  const [chapterPart, versePart, charPart] = tokenRef.slice(tokenRef.indexOf(' ') + 1).split(':');
+  const [chapterPart, versePart, charPart] = tokenRef
+    .slice(tokenRef.indexOf(' ') + 1)
+    .replaceAll(RIGHT_TO_LEFT_MARK, '')
+    .split(':');
   const inHeading = versePart.includes('/');
   const headingPlacement = inHeading
     ? headingPlacements?.get(tokenRef.slice(0, tokenRef.lastIndexOf(':')))

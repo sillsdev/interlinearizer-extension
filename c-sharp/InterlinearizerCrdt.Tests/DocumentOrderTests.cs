@@ -29,6 +29,16 @@ public class DocumentOrderTests
     }
 
     [Test]
+    [Arguments("LUK 3\u200F:4:0")]
+    [Arguments("LUK 3:\u200F4:0")]
+    public async Task OrdersARefWithARightToLeftMarkByItsNumbers(string marked)
+    {
+        var refs = DocumentOrder.FirstVerses(["LUK 3:5:0", marked, "LUK 3:3:0"]);
+
+        await Assert.That(refs).IsEquivalentTo(["LUK 3:3:0", marked, "LUK 3:5:0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task OrdersRefsAtOneOffsetOfSuffixedVersesByRef()
     {
         var refs = DocumentOrder.FirstVerses(["GEN 1:1b:0", "GEN 1:1a:0"]);

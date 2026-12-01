@@ -1030,6 +1030,11 @@ export class AnalysisSessions {
   /**
    * Runs `edit` in the session's command queue. Refuses `edit` if, when `edit`'s turn comes,
    * Send/Receive blocks edits on the session's source.
+   *
+   * @throws {ReadOnlyAnalysisError} If the session is read-only, or Send/Receive blocks edits on
+   *   its source.
+   * @throws {Error} If the session is not open.
+   * @throws Whatever `edit` throws; later commands still run.
    */
   private runAnalysisEdit<T>(
     sessionId: string,

@@ -8,8 +8,8 @@ import useProjectTextDirection from '../../hooks/useProjectTextDirection';
 function mockTextDirection(direction: string | PlatformError) {
   jest
     .mocked(useProjectSetting)
-    .mockImplementation((_projectId, key, defaultState) => [
-      key === 'platform.textDirection' ? direction : defaultState,
+    .mockImplementation((projectId, key, defaultState) => [
+      key === 'platform.textDirection' && projectId === 'test-project' ? direction : defaultState,
       jest.fn(),
       jest.fn(),
       false,

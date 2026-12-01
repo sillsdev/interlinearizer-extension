@@ -1023,8 +1023,8 @@ describe('InterlinearizerLoader', () => {
   it("lays the book out in the source project's text direction", async () => {
     jest
       .mocked(useProjectSetting)
-      .mockImplementation((_source, key, defaultState) => [
-        key === 'platform.textDirection' ? 'rtl' : defaultState,
+      .mockImplementation((projectId, key, defaultState) => [
+        key === 'platform.textDirection' && projectId === testProjectId ? 'rtl' : defaultState,
         jest.fn(),
         jest.fn(),
         false,

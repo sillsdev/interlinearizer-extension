@@ -97,8 +97,8 @@ export type RecordUpdate<T> = {
 
 /**
  * Creates, updates and deletes of one record kind. An update writes only the fields that differ
- * between its `before` and its `after`, key by key for a multistring or feature map. So a field
- * that another commit changed since the read stands.
+ * between its `before` and its `after`, key by key for a multistring or feature map. A field that
+ * the update leaves alone keeps any value that another commit wrote after the read.
  */
 export type RecordChanges<T> = {
   /** Records to store under ids that no stored record has. */

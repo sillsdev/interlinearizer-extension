@@ -20,11 +20,11 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// <summary>
     /// Applies <paramref name="changes"/> as one commit, so whole or not at all. A create stores its
     /// record in this project. An update writes only the fields that differ between its before and
-    /// its after, key by key for a multistring or feature map. So a field that another commit
-    /// changed since the read stands. An update writes nothing when none differs, and skips a
-    /// record not stored. The timestamps a record carries are ignored, because the commit stamps
-    /// them. A delete of a record not stored, or stored in another project, is skipped. A change
-    /// set that changes nothing writes no commit.
+    /// its after, key by key for a multistring or feature map. A field that the update leaves alone
+    /// keeps any value that another commit wrote after the read. An update writes nothing when none
+    /// differs, and skips a record not stored. The timestamps a record carries are ignored, because
+    /// the commit stamps them. A delete of a record not stored, or stored in another project, is
+    /// skipped. A change set that changes nothing writes no commit.
     /// </summary>
     /// <returns>
     /// What the commit changed, under the change set's intent: each record that it left stored, as

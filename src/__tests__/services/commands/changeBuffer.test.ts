@@ -61,10 +61,10 @@ describe('ChangeBuffer', () => {
   it('answers with a staged put in place of the stored record', async () => {
     const buffer = await bufferOver({ tokenAnalyses: [payload('ta-1')] });
 
-    buffer.update('tokenAnalyses', payload('ta-1'), { ...payload('ta-1'), gloss: { en: 'one' } });
+    buffer.update('tokenAnalyses', payload('ta-1'), payload('ta-1', 'one'));
 
     await expect(buffer.getTokenAnalyses(['ta-1'])).resolves.toStrictEqual([
-      { ...payload('ta-1'), gloss: { en: 'one' } },
+      payload('ta-1', 'one'),
     ]);
   });
 
@@ -164,14 +164,14 @@ describe('ChangeBuffer', () => {
     });
 
     buffer.create('tokenAnalyses', payload('ta-new'));
-    buffer.update('tokenAnalyses', payload('ta-1'), { ...payload('ta-1'), gloss: { en: 'one' } });
+    buffer.update('tokenAnalyses', payload('ta-1'), payload('ta-1', 'one'));
     buffer.delete('tokenAnalysisLinks', stored);
 
     expect(buffer.toChangeSet('edit')).toStrictEqual({
       intent: 'edit',
       tokenAnalyses: {
         creates: [payload('ta-new')],
-        updates: [{ before: payload('ta-1'), after: { ...payload('ta-1'), gloss: { en: 'one' } } }],
+        updates: [{ before: payload('ta-1'), after: payload('ta-1', 'one') }],
         deletes: [],
       },
       tokenAnalysisLinks: deleting([stored]),
@@ -308,6 +308,16 @@ describe('ChangeBuffer', () => {
     const after = { ...read, analysisLanguages: ['en'] };
 
     buffer.updateScope(read, after);
+
+    expect(buffer.toChangeSet('rescope').scope).toStrictEqual({ before: read, after });
+  });
+
+  it("stages an update of the scope's record from the record as it read it, over one read elsewhere", async () => {
+    const buffer = await bufferOver();
+    const read = await buffer.getScope();
+    const after = { ...read, analysisLanguages: ['en'] };
+
+    buffer.updateScope({ ...read, analysisLanguages: ['fr'] }, after);
 
     expect(buffer.toChangeSet('rescope').scope).toStrictEqual({ before: read, after });
   });

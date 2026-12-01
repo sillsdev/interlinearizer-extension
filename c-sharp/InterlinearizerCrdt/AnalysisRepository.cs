@@ -431,7 +431,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
 
     /// <summary>
     /// Reads each deleted record that a create under one of <paramref name="unstoredCreateIds"/>
-    /// brings back. Gives each as it stood when deleted, keyed by id.
+    /// brings back. Gives each, keyed by id, as it is stored now, with any patches made after its delete.
     /// </summary>
     /// <exception cref="ArgumentException">
     /// If an id is one that an interlinear project holds, or that a deleted record of another kind

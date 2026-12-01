@@ -724,13 +724,15 @@ function renderLoader(
 /** Renders the loader, returning a call that rerenders it with the same props. */
 async function renderRelockable(): Promise<() => Promise<void>> {
   const scrollGroupHook = makeScrollGroupHook();
+  const webViewState = makeWebViewState();
+  const updateWebViewDefinition = jest.fn(() => true);
   const buildUi = () => (
     <InterlinearizerLoader
       projectId={testProjectId}
       webViewId={testWebViewId}
       useWebViewScrollGroupScrRef={scrollGroupHook}
-      useWebViewState={makeWebViewState()}
-      updateWebViewDefinition={jest.fn(() => true)}
+      useWebViewState={webViewState}
+      updateWebViewDefinition={updateWebViewDefinition}
     />
   );
   const view = await act(async () => render(buildUi()));

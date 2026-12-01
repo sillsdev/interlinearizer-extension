@@ -510,6 +510,9 @@ describe('main', () => {
         await new Promise(process.nextTick);
 
         await expect(undo()).rejects.toThrow(REFUSAL);
+        expect(__mockSendCommand).toHaveBeenCalledWith(
+          'paratextBibleSendReceive.getAutoSyncBlocking',
+        );
       });
 
       it('keeps what the event said over a snapshot reported after it', async () => {
@@ -522,11 +525,11 @@ describe('main', () => {
         );
         const undo = await undoInSession();
 
-        handler.current?.({ isBlocking: false, projectIds: [] });
-        report({ isBlocking: true, projectIds: ['src-project'] });
+        handler.current?.({ isBlocking: true, projectIds: ['src-project'] });
+        report({ isBlocking: false, projectIds: [] });
         await new Promise(process.nextTick);
 
-        await expect(undo()).resolves.toBeUndefined();
+        await expect(undo()).rejects.toThrow(REFUSAL);
       });
     });
 

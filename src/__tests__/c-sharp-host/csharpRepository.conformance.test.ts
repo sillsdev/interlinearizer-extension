@@ -4,9 +4,14 @@ import { mkdtempSync, rmSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import type { TokenAnalysis } from 'interlinearizer';
-import { CSharpRepository, REPOSITORY_COMMAND_PREFIX } from '../../services/csharpRepository';
+import {
+  CSharpRepository,
+  REPOSITORY_COMMAND_PREFIX,
+  type CommandSender,
+} from '../../services/csharpRepository';
 import { EditHistory } from '../../services/editHistory';
-import type { ChangeSet } from '../../types/analysis-repository';
+import type { ApplyResult, ChangeSet, ScopeRecord } from '../../types/analysis-repository';
+import { scopeRecordOf } from '../../utils/change-set';
 import {
   describeAnalysisRepositoryConformance,
   type ConformanceStore,
@@ -40,11 +45,58 @@ afterEach(async () => {
 
 let storeCount = 0;
 
+/** `scope`, under the source project `to` when it names `from`. */
+function renamed(scope: ScopeRecord, from: string, to: string): ScopeRecord {
+  return scope.sourceProjectId === from ? { ...scope, sourceProjectId: to } : scope;
+}
+
+/**
+ * A repository over a source on the host, whose scope records carry the source id that the test
+ * uses instead of the host's.
+ */
+class RenamedSource extends CSharpRepository {
+  constructor(
+    send: CommandSender,
+    private readonly sourceOnHost: string,
+    projectId: string,
+    private readonly sourceInTest: string,
+  ) {
+    super(send, sourceOnHost, projectId);
+  }
+
+  override async getScope(): Promise<ScopeRecord> {
+    return renamed(await super.getScope(), this.sourceOnHost, this.sourceInTest);
+  }
+
+  override async apply({ scope, ...records }: ChangeSet): Promise<ApplyResult> {
+    const { sourceOnHost, sourceInTest } = this;
+    const result = await super.apply({
+      ...records,
+      ...(scope && {
+        scope: {
+          before: renamed(scope.before, sourceInTest, sourceOnHost),
+          after: renamed(scope.after, sourceInTest, sourceOnHost),
+        },
+      }),
+    });
+    const appliedScope = result.applied.scope;
+    return appliedScope
+      ? {
+          ...result,
+          applied: {
+            ...result.applied,
+            scope: renamed(appliedScope, sourceOnHost, sourceInTest),
+          },
+        }
+      : result;
+  }
+}
+
 /**
  * One store of host projects. The host keeps a database per source for the life of the run. Each
- * store names its sources after itself, so no store sees what an earlier one stored. The name only
- * stamps the draft read whole, which the groups opted into never compare. Each source holds one
- * project, under an id minted for it, because the host's project ids are GUIDs.
+ * store names its sources after itself, so no store sees what an earlier one stored. Its
+ * repositories name the sources as the test does. Each source holds one project, under an id minted
+ * for it, because the host's project ids are GUIDs.
  */
 function createStore(): ConformanceStore {
   storeCount += 1;
@@ -65,19 +117,21 @@ function createStore(): ConformanceStore {
       });
       storeOpened.add(source);
     }
-    return new CSharpRepository(
+    return new RenamedSource(
       (command, args) => papi.invoke(`command:${command}`, args),
       source,
       projectId,
+      sourceProjectId,
     );
   };
   return {
     open,
-    seed: async (sourceProjectId, { analysis }) => {
-      await (
-        await open(sourceProjectId)
-      ).apply({
+    seed: async (sourceProjectId, draft) => {
+      const { analysis } = draft;
+      const repository = await open(sourceProjectId);
+      await repository.apply({
         intent: 'seed',
+        scope: { before: await repository.getScope(), after: scopeRecordOf(draft) },
         segmentAnalyses: creating(analysis.segmentAnalyses),
         segmentAnalysisLinks: creating(analysis.segmentAnalysisLinks),
         tokenAnalyses: creating(analysis.tokenAnalyses),
@@ -90,7 +144,7 @@ function createStore(): ConformanceStore {
   };
 }
 
-describeAnalysisRepositoryConformance('CSharpRepository', ['undo'], createStore);
+describeAnalysisRepositoryConformance('CSharpRepository', ['scope', 'undo'], createStore);
 
 describe('EditHistory over CSharpRepository', () => {
   const analysis: TokenAnalysis = {

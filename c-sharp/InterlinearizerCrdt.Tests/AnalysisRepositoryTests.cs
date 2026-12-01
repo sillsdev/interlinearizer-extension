@@ -1354,6 +1354,97 @@ public class AnalysisRepositoryTests : CrdtTestBase
         await Assert.That((await Repository.GetTokenAnalyses([TaAnd])).Single().Gloss!["en"]).IsEqualTo("and");
     }
 
+    private static ProjectScope Unscoped() => new([], null, null, null);
+
+    private static SegmentationDelta Boundaries() => new(["GEN 1:2:0"], [new TokenSnapshot("GEN 1:1:9", "beginning")]);
+
+    [Test]
+    public async Task ReadsTheProjectsOwnFields()
+    {
+        await Projects.Patch(ProjectId, new ProjectPatch { AnalysisLanguages = new(["en", "fr"]), Description = "Notes" });
+
+        var scope = await Repository.ReadScope();
+
+        await Assert.That(scope.AnalysisLanguages).IsEquivalentTo(["en", "fr"]);
+        await Assert.That(scope.Description).IsEqualTo("Notes");
+        await Assert.That(scope.TargetProjectId).IsNull();
+        await Assert.That(scope.Segmentation).IsNull();
+    }
+
+    [Test]
+    public async Task RefusesToReadTheFieldsOfADeletedProject()
+    {
+        await Projects.Delete(ProjectId);
+
+        await Assert.That(async () => await Repository.ReadScope()).Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task ApplyWritesTheScopesUpdateToTheProject()
+    {
+        var after = new ProjectScope(["en"], "target", "Notes", Boundaries());
+
+        await ApplyNext(new ChangeSet { Intent = "rescope", Scope = new(Unscoped(), after) });
+
+        var scope = await Repository.ReadScope();
+        await Assert.That(scope.AnalysisLanguages).IsEquivalentTo(["en"]);
+        await Assert.That(scope.TargetProjectId).IsEqualTo("target");
+        await Assert.That(scope.Description).IsEqualTo("Notes");
+        await Assert.That(scope.Segmentation!.RemovedVerseStarts).IsEquivalentTo(["GEN 1:2:0"]);
+        await Assert.That(scope.Segmentation.AddedStarts).IsEquivalentTo([new TokenSnapshot("GEN 1:1:9", "beginning")]);
+    }
+
+    [Test]
+    public async Task ApplyWritesOnlyTheProjectFieldsThatDifferBetweenTheScopesBeforeAndAfter()
+    {
+        await ApplyNext(new ChangeSet { Intent = "rescope", Scope = new(Unscoped(), Unscoped() with { AnalysisLanguages = ["en"] }) });
+
+        var patch = (await DbContext.ChangeEntities.ToListAsync()).Select(c => c.Change).OfType<PatchInterlinearProjectChange>().Single();
+        await Assert.That(patch.AnalysisLanguages.HasValue).IsTrue();
+        await Assert.That(patch.Description.HasValue).IsFalse();
+        await Assert.That(patch.TargetProjectId.HasValue).IsFalse();
+        await Assert.That(patch.Segmentation.HasValue).IsFalse();
+    }
+
+    [Test]
+    public async Task ApplyWritesTheScopeAndTheRecordsInOneCommit()
+    {
+        var commits = await DbContext.Commits.CountAsync();
+
+        await ApplyNext(FullAnalysis() with { Scope = new(Unscoped(), Unscoped() with { Segmentation = Boundaries() }) });
+
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits + 1);
+        await Assert.That((await Repository.ReadScope()).Segmentation).IsNotNull();
+        await Assert.That(await DbContext.TokenAnalyses.CountAsync()).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ApplyReportsTheProjectsFieldsAsStoredWhenTheScopesUpdateWritesAny()
+    {
+        await Projects.Patch(ProjectId, new ProjectPatch { Description = "Notes" });
+
+        var reply = await ApplyNext(new ChangeSet { Intent = "rescope", Scope = new(Unscoped(), Unscoped() with { AnalysisLanguages = ["en"] }) });
+
+        await Assert.That(reply.Scope!.AnalysisLanguages).IsEquivalentTo(["en"]);
+        await Assert.That(reply.Scope.Description).IsEqualTo("Notes");
+    }
+
+    [Test]
+    public async Task ApplyWritesNothingForAScopeWhoseBeforeAndAfterAgreeByContent()
+    {
+        var commits = await DbContext.Commits.CountAsync();
+
+        var reply = await ApplyNext(new ChangeSet
+        {
+            Intent = "rescope",
+            Scope = new(Unscoped() with { AnalysisLanguages = ["en"], Segmentation = Boundaries() },
+                Unscoped() with { AnalysisLanguages = ["en"], Segmentation = Boundaries() }),
+        });
+
+        await Assert.That(reply).IsEqualTo(new AppliedChangeSet { Intent = "rescope" });
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
+    }
+
     [Test]
     public async Task ReadsEveryStoredRecord()
     {

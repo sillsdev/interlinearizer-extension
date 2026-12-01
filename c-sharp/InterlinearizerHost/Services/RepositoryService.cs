@@ -59,6 +59,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
             ("updateProject", (Func<UpdateProjectArgs, Task>)UpdateProject),
             ("deleteProject", (Func<ProjectArgs, Task>)DeleteProject),
             ("apply", (Func<ApplyArgs, Task<AppliedChangeSet>>)Apply),
+            ("getScope", (Func<ProjectArgs, Task<ProjectScope>>)GetScope),
             ("readAll", (Func<ProjectArgs, Task<TextAnalysis>>)ReadAll),
             ("getTokenAnalyses", (Func<IdsArgs, Task<List<TokenAnalysis>>>)GetTokenAnalyses),
             ("getPhraseAnalyses", (Func<IdsArgs, Task<List<PhraseAnalysis>>>)GetPhraseAnalyses),
@@ -100,6 +101,8 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
     private Task DeleteProject(ProjectArgs args) => OnProjects(args.SourceProjectId, p => p.Delete(ParseProjectId(args.ProjectId)));
 
     private Task<AppliedChangeSet> Apply(ApplyArgs args) => OnRepository(args, r => r.Apply(args.Changes));
+
+    private Task<ProjectScope> GetScope(ProjectArgs args) => OnRepository(args, r => r.ReadScope());
 
     private Task<TextAnalysis> ReadAll(ProjectArgs args) => OnRepository(args, r => r.ReadAll());
 

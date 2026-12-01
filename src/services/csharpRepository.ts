@@ -4,6 +4,7 @@ import type {
   PhraseAnalysis,
   PhraseAnalysisLink,
   SegmentAnalysis,
+  SegmentationDelta,
   SegmentAnalysisLink,
   TextAnalysis,
   TokenAnalysis,
@@ -24,6 +25,7 @@ import type {
   TokenAnalysisSummary,
 } from '../types/analysis-repository';
 import { emptyDraft } from '../types/empty-factories';
+import { CURRENT_MODEL_VERSION } from '../types/model-version';
 import { countTextOfEveryTag, type TextCountsByTag } from '../utils/text-counts';
 import { AnalysisIndex } from './analysisIndex';
 
@@ -36,6 +38,21 @@ export type CommandSender = <T>(command: string, args: object) => Promise<T>;
 /** Each command's name is this, then the repository method it serves. */
 export const REPOSITORY_COMMAND_PREFIX = 'interlinearizer.repository.';
 
+/**
+ * The project's own fields as the host stores them. The host's description holds the scope's
+ * `suggestedDescription`, because the CRDT store has no project to save to apart from the one it
+ * edits.
+ */
+type HostScope = {
+  analysisLanguages: string[];
+  targetProjectId?: string;
+  description?: string;
+  segmentation?: SegmentationDelta;
+};
+
+/** {@link AppliedChangeSet} as the host replies with it. */
+type HostAppliedChangeSet = Omit<AppliedChangeSet, 'scope'> & { scope?: HostScope };
+
 /** The line the host writes once it has registered its commands. */
 export const HOST_READY_LINE = 'Interlinearizer host ready';
 
@@ -44,11 +61,11 @@ export const HOST_READY_LINE = 'Interlinearizer host ready';
  * names the source project the host has open and the interlinear project in it, which the host must
  * already store. Every record id must be a GUID string, as the host stores ids.
  *
- * The scope's record is not stored yet. There is no unsaved mark, because every apply is stored at
- * once: an apply reports the draft as clean, and marking it clean does nothing. An apply refuses a
- * change set carrying a scope. What it reports as applied carries each record as the host stored
- * it, timestamps included. The calls that read the scope throw, as do those that copy or replace
- * the draft whole.
+ * The scope's record is the interlinear project's own fields. The host stores no model version, so
+ * a scope read carries this build's. There is no unsaved mark, because every apply is stored at
+ * once: an apply reports the draft as clean, and marking it clean does nothing. What an apply
+ * reports as applied carries each record as the host stored it, timestamps included. The calls that
+ * copy or replace the draft whole throw.
  */
 export class CSharpRepository implements AnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: false };
@@ -65,10 +82,14 @@ export class CSharpRepository implements AnalysisRepository {
     private readonly projectId: string,
   ) {}
 
-  /** Every record stored, in an otherwise empty draft, with no book unreadable. */
+  /** Every record stored and the scope's record, in a draft marked saved, with no book unreadable. */
   async exportAll(): Promise<DraftExport> {
-    const analysis = await this.command<TextAnalysis>('readAll', {});
-    return { draft: { ...emptyDraft(this.sourceProjectId), analysis }, unreadableBooks: [] };
+    const analysis = await this.readAll();
+    const scope = await this.getScope();
+    return {
+      draft: { ...emptyDraft(this.sourceProjectId), ...scope, analysis },
+      unreadableBooks: [],
+    };
   }
 
   exportForCopy(): Promise<DraftExport> {
@@ -81,23 +102,40 @@ export class CSharpRepository implements AnalysisRepository {
     return Promise.resolve();
   }
 
-  /** @throws {Error} If the change set carries the scope's record, which the host stores nowhere. */
-  async apply(changes: ChangeSet): Promise<ApplyResult> {
-    if (changes.scope) {
+  /**
+   * Applies `changes` on the host as one commit, so whole or not at all.
+   *
+   * @throws {Error} If the scope's record names another source project; nothing is applied.
+   * @throws If the host refuses the changes or cannot store them; nothing is applied.
+   */
+  async apply({ scope, ...records }: ChangeSet): Promise<ApplyResult> {
+    if (scope && scope.after.sourceProjectId !== this.sourceProjectId) {
       throw new Error(
-        `The C# host stores no scope record for ${this.projectId}: the change set must not carry one`,
+        `A change set for source project ${scope.after.sourceProjectId} cannot apply to ${this.sourceProjectId}`,
       );
     }
-    const applied = await this.command<AppliedChangeSet>('apply', { changes });
-    return { applied, wasDirty: false, dirty: false };
+    const changes = {
+      ...records,
+      ...(scope && {
+        scope: { before: toHostScope(scope.before), after: toHostScope(scope.after) },
+      }),
+    };
+    const { scope: appliedScope, ...applied } = await this.command<HostAppliedChangeSet>('apply', {
+      changes,
+    });
+    return {
+      applied: { ...applied, ...(appliedScope && { scope: this.fromHostScope(appliedScope) }) },
+      wasDirty: false,
+      dirty: false,
+    };
   }
 
   async getWholeDraft(): Promise<DraftProject> {
     return (await this.exportAll()).draft;
   }
 
-  getScope(): Promise<ScopeRecord> {
-    return this.notStored('getScope');
+  async getScope(): Promise<ScopeRecord> {
+    return this.fromHostScope(await this.command<HostScope>('getScope', {}));
   }
 
   getDraftState(): Promise<DraftState> {
@@ -166,20 +204,20 @@ export class CSharpRepository implements AnalysisRepository {
    * Every token analysis, with totals of the token links to it, derived from every record the host
    * holds, since the host keeps no totals.
    *
-   * @throws Whatever {@link exportAll} throws.
+   * @throws If the host cannot read the records.
    */
   async summarizeTokenAnalyses(): Promise<readonly TokenAnalysisSummary[]> {
-    return new AnalysisIndex((await this.exportAll()).draft.analysis).summarizeTokenAnalyses();
+    return new AnalysisIndex(await this.readAll()).summarizeTokenAnalyses();
   }
 
   /**
    * How much text the analysis holds in each language, leaving out languages with none, counted
    * over every record the host holds. Blank text counts as none.
    *
-   * @throws Whatever {@link exportAll} throws.
+   * @throws If the host cannot read the records.
    */
   async countTextByTag(): Promise<TextCountsByTag> {
-    return countTextOfEveryTag((await this.exportAll()).draft.analysis);
+    return countTextOfEveryTag(await this.readAll());
   }
 
   /** Nothing, since the host answers every lookup from its tables rather than a kept index. */
@@ -196,6 +234,26 @@ export class CSharpRepository implements AnalysisRepository {
     });
   }
 
+  private readAll(): Promise<TextAnalysis> {
+    return this.command('readAll', {});
+  }
+
+  private fromHostScope({
+    analysisLanguages,
+    targetProjectId,
+    description,
+    segmentation,
+  }: HostScope): ScopeRecord {
+    return {
+      sourceProjectId: this.sourceProjectId,
+      modelVersion: CURRENT_MODEL_VERSION,
+      analysisLanguages,
+      ...(targetProjectId !== undefined && { targetProjectId }),
+      ...(description !== undefined && { suggestedDescription: description }),
+      ...(segmentation !== undefined && { segmentation }),
+    };
+  }
+
   private notStored(method: string): Promise<never> {
     return Promise.reject(
       new Error(
@@ -203,4 +261,13 @@ export class CSharpRepository implements AnalysisRepository {
       ),
     );
   }
+}
+
+function toHostScope({
+  analysisLanguages,
+  targetProjectId,
+  suggestedDescription,
+  segmentation,
+}: ScopeRecord): HostScope {
+  return { analysisLanguages, targetProjectId, description: suggestedDescription, segmentation };
 }

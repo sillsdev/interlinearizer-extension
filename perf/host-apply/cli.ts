@@ -7,7 +7,6 @@ import { performance } from 'perf_hooks';
 import { CSharpRepository, REPOSITORY_COMMAND_PREFIX } from '../../src/services/csharpRepository';
 import type { ChangeSet } from '../../src/types/analysis-repository';
 import { FakePapi } from '../../src/__tests__/c-sharp-host/fake-papi';
-import { creating } from '../../src/__tests__/test-helpers';
 import { summarize, type Timing } from '../bench/measure';
 import { readDraftJson, readManifest } from '../dataset/store';
 import { provenance, writeResults } from '../results';
@@ -42,6 +41,7 @@ function chunks<T>(records: T[]): T[][] {
 /** Stores the draft's analysis, creating analyses before the links that name them. */
 async function seed(repository: CSharpRepository, draft: DraftProject): Promise<void> {
   const { analysis } = draft;
+  const creating = <T>(records: T[]) => ({ creates: records, updates: [], deletes: [] });
   const sets: ChangeSet[] = [
     ...chunks(analysis.segmentAnalyses).map((r) => ({
       intent: 'seed',

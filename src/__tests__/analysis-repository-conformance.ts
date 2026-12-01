@@ -760,6 +760,29 @@ export function describeAnalysisRepositoryConformance(
           });
         });
 
+        it('keeps a link that the same changes move off an analysis they delete', async () => {
+          const repository = await overFullDraft();
+          const moved = [
+            makeTokenLink(ID.taBeginning, 'GEN 1:1:0', { id: ID.tlGenAnd, surfaceText: 'and' }),
+            makeTokenLink(ID.taBeginning, 'EXO 1:1:0', { id: ID.tlExoAnd, surfaceText: 'and' }),
+          ];
+
+          const { applied } = await repository.apply({
+            intent: 'merge',
+            tokenAnalyses: { puts: [], deletes: [ID.taAnd] },
+            tokenAnalysisLinks: { puts: moved, deletes: [] },
+          });
+
+          expect(idsOf(applied.tokenAnalysisLinks?.puts ?? [])).toStrictEqual(
+            [ID.tlGenAnd, ID.tlExoAnd].sort(),
+          );
+          expect(applied.tokenAnalysisLinks?.deletes).toStrictEqual([]);
+          const { tokenAnalysisLinks } = await repository.findLinksToAnalyses([ID.taBeginning]);
+          expect(idsOf(tokenAnalysisLinks)).toStrictEqual(
+            [ID.tlGenAnd, ID.tlExoAnd, ID.tlGenBeginning].sort(),
+          );
+        });
+
         it('reports the records it puts as applied, leaving out a kind it left alone', async () => {
           const repository = await overFullDraft();
           const { tokenAnalyses } = newRecords();

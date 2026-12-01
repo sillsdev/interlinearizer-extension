@@ -179,7 +179,7 @@ function applyRecordChanges<T extends { id: string }>(
  * Returns `changes` plus a delete for each of `links` whose analysis `deletedAnalyses` deletes. A
  * link that `changes` already name is left as `changes` name it.
  *
- * @throws {Error} If `changes` create or update a link whose analysis `deletedAnalyses` deletes.
+ * @throws {Error} If `changes` leave a stored or created link on one of `deletedAnalyses`.
  */
 function withCascade<T extends { id: string; analysisId: string }>(
   links: T[],
@@ -189,13 +189,24 @@ function withCascade<T extends { id: string; analysisId: string }>(
 ): RecordChanges<T> | undefined {
   if (!deletedAnalyses || deletedAnalyses.deletes.length === 0) return changes;
   const deleted = new Set(deletedAnalyses.deletes);
-  const orphaned = [
-    ...(changes?.creates ?? []),
-    ...(changes?.updates ?? []).map(({ after }) => after),
-  ].find(({ analysisId }) => deleted.has(analysisId));
+  const stored = new Map(links.map((link) => [link.id, link]));
+  const landing = [
+    ...(changes?.creates ?? []).map(({ id, analysisId }) => ({ id, analysisId })),
+    ...(changes?.updates ?? []).flatMap(({ before, after }) => {
+      const link = stored.get(after.id);
+      if (!link) return [];
+      return [
+        {
+          id: after.id,
+          analysisId: before.analysisId === after.analysisId ? link.analysisId : after.analysisId,
+        },
+      ];
+    }),
+  ];
+  const orphaned = landing.find(({ analysisId }) => deleted.has(analysisId));
   if (orphaned) {
     throw new Error(
-      `Interlinearizer: a change set cannot put ${kind} ${orphaned.id} on analysis ${orphaned.analysisId}, which it deletes`,
+      `Interlinearizer: a change set cannot leave ${kind} ${orphaned.id} on analysis ${orphaned.analysisId}, which it deletes`,
     );
   }
   const named = new Set(changes ? idsOf(changes) : []);

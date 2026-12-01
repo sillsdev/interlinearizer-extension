@@ -407,6 +407,31 @@ describe('applyChangeSet', () => {
       ).toThrow('token analysis link kept');
     });
 
+    it('refuses to keep a link on its stored analysis that the changes delete, though the read link names another', () => {
+      const read = { ...kept, analysisId: 'b' };
+
+      expect(() =>
+        applyChangeSet(
+          draftWith({ tokenAnalyses: [payload('a'), payload('b')], tokenAnalysisLinks: [kept] }),
+          {
+            intent: 'delete',
+            tokenAnalyses: deleting([payload('a')]),
+            tokenAnalysisLinks: updating({ before: read, after: { ...read, status: 'suggested' } }),
+          },
+        ),
+      ).toThrow('token analysis link kept');
+    });
+
+    it('passes over an update of a link not stored that names an analysis the changes delete', () => {
+      const { draft } = applyChangeSet(draftWith({ tokenAnalyses: [payload('a')] }), {
+        intent: 'delete',
+        tokenAnalyses: deleting([payload('a')]),
+        tokenAnalysisLinks: updating({ before: kept, after: { ...kept, status: 'suggested' } }),
+      });
+
+      expect(draft.analysis.tokenAnalysisLinks).toStrictEqual([]);
+    });
+
     it('leaves alone a link that the changes move onto another analysis', () => {
       const moved = { ...kept, analysisId: 'b' };
 

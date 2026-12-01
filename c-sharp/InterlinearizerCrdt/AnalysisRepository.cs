@@ -36,14 +36,23 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// a later-dated create undid.
     /// </returns>
     /// <exception cref="ArgumentException">
-    /// If an id appears more than once in the changes, in one record kind or across kinds; if an
-    /// update's before and after name different ids; if a create's id is stored, or is or was stored
-    /// as a record of another kind or in another project; if an update's id is stored as another
-    /// kind or in another project; if a create or update names a project other than this one; if a
-    /// create places a link, or an update moves a stored one, onto an analysis stored in another
-    /// project, or onto one that will not be stored once the changes apply; or if an update leaves a
-    /// stored link on an analysis that the changes delete.
-    /// Nothing is applied. Harmony keeps every entity in one table, so two records cannot share an
+    /// If any of these holds:
+    /// <list type="bullet">
+    /// <item>An id appears more than once in the changes, in one record kind or across kinds.</item>
+    /// <item>An update's before and after name different ids.</item>
+    /// <item>
+    /// A create's id is stored, or is or was stored as a record of another kind or in another
+    /// project.
+    /// </item>
+    /// <item>An update's id is stored as another kind or in another project.</item>
+    /// <item>A create or update names a project other than this one.</item>
+    /// <item>
+    /// A create places a link, or an update moves a stored one, onto an analysis stored in another
+    /// project, or onto one that will not be stored once the changes apply.
+    /// </item>
+    /// <item>An update leaves a stored link on an analysis that the changes delete.</item>
+    /// </list>
+    /// Nothing is applied. Harmony keeps every entity in one table. So two records cannot share an
     /// id across kinds or projects.
     /// </exception>
     public async Task<AppliedChangeSet> Apply(ChangeSet changes)
@@ -87,7 +96,10 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         var deleted = await DeletedRecordsUnder(kinds, kinds.SelectMany(k => k.CreateIds).Where(id => !storedKinds.ContainsKey(id)).ToList());
         await AssertLinkedAnalysesStored(kinds);
         var harmonyChanges = new List<IChange>();
-        foreach (var kind in kinds) kind.AddChanges(harmonyChanges, projectId, storedKinds, deleted);
+        foreach (var kind in kinds) kind.AddWrites(harmonyChanges, projectId, storedKinds, deleted);
+        // Links go before analyses, and every write before any delete, so that a delete cascades
+        // only onto the links that the changes leave on the analysis.
+        foreach (var kind in kinds.Reverse()) kind.AddDeletes(harmonyChanges, projectId);
         if (harmonyChanges.Count == 0) return new AppliedChangeSet { Intent = changes.Intent };
 
         var deletedAnalyses = new IKindChanges[] { segmentAnalyses, tokenAnalyses, phraseAnalyses }.SelectMany(k => k.AppliedDeleteIds).ToList();
@@ -128,7 +140,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         dataModel.AddChanges(client.Id, harmonyChanges, new CommitMetadata { [IntentMetadataKey] = intent });
 
     /// <summary>
-    /// What the commit left of each kind. Each candidate link that is no longer stored is reported
+    /// What the commit changed in each kind. Each candidate link that is no longer stored is reported
     /// deleted too, unless the changes deleted it themselves.
     /// </summary>
     private async Task<AppliedChangeSet> Report(string intent,
@@ -460,14 +472,14 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         /// </summary>
         IEnumerable<Guid> StoredDeleteIds(Guid projectId);
 
-        /// <summary>The ids of the stored records that the changes delete. Empty until <see cref="AddChanges"/> has run.</summary>
+        /// <summary>The ids of the stored records that the changes delete. Empty until <see cref="AddDeletes"/> has run.</summary>
         IEnumerable<Guid> AppliedDeleteIds { get; }
 
         /// <summary>
         /// The links of this kind that the changes create, and the stored ones that an update moves
-        /// to another analysis, as the update leaves them. An update that keeps its analysis writes
-        /// no analysis, so the stored one stands. Holds no update until <see cref="LoadStored"/> has
-        /// run.
+        /// to another analysis, as the update leaves them. An update that keeps its analysis leaves
+        /// the link's analysis id unwritten. So the stored id stands. Holds no update until
+        /// <see cref="LoadStored"/> has run.
         /// </summary>
         IEnumerable<AnalysisLink> WrittenLinks { get; }
 
@@ -484,8 +496,9 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
 
         /// <summary>
         /// Loads the records of this kind stored under any of <paramref name="allWrittenIds"/>,
-        /// whichever kind creates or updates them and whichever project holds them, or deleted
-        /// here, and files their ids under this kind in <paramref name="storedKinds"/>.
+        /// whichever kind creates or updates them and whichever project holds them, or under an id
+        /// that this kind's changes delete. Files their ids under this kind in
+        /// <paramref name="storedKinds"/>.
         /// </summary>
         Task LoadStored(AnalysisRepository repository, IReadOnlyCollection<Guid> allWrittenIds, Dictionary<Guid, string> storedKinds);
 
@@ -497,8 +510,11 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         /// If a create or update names another project, a create's id is stored, or an update's id
         /// is stored as another kind or in another project.
         /// </exception>
-        void AddChanges(List<IChange> into, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds,
+        void AddWrites(List<IChange> into, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds,
             IReadOnlyDictionary<Guid, IObjectBase> deleted);
+
+        /// <summary>Adds a delete for each record of this kind that the changes delete and this project stores.</summary>
+        void AddDeletes(List<IChange> into, Guid projectId);
     }
 
     private sealed class KindChanges<T>(
@@ -552,7 +568,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
             foreach (var id in _stored.Keys) storedKinds[id] = name;
         }
 
-        public void AddChanges(List<IChange> into, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds,
+        public void AddWrites(List<IChange> into, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds,
             IReadOnlyDictionary<Guid, IObjectBase> deleted)
         {
             if (changes is null) return;
@@ -594,14 +610,19 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
                 into.Add(patch);
                 _putIds.Add(after.Id);
             }
+        }
+
+        public void AddDeletes(List<IChange> into, Guid projectId)
+        {
+            if (changes is null) return;
             _deleteIds.AddRange(StoredDeleteIds(projectId));
             into.AddRange(_deleteIds.Select(delete));
         }
 
         /// <summary>
-        /// What the commit of <see cref="AddChanges"/>'s changes left of this kind, or null when
-        /// it changed none. Each record in <paramref name="taken"/> is reported as deleted and as
-        /// taken. Each put is read as stored.
+        /// What the commit of this kind's changes changed in this kind, or null when it changed
+        /// none. Each record in <paramref name="taken"/> is reported as deleted and as
+        /// taken. Each record in <see cref="AppliedRecords{T}.Puts"/> is read as stored.
         /// </summary>
         public async Task<AppliedRecords<T>?> Applied(AnalysisRepository repository, IReadOnlyList<T> taken)
         {

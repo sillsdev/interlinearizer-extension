@@ -209,6 +209,17 @@ describe('TokenChip', () => {
     ).toBeInTheDocument();
   });
 
+  it("flows its gloss by the gloss's own script, not the source text's direction", () => {
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} />
+      </MockAnalysisProvider>,
+    );
+    expect(
+      screen.getByRole('textbox', { name: '%interlinearizer_tokenChip_glossLabel%' }),
+    ).toHaveAttribute('dir', 'auto');
+  });
+
   it('marks its gloss input as holding nothing uncommitted', () => {
     render(
       <MockAnalysisProvider analysisLanguage="und">
@@ -1167,6 +1178,17 @@ describe('TokenChip read-only', () => {
     );
 
     expect(screen.getByTestId('readonly-gloss')).toHaveClass('tw:min-h-lh');
+  });
+
+  it("flows a read-only gloss by the gloss's own script, not the source text's direction", () => {
+    setMockAnalysisReadOnly(true);
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} />
+      </MockAnalysisProvider>,
+    );
+
+    expect(screen.getByTestId('readonly-gloss')).toHaveAttribute('dir', 'auto');
   });
 
   it('renders an approved gloss in the approved color', () => {

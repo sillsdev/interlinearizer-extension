@@ -73,6 +73,7 @@ function PhraseGlossInput({
       <span
         className="tw:mt-0.5 tw:min-h-lh tw:px-1 tw:text-center tw:text-sm tw:text-foreground"
         data-testid="readonly-phrase-gloss"
+        dir="auto"
       >
         {committed}
       </span>
@@ -85,6 +86,7 @@ function PhraseGlossInput({
       data-draft-field={draft === committed ? 'committed' : 'pending'}
       className="tw:mt-0.5 tw:gloss-input"
       data-testid="phrase-gloss-input"
+      dir="auto"
       disabled={disabled}
       placeholder={glossPlaceholder}
       style={{ fieldSizing: 'content' }}

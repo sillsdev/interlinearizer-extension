@@ -75,6 +75,11 @@ describe('MorphemeBox', () => {
     expect(screen.getAllByRole('textbox')).toHaveLength(2);
   });
 
+  it("flows each gloss by the gloss's own script, not the source text's direction", () => {
+    renderBox();
+    screen.getAllByRole('textbox').forEach((input) => expect(input).toHaveAttribute('dir', 'auto'));
+  });
+
   it('exposes a single "edit breakdown" control for the whole forms row', () => {
     renderBox();
     expect(screen.getByRole('button', { name: 'Edit parse for hello' })).toBeInTheDocument();
@@ -443,6 +448,15 @@ describe('MorphemeBox read-only', () => {
     const glosses = screen.getAllByTestId('readonly-morpheme-gloss');
     expect(glosses[0]).toHaveTextContent('greet');
     expect(glosses[1]).toBeEmptyDOMElement();
+  });
+
+  it("flows each read-only gloss by the gloss's own script, not the source text's direction", () => {
+    setMockAnalysisReadOnly(true);
+    renderBox();
+
+    screen
+      .getAllByTestId('readonly-morpheme-gloss')
+      .forEach((gloss) => expect(gloss).toHaveAttribute('dir', 'auto'));
   });
 
   it('ignores clicks on the form cells', () => {

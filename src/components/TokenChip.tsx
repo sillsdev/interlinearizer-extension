@@ -522,6 +522,7 @@ export function TokenChip({
           <span
             className={`tw:mt-0.5 tw:min-h-lh tw:whitespace-nowrap tw:px-3 tw:text-center tw:text-sm ${unapproved ? `${STATUS_TEXT_COLOR_CLASS.suggested} tw:italic` : STATUS_TEXT_COLOR_CLASS.approved}`}
             data-testid="readonly-gloss"
+            dir="auto"
             style={{ minWidth: '5ch' }}
           >
             {unapproved ? unapprovedGloss : committedGloss}
@@ -547,6 +548,7 @@ export function TokenChip({
               <span className="tw:relative tw:mt-0.5 tw:inline-flex tw:items-center">
                 <input
                   ref={setGlossInputRef}
+                  dir="auto"
                   data-draft-field={draft === committedGloss ? 'committed' : 'pending'}
                   // Combobox semantics apply only when this token actually has a suggestion popup;
                   // without suggestions it stays a plain text input.

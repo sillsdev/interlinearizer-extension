@@ -323,29 +323,14 @@ describe('applyChangeSet', () => {
   });
 
   it('applies the changes of every record kind', () => {
-    const link = {
-      id: 'link',
-      analysisId: 'a',
-      ...FIXTURE_STAMPS,
-      status: 'approved' as const,
-    };
     const { draft } = applyChangeSet(draftOf(), {
       intent: 'everyKind',
       segmentAnalyses: creating([{ id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'In' }]),
       segmentAnalysisLinks: creating([makeSegmentLink('sa', 'GEN 1:1', { id: 'sl' })]),
       tokenAnalyses: creating([payload('a')]),
-      tokenAnalysisLinks: creating([
-        { ...link, id: 'tl', token: { tokenRef: 'GEN 1:1:0', surfaceText: 'In' } },
-      ]),
+      tokenAnalysisLinks: creating([makeTokenLink('a', 'GEN 1:1:0', { id: 'tl' })]),
       phraseAnalyses: creating([{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'In the' }]),
-      phraseAnalysisLinks: creating([
-        {
-          ...link,
-          id: 'pl',
-          analysisId: 'pa',
-          tokens: [{ tokenRef: 'GEN 1:1:0', surfaceText: 'In' }],
-        },
-      ]),
+      phraseAnalysisLinks: creating([{ ...makePhraseLink('pa', ['GEN 1:1:0']), id: 'pl' }]),
     });
 
     const { analysis } = draft;
@@ -834,6 +819,18 @@ describe('mergeChangeSets', () => {
     );
 
     expect(merged.tokenAnalysisLinks).toStrictEqual(updating({ before: link, after: relinked }));
+  });
+
+  it('merges a create then an update of a record into a create of the record as updated', () => {
+    const merged = mergeChangeSets(
+      { intent: 'a', tokenAnalyses: creating([payload('a')]) },
+      {
+        intent: 'b',
+        tokenAnalyses: updating({ before: payload('a'), after: payload('a', 'one') }),
+      },
+    );
+
+    expect(merged.tokenAnalyses).toStrictEqual(creating([payload('a', 'one')]));
   });
 
   it("is named by the first change set's intent", () => {

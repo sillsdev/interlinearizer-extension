@@ -8,8 +8,8 @@ public record RecordUpdate<T>(T Before, T After);
 
 /// <summary>
 /// Creates, updates and deletes of one record kind. An update writes only the fields that differ
-/// between its before and its after, key by key for a multistring or feature map. So a field that
-/// another commit changed since the read stands.
+/// between its before and its after, key by key for a multistring or feature map. A field that
+/// the update leaves alone keeps any value that another commit wrote after the read.
 /// </summary>
 /// <param name="Creates">Records to store under ids that no stored record has.</param>
 /// <param name="Updates">Edits to stored records; an edit of a record not stored is skipped.</param>

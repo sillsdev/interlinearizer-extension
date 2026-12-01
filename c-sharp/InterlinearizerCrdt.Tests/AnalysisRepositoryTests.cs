@@ -395,81 +395,101 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    [Arguments("segment analysis")]
-    [Arguments("phrase analysis")]
-    [Arguments("segment link")]
-    [Arguments("phrase link")]
-    public async Task ApplyUpdatesAStoredRecordOfEachKindKeepingItsCreationTime(string kind)
+    public async Task ApplyUpdatesASegmentAnalysisKeepingItsCreationTime()
     {
         await ApplyNext(FullAnalysis());
         var created = await LatestCommit();
-        var read = FullAnalysis();
-        var edited = FullAnalysis();
-        var segment = edited.SegmentAnalyses!.Creates.Single();
-        segment.Producer = "editor";
-        segment.FreeTranslation!["fr"] = "Et voici les noms.";
-        var phrase = edited.PhraseAnalyses!.Creates.Single();
-        phrase.Producer = "editor";
-        phrase.Gloss!["fr"] = "dans";
-        var segmentLink = edited.SegmentAnalysisLinks!.Creates.Single();
-        segmentLink.Status = AssignmentStatus.Suggested;
-        var phraseLink = edited.PhraseAnalysisLinks!.Creates.Single();
-        phraseLink.Status = AssignmentStatus.Suggested;
+        var read = FullAnalysis().SegmentAnalyses!.Creates.Single();
+        var edited = FullAnalysis().SegmentAnalyses!.Creates.Single();
+        edited.Producer = "editor";
+        edited.FreeTranslation!["fr"] = "Et voici les noms.";
 
-        await ApplyNext(kind switch
+        await ApplyNext(new ChangeSet
         {
-            "segment analysis" => new ChangeSet
-            {
-                Intent = "update",
-                SegmentAnalyses = RecordChanges<SegmentAnalysis>.Update(new RecordUpdate<SegmentAnalysis>(read.SegmentAnalyses!.Creates.Single(), segment)),
-            },
-            "phrase analysis" => new ChangeSet
-            {
-                Intent = "update",
-                PhraseAnalyses = RecordChanges<PhraseAnalysis>.Update(new RecordUpdate<PhraseAnalysis>(read.PhraseAnalyses!.Creates.Single(), phrase)),
-            },
-            "segment link" => new ChangeSet
-            {
-                Intent = "update",
-                SegmentAnalysisLinks = RecordChanges<SegmentAnalysisLink>.Update(new RecordUpdate<SegmentAnalysisLink>(read.SegmentAnalysisLinks!.Creates.Single(), segmentLink)),
-            },
-            _ => new ChangeSet
-            {
-                Intent = "update",
-                PhraseAnalysisLinks = RecordChanges<PhraseAnalysisLink>.Update(new RecordUpdate<PhraseAnalysisLink>(read.PhraseAnalysisLinks!.Creates.Single(), phraseLink)),
-            },
+            Intent = "update",
+            SegmentAnalyses = RecordChanges<SegmentAnalysis>.Update(new RecordUpdate<SegmentAnalysis>(read, edited)),
         });
 
         var updated = await LatestCommit();
-        AnalysisRecord stored = kind switch
-        {
-            "segment analysis" => (await Repository.GetSegmentAnalyses([SaExo])).Single(),
-            "phrase analysis" => (await Repository.GetPhraseAnalyses([PaInThe])).Single(),
-            "segment link" => (await Repository.FindLinksBySegment(["EXO 1:1"])).Single(),
-            _ => (await Repository.FindLinksToAnalyses([PaInThe])).PhraseAnalysisLinks.Single(),
-        };
-        switch (stored)
-        {
-            case SegmentAnalysis a:
-                await Assert.That(a.Producer).IsEqualTo("editor");
-                await Assert.That(a.FreeTranslation!["en"]).IsEqualTo("And these are the names.");
-                await Assert.That(a.FreeTranslation!["fr"]).IsEqualTo("Et voici les noms.");
-                break;
-            case PhraseAnalysis a:
-                await Assert.That(a.Producer).IsEqualTo("editor");
-                await Assert.That(a.Gloss!["en"]).IsEqualTo("in");
-                await Assert.That(a.Gloss!["fr"]).IsEqualTo("dans");
-                break;
-            case AnalysisLink link:
-                await Assert.That(link.Status).IsEqualTo(AssignmentStatus.Suggested);
-                break;
-        }
+        var stored = (await Repository.GetSegmentAnalyses([SaExo])).Single();
+        await Assert.That(stored.Producer).IsEqualTo("editor");
+        await Assert.That(stored.FreeTranslation!["en"]).IsEqualTo("And these are the names.");
+        await Assert.That(stored.FreeTranslation!["fr"]).IsEqualTo("Et voici les noms.");
         await Assert.That(stored.CreatedAt).IsEqualTo(created.DateTime);
         await Assert.That(stored.UpdatedAt).IsEqualTo(updated.DateTime);
     }
 
     [Test]
-    public async Task ApplyKeepsTheCreationTimeOfAnUpdatedRecord()
+    public async Task ApplyUpdatesAPhraseAnalysisKeepingItsCreationTime()
+    {
+        await ApplyNext(FullAnalysis());
+        var created = await LatestCommit();
+        var read = FullAnalysis().PhraseAnalyses!.Creates.Single();
+        var edited = FullAnalysis().PhraseAnalyses!.Creates.Single();
+        edited.Producer = "editor";
+        edited.Gloss!["fr"] = "dans";
+
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "update",
+            PhraseAnalyses = RecordChanges<PhraseAnalysis>.Update(new RecordUpdate<PhraseAnalysis>(read, edited)),
+        });
+
+        var updated = await LatestCommit();
+        var stored = (await Repository.GetPhraseAnalyses([PaInThe])).Single();
+        await Assert.That(stored.Producer).IsEqualTo("editor");
+        await Assert.That(stored.Gloss!["en"]).IsEqualTo("in");
+        await Assert.That(stored.Gloss!["fr"]).IsEqualTo("dans");
+        await Assert.That(stored.CreatedAt).IsEqualTo(created.DateTime);
+        await Assert.That(stored.UpdatedAt).IsEqualTo(updated.DateTime);
+    }
+
+    [Test]
+    public async Task ApplyUpdatesASegmentLinkKeepingItsCreationTime()
+    {
+        await ApplyNext(FullAnalysis());
+        var created = await LatestCommit();
+        var read = FullAnalysis().SegmentAnalysisLinks!.Creates.Single();
+        var edited = FullAnalysis().SegmentAnalysisLinks!.Creates.Single();
+        edited.Status = AssignmentStatus.Suggested;
+
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "update",
+            SegmentAnalysisLinks = RecordChanges<SegmentAnalysisLink>.Update(new RecordUpdate<SegmentAnalysisLink>(read, edited)),
+        });
+
+        var updated = await LatestCommit();
+        var stored = (await Repository.FindLinksBySegment(["EXO 1:1"])).Single();
+        await Assert.That(stored.Status).IsEqualTo(AssignmentStatus.Suggested);
+        await Assert.That(stored.CreatedAt).IsEqualTo(created.DateTime);
+        await Assert.That(stored.UpdatedAt).IsEqualTo(updated.DateTime);
+    }
+
+    [Test]
+    public async Task ApplyUpdatesAPhraseLinkKeepingItsCreationTime()
+    {
+        await ApplyNext(FullAnalysis());
+        var created = await LatestCommit();
+        var read = FullAnalysis().PhraseAnalysisLinks!.Creates.Single();
+        var edited = FullAnalysis().PhraseAnalysisLinks!.Creates.Single();
+        edited.Status = AssignmentStatus.Suggested;
+
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "update",
+            PhraseAnalysisLinks = RecordChanges<PhraseAnalysisLink>.Update(new RecordUpdate<PhraseAnalysisLink>(read, edited)),
+        });
+
+        var updated = await LatestCommit();
+        var stored = (await Repository.FindLinksToAnalyses([PaInThe])).PhraseAnalysisLinks.Single();
+        await Assert.That(stored.Status).IsEqualTo(AssignmentStatus.Suggested);
+        await Assert.That(stored.CreatedAt).IsEqualTo(created.DateTime);
+        await Assert.That(stored.UpdatedAt).IsEqualTo(updated.DateTime);
+    }
+
+    [Test]
+    public async Task ApplyUpdatesATokenAnalysisKeepingItsCreationTime()
     {
         await ApplyNext(FullAnalysis());
         var created = await LatestCommit();
@@ -482,6 +502,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
 
         var updated = await LatestCommit();
         var stored = (await Repository.GetTokenAnalyses([TaAnd])).Single();
+        await Assert.That(stored.Gloss!["en"]).IsEqualTo("also");
         await Assert.That(stored.CreatedAt).IsEqualTo(created.DateTime);
         await Assert.That(stored.UpdatedAt).IsEqualTo(updated.DateTime);
     }

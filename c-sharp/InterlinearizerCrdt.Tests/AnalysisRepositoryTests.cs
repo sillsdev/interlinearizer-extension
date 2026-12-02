@@ -1347,9 +1347,10 @@ public class AnalysisRepositoryTests : CrdtTestBase
         await ApplyNext(new ChangeSet
         {
             Intent = "staleAndDuplicate",
-            TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Put(
-                TokenLink(TlExoAnd, TaAnd, "EXO 1:1:0", "and", AssignmentStatus.Stale),
-                TokenLink(Guid.NewGuid(), TaAnd, "GEN 1:1:0", "and")),
+            TokenAnalysisLinks = new RecordChanges<TokenAnalysisLink>(
+                [TokenLink(Guid.NewGuid(), TaAnd, "GEN 1:1:0", "and")],
+                [new(TokenLink(TlExoAnd, TaAnd, "EXO 1:1:0", "and"), TokenLink(TlExoAnd, TaAnd, "EXO 1:1:0", "and", AssignmentStatus.Stale))],
+                []),
         });
 
         var summaries = (await Repository.SummarizeTokenAnalyses(PlaceCount)).ToDictionary(s => s.Analysis.Id);
@@ -1382,11 +1383,10 @@ public class AnalysisRepositoryTests : CrdtTestBase
     [Test]
     public async Task CountsGlossesOfMorphemesToo()
     {
-        await ApplyNext(FullAnalysis());
         await ApplyNext(new ChangeSet
         {
             Intent = "frenchMorpheme",
-            TokenAnalyses = RecordChanges<TokenAnalysis>.Put(new TokenAnalysis
+            TokenAnalyses = RecordChanges<TokenAnalysis>.Create(new TokenAnalysis
             {
                 Id = TaAnd,
                 SurfaceText = "and",
@@ -1403,11 +1403,10 @@ public class AnalysisRepositoryTests : CrdtTestBase
     [Test]
     public async Task LeavesOutBlankText()
     {
-        await ApplyNext(FullAnalysis());
         await ApplyNext(new ChangeSet
         {
             Intent = "blankFrench",
-            TokenAnalyses = RecordChanges<TokenAnalysis>.Put(new TokenAnalysis
+            TokenAnalyses = RecordChanges<TokenAnalysis>.Create(new TokenAnalysis
             {
                 Id = TaAnd,
                 SurfaceText = "and",

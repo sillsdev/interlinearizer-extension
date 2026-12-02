@@ -66,7 +66,7 @@ Everything else lives in the code's doc comments and tests. A feature rarely nee
 
 [c-sharp/InterlinearizerHost](c-sharp/InterlinearizerHost) is a .NET program the extension starts on activation ([csharpHost.ts](src/services/csharpHost.ts)) and stops on deactivation. It stores analysis with Harmony, a CRDT library. Nothing in the extension stores analysis through it yet: drafts live in `papi.storage` through `DraftRepository` (see **Project storage**), and only the conformance suite exercises the host's repository. It registers its commands on the PAPI network, so TypeScript calls them with `papi.commands.sendCommand` like any other.
 
-- **Runtime**: .NET 10, which Harmony needs, published self-contained per platform because Platform.Bible's own runtime is private to its process. Without `npm run build:c-sharp`, the extension logs that the host could not start and carries on.
+- **Runtime**: .NET 11, published self-contained per platform because Platform.Bible's own runtime is private to its process. Without `npm run build:c-sharp`, the extension logs that the host could not start and carries on.
 - **Network client**: its own small client, because core's is not packaged for extensions. It mirrors core's methods so services can move into core later.
 - **One scope per source**: `OpenSources` keeps one DI scope per source project, over that source's own SQLite database.
   - The database file is named after the source id. So the host accepts only ASCII letters, digits, `_`, and `-` (one filename on every platform), and upper-cases the id (Platform.Bible compares ids ignoring case). Loosening either would let one source open two databases.

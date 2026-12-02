@@ -26,7 +26,9 @@ import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { toProjectSummary } from '../../types/interlinear-project-summary';
 import { CURRENT_MODEL_VERSION } from '../../types/model-version';
 import {
+  creating,
   FIXTURE_STAMPS,
+  updating,
   makeStubProject,
   makeTokenLink,
   makeVerseBook,
@@ -626,7 +628,7 @@ describe('AnalysisSessions', () => {
   describe('undo and redo', () => {
     const putting = (id: string) => ({
       intent: `put ${id}`,
-      tokenAnalyses: { puts: [{ id, ...FIXTURE_STAMPS, surfaceText: id }], deletes: [] },
+      tokenAnalyses: creating([{ id, ...FIXTURE_STAMPS, surfaceText: id }]),
     });
 
     /** The ids of the token payloads the source project's stored draft holds. */
@@ -644,7 +646,12 @@ describe('AnalysisSessions', () => {
         changes: { intent: 'put a', tokenAnalyses: { puts: [], deletes: ['a'] } },
       });
       await expect(storedIds(storage)).resolves.toStrictEqual([]);
-      await expect(sessions.redo(sessionId)).resolves.toMatchObject({ changes: putting('a') });
+      await expect(sessions.redo(sessionId)).resolves.toMatchObject({
+        changes: {
+          intent: 'put a',
+          tokenAnalyses: { puts: [{ id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' }], deletes: [] },
+        },
+      });
       await expect(storedIds(storage)).resolves.toStrictEqual(['a']);
     });
 
@@ -1541,7 +1548,7 @@ describe('AnalysisSessions', () => {
 
       expect(changes).toStrictEqual({
         intent: 'add',
-        tokenAnalyses: { puts: [payload('a')], deletes: [] },
+        tokenAnalyses: creating([payload('a')]),
       });
       await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
       await expect(
@@ -1771,7 +1778,10 @@ describe('AnalysisSessions', () => {
       const { sessions, sessionId, storage } = await sessionGlossingBeta();
       const relinking = (analysisId: string) => ({
         intent: `link ${analysisId}`,
-        tokenAnalysisLinks: { puts: [betaLink(BEFORE, analysisId)], deletes: [] },
+        tokenAnalysisLinks: updating({
+          before: betaLink(BEFORE, 'ta-1'),
+          after: betaLink(BEFORE, analysisId),
+        }),
       });
       await sessions.runEdit(sessionId, (session) => session.history.apply(relinking('ta-2')));
       await sessions.reanchorBook(SOURCE, AFTER);
@@ -1791,7 +1801,7 @@ describe('AnalysisSessions', () => {
 
       const { changes } = await sessions.edit(sessionId, 'relink', async (buffer) => {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
-        buffer.put('tokenAnalysisLinks', betaLink(BEFORE, 'ta-2'));
+        buffer.update('tokenAnalysisLinks', betaLink(BEFORE, 'ta-1'), betaLink(BEFORE, 'ta-2'));
         return { reanchorTo: [AFTER] };
       });
 
@@ -1813,6 +1823,7 @@ describe('AnalysisSessions', () => {
 
       await sessions.edit(sessionId, 'relink', async (buffer) => {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
+        await buffer.findLinksInBooks(['GEN']);
         buffer.put('tokenAnalysisLinks', betaLink(BEFORE, 'ta-2'));
         return { reanchorTo: books };
       });
@@ -2171,6 +2182,7 @@ describe('AnalysisSessions', () => {
        */
       async function relinkingBeta(buffer: ChangeBuffer) {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
+        await buffer.findLinksInBooks(['GEN']);
         buffer.put('tokenAnalysisLinks', betaLink(AFTER, 'ta-2'));
         return { reanchorTo: [BEFORE] };
       }

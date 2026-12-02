@@ -37,7 +37,7 @@ public class CommitFileSyncTests : IAsyncDisposable
         await _ben.Sync(_files).Import();
 
         await Write(_ben, Fixtures.PatchTokenAnalysis(TokenId), Fixtures.CreatePhraseAnalysis(Guid.NewGuid()));
-        await Write(_ana, Fixtures.ReplaceTokenAnalysisLink(LinkId, TokenId));
+        await Write(_ana, Fixtures.PatchTokenAnalysisLink(LinkId));
         await _ana.Sync(_files).Export();
         await _ben.Sync(_files).Export();
         await _ana.Sync(_files).Import();

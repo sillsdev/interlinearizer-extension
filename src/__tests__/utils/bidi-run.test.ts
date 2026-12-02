@@ -1,4 +1,9 @@
-import { runDirectionOfSlice } from '../../utils/bidi-run';
+import { runDirectionsOf } from '../../utils/bidi-run';
+
+/** The direction of the slice `text.slice(start, end)`. */
+function runDirectionOfSlice(text: string, start: number, end: number, paragraph: 'ltr' | 'rtl') {
+  return runDirectionsOf(text, paragraph)(start, end);
+}
 
 /** The direction of the first `' '` in `text`. */
 function spaceDirection(text: string, paragraph: 'ltr' | 'rtl') {
@@ -12,7 +17,7 @@ function spaceBeforeDirection(text: string, word: string, paragraph: 'ltr' | 'rt
   return runDirectionOfSlice(text, end - 1, end, paragraph);
 }
 
-describe('runDirectionOfSlice', () => {
+describe('runDirectionsOf', () => {
   it('gives a space between two Latin words LTR in RTL text', () => {
     expect(spaceDirection('abc def', 'rtl')).toBe('ltr');
   });
@@ -89,6 +94,14 @@ describe('runDirectionOfSlice', () => {
 
   it.each(['؟', '؛', '׃'])('treats the punctuation mark %s as RTL', (mark) => {
     expect(spaceDirection(`abc${mark} def`, 'rtl')).toBe('rtl');
+  });
+
+  it('treats a left-to-right mark as LTR', () => {
+    expect(spaceBeforeDirection('Why؟ \u200E12 שלום', 'שלום', 'ltr')).toBe('ltr');
+  });
+
+  it('treats a Roman numeral as LTR', () => {
+    expect(spaceBeforeDirection('Why؟ Ⅳ שלום', 'שלום', 'ltr')).toBe('ltr');
   });
 
   it('gives brackets around opposite-direction text the paragraph direction after paragraph-direction text', () => {

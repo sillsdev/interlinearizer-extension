@@ -7,6 +7,12 @@ import type { TextDirection } from '../components/TextDirectionContext';
 const RTL_SCRIPT =
   /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}\p{Script=Hanifi_Rohingya}\p{Script=Mende_Kikakui}\p{Script=Yezidi}]/u;
 
+/**
+ * Other characters that have a strong left-to-right bidi class, such as `Ⅳ` and the left-to-right
+ * mark.
+ */
+const LTR_OTHER = /[\p{Nl}\u200E]/u;
+
 /** Other characters that have a strong right-to-left bidi class, such as `؟` and `׃`. */
 const RTL_OTHER =
   /[\u05BE\u05C0\u05C3\u05C6\u05F3\u05F4\u0608\u060B\u060D\u061B-\u061F\u0640\u066D\u06D4\u06FD\u06FE\u0700-\u070D\u070F\u07FE\u07FF\u0830-\u083E\u085E\u0888\u200F\uFBB2-\uFBC2\uFDFC]/u;
@@ -38,6 +44,7 @@ function directionClass(char: string): TextDirection | 'an' | 'en' | undefined {
   if (ARABIC_NUMBER.test(char)) return 'an';
   if (EUROPEAN_DIGIT.test(char)) return 'en';
   if (RTL_OTHER.test(char)) return 'rtl';
+  if (LTR_OTHER.test(char)) return 'ltr';
   if (!/[\p{L}\p{Nd}]/u.test(char)) return undefined;
   return RTL_SCRIPT.test(char) ? 'rtl' : 'ltr';
 }
@@ -102,24 +109,37 @@ function resolveDirections(text: string, paragraph: TextDirection): (TextDirecti
   return directions;
 }
 
+/** The first direction in `directions` at or after `start`, or undefined when there is none. */
+function nextDirection(
+  directions: readonly (TextDirection | undefined)[],
+  start: number,
+): TextDirection | undefined {
+  for (let i = start; i < directions.length; i += 1) if (directions[i]) return directions[i];
+  return undefined;
+}
+
 /**
- * The direction of the run that the slice `text.slice(start, end)` renders in, within a paragraph
- * flowing in `paragraph` direction. A slice holding a letter, digit or paired bracket takes the
- * direction resolved for the last one. A neutral slice takes the direction of the text on both
- * sides when they agree, and the paragraph's otherwise, as the Unicode Bidirectional Algorithm
- * resolves neutrals. Isolates, embeddings, the rarer weak types, and brackets missing from
+ * Makes a lookup that gives the direction of the run that `text.slice(start, end)` renders in,
+ * within a paragraph flowing in `paragraph` direction.
+ *
+ * A slice holding a strongly directional character, digit or paired bracket takes the direction
+ * resolved for the last one. A neutral slice takes the direction of the text on both sides when
+ * they agree, and the paragraph's otherwise, as the Unicode Bidirectional Algorithm resolves
+ * neutrals. Isolates, embeddings, the rarer weak types, and brackets missing from
  * {@link CLOSING_BRACKET} are ignored.
  */
-export function runDirectionOfSlice(
+export function runDirectionsOf(
   text: string,
-  start: number,
-  end: number,
   paragraph: TextDirection,
-): TextDirection {
+): (start: number, end: number) => TextDirection {
   const directions = resolveDirections(text, paragraph);
-  const inSlice = lastDirection(directions.slice(start, end), end - start - 1);
-  if (inSlice) return inSlice;
-  const leading = lastDirection(directions, start - 1) ?? paragraph;
-  const trailing = directions.slice(end).find((found) => found !== undefined) ?? paragraph;
-  return leading === trailing ? leading : paragraph;
+  return (start, end) => {
+    for (let i = end - 1; i >= start; i -= 1) {
+      const inSlice = directions[i];
+      if (inSlice) return inSlice;
+    }
+    const leading = lastDirection(directions, start - 1) ?? paragraph;
+    const trailing = nextDirection(directions, end) ?? paragraph;
+    return leading === trailing ? leading : paragraph;
+  };
 }

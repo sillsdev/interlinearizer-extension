@@ -29,7 +29,7 @@ import { resolvedOrEmpty, tooltipContentOrUndefined } from '../utils/localized-s
 import { resolveSplitAnchor } from '../utils/split-anchor';
 import { slotVerseLabel, verseStartToken } from '../utils/verse-superscripts';
 import { firstVerseNumber } from '../utils/verse-ref';
-import { runDirectionOfSlice } from '../utils/bidi-run';
+import { runDirectionsOf } from '../utils/bidi-run';
 import { AltHoverTooltip } from './AltHoverTooltip';
 import type { FocusActions, SelectSegmentOptions } from './FocusStore';
 import { useAnalysisReadOnly, usePhraseLinkByIdMap, usePhraseLinkMap } from './AnalysisStore';
@@ -131,6 +131,7 @@ function buildBaselinePieces(
   verseStartLabelByOffset.forEach((_label, offset) => cuts.add(offset));
   splitGapByOffset.forEach((_ref, offset) => cuts.add(offset));
   const sortedCuts = [...cuts].sort((a, b) => a - b);
+  const runDirectionOf = runDirectionsOf(baselineText, paragraphDirection);
 
   const pieces: BaselinePiece[] = [];
   for (let i = 0; i < sortedCuts.length; i += 1) {
@@ -143,7 +144,7 @@ function buildBaselinePieces(
     const splitRef = splitGapByOffset.get(end);
     const key = `piece-${start}`;
     if (splitRef !== undefined) {
-      const direction = runDirectionOfSlice(baselineText, start, end, paragraphDirection);
+      const direction = runDirectionOf(start, end);
       pieces.push({ kind: 'gap', key, text, splitRef, direction });
     } else pieces.push({ kind: 'text', key, text });
   }

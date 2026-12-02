@@ -2,22 +2,29 @@ import type { SerializedVerseRef } from '@sillsdev/scripture';
 import type { Book, Segment } from 'interlinearizer';
 import { act, fireEvent, renderHook } from '@testing-library/react';
 import { useRef } from 'react';
+import { verseKey, type RecenterRequest } from '../../components/InterlinearNavContext';
+import { RECENTER_FADE_MS } from '../../components/recenter-fade';
 import useSegmentWindow, {
   CULL_RETENTION_PX,
   EXTEND_CHUNK,
   HARD_WINDOW_CAP,
   INITIAL_WINDOW_HALF,
+} from '../../hooks/useSegmentWindow';
+import {
   SKIM_AHEAD_PX,
   SKIM_BEHIND_PX,
   SKIM_LEAD_PX,
   SKIM_REVERSE_PX,
   SKIM_SETTLE_MS,
   SKIM_SLIDE_PX,
-} from '../../hooks/useSegmentWindow';
-import { verseKey, type RecenterRequest } from '../../components/InterlinearNavContext';
-import { RECENTER_FADE_MS } from '../../components/recenter-fade';
+} from '../../hooks/useSkimReseat';
 import type { HeightTable } from '../../utils/segment-heights';
-import { makeWordToken, outlineOf } from '../test-helpers';
+import {
+  deliverIntersectingTogether,
+  EMPTY_GEN_BOOK,
+  makeWordToken,
+  outlineOf,
+} from '../test-helpers';
 
 /** Height the test table gives every segment, so a jump target reads as a round offset. */
 const UNIFORM_SEGMENT_PX = 1000;
@@ -42,20 +49,6 @@ const FRAME_MS = 16;
 const WINDOW_TOP_FOR_VERSE_50 = `GEN 1:${50 - INITIAL_WINDOW_HALF}`;
 
 /**
- * The intersection-observer Jest stub records instances on the global object and exposes a helper
- * to fire intersections. Declare the shapes here so the test reads them without type assertions.
- */
-declare global {
-  // eslint-disable-next-line no-var, vars-on-top
-  var triggerIntersection: (el: Element, isIntersecting: boolean) => void;
-  // eslint-disable-next-line no-var, vars-on-top
-  var ioInstances: {
-    targets: Set<Element>;
-    callback: (entries: { target: Element; isIntersecting: boolean }[]) => void;
-  }[];
-}
-
-/**
  * Builds a single-token word segment for the given chapter/verse, in `book` (default `GEN`). Token
  * surface text is irrelevant to windowing, so it is a fixed stub.
  */
@@ -78,7 +71,7 @@ function makeBook(chapter1Count: number, chapter2Count: number, book = 'GEN'): B
   const segments: Segment[] = [];
   for (let v = 1; v <= chapter1Count; v += 1) segments.push(makeSegment(1, v, book));
   for (let v = 1; v <= chapter2Count; v += 1) segments.push(makeSegment(2, v, book));
-  return { id: book, bookRef: book, textVersion: 'v1', segments, duplicateVerseIds: [] };
+  return { ...EMPTY_GEN_BOOK, id: book, bookRef: book, segments };
 }
 
 const tokenSegmentMaps = new WeakMap<readonly Segment[], ReadonlyMap<string, string>>();
@@ -1242,13 +1235,7 @@ describe('useSegmentWindow', () => {
       },
       ...Array.from({ length: 8 }, (_, i) => makeSegment(1, i + 13)),
     ];
-    const book: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      segments,
-      duplicateVerseIds: [],
-    };
+    const book: Book = { ...EMPTY_GEN_BOOK, segments };
     const { result } = renderSegmentWindow(book, { book: 'GEN', chapterNum: 1, verseNum: 11 });
 
     // The merged segment sits at flat index 10, so the window centers there rather than on the
@@ -1340,6 +1327,42 @@ describe('useSegmentWindow', () => {
     });
 
     expect(result.current.windowSegments[0].id).not.toBe(firstBefore);
+    expect(container.scrollTop).toBe(350);
+  });
+
+  it('extends both edges from one delivery carrying both sentinels, holding the first segment still', () => {
+    // Anchored mid-book, so both edges have room to grow.
+    const book = makeBook(100, 0);
+    const { result, container } = renderSegmentWindow(book, {
+      book: 'GEN',
+      chapterNum: 1,
+      verseNum: 50,
+    });
+    const before = result.current.range;
+    const { top, bottom } = mountSentinels(
+      container,
+      result.current.topSentinelRef,
+      result.current.bottomSentinelRef,
+    );
+    // No segment lies beyond the retention margin, so neither extend culls. The top extend's prepend
+    // pushes the old first segment down 300px (100 -> 400); the shared anchor is that segment.
+    stubRect(container, 0, 600);
+    const els = mountSegmentEls(
+      container,
+      result.current.windowSegments.map((s) => s.id),
+    );
+    stubRect(els[0], 100);
+    container.scrollTop = 50;
+
+    act(() => {
+      deliverIntersectingTogether(top, bottom);
+      stubRect(els[0], 400);
+    });
+
+    expect(result.current.range).toEqual({
+      start: before.start - EXTEND_CHUNK,
+      end: before.end + EXTEND_CHUNK,
+    });
     expect(container.scrollTop).toBe(350);
   });
 
@@ -1782,13 +1805,7 @@ describe('useSegmentWindow', () => {
       },
       ...Array.from({ length: 94 }, (_, i) => makeSegment(1, i + 7)),
     ];
-    const editedBook: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      segments: mergedTail,
-      duplicateVerseIds: [],
-    };
+    const editedBook: Book = { ...EMPTY_GEN_BOOK, segments: mergedTail };
 
     act(() => rerender({ b: editedBook, ref: scrRef, segVersion: 1 }));
 
@@ -1814,13 +1831,7 @@ describe('useSegmentWindow', () => {
       { ...makeSegment(1, 5), id: 'GEN 1:5b' },
       ...Array.from({ length: 95 }, (_, i) => makeSegment(1, i + 6)),
     ];
-    const editedBook: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      segments: splitTail,
-      duplicateVerseIds: [],
-    };
+    const editedBook: Book = { ...EMPTY_GEN_BOOK, segments: splitTail };
 
     act(() => rerender({ b: editedBook, ref: scrRef, segVersion: 1 }));
 
@@ -1847,13 +1858,7 @@ describe('useSegmentWindow', () => {
       },
       makeSegment(1, 100),
     ];
-    const editedBook: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      segments: mergedTail,
-      duplicateVerseIds: [],
-    };
+    const editedBook: Book = { ...EMPTY_GEN_BOOK, segments: mergedTail };
 
     act(() => rerender({ b: editedBook, ref: scrRef, segVersion: 1 }));
 
@@ -1973,6 +1978,22 @@ describe('useSegmentWindow', () => {
 
     expect(result.current.isFaded).toBe(false);
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
+  });
+
+  it('snaps the segment it centered on to the top when no segment is marked active', () => {
+    const book = makeBook(60, 0);
+    const { container, rerender } = renderSegmentWindow(book, {
+      book: 'GEN',
+      chapterNum: 1,
+      verseNum: 1,
+    });
+    const [centered] = mountSegmentEls(container, [book.segments[49].id]);
+    centered.scrollIntoView = jest.fn();
+
+    act(() => rerender({ b: book, ref: { book: 'GEN', chapterNum: 1, verseNum: 50 } }));
+    act(() => jest.advanceTimersByTime(RECENTER_FADE_MS));
+
+    expect(centered.scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
   });
 
   it('snaps the cards ahead of the first segment to the top with it', () => {

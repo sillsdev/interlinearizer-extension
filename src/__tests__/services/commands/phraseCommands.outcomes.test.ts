@@ -22,13 +22,13 @@ import { EARLIER, NOW, type CommandCase, runCommand } from './command-runs';
 
 const STAMP = { forkId: 'fork', now: NOW };
 const NEW = { linkId: 'new-link', analysisId: 'new-analysis' };
-const SENSE = { authority: 'fwlite', senseId: 's-beginning' } as const;
+const SENSE = { authority: 'fwlite', senseId: 's-said' } as const;
 
-const WORDS = ['In', 'the', 'beginning', 'God', 'created'];
+const WORDS = ['And', 'Jacob', 'said', 'unto', 'them'];
 
 /** The snapshots of the words at `indexes` in verse `verse`, each verse holding {@link WORDS}. */
 function run(verse: number, ...indexes: number[]): TokenSnapshot[] {
-  return indexes.map((i) => ({ tokenRef: `GEN 1:${verse}:${i}`, surfaceText: WORDS[i] }));
+  return indexes.map((i) => ({ tokenRef: `GEN 29:${verse}:${i}`, surfaceText: WORDS[i] }));
 }
 
 function payload(
@@ -80,7 +80,7 @@ describe('createPhrase', () => {
         input: run(1, 0, 1),
         expectResult: (result) => {
           expect(result.phraseAnalyses).toStrictEqual([
-            { id: 'new-analysis', createdAt: NOW, updatedAt: NOW, surfaceText: 'In the' },
+            { id: 'new-analysis', createdAt: NOW, updatedAt: NOW, surfaceText: 'And Jacob' },
           ]);
           expect(result.phraseAnalysisLinks).toStrictEqual([
             {
@@ -99,13 +99,13 @@ describe('createPhrase', () => {
       'shares a stored payload whose content matches, as that payload stands',
       {
         analysis: analysisOf(
-          [payload('pa-in-the', 'in the')],
-          [link('pl-other', 'pa-in-the', run(2, 0, 1))],
+          [payload('pa-and-jacob', 'and jacob')],
+          [link('pl-other', 'pa-and-jacob', run(2, 0, 1))],
         ),
         input: run(1, 0, 1),
         expectResult: (result) => {
-          expect(result.phraseAnalyses).toStrictEqual([payload('pa-in-the', 'in the')]);
-          expect(linkOf(result, 'new-link')?.analysisId).toBe('pa-in-the');
+          expect(result.phraseAnalyses).toStrictEqual([payload('pa-and-jacob', 'and jacob')]);
+          expect(linkOf(result, 'new-link')?.analysisId).toBe('pa-and-jacob');
         },
       },
     ],
@@ -113,7 +113,7 @@ describe('createPhrase', () => {
       'shares the earliest created of several matching payloads',
       {
         analysis: analysisOf(
-          [payload('pa-a', 'In the'), payload('pa-b', 'In the', EARLIER)],
+          [payload('pa-a', 'And Jacob'), payload('pa-b', 'And Jacob', EARLIER)],
           [link('pl-a', 'pa-a', run(2, 0, 1)), link('pl-b', 'pa-b', run(3, 0, 1))],
         ),
         input: run(1, 0, 1),
@@ -126,8 +126,8 @@ describe('createPhrase', () => {
       'makes a new payload when the stored one with the same text carries a gloss',
       {
         analysis: analysisOf(
-          [payload('pa-in-the', 'In the', { gloss: { en: 'at first' } })],
-          [link('pl-other', 'pa-in-the', run(2, 0, 1))],
+          [payload('pa-and-jacob', 'And Jacob', { gloss: { en: 'at first' } })],
+          [link('pl-other', 'pa-and-jacob', run(2, 0, 1))],
         ),
         input: run(1, 0, 1),
         expectResult: (result) => {
@@ -136,13 +136,13 @@ describe('createPhrase', () => {
               id: 'new-analysis',
               createdAt: '2026-06-01T00:00:00.000Z',
               updatedAt: '2026-06-01T00:00:00.000Z',
-              surfaceText: 'In the',
+              surfaceText: 'And Jacob',
             },
             {
-              id: 'pa-in-the',
+              id: 'pa-and-jacob',
               createdAt: '2026-01-01T00:00:00.000Z',
               updatedAt: '2026-01-01T00:00:00.000Z',
-              surfaceText: 'In the',
+              surfaceText: 'And Jacob',
               gloss: { en: 'at first' },
             },
           ]);
@@ -166,13 +166,13 @@ describe('updatePhrase', () => {
       'reshapes an unshared payload in place, re-deriving its surface text and keeping its gloss',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { en: 'in the' } })],
+          [payload('pa-1', 'And Jacob', { gloss: { en: 'and jacob' } })],
           [link('pl-1', 'pa-1', run(1, 0, 1))],
         ),
         input: { phraseId: 'pl-1', tokens: run(1, 0, 1, 2) },
         expectResult: (result) => {
           expect(result.phraseAnalyses).toStrictEqual([
-            payload('pa-1', 'In the beginning', { gloss: { en: 'in the' }, updatedAt: NOW }),
+            payload('pa-1', 'And Jacob said', { gloss: { en: 'and jacob' }, updatedAt: NOW }),
           ]);
           expect(result.phraseAnalysisLinks).toStrictEqual([
             link('pl-1', 'pa-1', run(1, 0, 1, 2), { updatedAt: NOW }),
@@ -184,7 +184,7 @@ describe('updatePhrase', () => {
       'forks a payload a suggested occurrence shares, leaving that occurrence its surface text',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { en: 'in the' } })],
+          [payload('pa-1', 'And Jacob', { gloss: { en: 'and jacob' } })],
           [
             link('pl-1', 'pa-1', run(1, 0, 1)),
             link('pl-2', 'pa-1', run(2, 0, 1), { status: 'suggested' }),
@@ -197,24 +197,24 @@ describe('updatePhrase', () => {
               id: 'fork',
               createdAt: '2026-06-01T00:00:00.000Z',
               updatedAt: '2026-06-01T00:00:00.000Z',
-              surfaceText: 'In the beginning',
-              gloss: { en: 'in the' },
+              surfaceText: 'And Jacob said',
+              gloss: { en: 'and jacob' },
             },
             {
               id: 'pa-1',
               createdAt: '2026-01-01T00:00:00.000Z',
               updatedAt: '2026-01-01T00:00:00.000Z',
-              surfaceText: 'In the',
-              gloss: { en: 'in the' },
+              surfaceText: 'And Jacob',
+              gloss: { en: 'and jacob' },
             },
           ]);
-          expect(payloadOf(result, 'pa-1')?.surfaceText).toBe('In the');
+          expect(payloadOf(result, 'pa-1')?.surfaceText).toBe('And Jacob');
           expect(payloadOf(result, 'fork')).toStrictEqual({
             id: 'fork',
             createdAt: NOW,
             updatedAt: NOW,
-            surfaceText: 'In the beginning',
-            gloss: { en: 'in the' },
+            surfaceText: 'And Jacob said',
+            gloss: { en: 'and jacob' },
           });
         },
       },
@@ -224,8 +224,8 @@ describe('updatePhrase', () => {
       {
         analysis: analysisOf(
           [
-            payload('pa-1', 'In the', { gloss: { en: 'x' } }),
-            payload('pa-2', 'in the beginning', { ...EARLIER, gloss: { en: 'x' } }),
+            payload('pa-1', 'And Jacob', { gloss: { en: 'x' } }),
+            payload('pa-2', 'and jacob said', { ...EARLIER, gloss: { en: 'x' } }),
           ],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-2', run(2, 0, 1, 2))],
         ),
@@ -236,7 +236,7 @@ describe('updatePhrase', () => {
               id: 'pa-2',
               createdAt: '2025-06-01T00:00:00.000Z',
               updatedAt: '2025-06-01T00:00:00.000Z',
-              surfaceText: 'in the beginning',
+              surfaceText: 'and jacob said',
               gloss: { en: 'x' },
             },
           ]);
@@ -250,12 +250,12 @@ describe('updatePhrase', () => {
       'folds a fork back onto the shared payload when the new run reads the same',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the')],
+          [payload('pa-1', 'And Jacob')],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-1', run(2, 0, 1))],
         ),
         input: { phraseId: 'pl-1', tokens: run(3, 0, 1) },
         expectResult: (result) => {
-          expect(result.phraseAnalyses).toStrictEqual([payload('pa-1', 'In the')]);
+          expect(result.phraseAnalyses).toStrictEqual([payload('pa-1', 'And Jacob')]);
           expect(linkOf(result, 'pl-1')?.analysisId).toBe('pa-1');
         },
       },
@@ -263,7 +263,7 @@ describe('updatePhrase', () => {
     [
       'removes the occurrence and its unshared payload on an empty run',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: { phraseId: 'pl-1', tokens: [] },
         expectResult: (result) => {
           expect(result).toStrictEqual(emptyAnalysis());
@@ -274,7 +274,7 @@ describe('updatePhrase', () => {
       'keeps a payload another occurrence shares when an empty run removes one occurrence',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the')],
+          [payload('pa-1', 'And Jacob')],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-1', run(2, 0, 1))],
         ),
         input: { phraseId: 'pl-1', tokens: [] },
@@ -284,7 +284,7 @@ describe('updatePhrase', () => {
               id: 'pa-1',
               createdAt: '2026-01-01T00:00:00.000Z',
               updatedAt: '2026-01-01T00:00:00.000Z',
-              surfaceText: 'In the',
+              surfaceText: 'And Jacob',
             },
           ]);
           expect(result.phraseAnalysisLinks).toStrictEqual([
@@ -295,8 +295,8 @@ describe('updatePhrase', () => {
               updatedAt: '2026-01-01T00:00:00.000Z',
               status: 'approved',
               tokens: [
-                { tokenRef: 'GEN 1:2:0', surfaceText: 'In' },
-                { tokenRef: 'GEN 1:2:1', surfaceText: 'the' },
+                { tokenRef: 'GEN 29:2:0', surfaceText: 'And' },
+                { tokenRef: 'GEN 29:2:1', surfaceText: 'Jacob' },
               ],
             },
           ]);
@@ -318,7 +318,7 @@ describe('updatePhrase', () => {
     [
       'leaves the analysis alone for an unknown occurrence',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: { phraseId: 'pl-unknown', tokens: [] },
         expectResult: (result) => {
           expect(result.phraseAnalysisLinks).toStrictEqual([
@@ -329,8 +329,8 @@ describe('updatePhrase', () => {
               updatedAt: '2026-01-01T00:00:00.000Z',
               status: 'approved',
               tokens: [
-                { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-                { tokenRef: 'GEN 1:1:1', surfaceText: 'the' },
+                { tokenRef: 'GEN 29:1:0', surfaceText: 'And' },
+                { tokenRef: 'GEN 29:1:1', surfaceText: 'Jacob' },
               ],
             },
           ]);
@@ -349,7 +349,7 @@ describe('deletePhrase', () => {
     [
       'removes the occurrence and its unshared payload',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: 'pl-1',
         expectResult: (result) => {
           expect(result).toStrictEqual(emptyAnalysis());
@@ -360,7 +360,7 @@ describe('deletePhrase', () => {
       'keeps a payload a rejected occurrence still names',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the')],
+          [payload('pa-1', 'And Jacob')],
           [
             link('pl-1', 'pa-1', run(1, 0, 1)),
             link('pl-2', 'pa-1', run(1, 0, 1), { status: 'rejected' }),
@@ -373,7 +373,7 @@ describe('deletePhrase', () => {
               id: 'pa-1',
               createdAt: '2026-01-01T00:00:00.000Z',
               updatedAt: '2026-01-01T00:00:00.000Z',
-              surfaceText: 'In the',
+              surfaceText: 'And Jacob',
             },
           ]);
           expect(result.phraseAnalysisLinks).toStrictEqual([
@@ -384,8 +384,8 @@ describe('deletePhrase', () => {
               updatedAt: '2026-01-01T00:00:00.000Z',
               status: 'rejected',
               tokens: [
-                { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-                { tokenRef: 'GEN 1:1:1', surfaceText: 'the' },
+                { tokenRef: 'GEN 29:1:0', surfaceText: 'And' },
+                { tokenRef: 'GEN 29:1:1', surfaceText: 'Jacob' },
               ],
             },
           ]);
@@ -405,7 +405,7 @@ describe('deletePhrase', () => {
     [
       'leaves the analysis alone for an unknown occurrence',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: 'pl-unknown',
         expectResult: (result) => {
           expect(result.phraseAnalysisLinks).toStrictEqual([
@@ -416,8 +416,8 @@ describe('deletePhrase', () => {
               updatedAt: '2026-01-01T00:00:00.000Z',
               status: 'approved',
               tokens: [
-                { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-                { tokenRef: 'GEN 1:1:1', surfaceText: 'the' },
+                { tokenRef: 'GEN 29:1:0', surfaceText: 'And' },
+                { tokenRef: 'GEN 29:1:1', surfaceText: 'Jacob' },
               ],
             },
           ]);
@@ -440,15 +440,15 @@ describe('mergePhrases', () => {
       {
         analysis: analysisOf(
           [
-            payload('pa-1', 'In the', { gloss: { en: 'in the' } }),
-            payload('pa-2', 'beginning God'),
+            payload('pa-1', 'And Jacob', { gloss: { en: 'and jacob' } }),
+            payload('pa-2', 'said unto'),
           ],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-2', run(1, 2, 3))],
         ),
         input: { targetPhraseId: 'pl-1', tokens: run(1, 0, 1, 2, 3), absorbedPhraseId: 'pl-2' },
         expectResult: (result) => {
           expect(result.phraseAnalyses).toStrictEqual([
-            payload('pa-1', 'In the beginning God', { gloss: { en: 'in the' }, updatedAt: NOW }),
+            payload('pa-1', 'And Jacob said unto', { gloss: { en: 'and jacob' }, updatedAt: NOW }),
           ]);
           expect(result.phraseAnalysisLinks).toStrictEqual([
             {
@@ -458,10 +458,10 @@ describe('mergePhrases', () => {
               updatedAt: '2026-06-01T00:00:00.000Z',
               status: 'approved',
               tokens: [
-                { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-                { tokenRef: 'GEN 1:1:1', surfaceText: 'the' },
-                { tokenRef: 'GEN 1:1:2', surfaceText: 'beginning' },
-                { tokenRef: 'GEN 1:1:3', surfaceText: 'God' },
+                { tokenRef: 'GEN 29:1:0', surfaceText: 'And' },
+                { tokenRef: 'GEN 29:1:1', surfaceText: 'Jacob' },
+                { tokenRef: 'GEN 29:1:2', surfaceText: 'said' },
+                { tokenRef: 'GEN 29:1:3', surfaceText: 'unto' },
               ],
             },
           ]);
@@ -471,11 +471,11 @@ describe('mergePhrases', () => {
     [
       'grows the target over a token in no phrase',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: { targetPhraseId: 'pl-1', tokens: run(1, 0, 1, 2) },
         expectResult: (result) => {
           expect(linkOf(result, 'pl-1')?.tokens).toStrictEqual(run(1, 0, 1, 2));
-          expect(payloadOf(result, 'pa-1')?.surfaceText).toBe('In the beginning');
+          expect(payloadOf(result, 'pa-1')?.surfaceText).toBe('And Jacob said');
         },
       },
     ],
@@ -483,13 +483,13 @@ describe('mergePhrases', () => {
       'keeps a payload only the two shared with the target rather than forking it',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the')],
+          [payload('pa-1', 'And Jacob')],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-1', run(1, 2, 3))],
         ),
         input: { targetPhraseId: 'pl-1', tokens: run(1, 0, 1, 2, 3), absorbedPhraseId: 'pl-2' },
         expectResult: (result) => {
           expect(result.phraseAnalyses).toStrictEqual([
-            payload('pa-1', 'In the beginning God', { updatedAt: NOW }),
+            payload('pa-1', 'And Jacob said unto', { updatedAt: NOW }),
           ]);
         },
       },
@@ -498,7 +498,7 @@ describe('mergePhrases', () => {
       'folds the grown payload into a content-identical one',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the'), payload('pa-3', 'In the beginning', EARLIER)],
+          [payload('pa-1', 'And Jacob'), payload('pa-3', 'And Jacob said', EARLIER)],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-3', 'pa-3', run(2, 0, 1, 2))],
         ),
         input: { targetPhraseId: 'pl-1', tokens: run(1, 0, 1, 2) },
@@ -508,7 +508,7 @@ describe('mergePhrases', () => {
               id: 'pa-3',
               createdAt: '2025-06-01T00:00:00.000Z',
               updatedAt: '2025-06-01T00:00:00.000Z',
-              surfaceText: 'In the beginning',
+              surfaceText: 'And Jacob said',
             },
           ]);
           expect(linkOf(result, 'pl-1')?.analysisId).toBe('pa-3');
@@ -519,7 +519,7 @@ describe('mergePhrases', () => {
       'leaves the analysis alone for an unknown target',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the'), payload('pa-2', 'beginning God')],
+          [payload('pa-1', 'And Jacob'), payload('pa-2', 'said unto')],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-2', run(1, 2, 3))],
         ),
         input: {
@@ -530,7 +530,7 @@ describe('mergePhrases', () => {
         expectResult: (result) => {
           expect(result).toStrictEqual(
             analysisOf(
-              [payload('pa-1', 'In the'), payload('pa-2', 'beginning God')],
+              [payload('pa-1', 'And Jacob'), payload('pa-2', 'said unto')],
               [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-2', run(1, 2, 3))],
             ),
           );
@@ -540,7 +540,7 @@ describe('mergePhrases', () => {
     [
       'leaves the analysis alone when the absorbed occurrence is the target',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: { targetPhraseId: 'pl-1', tokens: run(1, 0, 1, 2), absorbedPhraseId: 'pl-1' },
         expectResult: (result) => {
           expect(result.phraseAnalysisLinks).toStrictEqual([link('pl-1', 'pa-1', run(1, 0, 1))]);
@@ -561,12 +561,12 @@ describe('writePhraseGloss', () => {
     [
       'writes the gloss on an unshared payload',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: { value: 'at first' },
         expectResult: (result) => {
           expect(result).toStrictEqual(
             analysisOf(
-              [payload('pa-1', 'In the', { gloss: { en: 'at first' }, updatedAt: NOW })],
+              [payload('pa-1', 'And Jacob', { gloss: { en: 'at first' }, updatedAt: NOW })],
               [link('pl-1', 'pa-1', run(1, 0, 1), { updatedAt: NOW })],
             ),
           );
@@ -577,7 +577,7 @@ describe('writePhraseGloss', () => {
       'forks a shared payload, glossing only this occurrence',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { fr: 'au' } })],
+          [payload('pa-1', 'And Jacob', { gloss: { fr: 'au' } })],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-1', run(2, 0, 1))],
         ),
         input: { value: 'at first' },
@@ -592,7 +592,7 @@ describe('writePhraseGloss', () => {
       'forks a shared payload on a blank value, clearing only this occurrence',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { en: 'a', fr: 'au' } })],
+          [payload('pa-1', 'And Jacob', { gloss: { en: 'a', fr: 'au' } })],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-1', run(2, 0, 1))],
         ),
         input: { value: '' },
@@ -608,8 +608,8 @@ describe('writePhraseGloss', () => {
       {
         analysis: analysisOf(
           [
-            payload('pa-1', 'In the', { gloss: { en: 'a' } }),
-            payload('pa-2', 'in the', { ...EARLIER, gloss: { en: 'b' } }),
+            payload('pa-1', 'And Jacob', { gloss: { en: 'a' } }),
+            payload('pa-2', 'and jacob', { ...EARLIER, gloss: { en: 'b' } }),
           ],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-2', run(2, 0, 1))],
         ),
@@ -620,7 +620,7 @@ describe('writePhraseGloss', () => {
               id: 'pa-2',
               createdAt: '2025-06-01T00:00:00.000Z',
               updatedAt: '2025-06-01T00:00:00.000Z',
-              surfaceText: 'in the',
+              surfaceText: 'and jacob',
               gloss: { en: 'b' },
             },
           ]);
@@ -634,13 +634,13 @@ describe('writePhraseGloss', () => {
       'keeps the sense ref through a write',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { en: 'a' }, senseRef: SENSE })],
+          [payload('pa-1', 'And Jacob', { gloss: { en: 'a' }, senseRef: SENSE })],
           [link('pl-1', 'pa-1', run(1, 0, 1))],
         ),
         input: { value: 'at first' },
         expectResult: (result) => {
           expect(result.phraseAnalyses).toStrictEqual([
-            payload('pa-1', 'In the', {
+            payload('pa-1', 'And Jacob', {
               gloss: { en: 'at first' },
               senseRef: SENSE,
               updatedAt: NOW,
@@ -653,13 +653,13 @@ describe('writePhraseGloss', () => {
       'keeps the sense ref through a blank value that clears the last gloss',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { en: 'a' }, senseRef: SENSE })],
+          [payload('pa-1', 'And Jacob', { gloss: { en: 'a' }, senseRef: SENSE })],
           [link('pl-1', 'pa-1', run(1, 0, 1))],
         ),
         input: { value: '' },
         expectResult: (result) => {
           expect(result.phraseAnalyses).toStrictEqual([
-            payload('pa-1', 'In the', { senseRef: SENSE, updatedAt: NOW }),
+            payload('pa-1', 'And Jacob', { senseRef: SENSE, updatedAt: NOW }),
           ]);
         },
       },
@@ -668,7 +668,7 @@ describe('writePhraseGloss', () => {
       "clears the language's gloss on a blank value, keeping the others",
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { en: 'a', fr: 'au' } })],
+          [payload('pa-1', 'And Jacob', { gloss: { en: 'a', fr: 'au' } })],
           [link('pl-1', 'pa-1', run(1, 0, 1))],
         ),
         input: { value: '  ' },
@@ -681,13 +681,13 @@ describe('writePhraseGloss', () => {
       'drops the gloss once the clear leaves no language, keeping the phrase',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { en: 'a', fr: ' ' } })],
+          [payload('pa-1', 'And Jacob', { gloss: { en: 'a', fr: ' ' } })],
           [link('pl-1', 'pa-1', run(1, 0, 1))],
         ),
         input: { value: '' },
         expectResult: (result) => {
           expect(result.phraseAnalyses).toStrictEqual([
-            payload('pa-1', 'In the', { updatedAt: NOW }),
+            payload('pa-1', 'And Jacob', { updatedAt: NOW }),
           ]);
           expect(result.phraseAnalysisLinks).toStrictEqual([
             {
@@ -697,8 +697,8 @@ describe('writePhraseGloss', () => {
               updatedAt: '2026-06-01T00:00:00.000Z',
               status: 'approved',
               tokens: [
-                { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-                { tokenRef: 'GEN 1:1:1', surfaceText: 'the' },
+                { tokenRef: 'GEN 29:1:0', surfaceText: 'And' },
+                { tokenRef: 'GEN 29:1:1', surfaceText: 'Jacob' },
               ],
             },
           ]);
@@ -709,14 +709,14 @@ describe('writePhraseGloss', () => {
       'leaves the analysis alone for a blank value when the language has no gloss to clear',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the', { gloss: { fr: 'au' } })],
+          [payload('pa-1', 'And Jacob', { gloss: { fr: 'au' } })],
           [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-1', run(2, 0, 1))],
         ),
         input: { value: '' },
         expectResult: (result) => {
           expect(result).toStrictEqual(
             analysisOf(
-              [payload('pa-1', 'In the', { gloss: { fr: 'au' } })],
+              [payload('pa-1', 'And Jacob', { gloss: { fr: 'au' } })],
               [link('pl-1', 'pa-1', run(1, 0, 1)), link('pl-2', 'pa-1', run(2, 0, 1))],
             ),
           );
@@ -738,10 +738,10 @@ describe('writePhraseGloss', () => {
     [
       'leaves the analysis alone for an unknown occurrence',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: { phraseId: 'pl-unknown', value: 'at first' },
         expectResult: (result) => {
-          expect(result.phraseAnalyses).toStrictEqual([payload('pa-1', 'In the')]);
+          expect(result.phraseAnalyses).toStrictEqual([payload('pa-1', 'And Jacob')]);
         },
       },
     ],
@@ -761,7 +761,7 @@ describe('approvePhrase', () => {
       'approves a suggested occurrence, keeping its confidence',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the')],
+          [payload('pa-1', 'And Jacob')],
           [link('pl-1', 'pa-1', run(1, 0, 1), { status: 'suggested', confidence: 'guess' })],
         ),
         input: 'pl-1',
@@ -776,7 +776,7 @@ describe('approvePhrase', () => {
       'refuses while one of its tokens is in an approved phrase',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the'), payload('pa-2', 'the beginning')],
+          [payload('pa-1', 'And Jacob'), payload('pa-2', 'Jacob said')],
           [
             link('pl-1', 'pa-1', run(1, 0, 1), { status: 'suggested' }),
             link('pl-2', 'pa-2', run(1, 1, 2)),
@@ -792,7 +792,7 @@ describe('approvePhrase', () => {
       'approves over tokens only in phrases not approved',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the'), payload('pa-2', 'the beginning')],
+          [payload('pa-1', 'And Jacob'), payload('pa-2', 'Jacob said')],
           [
             link('pl-1', 'pa-1', run(1, 0, 1), { status: 'suggested' }),
             link('pl-2', 'pa-2', run(1, 1, 2), { status: 'rejected' }),
@@ -807,7 +807,7 @@ describe('approvePhrase', () => {
     [
       'leaves an approved occurrence as it was',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
         input: 'pl-1',
         expectResult: (result) => {
           expect(result.phraseAnalysisLinks).toStrictEqual([link('pl-1', 'pa-1', run(1, 0, 1))]);
@@ -818,7 +818,7 @@ describe('approvePhrase', () => {
       'leaves the analysis alone for an unknown occurrence',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the')],
+          [payload('pa-1', 'And Jacob')],
           [link('pl-1', 'pa-1', run(1, 0, 1), { status: 'suggested' })],
         ),
         input: 'pl-unknown',
@@ -849,19 +849,19 @@ describe('splitPhrase split', () => {
       'shrinks to the first half and makes the second a phrase when both keep two tokens',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the beginning God', { gloss: { en: 'x' } })],
+          [payload('pa-1', 'And Jacob said unto', { gloss: { en: 'x' } })],
           [link('pl-1', 'pa-1', run(1, 0, 1, 2, 3))],
         ),
-        input: { splitAfterTokenRef: 'GEN 1:1:1' },
+        input: { splitAfterTokenRef: 'GEN 29:1:1' },
         expectResult: (result) => {
           expect(payloadOf(result, 'pa-1')).toStrictEqual(
-            payload('pa-1', 'In the', { gloss: { en: 'x' }, updatedAt: NOW }),
+            payload('pa-1', 'And Jacob', { gloss: { en: 'x' }, updatedAt: NOW }),
           );
           expect(payloadOf(result, 'new-analysis')).toStrictEqual({
             id: 'new-analysis',
             createdAt: NOW,
             updatedAt: NOW,
-            surfaceText: 'beginning God',
+            surfaceText: 'said unto',
           });
           expect(linkOf(result, 'pl-1')?.tokens).toStrictEqual(run(1, 0, 1));
           expect(linkOf(result, 'new-link')?.tokens).toStrictEqual(run(1, 2, 3));
@@ -871,8 +871,8 @@ describe('splitPhrase split', () => {
     [
       'removes a phrase of two tokens',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
-        input: { splitAfterTokenRef: 'GEN 1:1:0' },
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        input: { splitAfterTokenRef: 'GEN 29:1:0' },
         expectResult: (result) => {
           expect(result).toStrictEqual(emptyAnalysis());
         },
@@ -882,10 +882,10 @@ describe('splitPhrase split', () => {
       'shrinks to the second half, leaving the first token in no phrase',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the beginning')],
+          [payload('pa-1', 'And Jacob said')],
           [link('pl-1', 'pa-1', run(1, 0, 1, 2))],
         ),
-        input: { splitAfterTokenRef: 'GEN 1:1:0' },
+        input: { splitAfterTokenRef: 'GEN 29:1:0' },
         expectResult: (result) => {
           expect(result.phraseAnalysisLinks).toStrictEqual([
             {
@@ -895,8 +895,8 @@ describe('splitPhrase split', () => {
               updatedAt: '2026-06-01T00:00:00.000Z',
               status: 'approved',
               tokens: [
-                { tokenRef: 'GEN 1:1:1', surfaceText: 'the' },
-                { tokenRef: 'GEN 1:1:2', surfaceText: 'beginning' },
+                { tokenRef: 'GEN 29:1:1', surfaceText: 'Jacob' },
+                { tokenRef: 'GEN 29:1:2', surfaceText: 'said' },
               ],
             },
           ]);
@@ -908,10 +908,10 @@ describe('splitPhrase split', () => {
       'shrinks to the first half, leaving the last token in no phrase',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the beginning')],
+          [payload('pa-1', 'And Jacob said')],
           [link('pl-1', 'pa-1', run(1, 0, 1, 2))],
         ),
-        input: { splitAfterTokenRef: 'GEN 1:1:1' },
+        input: { splitAfterTokenRef: 'GEN 29:1:1' },
         expectResult: (result) => {
           expect(result.phraseAnalysisLinks).toStrictEqual([
             {
@@ -921,8 +921,8 @@ describe('splitPhrase split', () => {
               updatedAt: '2026-06-01T00:00:00.000Z',
               status: 'approved',
               tokens: [
-                { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-                { tokenRef: 'GEN 1:1:1', surfaceText: 'the' },
+                { tokenRef: 'GEN 29:1:0', surfaceText: 'And' },
+                { tokenRef: 'GEN 29:1:1', surfaceText: 'Jacob' },
               ],
             },
           ]);
@@ -934,10 +934,10 @@ describe('splitPhrase split', () => {
       'splits in document order when the stored tokens are out of order',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'beginning In the God')],
+          [payload('pa-1', 'said And Jacob unto')],
           [link('pl-1', 'pa-1', run(1, 2, 0, 1, 3))],
         ),
-        input: { splitAfterTokenRef: 'GEN 1:1:1' },
+        input: { splitAfterTokenRef: 'GEN 29:1:1' },
         expectResult: (result) => {
           expect(linkOf(result, 'pl-1')?.tokens).toStrictEqual(run(1, 0, 1));
           expect(linkOf(result, 'new-link')?.tokens).toStrictEqual(run(1, 2, 3));
@@ -948,11 +948,11 @@ describe('splitPhrase split', () => {
       'keeps a token the order does not place after the token stored before it',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the beginning God')],
+          [payload('pa-1', 'And Jacob said unto')],
           [link('pl-1', 'pa-1', run(1, 0, 1, 2, 3))],
         ),
         input: {
-          splitAfterTokenRef: 'GEN 1:1:1',
+          splitAfterTokenRef: 'GEN 29:1:1',
           tokenDocOrder: new Map(run(1, 0, 1, 2).map(({ tokenRef }, i) => [tokenRef, i])),
         },
         expectResult: (result) => {
@@ -965,33 +965,33 @@ describe('splitPhrase split', () => {
       'forks a shared payload and shares a stored one for the second half',
       {
         analysis: analysisOf(
-          [payload('pa-1', 'In the beginning God'), payload('pa-bg', 'beginning God')],
+          [payload('pa-1', 'And Jacob said unto'), payload('pa-bg', 'said unto')],
           [
             link('pl-1', 'pa-1', run(1, 0, 1, 2, 3)),
             link('pl-2', 'pa-1', run(2, 0, 1, 2, 3)),
             link('pl-3', 'pa-bg', run(3, 2, 3)),
           ],
         ),
-        input: { splitAfterTokenRef: 'GEN 1:1:1' },
+        input: { splitAfterTokenRef: 'GEN 29:1:1' },
         expectResult: (result) => {
           expect(result.phraseAnalyses).toStrictEqual([
             {
               id: 'fork',
               createdAt: '2026-06-01T00:00:00.000Z',
               updatedAt: '2026-06-01T00:00:00.000Z',
-              surfaceText: 'In the',
+              surfaceText: 'And Jacob',
             },
             {
               id: 'pa-1',
               createdAt: '2026-01-01T00:00:00.000Z',
               updatedAt: '2026-01-01T00:00:00.000Z',
-              surfaceText: 'In the beginning God',
+              surfaceText: 'And Jacob said unto',
             },
             {
               id: 'pa-bg',
               createdAt: '2026-01-01T00:00:00.000Z',
               updatedAt: '2026-01-01T00:00:00.000Z',
-              surfaceText: 'beginning God',
+              surfaceText: 'said unto',
             },
           ]);
           expect(linkOf(result, 'pl-1')?.analysisId).toBe('fork');
@@ -1002,8 +1002,8 @@ describe('splitPhrase split', () => {
     [
       'leaves the analysis alone when splitting after the last token',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
-        input: { splitAfterTokenRef: 'GEN 1:1:1' },
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        input: { splitAfterTokenRef: 'GEN 29:1:1' },
         expectResult: (result) => {
           expect(result.phraseAnalysisLinks).toStrictEqual([link('pl-1', 'pa-1', run(1, 0, 1))]);
         },
@@ -1012,8 +1012,8 @@ describe('splitPhrase split', () => {
     [
       'leaves the analysis alone for a token not in the phrase',
       {
-        analysis: analysisOf([payload('pa-1', 'In the')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
-        input: { splitAfterTokenRef: 'GEN 1:1:4' },
+        analysis: analysisOf([payload('pa-1', 'And Jacob')], [link('pl-1', 'pa-1', run(1, 0, 1))]),
+        input: { splitAfterTokenRef: 'GEN 29:1:4' },
         expectResult: (result) => {
           expect(result.phraseAnalysisLinks).toStrictEqual([link('pl-1', 'pa-1', run(1, 0, 1))]);
         },

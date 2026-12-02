@@ -25,6 +25,11 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// the commit stamps them. A delete of a record not stored, or stored in another project, is
     /// skipped. A change set that changes nothing writes no commit.
     /// </summary>
+    /// <returns>
+    /// What the commit changed, under the change set's intent: each record that it left stored, as
+    /// stored, and the id of each record that it deleted. The deleted ids include the links that a
+    /// deleted analysis took with it. A skipped delete, and a patch that wrote nothing, are left out.
+    /// </returns>
     /// <exception cref="ArgumentException">
     /// If an id appears more than once in the changes, in one record kind or across kinds; if a
     /// put's id is or was stored as a record of another kind or in another project; if a put names
@@ -33,7 +38,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// Nothing is applied. Harmony keeps every entity in one table, so two records cannot share an
     /// id across kinds or projects, and a put under a deleted record's id brings that record back.
     /// </exception>
-    public async Task Apply(ChangeSet changes, PutMode putMode = PutMode.Replace)
+    public async Task<ChangeSet> Apply(ChangeSet changes, PutMode putMode = PutMode.Replace)
     {
         var kinds = new IKindChanges[]
         {
@@ -76,10 +81,47 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         await AssertUnstoredIdsReusable(kinds, putIds.Where(id => !storedKinds.ContainsKey(id)).ToList());
         await AssertLinkedAnalysesStored(kinds);
         var harmonyChanges = new List<IChange>();
-        foreach (var kind in kinds) kind.AddChanges(harmonyChanges, putMode, projectId, storedKinds);
-        if (harmonyChanges.Count == 0) return;
+        foreach (var kind in kinds) kind.AddPuts(harmonyChanges, putMode, projectId, storedKinds);
+        // Links go before analyses, and every put before any delete, so that a delete cascades
+        // only onto the links that the changes leave on the analysis.
+        foreach (var kind in kinds.Reverse()) kind.AddDeletes(harmonyChanges, projectId);
+        if (harmonyChanges.Count == 0) return new ChangeSet { Intent = changes.Intent };
 
-        await dataModel.AddChanges(client.Id, harmonyChanges, new CommitMetadata { [IntentMetadataKey] = changes.Intent });
+        var commit = await dataModel.AddChanges(client.Id, harmonyChanges, new CommitMetadata { [IntentMetadataKey] = changes.Intent });
+        return await ChangedBy(commit, changes.Intent);
+    }
+
+    /// <summary>
+    /// The records that <paramref name="commit"/> changed, as a change set. A record
+    /// deleted before the commit, whose snapshot a cascade rewrote, is left out.
+    /// </summary>
+    private async Task<ChangeSet> ChangedBy(Commit commit, string intent)
+    {
+        var records = (await db.Snapshots.Where(s => s.CommitId == commit.Id).ToListAsync())
+            .Select(s => s.Entity.DbObject)
+            .OfType<AnalysisRecord>()
+            .Where(r => r.DeletedAt is null || r.DeletedAt == commit.DateTime)
+            .ToList();
+        return new ChangeSet
+        {
+            Intent = intent,
+            SegmentAnalyses = Changed<SegmentAnalysis>(records),
+            SegmentAnalysisLinks = Changed<SegmentAnalysisLink>(records),
+            TokenAnalyses = Changed<TokenAnalysis>(records),
+            TokenAnalysisLinks = Changed<TokenAnalysisLink>(records),
+            PhraseAnalyses = Changed<PhraseAnalysis>(records),
+            PhraseAnalysisLinks = Changed<PhraseAnalysisLink>(records),
+        };
+    }
+
+    /// <summary>The changes of one kind among <paramref name="records"/>, or null when there are none.</summary>
+    private static RecordChanges<T>? Changed<T>(List<AnalysisRecord> records) where T : AnalysisRecord
+    {
+        var ofKind = records.OfType<T>().ToList();
+        if (ofKind.Count == 0) return null;
+        return new RecordChanges<T>(
+            ofKind.Where(r => r.DeletedAt is null).ToList(),
+            ofKind.Where(r => r.DeletedAt is not null).Select(r => r.Id).ToList());
     }
 
     /// <summary>Every stored record.</summary>
@@ -188,9 +230,8 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     public async Task<Dictionary<Guid, int>> CountApprovals(IReadOnlyCollection<Guid> analysisIds)
     {
         var wanted = analysisIds.ToHashSet();
-        var ids = wanted.ToList();
         var tokenRefs = await Query<TokenAnalysisLink, string>(q => q
-            .Where(l => l.Status == AssignmentStatus.Approved && ids.Contains(l.AnalysisId))
+            .Where(l => l.Status == AssignmentStatus.Approved && wanted.Contains(l.AnalysisId))
             .Select(l => l.TokenRef)
             .Distinct());
         if (tokenRefs.Count == 0) return [];
@@ -207,6 +248,38 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
             if (wanted.Contains(picked.AnalysisId)) counts[picked.AnalysisId] = counts.GetValueOrDefault(picked.AnalysisId) + 1;
         }
         return counts;
+    }
+
+    /// <summary>
+    /// The approvals filed under each of <paramref name="normalizedForms"/>, by approving token
+    /// ref, leaving out a form with none. A token approves the analysis that its approved link
+    /// names. Where a token has several approved links naming stored payloads,
+    /// <see cref="PrefersLink"/> picks one. The approval is filed under that link's
+    /// <see cref="TokenAnalysisLink.NormalizedForm"/>.
+    /// </summary>
+    public async Task<Dictionary<string, Dictionary<string, Guid>>> FindApprovalsByForm(IReadOnlyCollection<string> normalizedForms)
+    {
+        var wanted = normalizedForms.ToHashSet();
+        var tokenRefs = await Query<TokenAnalysisLink, string>(q => q
+            .Where(l => l.Status == AssignmentStatus.Approved && wanted.Contains(l.NormalizedForm))
+            .Select(l => l.TokenRef)
+            .Distinct());
+        if (tokenRefs.Count == 0) return [];
+        // Every approved link on those tokens takes part in the tie-break, whichever form it reads.
+        var approved = await Query<TokenAnalysisLink>(q => q
+            .Where(l => l.Status == AssignmentStatus.Approved && tokenRefs.Contains(l.TokenRef)));
+        var named = approved.Select(l => l.AnalysisId).Distinct().ToList();
+        var stored = (await Query<TokenAnalysis, Guid>(q => q.Where(a => named.Contains(a.Id)).Select(a => a.Id))).ToHashSet();
+
+        var byForm = new Dictionary<string, Dictionary<string, Guid>>();
+        foreach (var token in approved.Where(l => stored.Contains(l.AnalysisId)).GroupBy(l => l.TokenRef))
+        {
+            var picked = token.Aggregate((best, link) => PrefersLink(link, best) ? link : best);
+            if (!wanted.Contains(picked.NormalizedForm)) continue;
+            if (!byForm.TryGetValue(picked.NormalizedForm, out var byToken)) byForm[picked.NormalizedForm] = byToken = [];
+            byToken[token.Key] = picked.AnalysisId;
+        }
+        return byForm;
     }
 
     /// <summary>
@@ -348,7 +421,10 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         /// <exception cref="ArgumentException">
         /// If a put names another project, or its id is stored as another kind or in another project.
         /// </exception>
-        void AddChanges(List<IChange> into, PutMode putMode, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds);
+        void AddPuts(List<IChange> into, PutMode putMode, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds);
+
+        /// <summary>Adds a delete for each record of this kind that the changes delete and this project stores.</summary>
+        void AddDeletes(List<IChange> into, Guid projectId);
     }
 
     private sealed class KindChanges<T>(
@@ -383,7 +459,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
             foreach (var id in _stored.Keys) storedKinds[id] = name;
         }
 
-        public void AddChanges(List<IChange> into, PutMode putMode, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds)
+        public void AddPuts(List<IChange> into, PutMode putMode, Guid projectId, IReadOnlyDictionary<Guid, string> storedKinds)
         {
             if (changes is null) return;
             foreach (var put in changes.Puts)
@@ -404,6 +480,11 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
                 else if (putMode == PutMode.Replace) into.Add(replace(put));
                 else if (diff(current, put) is { } patch) into.Add(patch);
             }
+        }
+
+        public void AddDeletes(List<IChange> into, Guid projectId)
+        {
+            if (changes is null) return;
             into.AddRange(changes.Deletes
                 .Where(id => _stored.TryGetValue(id, out var stored) && stored.ProjectId == projectId)
                 .Select(delete));

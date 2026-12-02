@@ -23,7 +23,7 @@ test.describe('Gloss round-trip', () => {
 
     const frame = getInterlinearizerFrame(mainPage);
 
-    // WEB Genesis 1:1: "In the beginning, God created the heavens and the earth."
+    // WEB Genesis 1:1 opens with "In the beginning".
     const glossInput = frame.getByLabel('Gloss for beginning', { exact: true }).first();
     await expect(glossInput).toBeVisible({ timeout: 30_000 });
     // The discard just emptied the draft, so the field must start empty.

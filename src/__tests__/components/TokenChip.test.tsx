@@ -12,9 +12,14 @@ import { LexiconSensesProvider } from '../../components/LexiconSenses';
 import { InertTokenChip, TokenChip } from '../../components/TokenChip';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { STATUS_TEXT_COLOR_CLASS } from '../../types/status-colors';
-import { createLexiconRegistry, nullLexiconResolver } from '../../utils/lexicon-resolvers';
+import { createLexiconRegistry } from '../../utils/lexicon-resolvers';
+import {
+  nullLexiconResolver,
+  FIXTURE_STAMPS,
+  makePunctToken,
+  makeWordToken,
+} from '../test-helpers';
 import { setMockAnalysisReadOnly } from '../analysis-store-read-only-mock';
-import { FIXTURE_STAMPS, makePunctToken, makeWordToken } from '../test-helpers';
 import {
   mockKeyAsValueLocalizedStrings,
   TEST_LEXICON_AUTHORITY,
@@ -202,6 +207,17 @@ describe('TokenChip', () => {
     expect(
       screen.getByRole('textbox', { name: '%interlinearizer_tokenChip_glossLabel%' }),
     ).toBeInTheDocument();
+  });
+
+  it("flows its gloss by the gloss's own script, not the source text's direction", () => {
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} />
+      </MockAnalysisProvider>,
+    );
+    expect(
+      screen.getByRole('textbox', { name: '%interlinearizer_tokenChip_glossLabel%' }),
+    ).toHaveAttribute('dir', 'auto');
   });
 
   it('marks its gloss input as holding nothing uncommitted', () => {
@@ -1162,6 +1178,17 @@ describe('TokenChip read-only', () => {
     );
 
     expect(screen.getByTestId('readonly-gloss')).toHaveClass('tw:min-h-lh');
+  });
+
+  it("flows a read-only gloss by the gloss's own script, not the source text's direction", () => {
+    setMockAnalysisReadOnly(true);
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} />
+      </MockAnalysisProvider>,
+    );
+
+    expect(screen.getByTestId('readonly-gloss')).toHaveAttribute('dir', 'auto');
   });
 
   it('renders an approved gloss in the approved color', () => {

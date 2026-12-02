@@ -40,7 +40,7 @@
   }
   background-image: linear-gradient(var(--tw-gradient-position), var(--tw-gradient-stops));
 
-  [dir='rtl'] & {
+  &:dir(rtl) {
     --tw-gradient-position: to left;
     @supports (background-image: linear-gradient(in lab, red, red)) {
       --tw-gradient-position: to left in oklab;
@@ -55,7 +55,7 @@
   }
   background-image: linear-gradient(var(--tw-gradient-position), var(--tw-gradient-stops));
 
-  [dir='rtl'] & {
+  &:dir(rtl) {
     --tw-gradient-position: to right;
     @supports (background-image: linear-gradient(in lab, red, red)) {
       --tw-gradient-position: to right in oklab;
@@ -207,12 +207,12 @@
 /*
  * Pulls an element back by half its own width toward the start edge, for centering on a
  * start-relative inset. Tailwind's `-translate-x-1/2` is physical, so it would pull the wrong way
- * in a right-to-left interface.
+ * in right-to-left text.
  */
 @utility translate-half-s {
   @apply tw:-translate-x-1/2;
 
-  [dir='rtl'] & {
+  &:dir(rtl) {
     @apply tw:translate-x-1/2;
   }
 }

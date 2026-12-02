@@ -2,14 +2,12 @@ import type { CommandHandlers } from 'papi-shared-types';
 import type { AnalysisSessions } from './analysisSessions';
 import type * as bookService from './bookService';
 import {
-  approvedAnalysisByToken,
-  buildConcordanceEntries,
+  ConcordanceEntryList,
   approvedAnalysisOf,
   deriveConcordanceRows,
   tallyAnalyses,
   type BookConcordance,
   type ConcordanceAnalysisTally,
-  type ConcordanceEntry,
   type ConcordanceOccurrence,
   type ConcordanceStatus,
 } from '../utils/concordance';
@@ -99,47 +97,45 @@ export function sessionConcordanceHandlers({
    */
   const built = new WeakMap<
     readonly BookConcordance[],
-    Readonly<{ writingSystem: string; entries: readonly ConcordanceEntry[] }>
+    Readonly<{ writingSystem: string; entries: ConcordanceEntryList }>
   >();
 
   /** The entries of `books`, built afresh unless {@link built} holds them under `writingSystem`. */
   function entriesOf(
     writingSystem: string,
     books: readonly BookConcordance[],
-  ): readonly ConcordanceEntry[] {
+  ): ConcordanceEntryList {
     const kept = built.get(books);
     if (kept?.writingSystem === writingSystem) return kept.entries;
-    const entries = buildConcordanceEntries(books, collatorForTag(writingSystem));
+    const entries = new ConcordanceEntryList(books, collatorForTag(writingSystem));
     built.set(books, { writingSystem, entries });
     return entries;
   }
 
-  /**
-   * Serves one page of a session's concordance: of the forms of its source's whole text, the most
-   * frequent first, or of one form's occurrences, either joined to the draft's approved analyses.
-   *
-   * @returns A JSON string of the `ConcordancePage`, or of the `ConcordanceOccurrencePage` when the
-   *   request names a form; `"null"` until the whole text has been read.
-   * @throws If the session is not open, or its analysis or its source's language tag cannot be
-   *   read. The error is logged before rethrowing.
-   */
   async function getConcordance({
     sessionId,
     request,
   }: ArgsOf<'interlinearizer.getConcordance'>): Promise<string> {
     try {
+      if (![request.offset, request.count].every((n) => Number.isInteger(n) && n >= 0))
+        throw new Error(
+          `Concordance offset and count must be non-negative integers, not ${request.offset} and ${request.count}`,
+        );
       return await sessions.run(sessionId, async (session) => {
         const { sourceProjectId } = session.scope;
         const books = getConcordanceBooks(sourceProjectId);
         if (!books) return 'null';
         const writingSystem = await getWritingSystem(sourceProjectId);
         const entries = entriesOf(writingSystem, books);
-        const { analysis } = await session.repository.getWholeDraft();
-        const analysesById = new Map(analysis.tokenAnalyses.map((ta) => [ta.id, ta]));
-        const approved = approvedAnalysisByToken(analysis.tokenAnalysisLinks, analysesById);
+        const { repository } = session;
         if ('form' in request) {
-          const entry = entries.find(({ form }) => form === request.form);
+          const entry = entries.find(request.form);
           const occurrences = entry?.occurrences ?? [];
+          const approved = entry ? await repository.findApprovalsByForm([entry.form]) : {};
+          const analyses = await repository.getTokenAnalyses([
+            ...new Set(Object.values(approved).flatMap(Object.values)),
+          ]);
+          const analysesById = new Map(analyses.map((ta) => [ta.id, ta]));
           const page: ConcordanceOccurrencePage = {
             total: occurrences.length,
             tallies: entry
@@ -155,6 +151,7 @@ export function sessionConcordanceHandlers({
           return JSON.stringify(page);
         }
         const pageEntries = entries.slice(request.offset, request.offset + request.count);
+        const approved = await repository.findApprovalsByForm(pageEntries.map(({ form }) => form));
         const rows = deriveConcordanceRows(pageEntries, approved, request.currentBook).map(
           ({ entry, occurrenceCountInBook, analyzedCount, status }): ConcordanceRowSummary => ({
             form: entry.form,

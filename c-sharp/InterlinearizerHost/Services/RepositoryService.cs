@@ -58,7 +58,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
             ("createProject", (Func<CreateProjectArgs, Task>)CreateProject),
             ("updateProject", (Func<UpdateProjectArgs, Task>)UpdateProject),
             ("deleteProject", (Func<ProjectArgs, Task>)DeleteProject),
-            ("apply", (Func<ApplyArgs, Task>)Apply),
+            ("apply", (Func<ApplyArgs, Task<ChangeSet>>)Apply),
             ("readAll", (Func<ProjectArgs, Task<TextAnalysis>>)ReadAll),
             ("getTokenAnalyses", (Func<IdsArgs, Task<List<TokenAnalysis>>>)GetTokenAnalyses),
             ("getPhraseAnalyses", (Func<IdsArgs, Task<List<PhraseAnalysis>>>)GetPhraseAnalyses),
@@ -72,6 +72,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
             ("findTokenAnalysesByForm", (Func<KeysArgs, Task<List<TokenAnalysis>>>)FindTokenAnalysesByForm),
             ("findPhraseAnalysesByForm", (Func<KeysArgs, Task<List<PhraseAnalysis>>>)FindPhraseAnalysesByForm),
             ("countApprovals", (Func<IdsArgs, Task<Dictionary<Guid, int>>>)CountApprovals),
+            ("findApprovalsByForm", (Func<KeysArgs, Task<Dictionary<string, Dictionary<string, Guid>>>>)FindApprovalsByForm),
         };
         foreach (var (name, handler) in registrations)
         {
@@ -98,7 +99,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
 
     private Task DeleteProject(ProjectArgs args) => OnProjects(args.SourceProjectId, p => p.Delete(ParseProjectId(args.ProjectId)));
 
-    private Task Apply(ApplyArgs args) => OnRepository(args, r => r.Apply(args.Changes));
+    private Task<ChangeSet> Apply(ApplyArgs args) => OnRepository(args, r => r.Apply(args.Changes));
 
     private Task<TextAnalysis> ReadAll(ProjectArgs args) => OnRepository(args, r => r.ReadAll());
 
@@ -125,6 +126,9 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
     private Task<List<PhraseAnalysis>> FindPhraseAnalysesByForm(KeysArgs args) => OnRepository(args, r => r.FindPhraseAnalysesByForm(args.Keys));
 
     private Task<Dictionary<Guid, int>> CountApprovals(IdsArgs args) => OnRepository(args, r => r.CountApprovals(args.Ids));
+
+    private Task<Dictionary<string, Dictionary<string, Guid>>> FindApprovalsByForm(KeysArgs args) =>
+        OnRepository(args, r => r.FindApprovalsByForm(args.Keys));
 
     private static Guid ParseProjectId(string projectId) =>
         Guid.TryParse(projectId, out var id) ? id : throw new ArgumentException($"Project ids are GUIDs, not {projectId}", nameof(projectId));

@@ -5,6 +5,8 @@ import type {
   ApplyResult,
   ChangeSet,
   DraftExport,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only for its doc links
+  DraftState,
   IndexDifference,
   KeyValueStorage,
   RepositoryCapabilities,
@@ -16,10 +18,11 @@ import {
   hasLinkWithoutId,
   isDraftProject,
   isStringArray,
+  isStringRecord,
   isTextAnalysis,
 } from '../types/type-guards';
 import { mergeAnalyses, splitAnalysisByBook } from '../utils/analysis-book';
-import { reportAnalysisViolations } from '../utils/analysis-violations';
+import { reportAnalysisViolations, reportInvariantViolations } from '../utils/analysis-violations';
 import { applyChangeSet } from '../utils/change-set';
 import { jsonCopy } from '../utils/json-copy';
 import { perfTime, perfTimeAsync, perfTimeAsyncExcluding } from '../utils/perf-marks';
@@ -55,8 +58,9 @@ interface ShardJournal {
    */
   removing: string[];
   /**
-   * Books whose shard this save set out to rewrite. Until a save settles them, storage may hold
-   * changes there that the draft lacks, so each apply compares them as well. Absent means none.
+   * Books whose shard a save set out to rewrite since an envelope last landed. Until a save settles
+   * them, storage may hold changes there that the draft lacks, so each apply compares them as well.
+   * Absent means none.
    */
   unsettled?: string[];
 }
@@ -128,28 +132,59 @@ type StoredDraft = DraftProject & {
    * nothing else can say which shards a draft owns.
    */
   analysisBooks: string[];
+  /**
+   * As {@link DraftState.anchoredVersions}. Kept in the envelope because the envelope lands only
+   * after every shard that its save rewrites.
+   */
+  anchoredVersions?: Record<string, string>;
 };
 
 /**
- * Separates a validated draft from its shard manifest, which is absent when the analysis is stored
- * inline and dropped when it is unusable.
+ * Separates a validated draft from its shard manifest and its anchored versions. The manifest is
+ * absent when the analysis is stored inline. Either is dropped when unusable.
  */
-function withoutShardManifest(draft: DraftProject): DraftProject & { analysisBooks?: string[] } {
-  if (!('analysisBooks' in draft)) return draft;
-  const { analysisBooks, ...rest } = draft;
-  return isStringArray(analysisBooks) ? { ...rest, analysisBooks } : rest;
+function withoutShardManifest(
+  draft: DraftProject,
+): DraftProject & Partial<Pick<StoredDraft, 'analysisBooks' | 'anchoredVersions'>> {
+  const {
+    analysisBooks,
+    anchoredVersions,
+    ...rest
+  }: DraftProject & { analysisBooks?: unknown; anchoredVersions?: unknown } = draft;
+  return {
+    ...rest,
+    ...(isStringArray(analysisBooks) && { analysisBooks }),
+    ...(isStringRecord(anchoredVersions) && { anchoredVersions }),
+  };
 }
 
 /** One book's shard as loaded. */
-type LoadedShard = {
-  /** Empty when the shard could not be read, standing in for content this build cannot recover. */
-  analysis: TextAnalysis;
-  /**
-   * Whether the shard was read. If not, whether it still occupies storage, which decides whether
-   * anything is left to keep reachable.
-   */
-  state: 'loaded' | 'unusable' | 'absent';
-};
+type LoadedShard =
+  | {
+      analysis: TextAnalysis;
+      state: 'loaded';
+      /** The shard as stored. */
+      raw: string;
+    }
+  | {
+      /** Empty, standing in for content this build cannot recover. */
+      analysis: TextAnalysis;
+      /**
+       * Whether the shard still occupies storage, which decides whether anything is left to keep
+       * reachable.
+       */
+      state: 'unusable' | 'absent';
+    };
+
+type BookShard = LoadedShard & { bookCode: string };
+
+/** A sharded draft's envelope, its analysis still to be read from the shards its manifest names. */
+type ShardedEnvelope = { draft: DraftProject; analysisBooks: string[] };
+
+/** Names a draft in the violation reports logged while it loads. */
+function describeLoadedDraft(sourceProjectId: string): string {
+  return `draft for source project ${sourceProjectId} on load`;
+}
 
 /**
  * A source project's draft, stored as an envelope plus one analysis shard per book. A save rewrites
@@ -172,7 +207,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
 
   /**
    * Each book's shard as last loaded or saved, serialized. A book missing here counts as changed,
-   * so a lost entry costs a write, not correctness.
+   * so a lost entry costs a write, not correctness. A loaded shard keeps its stored string.
    */
   private shardContents = new Map<string, string>();
 
@@ -182,8 +217,23 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    */
   private unreadableShards = new Set<string>();
 
+  /**
+   * As {@link DraftState.anchoredVersions}, as last loaded or saved. A whole save starts it over
+   * empty, because nothing says what text the saved draft was anchored to.
+   */
+  private anchored = new Map<string, string>();
+
   /** Whether this instance has loaded the stored draft, so it knows which shards it cannot read. */
   private loaded = false;
+
+  /** Whether the last load found the stored draft readable, rather than loading it as empty. */
+  private lastLoadReadable = false;
+
+  /**
+   * Whether {@link current} holds what storage holds. False when it was loaded from an unreadable
+   * draft, or once an apply to it fails, until the next load.
+   */
+  private keptInStep = false;
 
   /**
    * The draft this instance last applied changes to or answered a lookup from, with the index over
@@ -247,6 +297,24 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    */
   async exportForCopy(): Promise<DraftExport> {
     return this.read(true);
+  }
+
+  /**
+   * The draft this instance keeps, for copying into a project without reading storage again, with
+   * the books whose shard could not be read. It is what {@link exportForCopy} would load, in content
+   * if not in record order.
+   *
+   * The draft is shared, not copied, so the caller must not change it. A later apply leaves it
+   * unchanged.
+   *
+   * @returns `undefined` when this instance keeps no draft, or cannot vouch that it holds what
+   *   storage holds: it was loaded from an unreadable draft, or an apply to it failed since it was
+   *   loaded.
+   */
+  keptForCopy(): DraftExport | undefined {
+    const kept = this.current;
+    if (!kept || !this.keptInStep) return undefined;
+    return { draft: kept.draft, unreadableBooks: this.unreadableBooks() };
   }
 
   /**
@@ -329,6 +397,8 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    *
    * @throws {Error} If an id appears more than once in one record kind's changes, or the scope's
    *   record names another source project; nothing is written.
+   * @throws {Error} If the changes put a link that names a stored analysis they delete; nothing is
+   *   written.
    * @throws {Error} If the changes reach a book whose shard could not be read; nothing is written.
    * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
    * @throws {Error} If the stored draft was written by a newer build; nothing is written.
@@ -337,10 +407,9 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
   async apply(changes: ChangeSet, options?: ApplyOptions): Promise<ApplyResult> {
     const { draft: base, index } = await this.indexed();
     const copied = jsonCopy(changes);
-    const applied = applyChangeSet(base, copied);
-    const { inverse } = applied;
-    const draft = options?.keepDirty ? { ...applied.draft, dirty: base.dirty } : applied.draft;
-    const reached = index.reach(copied);
+    const { draft: changed, inverse, applied } = applyChangeSet(base, copied);
+    const draft = options?.keepDirty ? { ...changed, dirty: base.dirty } : changed;
+    const reached = index.reach(applied);
     const storedBooks = await perfTimeAsync('saveDraft:read', () =>
       this.assertStoredDraftIsWritable(),
     );
@@ -350,16 +419,23 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
         `Interlinearizer: the draft for ${this.sourceProjectId} could not read the stored analysis of ${refused.join(', ')}, so it refuses changes there`,
       );
     }
-    index.apply(copied);
+    index.apply(applied);
+    const anchored = new Map(this.anchored);
+    if (options?.anchoredTo)
+      anchored.set(options.anchoredTo.bookCode, options.anchoredTo.textVersion);
+    options?.unanchored?.forEach((bookCode) => anchored.delete(bookCode));
     try {
-      await this.writeReachedBooks(draft, index, reached, storedBooks);
+      await this.writeReachedBooks(draft, index, reached, storedBooks, anchored);
     } catch (e) {
       // The index already holds the changes, so it is built afresh over the draft as it was.
       this.current = { draft: base, index: new AnalysisIndex(base.analysis) };
+      // Storage may hold part of the failed changes.
+      this.keptInStep = false;
       throw e;
     }
     this.current = { draft, index };
-    return { inverse, wasDirty: base.dirty };
+    this.anchored = anchored;
+    return { inverse, applied: jsonCopy(applied), wasDirty: base.dirty };
   }
 
   /**
@@ -391,6 +467,8 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
       const draft = this.exported ?? (await this.read(false)).draft;
       this.exported = undefined;
       this.current = { draft, index: new AnalysisIndex(draft.analysis) };
+      // No load runs between the one that read the draft and this.
+      this.keptInStep = this.lastLoadReadable;
     }
     return this.current;
   }
@@ -401,6 +479,10 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
 
   protected unreadableBooks(): string[] {
     return [...this.unreadableShards].sort();
+  }
+
+  protected anchoredVersions(): Record<string, string> {
+    return Object.fromEntries(this.anchored);
   }
 
   /**
@@ -426,8 +508,9 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
     );
     const byBook = perfTime('saveDraft:compare', () => splitAnalysisByBook(draft.analysis));
     this.unreadableShards.clear();
+    this.anchored = new Map();
     const journaled = await perfTimeAsync('saveDraft:read', () => this.readShardJournal());
-    await this.writeDraft(draft, storedBooks, journaled, [...byBook.keys()], byBook);
+    await this.writeDraft(draft, storedBooks, journaled, [...byBook.keys()], byBook, this.anchored);
   }
 
   /**
@@ -436,8 +519,10 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    * @throws Whatever {@link readDraft} throws.
    */
   private async read(strictEnvelope: boolean): Promise<DraftExport> {
-    const exported = await this.readDraft(strictEnvelope);
+    this.lastLoadReadable = false;
+    const { readable = true, ...exported } = await this.readDraft(strictEnvelope);
     this.loaded = true;
+    this.lastLoadReadable = readable;
     return exported;
   }
 
@@ -455,6 +540,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
     index: AnalysisIndex,
     reached: ReadonlySet<string>,
     storedBooks: readonly string[],
+    anchored: ReadonlyMap<string, string>,
   ): Promise<void> {
     const { shardContents: saved, unreadableShards: unreadable } = this;
     const journaled = await perfTimeAsync('saveDraft:read', () => this.readShardJournal());
@@ -471,7 +557,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
       });
       return { books: keys, partitions: compared };
     });
-    await this.writeDraft(draft, storedBooks, journaled, books, partitions);
+    await this.writeDraft(draft, storedBooks, journaled, books, partitions, anchored);
   }
 
   /**
@@ -484,6 +570,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    * @param books - The key of every partition the draft carries, less the books whose shard could
    *   not be read.
    * @param partitions - Keyed by book; every key is in `books`.
+   * @param anchored - As {@link DraftState.anchoredVersions}, by book code.
    * @throws If storage rejects a write before the envelope lands.
    */
   private async writeDraft(
@@ -492,6 +579,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
     journaled: ShardJournal,
     books: readonly string[],
     partitions: ReadonlyMap<string, TextAnalysis>,
+    anchored: ReadonlyMap<string, string>,
   ): Promise<void> {
     const { sourceProjectId, storage, shardContents: saved, unreadableShards: unreadable } = this;
     const carried = new Set(books);
@@ -516,11 +604,18 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
       }),
     );
 
-    // Journal every shard this save could strand or leave half-written before writing any. A book
-    // the stored manifest already names needs no `adding` entry: the manifest alone keeps it
-    // reachable.
+    // A book the stored manifest already names is not stranded: the manifest alone keeps it reachable.
     const stranded = books.filter((bookCode) => !storedBooks.includes(bookCode));
-    const unsettled = shards.filter(({ changed }) => changed).map(({ bookCode }) => bookCode);
+    // A book stays unsettled until an envelope lands after its rewrite, even when this save finds
+    // its shard already rewritten by a failed one.
+    const unsettled = [
+      ...new Set([
+        ...shards.filter(({ changed }) => changed).map(({ bookCode }) => bookCode),
+        ...(journaled.unsettled ?? []).filter((bookCode) => carried.has(bookCode)),
+      ]),
+    ];
+
+    // Journal every shard this save could strand or leave half-written before writing any.
     await perfTimeAsync('saveDraft:write', () =>
       this.writeShardJournal({ adding: stranded, removing: wiped, unsettled }),
     );
@@ -538,6 +633,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
       modelVersion: CURRENT_MODEL_VERSION,
       analysis: emptyAnalysis(),
       analysisBooks: [...books, ...unreadable],
+      ...(anchored.size > 0 && { anchoredVersions: Object.fromEntries(anchored) }),
     };
     await perfTimeAsync('saveDraft:write', () =>
       storage.write(draftKey(sourceProjectId), JSON.stringify(envelope)),
@@ -545,6 +641,32 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
 
     // A wiped book's shard would otherwise be orphaned. Deleting it only after the envelope stops
     // naming the book means a failure here never leaves the manifest naming a missing shard.
+    const undeleted = await this.deleteWipedShards(wiped);
+
+    // With the envelope naming every shard this save added, only a failed deletion is still owed.
+    // The draft itself has landed, so a failed deletion or journal update is logged, not thrown.
+    // A caller that took either for a failed save would send the same draft again for nothing.
+    // The next save retries the journal either way.
+    try {
+      await perfTimeAsync('saveDraft:write', () =>
+        this.writeShardJournal({ adding: [], removing: undeleted }),
+      );
+    } catch (e) {
+      this.logger.warn(
+        `Interlinearizer: could not update the shard journal for ${sourceProjectId}:`,
+        e,
+      );
+    }
+  }
+
+  /**
+   * Deletes the shards of the `wiped` books. A failed deletion is logged, not thrown. A later save
+   * retries it.
+   *
+   * @returns The books whose shard could not be deleted.
+   */
+  private async deleteWipedShards(wiped: readonly string[]): Promise<string[]> {
+    const { sourceProjectId, storage, shardContents: saved } = this;
     const undeleted: string[] = [];
     const deletions = await perfTimeAsync('saveDraft:write', () =>
       Promise.allSettled(
@@ -562,11 +684,6 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
         }),
       ),
     );
-
-    // With the envelope naming every shard this save added, only a failed deletion is still owed.
-    // The draft itself has landed, so neither a failed deletion nor a failed journal update is
-    // thrown: a caller that took either for a failed save would send the same draft again for
-    // nothing. Both are logged, and the next save retries the journal either way.
     const failed = deletions.find((outcome) => outcome.status === 'rejected');
     if (failed?.status === 'rejected') {
       this.logger.warn(
@@ -574,16 +691,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
         failed.reason,
       );
     }
-    try {
-      await perfTimeAsync('saveDraft:write', () =>
-        this.writeShardJournal({ adding: [], removing: undeleted }),
-      );
-    } catch (e) {
-      this.logger.warn(
-        `Interlinearizer: could not update the shard journal for ${sourceProjectId}:`,
-        e,
-      );
-    }
+    return undeleted;
   }
 
   /**
@@ -596,17 +704,45 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    * @throws {Error} If `strictEnvelope` and the draft itself is unreadable.
    * @throws If storage rejects a read.
    */
-  private async readDraft(strictEnvelope: boolean): Promise<DraftExport> {
+  private async readDraft(strictEnvelope: boolean): Promise<DraftExport & { readable?: false }> {
+    const envelope = await this.readEnvelope(strictEnvelope);
+    if ('unreadableBooks' in envelope) return envelope;
+    const { draft, analysisBooks } = envelope;
+    const { shards, orphaned } = await this.readShards(analysisBooks);
+    const unreadableBooks = this.recordLoadedShards(shards, orphaned);
+    return perfTime('getDraft:parse', () => {
+      // Invariants are checked on the merged analysis, because a link and its payload can sit in
+      // different shards. Each shard's shape was checked as it loaded.
+      const analysis = mergeAnalyses(shards.map((shard) => shard.analysis));
+      reportInvariantViolations(this.logger, analysis, describeLoadedDraft(this.sourceProjectId));
+      return { draft: { ...draft, analysis }, unreadableBooks };
+    });
+  }
+
+  /**
+   * Reads the stored envelope, recording the anchored versions it names.
+   *
+   * @returns The whole load when the draft is absent, unreadable, or stored inline. Otherwise the
+   *   envelope of a sharded draft.
+   * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
+   * @throws {Error} If the stored draft's `modelVersion` is higher than this build's.
+   * @throws {Error} If `strictEnvelope` and the draft itself is unreadable.
+   * @throws If storage rejects the read.
+   */
+  private async readEnvelope(
+    strictEnvelope: boolean,
+  ): Promise<(DraftExport & { readable?: false }) | ShardedEnvelope> {
     const { sourceProjectId, storage } = this;
     /**
      * Rejects an unreadable draft when `strictEnvelope`; otherwise logs it, and the draft loads as
      * empty.
      */
-    const unreadable = (message: string): DraftExport => {
+    const unreadable = (message: string): DraftExport & { readable: false } => {
       if (strictEnvelope) throw new Error(message);
       this.logger.warn(message);
-      return { draft: emptyDraft(sourceProjectId), unreadableBooks: [] };
+      return { draft: emptyDraft(sourceProjectId), unreadableBooks: [], readable: false };
     };
+    this.anchored = new Map();
     const raw = await perfTimeAsync('getDraft:read', () => storage.read(draftKey(sourceProjectId)));
     if (raw === undefined) return { draft: emptyDraft(sourceProjectId), unreadableBooks: [] };
     const parsed: unknown = perfTime('getDraft:parse', () => JSON.parse(raw));
@@ -627,64 +763,76 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
       return unreadable(
         'Interlinearizer: stored draft failed validation; resetting to empty draft',
       );
-    const { analysisBooks, ...draft } = withoutShardManifest(parsed);
-    const describeDraft = `draft for source project ${sourceProjectId} on load`;
+    const { analysisBooks, anchoredVersions, ...draft } = withoutShardManifest(parsed);
+    this.anchored = new Map(Object.entries(anchoredVersions ?? {}));
     // A draft with no manifest carries its analysis inline, with no shards to read.
     if (!analysisBooks) {
       perfTime('getDraft:parse', () =>
-        reportAnalysisViolations(this.logger, draft.analysis, describeDraft),
+        reportAnalysisViolations(this.logger, draft.analysis, describeLoadedDraft(sourceProjectId)),
       );
       return { draft, unreadableBooks: [] };
     }
+    return { draft, analysisBooks };
+  }
+
+  /**
+   * Reads the shards of the `analysisBooks` a manifest names. A save interrupted before its
+   * envelope landed leaves shards this manifest never came to name. Those shards are read too. The
+   * anchored versions of the books such a save may have rewritten are dropped.
+   *
+   * @returns `shards`, every shard read with the manifest's books first, and `orphaned`, the books
+   *   read that the manifest does not name.
+   * @throws If storage rejects a read.
+   */
+  private async readShards(
+    analysisBooks: readonly string[],
+  ): Promise<{ shards: BookShard[]; orphaned: string[] }> {
+    const { sourceProjectId, storage } = this;
     const keyOf = (bookCode: string) => draftAnalysisKey(sourceProjectId, bookCode);
-    // A save interrupted before its envelope landed leaves shards this manifest never came to name.
-    // A journaled book whose shard never landed reads as missing and drops back out below.
-    const { booksToRead, orphaned, shards } = await perfTimeAsyncExcluding(
-      'getDraft:read',
-      'getDraft:parse',
-      async () => {
-        const { adding } = await this.readShardJournal();
-        const orphanedBooks = adding.filter((bookCode) => !analysisBooks.includes(bookCode));
-        const books = [...analysisBooks, ...orphanedBooks];
-        return {
-          booksToRead: books,
-          orphaned: orphanedBooks,
-          shards: await Promise.all(
-            books.map(async (bookCode) => {
-              const shardRaw = await storage.read(keyOf(bookCode));
-              return perfTime('getDraft:parse', () =>
-                this.parseAnalysisShard(shardRaw, keyOf(bookCode)),
-              );
-            }),
-          ),
-        };
-      },
+    return perfTimeAsyncExcluding('getDraft:read', 'getDraft:parse', async () => {
+      const { adding, unsettled, damaged } = await this.readShardJournal();
+      // An interrupted save may have rewritten these shards with analysis anchored to other text.
+      if (damaged) this.anchored.clear();
+      (unsettled ?? []).forEach((bookCode) => this.anchored.delete(bookCode));
+      const orphaned = adding.filter((bookCode) => !analysisBooks.includes(bookCode));
+      const shards = await Promise.all(
+        [...analysisBooks, ...orphaned].map(async (bookCode): Promise<BookShard> => {
+          const shardRaw = await storage.read(keyOf(bookCode));
+          return {
+            bookCode,
+            ...perfTime('getDraft:parse', () => this.parseAnalysisShard(shardRaw, keyOf(bookCode))),
+          };
+        }),
+      );
+      return { shards, orphaned };
+    });
+  }
+
+  /**
+   * Records what each of the `shards` holds, so the next save can tell which books changed. A book
+   * in `orphaned` is left out when its shard is absent.
+   *
+   * @returns The books whose shard could not be used.
+   */
+  private recordLoadedShards(shards: readonly BookShard[], orphaned: readonly string[]): string[] {
+    // An unusable shard is recorded apart, because its empty stand-in is not what storage holds.
+    // Dropping an orphaned book whose shard is still stored would strand that shard, with neither
+    // the manifest nor the journal naming it.
+    const kept = shards.filter(
+      ({ bookCode, state }) => state !== 'absent' || !orphaned.includes(bookCode),
     );
-    // Record what each shard holds, so the next save can tell which books changed. An unusable
-    // shard's empty stand-in is not what storage holds, so it is recorded apart. A journaled book is
-    // dropped only once its shard is gone. Dropping one still in storage would strand it, with
-    // neither the manifest nor the journal naming it.
-    const loadedByBook = booksToRead
-      .map((bookCode, i) => ({ bookCode, ...shards[i] }))
-      .filter(({ bookCode, state }) => state !== 'absent' || !orphaned.includes(bookCode));
-    const unreadableBooks = loadedByBook
+    const unreadableBooks = kept
       .filter(({ state }) => state !== 'loaded')
       .map(({ bookCode }) => bookCode);
     perfTime('getDraft:compare', () => {
       this.shardContents = new Map(
-        loadedByBook
-          .filter(({ state }) => state === 'loaded')
-          .map(({ bookCode, analysis }) => [bookCode, JSON.stringify(analysis)]),
+        kept.flatMap((shard): [string, string][] =>
+          shard.state === 'loaded' ? [[shard.bookCode, shard.raw]] : [],
+        ),
       );
     });
     this.unreadableShards = new Set(unreadableBooks);
-    return perfTime('getDraft:parse', () => {
-      // Checked once merged: a link and its payload can sit in different shards, so a violation
-      // is only real of the whole.
-      const analysis = mergeAnalyses(shards.map((shard) => shard.analysis));
-      reportAnalysisViolations(this.logger, analysis, describeDraft);
-      return { draft: { ...draft, analysis }, unreadableBooks };
-    });
+    return unreadableBooks;
   }
 
   /**
@@ -733,7 +881,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
         );
         return { analysis: emptyAnalysis(), state: 'unusable' };
       }
-      return { analysis: parsed, state: 'loaded' };
+      return { analysis: parsed, state: 'loaded', raw };
     } catch {
       this.logger.warn(
         `Interlinearizer: analysis shard ${key} is not valid JSON; treating as empty`,

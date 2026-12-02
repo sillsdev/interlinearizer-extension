@@ -95,6 +95,10 @@ Flag a test that renders a component only to reach a hook or context. Tells: a t
 - Interactions go through user-event, from a `userEvent.setup()` called before the render. `fireEvent` is right only for an event user-event can't simulate.
 - `act` wraps only what React Testing Library doesn't. `render`, `renderHook`, and user-event calls already run inside it. Dispatcher calls in `renderHook` tests still need it.
 
+### Fixture text
+
+Apply `### Test data` in AGENTS.md to every string a test builds: ids, surface texts, glosses, translations, and invented verses. Divine names count in every language and script (`God`, `Dieu`, `Dios`, `Gott`, `θεός`, `Lord`, `Yahweh`, `Jesus`, `Elohim`, and any text inside an `nd` marker), as do passages about sex or violence. A name copied from a neighboring test is still a finding, and so is every other copy of it in the file. The fix replaces the whole verse with a neutral one under its real reference, or with an invented sentence. Swapping the name for another word in the same verse is not a fix, because the verse still reads as the original.
+
 ### Fixture noise
 
 - A fixture carries only the fields that matter to the test, and builder defaults supply the rest. Fields that don't matter hide the ones that do. Fixtures that are fully populated on purpose, like those in `Fixtures.cs`, are exempt.

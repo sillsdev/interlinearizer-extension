@@ -11,6 +11,7 @@ import type {
   AssignmentStatus,
   Book,
   MorphemeAnalysis,
+  SenseRef,
   TextAnalysis,
   TokenAnalysisLink,
 } from 'interlinearizer';
@@ -31,6 +32,7 @@ import AnalysisCatalogPanel, {
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
 import { readText, type FakeText } from '../cache/fake-host';
+import { holding } from '../cache/hook-sessions';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { normalizeSurfaceForm } from '../../utils/analysis-identity';
 import { defaultScrRef, FIXTURE_STAMPS, makeScrollGroupHook, makeVerseBook } from '../test-helpers';
@@ -50,15 +52,6 @@ import {
 
 // What the reading status shows is its own concern; these cover only when the panel shows it.
 jest.mock('../../components/TextReadingStatus');
-
-/**
- * The intersection-observer Jest stub exposes a helper for firing intersections on the global
- * object. Declared here so the windowing tests reach it without a type assertion.
- */
-declare global {
-  // eslint-disable-next-line no-var, vars-on-top
-  var triggerIntersection: (el: Element, isIntersecting: boolean) => void;
-}
 
 /**
  * Configures `useSetting` to report the given interface languages, most preferred first, for
@@ -173,6 +166,8 @@ type PanelOptions = Partial<{
   senses: Record<string, ResolvedSense>;
   /** Searches the connected lexicon for the senses of a form. Omitted, the lexicon cannot search. */
   search: (form: string) => Promise<SenseCandidate[]>;
+  /** Lists the senses of a linked sense's entry. Omitted, the lexicon lists none. */
+  listEntrySenses: (ref: SenseRef) => Promise<SenseCandidate[] | undefined>;
 }>;
 
 /** Reads every token as still carrying the form its analysis was recorded under. */
@@ -262,7 +257,9 @@ function renderPanel(overrides: PanelOptions = {}) {
   // the same tree.
   return renderOver(
     overrides.analysis,
-    overrides.senses ? withLexicon(panel, overrides.senses, overrides.search).ui : panel,
+    overrides.senses
+      ? withLexicon(panel, overrides.senses, overrides.search, overrides.listEntrySenses).ui
+      : panel,
     overrides.text,
     overrides.book,
   );
@@ -397,6 +394,40 @@ function mergeCheckFor(analysisId: string): HTMLElement {
 /** The control that makes one analysis the survivor the rest merge into. */
 function mergePromoteFor(analysisId: string): HTMLElement {
   return within(mergeCandidateFor(analysisId)).getByTestId('catalog-merge-promote');
+}
+
+/** How many times the panel has asked the host for a row's places. */
+function timesPlacesSent(): number {
+  return jest
+    .mocked(papi.commands.sendCommand)
+    .mock.calls.filter(([command]) => command === 'interlinearizer.getCatalogPlaces').length;
+}
+
+/** Has the host fail the next fetch of a row's places. */
+function failPlacesOnce(): void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  let failNext = true;
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    if (call[0] === 'interlinearizer.getCatalogPlaces' && failNext) {
+      failNext = false;
+      throw new Error('offline');
+    }
+    return serve?.(...call);
+  });
+}
+
+/** Has the host hold back a row's places until the returned call releases them. */
+function holdPlaces(): () => void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    if (call[0] === 'interlinearizer.getCatalogPlaces') await held;
+    return serve?.(...call);
+  });
+  return release;
 }
 
 /** The analysis ids of each gloss clear that the panel sent, in order. */
@@ -711,6 +742,75 @@ describe('AnalysisCatalogPanel', () => {
         'Most used in Genesis',
       );
     });
+
+    describe('alongside the unused-only filter', () => {
+      // Built by hand because no write path produces an unused analysis.
+      const WITH_UNUSED: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          { ...FIXTURE_STAMPS, id: 'used', surfaceText: 'λόγος' },
+          { ...FIXTURE_STAMPS, id: 'unused', surfaceText: 'ἦν' },
+        ],
+        tokenAnalysisLinks: [link('used', 'GEN 1:1:0')],
+      };
+
+      const USAGE_SORT_KEYS = ['usageCount', 'usageCountInBook', 'firstUsage'];
+
+      async function keepOnlyUnused() {
+        await openFilters();
+        await userEvent.click(
+          screen.getByRole('checkbox', {
+            name: '%interlinearizer_analysisCatalog_filter_zeroUsages%',
+          }),
+        );
+      }
+
+      it.each(USAGE_SORT_KEYS)(
+        'offers the %s sort while the unused-only filter is off',
+        async (sortKey) => {
+          await renderPanel({ analysis: WITH_UNUSED });
+
+          expect(screen.getByTestId(`catalog-sort-${sortKey}`)).toBeEnabled();
+        },
+      );
+
+      it.each(USAGE_SORT_KEYS)(
+        'disables the %s sort while the unused-only filter is on',
+        async (sortKey) => {
+          await renderPanel({ analysis: WITH_UNUSED });
+
+          await keepOnlyUnused();
+
+          expect(screen.getByTestId(`catalog-sort-${sortKey}`)).toBeDisabled();
+        },
+      );
+
+      it.each(['surfaceText', 'gloss'])(
+        'offers the %s sort while the unused-only filter is on',
+        async (sortKey) => {
+          await renderPanel({ analysis: WITH_UNUSED });
+
+          await keepOnlyUnused();
+
+          expect(screen.getByTestId(`catalog-sort-${sortKey}`)).toBeEnabled();
+        },
+      );
+
+      it.each(USAGE_SORT_KEYS)(
+        'falls back to the form sort when the filter turns on under the %s sort',
+        async (sortKey) => {
+          await renderPanel({ analysis: WITH_UNUSED });
+          await userEvent.click(screen.getByTestId(`catalog-sort-${sortKey}`));
+
+          await keepOnlyUnused();
+
+          expect(screen.getByTestId('catalog-sort-surfaceText')).toHaveAttribute(
+            'aria-selected',
+            'true',
+          );
+        },
+      );
+    });
   });
 
   describe('filtering', () => {
@@ -737,12 +837,13 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({ analysis: PER_BOOK });
       await openFilters();
       await userEvent.click(screen.getByRole('option', { name: 'EXO' }));
+      await waitFor(() => expect(listedAnalysisIds()).toEqual(['in-exo']));
 
       await userEvent.click(screen.getByRole('option', { name: 'EXO' }));
 
       // An empty selection reads as no filter at all rather than as one nothing satisfies, so
       // deselecting the last choice is how a reader gets the whole draft back.
-      expect(listedAnalysisIds()).toEqual(['in-gen', 'in-exo']);
+      await waitFor(() => expect(listedAnalysisIds()).toEqual(['in-gen', 'in-exo']));
     });
 
     it('releases a chosen book the draft has since stopped using', async () => {
@@ -946,7 +1047,7 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalyses: [
           { ...FIXTURE_STAMPS, id: 'blank', surfaceText: 'λόγος', pos: '' },
           { ...FIXTURE_STAMPS, id: 'one-space', surfaceText: 'ἦν', pos: ' ' },
-          { ...FIXTURE_STAMPS, id: 'two-spaces', surfaceText: 'θεός', pos: '  ' },
+          { ...FIXTURE_STAMPS, id: 'two-spaces', surfaceText: 'λίθος', pos: '  ' },
           { ...FIXTURE_STAMPS, id: 'three-spaces', surfaceText: 'ἀρχή', pos: '   ' },
         ],
         tokenAnalysisLinks: [
@@ -964,10 +1065,10 @@ describe('AnalysisCatalogPanel', () => {
       expect(listedAnalysisIds()).toEqual(['three-spaces']);
     });
 
-    it('names the language the missing-gloss filter asks about, in the interface language', async () => {
+    it('names the language the gloss filter asks about, in the interface language', async () => {
       mockInterfaceLanguage(['es']);
       mockKeyAsValueLocalizedStrings({
-        '%interlinearizer_analysisCatalog_filter_missingGloss%': 'Missing gloss in {language}',
+        '%interlinearizer_analysisCatalog_filter_gloss_lacks%': 'Missing gloss in {language}',
       });
       await renderPanel({ analysis: PER_BOOK, analysisLanguage: 'fr' });
 
@@ -976,9 +1077,9 @@ describe('AnalysisCatalogPanel', () => {
       // A reader who never chose the tag has no reason to recognize it, and a name taken from the
       // host's own locale would read in one language beside a label resolved in another — the
       // platform's interface language being a setting the host locale does not follow.
-      expect(
-        screen.getByRole('checkbox', { name: 'Missing gloss in francés' }),
-      ).toBeInTheDocument();
+      expect(screen.getByTestId('catalog-filter-gloss-lacks')).toHaveTextContent(
+        'Missing gloss in francés',
+      );
     });
 
     it('narrows the list to the analyses carrying a chosen part of speech', async () => {
@@ -1216,26 +1317,44 @@ describe('AnalysisCatalogPanel', () => {
       expect(panel.queryAllByTestId(/^catalog-filter-feature-/)).toHaveLength(0);
     });
 
+    /** One analysis glossed in English and one only in French, so the gloss filter separates them. */
+    const PER_GLOSS: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'glossed', surfaceText: 'λόγος', gloss: { en: 'word' } },
+        // A gloss in another language is no gloss here: the filter reads the active one.
+        { ...FIXTURE_STAMPS, id: 'elsewhere', surfaceText: 'ἦν', gloss: { fr: 'était' } },
+      ],
+      tokenAnalysisLinks: [link('glossed', 'GEN 1:1:0'), link('elsewhere', 'GEN 1:2:0')],
+    };
+
     it('narrows the list to the analyses with no gloss in the active language', async () => {
-      const analysis: TextAnalysis = {
-        ...emptyAnalysis(),
-        tokenAnalyses: [
-          { ...FIXTURE_STAMPS, id: 'glossed', surfaceText: 'λόγος', gloss: { en: 'word' } },
-          // A gloss in another language is no gloss here: the filter reads the active one.
-          { ...FIXTURE_STAMPS, id: 'elsewhere', surfaceText: 'ἦν', gloss: { fr: 'était' } },
-        ],
-        tokenAnalysisLinks: [link('glossed', 'GEN 1:1:0'), link('elsewhere', 'GEN 1:2:0')],
-      };
-      await renderPanel({ analysis, analysisLanguage: 'en' });
+      await renderPanel({ analysis: PER_GLOSS, analysisLanguage: 'en' });
       await openFilters();
 
-      await userEvent.click(
-        screen.getByRole('checkbox', {
-          name: '%interlinearizer_analysisCatalog_filter_missingGloss%',
-        }),
-      );
+      await userEvent.click(screen.getByTestId('catalog-filter-gloss-lacks'));
 
-      expect(listedAnalysisIds()).toEqual(['elsewhere']);
+      await waitFor(() => expect(listedAnalysisIds()).toEqual(['elsewhere']));
+    });
+
+    it('narrows the list to the analyses with a gloss in the active language', async () => {
+      await renderPanel({ analysis: PER_GLOSS, analysisLanguage: 'en' });
+      await openFilters();
+
+      await userEvent.click(screen.getByTestId('catalog-filter-gloss-has'));
+
+      expect(listedAnalysisIds()).toEqual(['glossed']);
+    });
+
+    it('lifts the gloss filter when its either choice is picked', async () => {
+      await renderPanel({ analysis: PER_GLOSS, analysisLanguage: 'en' });
+      await openFilters();
+      await userEvent.click(screen.getByTestId('catalog-filter-gloss-has'));
+      await waitFor(() => expect(listedAnalysisIds()).toEqual(['glossed']));
+
+      await userEvent.click(screen.getByTestId('catalog-filter-gloss-any'));
+
+      await waitFor(() => expect(listedAnalysisIds()).toEqual(['elsewhere', 'glossed']));
     });
 
     /** One analysis broken into morphemes and one not, so the breakdown filter separates them. */
@@ -1275,11 +1394,12 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({ analysis: PER_BREAKDOWN });
       await openFilters();
       await userEvent.click(screen.getByTestId('catalog-filter-morphemes-has'));
+      await waitFor(() => expect(listedAnalysisIds()).toEqual(['analyzed']));
 
       await userEvent.click(screen.getByTestId('catalog-filter-morphemes-any'));
 
       // Ordered by form under the source language's collation, eta before lambda.
-      expect(listedAnalysisIds()).toEqual(['whole', 'analyzed']);
+      await waitFor(() => expect(listedAnalysisIds()).toEqual(['whole', 'analyzed']));
     });
 
     it('offers no breakdown filter to a project that does not break words into morphemes', async () => {
@@ -1347,11 +1467,7 @@ describe('AnalysisCatalogPanel', () => {
       await openFilters();
 
       await userEvent.click(screen.getByRole('option', { name: 'EXO' }));
-      await userEvent.click(
-        screen.getByRole('checkbox', {
-          name: '%interlinearizer_analysisCatalog_filter_missingGloss%',
-        }),
-      );
+      await userEvent.click(screen.getByTestId('catalog-filter-gloss-lacks'));
 
       expect(screen.getByTestId('catalog-filters-button')).toHaveTextContent('Filters (2)');
     });
@@ -1484,6 +1600,53 @@ describe('AnalysisCatalogPanel', () => {
       );
       await settle();
     }
+
+    /**
+     * Renders the panel over {@link MANY} with the host holding back its catalog pages until the
+     * returned call releases them.
+     */
+    async function renderPanelHoldingFirstPage(): Promise<() => void> {
+      await prepare(MANY);
+      const release = holding('interlinearizer.getCatalogRows');
+      render(
+        <PanelProviders overrides={{}}>
+          <CatalogPanel
+            currentBook="GEN"
+            liveSurfaceText={undriftedText}
+            onClose={() => {}}
+            onShowConcordance={() => {}}
+            showMorphology
+            sourceLanguageTag="el"
+          />
+        </PanelProviders>,
+      );
+      await settle();
+      return release;
+    }
+
+    it('says the catalog is loading while its first page is fetched', async () => {
+      await renderPanelHoldingFirstPage();
+
+      expect(screen.getByTestId('analysis-catalog-loading')).toHaveTextContent(
+        '%interlinearizer_analysisCatalog_loading%',
+      );
+    });
+
+    it('drops the loading notice once the first page arrives', async () => {
+      const release = await renderPanelHoldingFirstPage();
+
+      release();
+      await settle();
+
+      expect(listedAnalysisIds()).toHaveLength(40);
+      expect(screen.queryByTestId('analysis-catalog-loading')).not.toBeInTheDocument();
+    });
+
+    it('drops the loading notice when the first page fails', async () => {
+      await renderPanelFailingFirstPage();
+
+      expect(screen.queryByTestId('analysis-catalog-loading')).not.toBeInTheDocument();
+    });
 
     it('says the catalog could not be loaded when its first page fails', async () => {
       await renderPanelFailingFirstPage();
@@ -1635,14 +1798,10 @@ describe('AnalysisCatalogPanel', () => {
       expect(list.scrollTop).toBe(0);
     });
 
-    it('returns the list to its top when the analysis language changes under the missing-gloss filter', async () => {
+    it('returns the list to its top when the analysis language changes under the gloss filter', async () => {
       const { rerender } = await renderOver(MANY, panelIn('en'));
       await openFilters();
-      await userEvent.click(
-        screen.getByRole('checkbox', {
-          name: '%interlinearizer_analysisCatalog_filter_missingGloss%',
-        }),
-      );
+      await userEvent.click(screen.getByTestId('catalog-filter-gloss-lacks'));
       const list = rowList();
       list.scrollTop = 500;
 
@@ -1855,6 +2014,138 @@ describe('AnalysisCatalogPanel', () => {
         await userEvent.click(toggle);
 
         expect(toggle).toHaveFocus();
+      });
+
+      it('fetches the rest only once they are asked for', async () => {
+        await renderPanel({ analysis: MANY_USAGES });
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
+        expect(timesPlacesSent()).toBe(0);
+
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-usages-show-all'));
+
+        expect(timesPlacesSent()).toBe(1);
+      });
+
+      it('says the rest are on their way while they are fetched', async () => {
+        await renderPanel({ analysis: MANY_USAGES });
+        const release = holdPlaces();
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
+
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-usages-show-all'));
+
+        expect(within(rowFor('ta-1')).getByTestId('catalog-places-loading')).toHaveTextContent(
+          '%interlinearizer_analysisCatalog_placesLoading%',
+        );
+        expect(within(rowFor('ta-1')).getAllByTestId('catalog-usage')).toHaveLength(12);
+        release();
+        await settle();
+      });
+
+      it('drops the loading notice once the rest arrive', async () => {
+        await renderPanel({ analysis: MANY_USAGES });
+        const release = holdPlaces();
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-usages-show-all'));
+
+        release();
+        await settle();
+
+        expect(
+          within(rowFor('ta-1')).queryByTestId('catalog-places-loading'),
+        ).not.toBeInTheDocument();
+      });
+
+      it('says when the rest could not be fetched', async () => {
+        await renderPanel({ analysis: MANY_USAGES });
+        failPlacesOnce();
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
+
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-usages-show-all'));
+        await settle();
+
+        expect(within(rowFor('ta-1')).getByTestId('catalog-places-failed')).toHaveTextContent(
+          '%interlinearizer_analysisCatalog_placesLoadFailed%',
+        );
+      });
+
+      it('lists the rest once a failed fetch of them is tried again', async () => {
+        await renderPanel({ analysis: MANY_USAGES });
+        failPlacesOnce();
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-usages-show-all'));
+        await settle();
+
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-places-retry'));
+        await settle();
+
+        expect(within(rowFor('ta-1')).getAllByTestId('catalog-usage')).toHaveLength(20);
+      });
+    });
+
+    describe('with more stale places than fit inline', () => {
+      /** One analysis stale at more places than the row lists inline. */
+      const MANY_STALE: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+        tokenAnalysisLinks: Array.from({ length: 20 }, (_unused, index) =>
+          link('ta-1', `GEN 1:${index + 1}:0`, 'stale'),
+        ),
+      };
+
+      it('caps the inline list', async () => {
+        await renderPanel({ analysis: MANY_STALE });
+
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
+
+        expect(within(rowFor('ta-1')).getAllByTestId('catalog-stale-location')).toHaveLength(12);
+      });
+
+      it('reveals the rest from the expander', async () => {
+        await renderPanel({ analysis: MANY_STALE });
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
+
+        await userEvent.click(
+          within(rowFor('ta-1')).getByTestId('catalog-stale-locations-show-all'),
+        );
+        await settle();
+
+        expect(within(rowFor('ta-1')).getAllByTestId('catalog-stale-location')).toHaveLength(20);
+        expect(
+          within(rowFor('ta-1')).queryByTestId('catalog-stale-locations-show-all'),
+        ).not.toBeInTheDocument();
+      });
+
+      it('says below the stale list that the rest are on their way', async () => {
+        await renderPanel({ analysis: MANY_STALE });
+        const release = holdPlaces();
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
+
+        await userEvent.click(
+          within(rowFor('ta-1')).getByTestId('catalog-stale-locations-show-all'),
+        );
+
+        expect(
+          within(within(rowFor('ta-1')).getByTestId('catalog-stale-locations')).getByTestId(
+            'catalog-places-loading',
+          ),
+        ).toBeInTheDocument();
+        release();
+        await settle();
+      });
+
+      it('returns to the inline cap once the row is collapsed', async () => {
+        await renderPanel({ analysis: MANY_STALE });
+        const toggle = within(rowFor('ta-1')).getByTestId('catalog-row-toggle');
+        await userEvent.click(toggle);
+        await userEvent.click(
+          within(rowFor('ta-1')).getByTestId('catalog-stale-locations-show-all'),
+        );
+        await settle();
+
+        await userEvent.click(toggle);
+        await userEvent.click(toggle);
+
+        expect(within(rowFor('ta-1')).getAllByTestId('catalog-stale-location')).toHaveLength(12);
       });
     });
   });
@@ -2206,11 +2497,7 @@ describe('AnalysisCatalogPanel', () => {
         };
         await renderPanel({ ref, analysis, analysisLanguage: 'en' });
         await openFilters();
-        await userEvent.click(
-          screen.getByRole('checkbox', {
-            name: '%interlinearizer_analysisCatalog_filter_missingGloss%',
-          }),
-        );
+        await userEvent.click(screen.getByTestId('catalog-filter-gloss-lacks'));
 
         act(() => ref.current?.filterTo({ stale: true }));
         await settle();
@@ -3591,11 +3878,11 @@ describe('AnalysisCatalogPanel', () => {
       's-new': { gloss: { en: 'reason' } },
     };
 
-    /** A search hit for the sense `senseId`. */
-    function candidate(senseId: string): SenseCandidate {
+    /** A search hit for the sense `senseId` of the entry `entryId`. */
+    function candidate(senseId: string, entryId = 'e-word'): SenseCandidate {
       return {
         gloss: { en: senseId },
-        entryRef: { authority: TEST_LEXICON_AUTHORITY, entryId: `e-${senseId}` },
+        entryRef: { authority: TEST_LEXICON_AUTHORITY, entryId },
         senseRef: testSenseRef(senseId),
       };
     }
@@ -3631,9 +3918,9 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.click(screen.getByText(`%interlinearizer_analysisCatalog_${key}%`));
     }
 
-    /** Opens the control in `scope`, searches, and picks the one sense found. */
+    /** Links the unlinked control in `scope` to the one sense its search finds. */
     async function linkFrom(scope: HTMLElement): Promise<void> {
-      await chooseAction(scope, 'senseLinkAction');
+      await userEvent.click(await within(scope).findByTestId('catalog-sense-control'));
       await userEvent.click(await screen.findByTestId('catalog-sense-candidate'));
       await settle();
     }
@@ -3735,14 +4022,40 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({
         analysis: draftOf(wordAnalysis({ glossSenseRef: testSenseRef('s-word') })),
         senses: SENSES,
-        search,
+        listEntrySenses: async () => [candidate('s-word'), candidate('s-new')],
       });
 
       await chooseAction(rowFor('ta-1'), 'senseChangeAction');
-      await userEvent.click(await screen.findByTestId('catalog-sense-candidate'));
+      const [, other] = await screen.findAllByTestId('catalog-sense-candidate');
+      await userEvent.click(other);
       await settle();
 
       expect((await savedAnalysis()).tokenAnalyses[0].glossSenseRef).toEqual(testSenseRef('s-new'));
+    });
+
+    it('links a word to another entry without folding it into a row that matches it unlinked', async () => {
+      await renderPanel({
+        analysis: draftOf(
+          wordAnalysis({ gloss: { en: 'word' }, glossSenseRef: testSenseRef('s-word') }),
+          wordAnalysis({ id: 'ta-2', gloss: { en: 'word' } }),
+        ),
+        senses: SENSES,
+        search: async () => [candidate('s-other', 'e-other')],
+      });
+
+      await chooseAction(rowFor('ta-1'), 'senseOtherEntryAction');
+      await userEvent.click(await screen.findByTestId('catalog-sense-candidate'));
+      await settle();
+
+      const saved = await savedAnalysis();
+      expect(saved.tokenAnalyses.map((ta) => [ta.id, ta.glossSenseRef])).toEqual([
+        ['ta-1', testSenseRef('s-other')],
+        ['ta-2', undefined],
+      ]);
+      expect(saved.tokenAnalysisLinks.map((l) => [l.analysisId, l.token.tokenRef])).toEqual([
+        ['ta-1', 'GEN 1:1:0'],
+        ['ta-2', 'GEN 1:1:1'],
+      ]);
     });
 
     it("adopts the sense's gloss as the gloss of a word with none typed, keeping the link", async () => {
@@ -4856,9 +5169,9 @@ describe('AnalysisCatalogPanel', () => {
 
   describe('deleting a row', () => {
     const announceUndoable = jest.fn();
-    /** A text reading "ἀρχῇ" at GEN 1:1:0, GEN 1:3:4 and GEN 2:7:2, and "λόγος" at GEN 1:1:5. */
+    /** A text reading "ἀρχῇ" at GEN 1:1:0, GEN 1:3:4 and GEN 2:7:2, and "λίθος" at GEN 1:1:5. */
     const DELETION_TEXT = makeVerseBook([
-      { sid: 'GEN 1:1', text: 'ἀρχῇ λόγος' },
+      { sid: 'GEN 1:1', text: 'ἀρχῇ λίθος' },
       { sid: 'GEN 1:3', text: 'καὶ ἀρχῇ' },
       { sid: 'GEN 2:7', text: 'ἡ ἀρχῇ' },
     ]);
@@ -4866,7 +5179,7 @@ describe('AnalysisCatalogPanel', () => {
     const LONE: TextAnalysis = {
       ...emptyAnalysis(),
       tokenAnalyses: [
-        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος', gloss: { en: 'word' } },
+        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λίθος', gloss: { en: 'stone' } },
       ],
       tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:5')],
     };
@@ -4889,7 +5202,7 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({
         analysis: {
           ...emptyAnalysis(),
-          tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+          tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λίθος' }],
         },
       });
       await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
@@ -4897,7 +5210,7 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-delete'));
 
       expect(screen.getByTestId('catalog-delete-confirm-prompt')).toHaveTextContent(
-        'Delete λόγος?',
+        'Delete λίθος?',
       );
       expect(listedAnalysisIds()).toEqual(['ta-1']);
     });
@@ -4906,7 +5219,7 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({
         analysis: {
           ...emptyAnalysis(),
-          tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+          tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λίθος' }],
         },
       });
       await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-toggle'));
@@ -5059,7 +5372,7 @@ describe('AnalysisCatalogPanel', () => {
         analysis: TWO_HOMOGRAPHS,
         // Analyzed as "ἀρχῇ", but the text at GEN 1:3:4 now reads otherwise.
         book: makeVerseBook([
-          { sid: 'GEN 1:1', text: 'ἀρχῇ λόγος' },
+          { sid: 'GEN 1:1', text: 'ἀρχῇ λίθος' },
           { sid: 'GEN 1:3', text: 'καὶ ἀρχή' },
           { sid: 'GEN 2:7', text: 'ἡ ἀρχῇ' },
         ]),
@@ -5230,12 +5543,12 @@ describe('AnalysisCatalogPanel', () => {
       tokenAnalyses: [
         { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'ἀρχῇ', gloss: { en: 'beginning' } },
         { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'λόγος', gloss: { en: 'word' } },
-        { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'θεός', gloss: { en: 'God' } },
+        { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'λίθος', gloss: { en: 'stone' } },
       ],
       tokenAnalysisLinks: [
         link('ta-1', 'GEN 1:1:0'),
         link('ta-2', 'GEN 1:1:2', 'approved', 'λόγος'),
-        link('ta-3', 'GEN 1:1:4', 'approved', 'θεός'),
+        link('ta-3', 'GEN 1:1:4', 'approved', 'λίθος'),
       ],
     };
 
@@ -5338,7 +5651,9 @@ describe('AnalysisCatalogPanel', () => {
         'beginning',
       );
       expect(within(rowFor('ta-2')).getByTestId('catalog-row-gloss')).toHaveTextContent('word');
-      expect(within(rowFor('ta-3')).getByTestId('catalog-row-gloss')).not.toHaveTextContent('God');
+      expect(within(rowFor('ta-3')).getByTestId('catalog-row-gloss')).not.toHaveTextContent(
+        'stone',
+      );
     });
 
     it("clears the checked rows' glosses in one edit", async () => {
@@ -5699,7 +6014,7 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({ analysis: THREE_FORMS });
       await select('ta-1', 'ta-3');
 
-      await userEvent.type(searchBox(), 'θεός');
+      await userEvent.type(searchBox(), 'λίθος');
       await userEvent.clear(searchBox());
 
       expect(within(rowFor('ta-1')).getByTestId('catalog-row-check')).not.toBeChecked();

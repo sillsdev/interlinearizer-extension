@@ -17,9 +17,9 @@ import {
 } from '../test-helpers';
 
 const book = makeVerseBook([
-  { sid: 'GEN 1:1', text: 'In the beginning' },
-  { sid: 'GEN 1:2', text: 'God created' },
-  { sid: 'GEN 1:3', text: 'the light' },
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+  { sid: 'GEN 29:2', text: 'And he looked' },
+  { sid: 'GEN 29:3', text: 'And thither were all the flocks gathered' },
 ]);
 const ref = (surfaceText: string) => tokenRefOf(book, surfaceText);
 
@@ -36,8 +36,8 @@ async function repositoryOver(analysis: Partial<TextAnalysis> = {}): Promise<Dra
 const held = (bookId: string): Book | undefined => (bookId === 'GEN' ? book : undefined);
 
 describe('describeChange', () => {
-  it("names the range of the segment a token link was put on, and the link's analysis", async () => {
-    const link = makeTokenLink('ta-god', ref('God'));
+  it("names the range of the segment a token link was put on, the link's analysis, and its token's form", async () => {
+    const link = makeTokenLink('ta-he', ref('he'), { surfaceText: 'He' });
     const changes: ChangeSet = {
       intent: 'writeGloss',
       tokenAnalysisLinks: { puts: [link], deletes: [] },
@@ -51,16 +51,32 @@ describe('describeChange', () => {
 
     expect(change).toStrictEqual({
       books: [{ bookId: 'GEN', ranges: [{ start: 1, end: 2 }] }],
-      analysisIds: ['ta-god'],
-      forms: [],
+      analysisIds: ['ta-he'],
+      forms: ['he'],
       queries: ['getCatalogRows', 'getConcordance'],
     });
   });
 
+  it("names the form of a removed token link's token", async () => {
+    const link = makeTokenLink('ta-he', ref('he'), { surfaceText: 'He' });
+    const changes: ChangeSet = {
+      intent: 'writeGloss',
+      tokenAnalysisLinks: { puts: [], deletes: [link.id] },
+    };
+    const inverse: ChangeSet = {
+      intent: 'writeGloss',
+      tokenAnalysisLinks: { puts: [link], deletes: [] },
+    };
+
+    const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
+
+    expect(change.forms).toStrictEqual(['he']);
+  });
+
   it('names where a moved link was and where it went, joining neighboring segments into one range', async () => {
-    const before = makeTokenLink('ta-a', ref('In'), { id: 'tl' });
-    const after = makeTokenLink('ta-b', ref('God'), { id: 'tl' });
-    const elsewhere = makeTokenLink('ta-c', ref('light'));
+    const before = makeTokenLink('ta-a', ref('Then'), { id: 'tl' });
+    const after = makeTokenLink('ta-b', ref('And'), { id: 'tl' });
+    const elsewhere = makeTokenLink('ta-c', ref('flocks'));
     const changes: ChangeSet = {
       intent: 'move',
       tokenAnalysisLinks: { puts: [after, elsewhere], deletes: [] },
@@ -93,9 +109,9 @@ describe('describeChange', () => {
     const scope = emptyDraft('src');
     const split = {
       removedVerseStarts: ['EXO 1:2:0'],
-      addedStarts: [{ tokenRef: ref('created'), surfaceText: 'created' }],
+      addedStarts: [{ tokenRef: ref('he'), surfaceText: 'he' }],
     };
-    const link = makeTokenLink('ta', ref('In'));
+    const link = makeTokenLink('ta', ref('Then'));
     const changes: ChangeSet = {
       intent: 'splitSegment',
       scope: { ...scope, segmentation: split },
@@ -113,7 +129,7 @@ describe('describeChange', () => {
   });
 
   it('names a link on a token the text no longer holds nowhere', async () => {
-    const link = makeTokenLink('ta', 'GEN 1:9:0', { status: 'stale' });
+    const link = makeTokenLink('ta', 'GEN 29:9:0', { status: 'stale' });
     const changes: ChangeSet = {
       intent: 'x',
       tokenAnalysisLinks: { puts: [], deletes: [link.id] },
@@ -126,7 +142,7 @@ describe('describeChange', () => {
   });
 
   it("names the segment of each of a phrase link's tokens", async () => {
-    const link = makePhraseLink('pl', [ref('beginning'), ref('light')]);
+    const link = makePhraseLink('pl', [ref('went'), ref('flocks')]);
     const changes: ChangeSet = { intent: 'x', phraseAnalysisLinks: { puts: [link], deletes: [] } };
     const inverse: ChangeSet = {
       intent: 'x',
@@ -154,12 +170,12 @@ describe('describeChange', () => {
   it('names a payload change by its analysis alone', async () => {
     const changes: ChangeSet = {
       intent: 'writeAnalysisGloss',
-      tokenAnalyses: { puts: [{ id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'God' }], deletes: [] },
+      tokenAnalyses: { puts: [{ id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'And' }], deletes: [] },
     };
     const inverse: ChangeSet = {
       intent: 'writeAnalysisGloss',
       tokenAnalyses: {
-        puts: [{ id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'x' } }],
+        puts: [{ id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'And', gloss: { en: 'x' } }],
         deletes: [],
       },
     };
@@ -169,7 +185,7 @@ describe('describeChange', () => {
     expect(change).toStrictEqual({
       books: [],
       analysisIds: ['ta'],
-      forms: ['god'],
+      forms: ['and'],
       queries: ['getCatalogRows', 'getConcordance'],
     });
   });
@@ -195,31 +211,31 @@ describe('describeChange', () => {
     }
 
     it('names its own segment', async () => {
-      expect(await rangesFor('GEN 1:2')).toStrictEqual([
+      expect(await rangesFor('GEN 29:2')).toStrictEqual([
         { bookId: 'GEN', ranges: [{ start: 1, end: 2 }], staleTranslations: true },
       ]);
     });
 
     it('names the segment covering a vanished segment it was on', async () => {
-      expect(await rangesFor(ref('light'))).toStrictEqual([
+      expect(await rangesFor(ref('flocks'))).toStrictEqual([
         { bookId: 'GEN', ranges: [{ start: 2, end: 3 }], staleTranslations: true },
       ]);
     });
 
     it('names the segment an orphan of a lost verse follows', async () => {
-      expect(await rangesFor('GEN 1:7')).toStrictEqual([
+      expect(await rangesFor('GEN 29:7')).toStrictEqual([
         { bookId: 'GEN', ranges: [{ start: 2, end: 3 }], staleTranslations: true },
       ]);
     });
 
     it('names the first segment for an orphan ahead of every verse', async () => {
-      expect(await rangesFor('GEN 1:0')).toStrictEqual([
+      expect(await rangesFor('GEN 29:0')).toStrictEqual([
         { bookId: 'GEN', ranges: [{ start: 0, end: 1 }], staleTranslations: true },
       ]);
     });
 
     it('leaves the book unflagged when the link is not stale', async () => {
-      expect(await rangesFor('GEN 1:2', 'approved')).toStrictEqual([
+      expect(await rangesFor('GEN 29:2', 'approved')).toStrictEqual([
         { bookId: 'GEN', ranges: [{ start: 1, end: 2 }] },
       ]);
     });
@@ -229,7 +245,7 @@ describe('describeChange', () => {
       const link = {
         id: 'sl',
         analysisId: 'sa',
-        segmentId: 'GEN 1:2',
+        segmentId: 'GEN 29:2',
         status: 'stale' as const,
         ...FIXTURE_STAMPS,
       };
@@ -254,7 +270,7 @@ describe('describeChange', () => {
 
   describe('the stale summary', () => {
     it('is named when a link was or becomes stale', async () => {
-      const link = makeTokenLink('ta', ref('God'));
+      const link = makeTokenLink('ta', ref('And'));
       const changes: ChangeSet = {
         intent: 'x',
         tokenAnalysisLinks: { puts: [{ ...link, status: 'stale' }], deletes: [] },
@@ -267,7 +283,7 @@ describe('describeChange', () => {
     });
 
     it('leaves the book unflagged for a stale token link, which places no translation', async () => {
-      const link = makeTokenLink('ta', ref('God'));
+      const link = makeTokenLink('ta', ref('And'));
       const changes: ChangeSet = {
         intent: 'x',
         tokenAnalysisLinks: { puts: [{ ...link, status: 'stale' }], deletes: [] },
@@ -281,7 +297,7 @@ describe('describeChange', () => {
 
     it('is named when the change moved boundaries, which can move where a stale translation shows', async () => {
       const scope = emptyDraft('src');
-      const merged = { removedVerseStarts: [ref('God')], addedStarts: [] };
+      const merged = { removedVerseStarts: [ref('And')], addedStarts: [] };
       const changes: ChangeSet = {
         intent: 'mergeSegments',
         scope: { ...scope, segmentation: merged },
@@ -294,7 +310,7 @@ describe('describeChange', () => {
     });
 
     it('flags the book of a stale token link that the change put or removed', async () => {
-      const link = makeTokenLink('ta', ref('God'));
+      const link = makeTokenLink('ta', ref('And'));
       const changes: ChangeSet = {
         intent: 'x',
         tokenAnalysisLinks: { puts: [{ ...link, status: 'stale' }], deletes: [] },
@@ -308,8 +324,66 @@ describe('describeChange', () => {
       ]);
     });
 
+    it('flags the book of a stale phrase link that the change put', async () => {
+      const link = makePhraseLink('pl', [ref('he'), ref('Jacob')]);
+      const changes: ChangeSet = {
+        intent: 'x',
+        phraseAnalysisLinks: { puts: [{ ...link, status: 'stale' }], deletes: [] },
+      };
+      const inverse: ChangeSet = {
+        intent: 'x',
+        phraseAnalysisLinks: { puts: [link], deletes: [] },
+      };
+
+      const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
+
+      expect(change.books).toStrictEqual([
+        expect.objectContaining({ bookId: 'GEN', staleGlosses: true }),
+      ]);
+    });
+
+    it('flags the book of a stale phrase link that the change removed', async () => {
+      const link = makePhraseLink('pl', [ref('he'), ref('Jacob')]);
+      const changes: ChangeSet = {
+        intent: 'x',
+        phraseAnalysisLinks: { puts: [link], deletes: [] },
+      };
+      const inverse: ChangeSet = {
+        intent: 'x',
+        phraseAnalysisLinks: { puts: [{ ...link, status: 'stale' }], deletes: [] },
+      };
+
+      const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
+
+      expect(change.books).toStrictEqual([
+        expect.objectContaining({ bookId: 'GEN', staleGlosses: true }),
+      ]);
+    });
+
+    it('is named when a phrase payload a stale link names changes', async () => {
+      const phrasePayload = { id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'created the' };
+      const repository = await repositoryOver({
+        phraseAnalyses: [phrasePayload],
+        phraseAnalysisLinks: [
+          { ...makePhraseLink('pa', [ref('he'), ref('Jacob')]), status: 'stale' },
+        ],
+      });
+      const changes: ChangeSet = {
+        intent: 'x',
+        phraseAnalyses: { puts: [{ ...phrasePayload, gloss: { en: 'y' } }], deletes: [] },
+      };
+      const inverse: ChangeSet = {
+        intent: 'x',
+        phraseAnalyses: { puts: [phrasePayload], deletes: [] },
+      };
+
+      const change = await describeChange(repository, { changes, inverse }, held);
+
+      expect(change.queries).toStrictEqual(['getStaleSummary']);
+    });
+
     it('leaves the book unflagged for glosses when no stale token link changed', async () => {
-      const link = makeTokenLink('ta', ref('God'));
+      const link = makeTokenLink('ta', ref('And'));
       const changes: ChangeSet = { intent: 'x', tokenAnalysisLinks: { puts: [link], deletes: [] } };
       const inverse: ChangeSet = {
         intent: 'x',
@@ -324,11 +398,11 @@ describe('describeChange', () => {
     });
 
     it('is named when a payload a stale link names changes', async () => {
-      const segmentPayload = { id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'God created' };
+      const segmentPayload = { id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'And he looked' };
       const repository = await repositoryOver({
         segmentAnalyses: [segmentPayload],
         segmentAnalysisLinks: [
-          { id: 'sl', analysisId: 'sa', segmentId: 'GEN 1:2', status: 'stale', ...FIXTURE_STAMPS },
+          { id: 'sl', analysisId: 'sa', segmentId: 'GEN 29:2', status: 'stale', ...FIXTURE_STAMPS },
         ],
       });
       const changes: ChangeSet = {
@@ -349,14 +423,14 @@ describe('describeChange', () => {
     });
 
     it('is not named for a change no stale link reaches', async () => {
-      const segmentPayload = { id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'God created' };
+      const segmentPayload = { id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'And he looked' };
       const repository = await repositoryOver({
         segmentAnalyses: [segmentPayload],
         segmentAnalysisLinks: [
           {
             id: 'sl',
             analysisId: 'sa',
-            segmentId: 'GEN 1:2',
+            segmentId: 'GEN 29:2',
             status: 'approved',
             ...FIXTURE_STAMPS,
           },

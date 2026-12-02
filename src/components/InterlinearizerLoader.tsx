@@ -19,7 +19,12 @@ import {
 import type { SelectMenuItemHandler } from 'platform-bible-react';
 import { X } from 'lucide-react';
 import { Canon } from '@sillsdev/scripture';
-import { formatReplacementString, isPlatformError } from 'platform-bible-utils';
+import {
+  formatProjectTitle,
+  formatReplacementString,
+  getProjectDisplayName,
+  isPlatformError,
+} from 'platform-bible-utils';
 import {
   useCallback,
   useEffect,
@@ -38,7 +43,10 @@ import { whenSettled } from '../utils/settles';
 import type { AnalysisLanguagesChange } from '../types/analysis-languages-change';
 import type { EditStep } from '../types/edit-step';
 import { formatTemplate } from '../utils/format-template';
-import useDuplicateVerseWarning from '../hooks/useDuplicateVerseWarning';
+import useSkippedVerseWarning, {
+  DUPLICATE_VERSES,
+  INVALID_VERSES,
+} from '../hooks/useSkippedVerseWarning';
 import useLexiconRegistry from '../hooks/useLexiconRegistry';
 import { LexiconSensesProvider } from './LexiconSenses';
 import useLostBoundaryDismissal from '../hooks/useLostBoundaryDismissal';
@@ -46,6 +54,7 @@ import useOptimisticBooleanSetting from '../hooks/useOptimisticBooleanSetting';
 import useProjectBookIds from '../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../hooks/useStaleAnalysisDismissal';
 import useWritingSystem from '../hooks/useWritingSystem';
+import useProjectTextDirection from '../hooks/useProjectTextDirection';
 import type { OutlineSegment } from '../types/segment-pages';
 import { heldSurfaceText } from '../utils/page-indexes';
 import { perfMark, perfTrack } from '../utils/perf-marks';
@@ -82,6 +91,7 @@ import { DiscardChangesModal, type DiscardScope } from './modals/DiscardChangesM
 import ScriptureNavControls from './controls/ScriptureNavControls';
 import { InterlinearNavProvider, useInterlinearNav, type FadePhase } from './InterlinearNavContext';
 import { RECENTER_FADE_TRANSITION_STYLE } from './recenter-fade';
+import { TextDirectionProvider } from './TextDirectionContext';
 import {
   firstVerseNumber,
   isSameVerse,
@@ -308,6 +318,7 @@ const STRING_KEYS = [
   '%interlinearizer_staleNotice_glossesAndFreeTranslations%',
   '%interlinearizer_staleNotice_glosses%',
   '%interlinearizer_staleNotice_freeTranslations%',
+  '%interlinearizer_staleNotice_phrases%',
   '%interlinearizer_staleNotice_reviewGlosses%',
   '%interlinearizer_staleNotice_nextFreeTranslation%',
   '%interlinearizer_staleNotice_dismiss%',
@@ -510,9 +521,9 @@ function InterlinearizerLoaderInner({
   const offerProbe = usePt9ImportProbe(projectId, offerPt9Import);
 
   /**
-   * Whether the transient checking dialog shows: only when the probe is still unanswered
-   * {@link PT9_CHECKING_DELAY_MS} after it started, so the fast answer every ordinary project gets
-   * never flashes a dialog.
+   * Whether the probe is still unanswered {@link PT9_CHECKING_DELAY_MS} after it started, so the
+   * fast answer every ordinary project gets never flashes a dialog. The checking dialog also waits
+   * for the source's short name.
    */
   const [showPt9Checking, setShowPt9Checking] = useState(false);
   useEffect(() => {
@@ -527,6 +538,7 @@ function InterlinearizerLoaderInner({
   useLayoutEffect(() => perfMark('book-change', { book: scrRef.book }), [scrRef.book]);
 
   const writingSystem = useWritingSystem(projectId);
+  const textDirection = useProjectTextDirection(projectId);
   const { bookIds: projectBookIds, isLoading: isProjectBookIdsLoading } =
     useProjectBookIds(projectId);
   const isBookMissing = !!projectBookIds && !projectBookIds.includes(scrRef.book);
@@ -658,14 +670,13 @@ function InterlinearizerLoaderInner({
     'platform.name',
     '',
   );
-  const sourceShortName =
-    (!isPlatformError(sourceShortNameSetting) && sourceShortNameSetting) || projectId;
+  const sourceShortName = getProjectDisplayName(projectId, sourceShortNameSetting);
   const tabTitleFormat = resolvedOrEmpty(localizedStrings['%interlinearizer_tabTitle%']);
   // Undefined until both inputs resolve, leaving the provider's title in place meanwhile.
   const tabTitle =
     isSourceShortNameLoading || !tabTitleFormat
       ? undefined
-      : formatReplacementString(tabTitleFormat, { projectName: sourceShortName });
+      : formatProjectTitle(tabTitleFormat, projectId, sourceShortNameSetting);
 
   useEffect(() => {
     if (tabTitle === undefined) return;
@@ -725,7 +736,8 @@ function InterlinearizerLoaderInner({
   const { pages, isLoading: isPagesLoading, error: pagesError } = session?.pages ?? OPENING_PAGES;
   const client = session?.client;
 
-  useDuplicateVerseWarning(projectId, pages);
+  useSkippedVerseWarning(projectId, pages?.bookRef, pages?.duplicateVerseIds, DUPLICATE_VERSES);
+  useSkippedVerseWarning(projectId, pages?.bookRef, pages?.invalidVerseIds, INVALID_VERSES);
 
   /**
    * The source project once it has supplied a book or its book list, either of which proves that
@@ -757,6 +769,7 @@ function InterlinearizerLoaderInner({
 
   const {
     glossCount: staleGlossCount,
+    phraseCount: stalePhraseCount,
     freeTranslationCount: staleFreeTranslationCount,
     freeTranslationSegmentIds: staleFreeTranslationSegmentIds,
     onDismiss: handleDismissStaleAnalyses,
@@ -1663,18 +1676,20 @@ function InterlinearizerLoaderInner({
       loadingOrErrorPanel
     ) : (
       <PendingViewWrapper isPending={isMorphologyPending}>
-        <Interlinearizer
-          key={pages.bookRef}
-          pages={pages}
-          continuousScroll={continuousScroll}
-          scrRef={activeScrRef}
-          phraseMode={isImportView ? VIEW_PHRASE_MODE : phraseMode}
-          setPhraseMode={setPhraseMode}
-          viewOptions={viewOptions}
-          segmentationDispatch={segmentationDispatch}
-          formerBoundaries={formerBoundaries}
-          unmergeableStarts={unmergeableStarts}
-        />
+        <TextDirectionProvider value={textDirection}>
+          <Interlinearizer
+            key={pages.bookRef}
+            pages={pages}
+            continuousScroll={continuousScroll}
+            scrRef={activeScrRef}
+            phraseMode={isImportView ? VIEW_PHRASE_MODE : phraseMode}
+            setPhraseMode={setPhraseMode}
+            viewOptions={viewOptions}
+            segmentationDispatch={segmentationDispatch}
+            formerBoundaries={formerBoundaries}
+            unmergeableStarts={unmergeableStarts}
+          />
+        </TextDirectionProvider>
       </PendingViewWrapper>
     );
 
@@ -1771,7 +1786,7 @@ function InterlinearizerLoaderInner({
       </SessionAnalysisProvider>
     );
 
-  let staleNoticeMessage: string;
+  let staleNoticeMessage = '';
   if (staleGlossCount > 0 && staleFreeTranslationCount > 0)
     staleNoticeMessage = formatReplacementString(
       localizedStrings['%interlinearizer_staleNotice_glossesAndFreeTranslations%'],
@@ -1782,11 +1797,20 @@ function InterlinearizerLoaderInner({
       localizedStrings['%interlinearizer_staleNotice_glosses%'],
       { count: staleGlossCount },
     );
-  else
+  else if (staleFreeTranslationCount > 0)
     staleNoticeMessage = formatReplacementString(
       localizedStrings['%interlinearizer_staleNotice_freeTranslations%'],
       { count: staleFreeTranslationCount },
     );
+  if (stalePhraseCount > 0)
+    staleNoticeMessage = [
+      staleNoticeMessage,
+      formatReplacementString(localizedStrings['%interlinearizer_staleNotice_phrases%'], {
+        count: stalePhraseCount,
+      }),
+    ]
+      .filter(Boolean)
+      .join(' ');
 
   return (
     <div className="tw:flex tw:flex-col tw:h-full">
@@ -1901,42 +1925,44 @@ function InterlinearizerLoaderInner({
         </div>
       )}
 
-      {isLoaded && (staleGlossCount > 0 || staleFreeTranslationCount > 0) && !stringsLoading && (
-        <div className={BANNER_STRIP_CLASS} data-testid="stale-analyses-banner">
-          <span className="tw:text-sm tw:text-muted-foreground">{staleNoticeMessage}</span>
-          <span className="tw:ml-auto tw:flex tw:gap-2">
-            {staleGlossCount > 0 && (
-              <Button
-                data-testid="stale-review-glosses"
-                size="sm"
-                variant="secondary"
-                onClick={handleReviewStaleGlosses}
-              >
-                {localizedStrings['%interlinearizer_staleNotice_reviewGlosses%']}
-              </Button>
-            )}
-            {staleFreeTranslationCount > 0 && (
-              <Button
-                data-testid="stale-next-free-translation"
-                size="sm"
-                variant="secondary"
-                onClick={handleNextStaleFreeTranslation}
-              >
-                {localizedStrings['%interlinearizer_staleNotice_nextFreeTranslation%']}
-              </Button>
-            )}
-          </span>
-          <Button
-            aria-label={localizedStrings['%interlinearizer_staleNotice_dismiss%']}
-            data-testid="stale-analyses-dismiss"
-            onClick={handleDismissStaleAnalyses}
-            size="icon"
-            variant="ghost"
-          >
-            <X className="tw:size-4" />
-          </Button>
-        </div>
-      )}
+      {isLoaded &&
+        (staleGlossCount > 0 || stalePhraseCount > 0 || staleFreeTranslationCount > 0) &&
+        !stringsLoading && (
+          <div className={BANNER_STRIP_CLASS} data-testid="stale-analyses-banner">
+            <span className="tw:text-sm tw:text-muted-foreground">{staleNoticeMessage}</span>
+            <span className="tw:ml-auto tw:flex tw:gap-2">
+              {staleGlossCount > 0 && (
+                <Button
+                  data-testid="stale-review-glosses"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleReviewStaleGlosses}
+                >
+                  {localizedStrings['%interlinearizer_staleNotice_reviewGlosses%']}
+                </Button>
+              )}
+              {staleFreeTranslationCount > 0 && (
+                <Button
+                  data-testid="stale-next-free-translation"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleNextStaleFreeTranslation}
+                >
+                  {localizedStrings['%interlinearizer_staleNotice_nextFreeTranslation%']}
+                </Button>
+              )}
+            </span>
+            <Button
+              aria-label={localizedStrings['%interlinearizer_staleNotice_dismiss%']}
+              data-testid="stale-analyses-dismiss"
+              onClick={handleDismissStaleAnalyses}
+              size="icon"
+              variant="ghost"
+            >
+              <X className="tw:size-4" />
+            </Button>
+          </div>
+        )}
 
       <div className="tw:flex tw:flex-1 tw:min-h-0">
         <LexiconSensesProvider registry={lexiconRegistry}>{viewArea}</LexiconSensesProvider>
@@ -1966,17 +1992,21 @@ function InterlinearizerLoaderInner({
         useWebViewState={useWebViewState}
       />
 
-      {showPt9Checking && offerProbe === 'pending' && (
+      {showPt9Checking && offerProbe === 'pending' && !isSourceShortNameLoading && (
         <Pt9CheckingModal sourceShortName={sourceShortName} />
       )}
 
-      {offerPt9Import && offerProbe === 'available' && !isDraftLoading && modal === 'none' && (
-        <Pt9ConvertPromptModal
-          sourceShortName={sourceShortName}
-          onYes={handlePt9OfferYes}
-          onNo={handlePt9OfferNo}
-        />
-      )}
+      {offerPt9Import &&
+        offerProbe === 'available' &&
+        !isDraftLoading &&
+        !isSourceShortNameLoading &&
+        modal === 'none' && (
+          <Pt9ConvertPromptModal
+            sourceShortName={sourceShortName}
+            onYes={handlePt9OfferYes}
+            onNo={handlePt9OfferNo}
+          />
+        )}
 
       {modal === 'importPt9' && (
         <Pt9ImportModal

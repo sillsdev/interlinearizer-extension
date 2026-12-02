@@ -10,6 +10,7 @@ import type {
   Token,
   TokenAnalysisLink,
 } from 'interlinearizer';
+import type { LexiconResolver } from 'interlinearizer/lexicon';
 import { UnsubscriberAsyncList } from 'platform-bible-utils';
 import { useEffect, useState } from 'react';
 import { tokenizeBook } from 'parsers/papi/bookTokenizer';
@@ -18,8 +19,7 @@ import {
   TOKEN_CHIP_LABEL_KEYS,
   type PhraseStripContextValue,
 } from '../components/PhraseStripContext';
-import type { PhraseDispatch } from '../components/AnalysisStore';
-import type { SegmentPages, OutlineSegment } from '../types/segment-pages';
+import type { usePhraseDispatch } from '../cache/sessionEdits';
 import { summarizeProject } from '../services/projectSummaries';
 import type {
   AnalysisRepository,
@@ -29,6 +29,7 @@ import type {
 import { emptyAnalysis } from '../types/empty-factories';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
+import type { SegmentPages, OutlineSegment } from '../types/segment-pages';
 import { scopeRecordOf } from '../utils/change-set';
 
 /** Minimal execution token-shaped object for tests (structural match for ExecutionToken). */
@@ -202,7 +203,8 @@ const pagesBySegments = new WeakMap<readonly Segment[], Map<string, SegmentPages
 
 /**
  * Serves `book`'s segments as pages that have all loaded, the same pages for the same segments,
- * book and version, so a rerender with them changes nothing. `load` and `release` are mocks.
+ * book and version, so a rerender with them changes nothing. `load`, `release` and `retryFailed`
+ * are mocks.
  */
 export function segmentPagesOf(book: Book, segmentationVersion = 0): SegmentPages {
   const byKey = pagesBySegments.get(book.segments) ?? new Map<string, SegmentPages>();
@@ -217,10 +219,13 @@ export function segmentPagesOf(book: Book, segmentationVersion = 0): SegmentPage
       segmentationVersion,
       boundaries: { formerBoundaries: {}, unmergeableStarts: [], lostBoundaries: [] },
       duplicateVerseIds: [],
+      invalidVerseIds: [],
       segmentAt: (index) => book.segments[index],
       heldRuns: () => held,
       load: jest.fn(),
       release: jest.fn(),
+      failureAt: () => undefined,
+      retryFailed: jest.fn(),
       subscribe: () => () => {},
       loadedVersion: () => 0,
     };
@@ -229,13 +234,23 @@ export function segmentPagesOf(book: Book, segmentationVersion = 0): SegmentPage
   return pages;
 }
 
-/** Pre-built Book with one GEN 1:1 segment and a single word token. */
-export const GEN_1_1_BOOK: Book = {
+/**
+ * A GEN book with no segments and no skipped verse markers. Spreading it into a fixture defaults
+ * every `Book` field the fixture does not test.
+ */
+export const EMPTY_GEN_BOOK: Book = {
   id: 'GEN',
   bookRef: 'GEN',
   textVersion: 'v1',
-  segments: [makeSegment('GEN 1:1', 'In the beginning.', [makeWordToken('GEN 1:1:0', 'In')])],
+  segments: [],
   duplicateVerseIds: [],
+  invalidVerseIds: [],
+};
+
+/** Pre-built Book with one GEN 1:1 segment and a single word token. */
+export const GEN_1_1_BOOK: Book = {
+  ...EMPTY_GEN_BOOK,
+  segments: [makeSegment('GEN 1:1', 'In the beginning.', [makeWordToken('GEN 1:1:0', 'In')])],
 };
 
 /** Minimal elevated privileges for tests (all properties optional per papi type). */
@@ -344,6 +359,7 @@ export function makeRawBook(
     writingSystem: 'en',
     contentHash: 'abc123',
     duplicateVerseIds: [],
+    invalidVerseIds: [],
     frontMatter,
     segments: entries.map((entry) => {
       if ('sid' in entry) {
@@ -499,6 +515,8 @@ type TokenLinkFixtureFields = {
   status?: AssignmentStatus;
   /** Defaults to an id that differs whenever the token ref, analysis id, or status does. */
   id?: string;
+  /** How often the link's form occurred in its verse. Absent unless given. */
+  formCount?: number;
 };
 
 /** Builds a token link fixture joining `tokenRef` to the payload `analysisId`. */
@@ -509,9 +527,11 @@ export function makeTokenLink(
     surfaceText = tokenRef,
     status = 'approved',
     id = JSON.stringify([tokenRef, analysisId, status]),
+    formCount,
   }: TokenLinkFixtureFields = {},
 ): TokenAnalysisLink {
-  return { ...FIXTURE_STAMPS, id, analysisId, status, token: { tokenRef, surfaceText } };
+  const token = { tokenRef, surfaceText, ...(formCount !== undefined && { formCount }) };
+  return { ...FIXTURE_STAMPS, id, analysisId, status, token };
 }
 
 /**
@@ -658,6 +678,9 @@ export function silentLogger(): WarningLogger & { warn: jest.Mock } {
   return { warn: jest.fn() };
 }
 
+/** The phrase edits that {@link usePhraseDispatch} returns. */
+export type PhraseDispatch = ReturnType<typeof usePhraseDispatch>;
+
 /**
  * Completes `dispatch` into a {@link PhraseDispatch} with a fresh mock for each edit it lacks:
  * `splitPhrase`, which the session carries out, and `mergePhrases`.
@@ -670,4 +693,43 @@ export function withSplitPhrase(
     Partial<Pick<jest.MockedObject<PhraseDispatch>, 'mergePhrases' | 'splitPhrase'>>,
 ): jest.MockedObject<PhraseDispatch> {
   return { mergePhrases: jest.fn(), splitPhrase: jest.fn(), ...dispatch };
+}
+
+/** A lexicon that holds nothing and offers no capability, as when none is connected. */
+export const nullLexiconResolver: LexiconResolver = {
+  authorities: [],
+  capabilities: { search: false, create: false, allomorphs: false, msas: false },
+  resolveSense: async () => undefined,
+  listEntrySenses: async () => undefined,
+  searchByForm: async () => [],
+  createEntry: async () => {
+    throw new Error('No lexicon is connected to create an entry in.');
+  },
+};
+
+/**
+ * The intersection-observer Jest stub records instances on the global object and exposes a helper
+ * to fire intersections. Declared here so tests read them without type assertions.
+ */
+declare global {
+  // eslint-disable-next-line no-var, vars-on-top
+  var triggerIntersection: (el: Element, isIntersecting: boolean) => void;
+  // eslint-disable-next-line no-var, vars-on-top
+  var ioInstances: {
+    targets: Set<Element>;
+    callback: (entries: { target: Element; isIntersecting: boolean }[]) => void;
+  }[];
+}
+
+/**
+ * Reports every element in `els` intersecting, in one callback invocation of each observer that
+ * watches them all, as a real observer does when several targets cross in the same frame. A render
+ * cannot settle between the targets, unlike when each is triggered separately. Repeating an element
+ * reports it twice.
+ */
+export function deliverIntersectingTogether(...els: Element[]): void {
+  global.ioInstances.forEach((instance) => {
+    if (!els.every((el) => instance.targets.has(el))) return;
+    instance.callback(els.map((target) => ({ target, isIntersecting: true })));
+  });
 }

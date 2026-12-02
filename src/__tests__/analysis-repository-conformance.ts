@@ -1,7 +1,12 @@
 /// <reference types="jest" />
 
 import type { DraftProject, TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
-import type { AnalysisLinks, AnalysisRepository, ChangeSet } from '../types/analysis-repository';
+import type {
+  AnalysisLinks,
+  AnalysisRepository,
+  ChangeSet,
+  TokenAnalysisSummary,
+} from '../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../types/empty-factories';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
 import { ReadOnlyAnalysisError } from '../types/read-only-analysis-error';
@@ -22,8 +27,9 @@ import { FIXTURE_STAMPS, makePhraseLink, makeTokenLink } from './test-helpers';
  *   Without it, `apply` may report `wasDirty: false`, which no other group reads.
  * - `wholeRead`: {@link AnalysisRepository.exportAll} and {@link AnalysisRepository.getWholeDraft}
  *   themselves, and loading a draft again through `exportAll` after another repository changes it.
- * - `danglingLinks`: storing a link that names an analysis that the changes leave unstored, and
- *   passing over it in lookups. Without it, `apply` must refuse such a link, applying nothing.
+ * - `danglingLinks`: storing a link that names an analysis not stored, and passing over it in
+ *   lookups. Without it, `apply` must refuse such a link, applying nothing. Either way, `apply`
+ *   refuses a link that names a stored analysis the same changes delete.
  * - `storage`: how today's storage keeps a draft: unreadable books, the refusal of a newer build's
  *   draft, cleanup and leftovers, and the whole-draft save. It runs only alongside `scope`,
  *   `draftState`, and `wholeRead`, and needs {@link ConformanceStore.storage}.
@@ -147,8 +153,8 @@ const ID = {
   paInThe: guid(11),
   saGen: guid(12),
   slGen: guid(13),
-  taGod: guid(14),
-  tlGenGod: guid(15),
+  taCreated: guid(14),
+  tlGenCreated: guid(15),
   paTheBeginning: guid(16),
   taLater: guid(17),
   tlAnd: guid(18),
@@ -223,7 +229,7 @@ function fullAnalysis(): TextAnalysis {
       { id: ID.taUnlinked, ...FIXTURE_STAMPS, surfaceText: 'spare', gloss: { en: 'spare' } },
     ],
     tokenAnalysisLinks: [
-      makeTokenLink(ID.taAnd, 'GEN 1:1:0', { id: ID.tlGenAnd, surfaceText: 'and' }),
+      makeTokenLink(ID.taAnd, 'GEN 1:1:0', { id: ID.tlGenAnd, surfaceText: 'and', formCount: 2 }),
       makeTokenLink(ID.taAnd, 'EXO 1:1:0', { id: ID.tlExoAnd, surfaceText: 'and' }),
       {
         ...makeTokenLink(ID.taBeginning, 'GEN 1:1:9', {
@@ -249,6 +255,10 @@ function fullAnalysis(): TextAnalysis {
     phraseAnalysisLinks: [
       {
         ...makePhraseLink(ID.paInThe, ['GEN 1:1:4', 'GEN 1:1:2'], ['the', 'in']),
+        tokens: [
+          { tokenRef: 'GEN 1:1:4', surfaceText: 'the', formCount: 1 },
+          { tokenRef: 'GEN 1:1:2', surfaceText: 'in' },
+        ],
         id: ID.plInThe,
         confidence: 'guess',
       },
@@ -330,9 +340,11 @@ function newRecords() {
         segmentId: 'GEN 1:1',
       },
     ],
-    tokenAnalyses: [{ id: ID.taGod, ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'God' } }],
+    tokenAnalyses: [
+      { id: ID.taCreated, ...FIXTURE_STAMPS, surfaceText: 'created', gloss: { en: 'made' } },
+    ],
     tokenAnalysisLinks: [
-      makeTokenLink(ID.taGod, 'GEN 1:1:17', { id: ID.tlGenGod, surfaceText: 'God' }),
+      makeTokenLink(ID.taCreated, 'GEN 1:1:21', { id: ID.tlGenCreated, surfaceText: 'created' }),
     ],
     phraseAnalyses: [
       {
@@ -545,6 +557,16 @@ function idsOf(records: readonly { id: string }[]): string[] {
   return records.map(({ id }) => id).sort();
 }
 
+/** Each summary's totals, keyed by its analysis's id. */
+function summaryTotals(summaries: readonly TokenAnalysisSummary[]) {
+  return Object.fromEntries(
+    summaries.map(({ analysis, approvalsByBook, staleByBook, firstApprovals, firstStale }) => [
+      analysis.id,
+      [approvalsByBook, staleByBook, firstApprovals, firstStale],
+    ]),
+  );
+}
+
 /** The ids of each kind of link in `links`, sorted, since lookups promise no order. */
 function linkIdsOf(links: Partial<AnalysisLinks>) {
   return {
@@ -718,6 +740,94 @@ export function describeAnalysisRepositoryConformance(
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
         });
 
+        it('deletes the links of an analysis it deletes, reporting them as applied', async () => {
+          const repository = await overFullDraft();
+
+          const { applied } = await repository.apply({
+            intent: 'deleteAnd',
+            tokenAnalyses: { puts: [], deletes: [ID.taAnd] },
+          });
+
+          expect(applied.intent).toBe('deleteAnd');
+          expect(applied.tokenAnalyses?.deletes).toStrictEqual([ID.taAnd]);
+          expect([...(applied.tokenAnalysisLinks?.deletes ?? [])].sort()).toStrictEqual(
+            [ID.tlGenAnd, ID.tlExoAnd].sort(),
+          );
+          await expect(repository.findLinksToAnalyses([ID.taAnd])).resolves.toStrictEqual({
+            tokenAnalysisLinks: [],
+            phraseAnalysisLinks: [],
+            segmentAnalysisLinks: [],
+          });
+        });
+
+        it('keeps a link that the same changes move off an analysis they delete, deleting the rest', async () => {
+          const repository = await overFullDraft();
+          const moved = makeTokenLink(ID.taBeginning, 'GEN 1:1:0', {
+            id: ID.tlGenAnd,
+            surfaceText: 'and',
+          });
+
+          const { applied } = await repository.apply({
+            intent: 'merge',
+            tokenAnalyses: { puts: [], deletes: [ID.taAnd] },
+            tokenAnalysisLinks: { puts: [moved], deletes: [] },
+          });
+
+          expect(idsOf(applied.tokenAnalysisLinks?.puts ?? [])).toStrictEqual([ID.tlGenAnd]);
+          expect(applied.tokenAnalysisLinks?.deletes).toStrictEqual([ID.tlExoAnd]);
+          await expect(repository.getTokenAnalyses([ID.taAnd])).resolves.toStrictEqual([]);
+          const { tokenAnalysisLinks } = await repository.findLinksToAnalyses([
+            ID.taAnd,
+            ID.taBeginning,
+          ]);
+          expect(idsOf(tokenAnalysisLinks)).toStrictEqual([ID.tlGenAnd, ID.tlGenBeginning].sort());
+        });
+
+        it('reports the records it puts as applied, leaving out a kind it left alone', async () => {
+          const repository = await overFullDraft();
+          const { tokenAnalyses } = newRecords();
+
+          const { applied } = await repository.apply({
+            intent: 'put',
+            tokenAnalyses: { puts: tokenAnalyses, deletes: [] },
+          });
+
+          expect(unstampedInIdOrder(applied.tokenAnalyses?.puts ?? [])).toStrictEqual(
+            unstampedInIdOrder(tokenAnalyses),
+          );
+          expect(applied.tokenAnalyses?.deletes).toStrictEqual([]);
+          expect(applied.tokenAnalysisLinks).toBeUndefined();
+        });
+
+        it('reports applied records that the caller may change without changing what is stored', async () => {
+          const repository = await overFullDraft();
+          const { tokenAnalyses } = newRecords();
+
+          const { applied } = await repository.apply({
+            intent: 'put',
+            tokenAnalyses: { puts: tokenAnalyses, deletes: [] },
+          });
+          expect(applied.tokenAnalyses?.puts).toHaveLength(tokenAnalyses.length);
+          (applied.tokenAnalyses?.puts ?? []).forEach((record) => {
+            record.surfaceText = 'changed';
+          });
+
+          await expect(
+            repository.getTokenAnalyses(tokenAnalyses.map(({ id }) => id)).then(unstampedInIdOrder),
+          ).resolves.toStrictEqual(unstampedInIdOrder(newRecords().tokenAnalyses));
+        });
+
+        it('leaves a delete it skipped out of what it reports as applied', async () => {
+          const repository = await overFullDraft();
+
+          const { applied } = await repository.apply({
+            intent: 'deleteMissing',
+            tokenAnalyses: { puts: [], deletes: [ID.taMissing] },
+          });
+
+          expect(applied).toStrictEqual({ intent: 'deleteMissing' });
+        });
+
         it('applies to a draft this repository never loaded', async () => {
           await store.seed(SOURCE, fullDraft());
 
@@ -789,11 +899,11 @@ export function describeAnalysisRepositoryConformance(
             ...FIXTURE_STAMPS,
             surfaceText: 'later',
           });
-          const [god] = changes.tokenAnalyses?.puts ?? [];
-          god.surfaceText = 'changed';
+          const [created] = changes.tokenAnalyses?.puts ?? [];
+          created.surfaceText = 'changed';
 
           await expect(
-            repository.getTokenAnalyses([ID.taGod, ID.taLater]).then(unstampedInIdOrder),
+            repository.getTokenAnalyses([ID.taCreated, ID.taLater]).then(unstampedInIdOrder),
           ).resolves.toStrictEqual(unstampedInIdOrder(newRecords().tokenAnalyses));
         });
 
@@ -820,24 +930,24 @@ export function describeAnalysisRepositoryConformance(
 
             await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
           });
-
-          it('refuses a link naming an analysis the same changes delete, applying nothing', async () => {
-            const repository = await overFullDraft();
-
-            await expect(
-              repository.apply({
-                intent: 'linkAndDelete',
-                tokenAnalyses: { puts: [], deletes: [ID.taUnlinked] },
-                tokenAnalysisLinks: {
-                  puts: [{ ...missingAnalysisLink(), analysisId: ID.taUnlinked }],
-                  deletes: [],
-                },
-              }),
-            ).rejects.toThrow();
-
-            await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
-          });
         }
+
+        it('refuses a link naming an analysis the same changes delete, applying nothing', async () => {
+          const repository = await overFullDraft();
+
+          await expect(
+            repository.apply({
+              intent: 'linkAndDelete',
+              tokenAnalyses: { puts: [], deletes: [ID.taUnlinked] },
+              tokenAnalysisLinks: {
+                puts: [{ ...missingAnalysisLink(), analysisId: ID.taUnlinked }],
+                deletes: [],
+              },
+            }),
+          ).rejects.toThrow();
+
+          await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
+        });
 
         it('keeps the drafts of different source projects apart', async () => {
           await store.seed(SOURCE, fullDraft());
@@ -870,6 +980,18 @@ export function describeAnalysisRepositoryConformance(
               .getSegmentAnalyses([ID.saExo, ID.saMissing])
               .then((found) => found.map(unstamped)),
           ).resolves.toStrictEqual(fullAnalysis().segmentAnalyses.map(unstamped));
+        });
+
+        // Callers compare timestamps as strings, with each other and with ones they stamp.
+        it('hands back timestamps as toISOString writes them', async () => {
+          const repository = await overFullDraft();
+
+          const [{ createdAt, updatedAt }] = await repository.getTokenAnalyses([ID.taAnd]);
+
+          expect([createdAt, updatedAt]).toStrictEqual([
+            new Date(createdAt).toISOString(),
+            new Date(updatedAt).toISOString(),
+          ]);
         });
 
         it('gets phrase links by id, once per id, skipping ids with nothing stored', async () => {
@@ -1076,6 +1198,154 @@ export function describeAnalysisRepositoryConformance(
           ).resolves.toStrictEqual({ [ID.taAnd]: 1, [ID.taBeginning]: 1 });
         });
 
+        it('finds the approvals filed under each form, leaving out a form with none', async () => {
+          const repository = await overFullDraft();
+
+          await expect(
+            repository.findApprovalsByForm(['and', 'beginning', 'spare', 'missing']),
+          ).resolves.toStrictEqual({ and: { 'GEN 1:1:0': ID.taAnd, 'EXO 1:1:0': ID.taAnd } });
+        });
+
+        it("files an approval under its link's surface text, normalized", async () => {
+          const repository = await overFullDraft();
+          const [, , beginning] = fullAnalysis().tokenAnalysisLinks;
+
+          await repository.apply({
+            intent: 'approveCapitalized',
+            tokenAnalysisLinks: {
+              puts: [
+                {
+                  ...beginning,
+                  token: { ...beginning.token, surfaceText: 'Beginning' },
+                  status: 'approved',
+                },
+              ],
+              deletes: [],
+            },
+          });
+
+          await expect(
+            repository.findApprovalsByForm([normalizeSurfaceForm('BEGINNING')]),
+          ).resolves.toStrictEqual({ beginning: { 'GEN 1:1:9': ID.taBeginning } });
+        });
+
+        it('files a token once, under the approved link an approval tie picks', async () => {
+          const repository = await overFullDraft();
+          const [genAnd, , beginning] = fullAnalysis().tokenAnalysisLinks;
+
+          await repository.apply({
+            intent: 'approveTwice',
+            tokenAnalysisLinks: {
+              puts: [
+                {
+                  ...beginning,
+                  token: { tokenRef: genAnd.token.tokenRef, surfaceText: 'beginning' },
+                  status: 'approved',
+                  updatedAt: '2026-02-01T00:00:00.000Z',
+                },
+              ],
+              deletes: [],
+            },
+          });
+
+          await expect(repository.findApprovalsByForm(['and', 'beginning'])).resolves.toStrictEqual(
+            {
+              and: { 'EXO 1:1:0': ID.taAnd },
+              beginning: { 'GEN 1:1:0': ID.taBeginning },
+            },
+          );
+        });
+
+        it('finds approvals from the records the applied changes leave', async () => {
+          const repository = await overFullDraft();
+          await repository.findApprovalsByForm(['and']);
+          const [genAnd] = fullAnalysis().tokenAnalysisLinks;
+
+          await repository.apply({
+            intent: 'relabelAndDelete',
+            tokenAnalysisLinks: {
+              puts: [{ ...genAnd, token: { ...genAnd.token, surfaceText: 'beginning' } }],
+              deletes: [ID.tlExoAnd],
+            },
+          });
+
+          await expect(repository.findApprovalsByForm(['and', 'beginning'])).resolves.toStrictEqual(
+            {
+              beginning: { 'GEN 1:1:0': ID.taAnd },
+            },
+          );
+        });
+
+        it('summarizes every token analysis with totals of the token links to it', async () => {
+          const repository = await overFullDraft();
+
+          await expect(
+            repository.summarizeTokenAnalyses().then(summaryTotals),
+          ).resolves.toStrictEqual({
+            [ID.taAnd]: [{ GEN: 1, EXO: 1 }, {}, ['GEN 1:1:0', 'EXO 1:1:0'], []],
+            [ID.taBeginning]: [{}, {}, [], []],
+            [ID.taUnlinked]: [{}, {}, [], []],
+          });
+        });
+
+        it('summarizes each token analysis from its stored record', async () => {
+          const repository = await overFullDraft();
+
+          const summaries = await repository.summarizeTokenAnalyses();
+
+          expect(
+            unstampedAnalysis({
+              ...emptyAnalysis(),
+              tokenAnalyses: summaries.map(({ analysis }) => analysis),
+            }).tokenAnalyses,
+          ).toStrictEqual(unstampedAnalysis(fullAnalysis()).tokenAnalyses);
+        });
+
+        it('summarizes from the records the applied changes leave', async () => {
+          const repository = await overFullDraft();
+          await repository.summarizeTokenAnalyses();
+          const [, exoAnd] = fullAnalysis().tokenAnalysisLinks;
+
+          await repository.apply({
+            intent: 'staleAndDelete',
+            tokenAnalyses: { puts: [], deletes: [ID.taUnlinked] },
+            tokenAnalysisLinks: { puts: [{ ...exoAnd, status: 'stale' }], deletes: [] },
+          });
+
+          await expect(
+            repository.summarizeTokenAnalyses().then(summaryTotals),
+          ).resolves.toStrictEqual({
+            [ID.taAnd]: [{ GEN: 1 }, { EXO: 1 }, ['GEN 1:1:0'], ['EXO 1:1:0']],
+            [ID.taBeginning]: [{}, {}, [], []],
+          });
+        });
+
+        it('counts the text in each language, leaving out blank text', async () => {
+          const repository = await overFullDraft();
+          const [and] = fullAnalysis().tokenAnalyses;
+
+          await repository.apply({
+            intent: 'blankFrench',
+            tokenAnalyses: { puts: [{ ...and, gloss: { en: 'and', fr: '  ' } }], deletes: [] },
+          });
+
+          // The English glosses: "and", the gloss and morpheme gloss of "beginning", "spare", and the
+          // phrase's "in".
+          await expect(repository.countTextByTag()).resolves.toStrictEqual({
+            en: { glosses: 5, freeTranslations: 1 },
+          });
+        });
+
+        it('counts no text in a draft never saved', async () => {
+          await expect((await store.open(SOURCE)).countTextByTag()).resolves.toStrictEqual({});
+        });
+
+        it('summarizes nothing in a draft never saved', async () => {
+          await expect((await store.open(SOURCE)).summarizeTokenAnalyses()).resolves.toStrictEqual(
+            [],
+          );
+        });
+
         it('finds nothing in a draft never saved', async () => {
           const repository = await store.open(SOURCE);
 
@@ -1096,9 +1366,9 @@ export function describeAnalysisRepositoryConformance(
           await repository.apply(mixedChanges());
 
           await expect(
-            repository.findLinksToAnalyses([ID.taBeginning, ID.taGod]).then(linkIdsOf),
+            repository.findLinksToAnalyses([ID.taBeginning, ID.taCreated]).then(linkIdsOf),
           ).resolves.toStrictEqual({
-            tokenAnalysisLinks: [ID.tlGenGod],
+            tokenAnalysisLinks: [ID.tlGenCreated],
             phraseAnalysisLinks: [],
             segmentAnalysisLinks: [],
           });
@@ -1344,6 +1614,19 @@ export function describeAnalysisRepositoryConformance(
           );
         });
 
+        it('returns an inverse that restores the links an analysis delete took with it', async () => {
+          await store.seed(SOURCE, fullDraft());
+          const repository = await store.open(SOURCE);
+
+          const { inverse } = await repository.apply({
+            intent: 'deleteAnd',
+            tokenAnalyses: { puts: [], deletes: [ID.taAnd] },
+          });
+          await repository.apply(inverse);
+
+          await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
+        });
+
         it('returns an inverse with nothing to restore for a delete it skipped', async () => {
           await store.seed(SOURCE, fullDraft());
           const repository = await store.open(SOURCE);
@@ -1398,6 +1681,7 @@ export function describeAnalysisRepositoryConformance(
               empty: false,
               hasFreeTranslations: true,
               unreadableBooks: [],
+              anchoredVersions: {},
             });
           });
 
@@ -1407,6 +1691,7 @@ export function describeAnalysisRepositoryConformance(
               empty: true,
               hasFreeTranslations: false,
               unreadableBooks: [],
+              anchoredVersions: {},
             });
           });
 

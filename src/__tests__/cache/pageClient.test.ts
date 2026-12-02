@@ -96,7 +96,7 @@ const split = async (buffer: ChangeBuffer) => {
     ...(await buffer.getScope()),
     segmentation: {
       removedVerseStarts: [],
-      addedStarts: [{ tokenRef: ref('beginning'), surfaceText: 'beginning' }],
+      addedStarts: [{ tokenRef: ref('journey'), surfaceText: 'journey' }],
     },
   });
 };
@@ -141,9 +141,9 @@ describe('PageClient', () => {
     const before = client.heldAnalysis();
 
     expect(client.heldAnalysis()).toBe(before);
-    await client.send((changeId) => edit('writeGloss', glossing('earth', 'land'), changeId));
+    await client.send((changeId) => edit('writeGloss', glossing('well', 'spring'), changeId));
     expect(client.heldAnalysis()).not.toBe(before);
-    expect(client.heldAnalysis().tokenAnalyses.map(({ id }) => id)).toContain('ta-land');
+    expect(client.heldAnalysis().tokenAnalyses.map(({ id }) => id)).toContain('ta-spring');
   });
 
   it('serves each run of the segments it holds, with the phrase links over it', async () => {
@@ -177,7 +177,7 @@ describe('PageClient', () => {
     await client.settled();
     const before = client.heldRuns();
 
-    await client.send((changeId) => edit('writeGloss', glossing('earth', 'land'), changeId));
+    await client.send((changeId) => edit('writeGloss', glossing('well', 'spring'), changeId));
 
     expect(client.heldRuns()).toBe(before);
   });
@@ -192,8 +192,12 @@ describe('PageClient', () => {
       edit(
         'createPhrase',
         async (buffer) => {
-          buffer.create('phraseAnalyses', { id: 'pl', ...FIXTURE_STAMPS, surfaceText: 'In said' });
-          buffer.create('phraseAnalysisLinks', makePhraseLink('pl', [ref('In'), ref('said')]));
+          buffer.create('phraseAnalyses', {
+            id: 'pl',
+            ...FIXTURE_STAMPS,
+            surfaceText: 'Then said',
+          });
+          buffer.create('phraseAnalysisLinks', makePhraseLink('pl', [ref('Then'), ref('said')]));
         },
         changeId,
       ),
@@ -252,10 +256,10 @@ describe('PageClient', () => {
     const unsubscribe = client.subscribeReplies(listener);
 
     const reply = await client.send((changeId) =>
-      edit('writeGloss', glossing('earth', 'land'), changeId),
+      edit('writeGloss', glossing('well', 'spring'), changeId),
     );
     unsubscribe();
-    await client.send((changeId) => edit('writeGloss', glossing('earth', 'soil'), changeId));
+    await client.send((changeId) => edit('writeGloss', glossing('well', 'pit'), changeId));
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith(reply);
@@ -277,7 +281,7 @@ describe('PageClient', () => {
     client.load(0, 3, 'list');
     await client.settled();
 
-    await client.send((changeId) => edit('writeGloss', glossing('earth', 'land'), changeId));
+    await client.send((changeId) => edit('writeGloss', glossing('well', 'spring'), changeId));
     await client.settled();
 
     expect(comparable(client.pageAt(0, 3))).toStrictEqual(comparable(await fetchPage(0, 3)));
@@ -293,8 +297,12 @@ describe('PageClient', () => {
       edit(
         'createPhrase',
         async (buffer) => {
-          buffer.create('phraseAnalyses', { id: 'pl', ...FIXTURE_STAMPS, surfaceText: 'In said' });
-          buffer.create('phraseAnalysisLinks', makePhraseLink('pl', [ref('In'), ref('said')]));
+          buffer.create('phraseAnalyses', {
+            id: 'pl',
+            ...FIXTURE_STAMPS,
+            surfaceText: 'Then said',
+          });
+          buffer.create('phraseAnalysisLinks', makePhraseLink('pl', [ref('Then'), ref('said')]));
         },
         changeId,
       ),
@@ -345,6 +353,85 @@ describe('PageClient', () => {
 
     expect(client.failedPages.size).toBe(0);
     expect(client.holds(0)).toBe(true);
+  });
+
+  it('reports a failure for a segment whose page fails every retry', async () => {
+    const failing = jest.fn(async (): Promise<SegmentPage | undefined> => {
+      throw new Error('offline');
+    });
+    const { client } = await clientOver({ getSegments: failing });
+    client.load(0, 1, 'list');
+    await client.settled();
+
+    expect(client.failureAt(0)).toStrictEqual({ isRetrying: false });
+  });
+
+  it('reports no failure for a segment that was never asked for', async () => {
+    const failing = jest.fn(async (): Promise<SegmentPage | undefined> => {
+      throw new Error('offline');
+    });
+    const { client } = await clientOver({ getSegments: failing });
+    client.load(0, 1, 'list');
+    await client.settled();
+
+    expect(client.failureAt(1)).toBeUndefined();
+  });
+
+  it('reports no failure for a held segment whose page fails a refetch', async () => {
+    const { client, getSegments } = await clientOver();
+    client.load(0, 1, 'list');
+    await client.settled();
+    getSegments.mockRejectedValue(new Error('offline'));
+
+    client.hear(firstSegmentChange('elsewhere'));
+    await client.settled();
+
+    expect([...client.failedPages]).toStrictEqual([0]);
+    expect(client.failureAt(0)).toBeUndefined();
+  });
+
+  it('reports a failed segment as retrying while its page is asked for again', async () => {
+    const failing = jest.fn(async (): Promise<SegmentPage | undefined> => {
+      throw new Error('offline');
+    });
+    const { client } = await clientOver({ getSegments: failing });
+    client.load(0, 1, 'list');
+    await client.settled();
+    failing.mockImplementation(() => new Promise(() => {}));
+
+    client.retryFailed();
+
+    expect(client.failureAt(0)).toStrictEqual({ isRetrying: true });
+  });
+
+  it('reports a segment as no longer retrying once its page fails every retry again', async () => {
+    const failing = jest.fn(async (): Promise<SegmentPage | undefined> => {
+      throw new Error('offline');
+    });
+    const { client } = await clientOver({ getSegments: failing });
+    client.load(0, 1, 'list');
+    await client.settled();
+
+    client.retryFailed();
+    await client.settled();
+
+    expect(client.failureAt(0)).toStrictEqual({ isRetrying: false });
+  });
+
+  it('tells subscribers when a view asks again for a page that failed every retry', async () => {
+    const failing = jest.fn(async (): Promise<SegmentPage | undefined> => {
+      throw new Error('offline');
+    });
+    const { client } = await clientOver({ getSegments: failing });
+    client.load(0, 1, 'list');
+    await client.settled();
+    failing.mockImplementation(() => new Promise(() => {}));
+    const onChange = jest.fn();
+    client.subscribe(onChange);
+
+    client.load(0, 1, 'strip');
+
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it('asks again for a page that failed every retry when a view asks for it again', async () => {
@@ -485,7 +572,7 @@ describe('PageClient', () => {
     await client.settled();
     getSegments.mockClear();
 
-    await client.send((changeId) => edit('writeGloss', glossing('earth', 'land'), changeId));
+    await client.send((changeId) => edit('writeGloss', glossing('well', 'spring'), changeId));
     await client.settled();
 
     expect(getSegments).not.toHaveBeenCalled();
@@ -532,7 +619,7 @@ describe('PageClient', () => {
 
     await expect(
       client.send(async (changeId) => {
-        await edit('writeGloss', glossing('earth', 'land'), changeId);
+        await edit('writeGloss', glossing('well', 'spring'), changeId);
         throw new Error('lost');
       }),
     ).rejects.toThrow('lost');
@@ -601,7 +688,7 @@ describe('PageClient', () => {
     pages.close();
     client.load(0, 1, 'list');
 
-    client.hear({ changeId: 'a', books: [], analysisIds: ['ta-god'], forms: [], queries: [] });
+    client.hear({ changeId: 'a', books: [], analysisIds: ['ta-jacob'], forms: [], queries: [] });
     pages.open();
     await client.settled();
 
@@ -645,7 +732,7 @@ describe('PageClient', () => {
     await client.settled();
     getSegments.mockClear();
 
-    client.hear({ changeId: 'a', books: [], analysisIds: ['ta-god'], forms: [], queries: [] });
+    client.hear({ changeId: 'a', books: [], analysisIds: ['ta-jacob'], forms: [], queries: [] });
     await client.settled();
 
     expect(getSegments.mock.calls).toStrictEqual([[0, 1]]);
@@ -657,7 +744,13 @@ describe('PageClient', () => {
     await client.settled();
     getSegments.mockClear();
 
-    client.hear({ changeId: 'a', books: [], analysisIds: ['ta-new'], forms: ['god'], queries: [] });
+    client.hear({
+      changeId: 'a',
+      books: [],
+      analysisIds: ['ta-new'],
+      forms: ['jacob'],
+      queries: [],
+    });
     await client.settled();
 
     expect(getSegments.mock.calls).toStrictEqual([
@@ -987,7 +1080,7 @@ describe('PageClient', () => {
     await client.settled();
     const fetch = client.beginFetch();
     const stale = await fetchPage(0, 3);
-    await client.send((changeId) => edit('writeGloss', glossing('earth', 'land'), changeId));
+    await client.send((changeId) => edit('writeGloss', glossing('well', 'spring'), changeId));
 
     expect(client.absorb(stale, fetch)).toBe(true);
     await client.settled();

@@ -7,13 +7,13 @@ import type { PhraseAnalysisLink, ScriptureRef, Segment, Token } from 'interline
 import type { LanguageStrings } from 'platform-bible-utils';
 import type { ReactNode } from 'react';
 import type { SlotFocusInfo } from '../../types/token-layout';
-import type { PhraseDispatch } from '../../components/AnalysisStore';
 import { LINK_SLOT_TRANSITION_MS } from '../../components/PhraseStripParts';
 import {
   SegmentationProvider,
   type SegmentationContextValue,
 } from '../../components/SegmentationStore';
 import { SEGMENT_STRING_KEYS, SegmentView, arePropsEqual } from '../../components/SegmentView';
+import { TextDirectionProvider, type TextDirection } from '../../components/TextDirectionContext';
 import type { ViewOptions } from '../../types/view-options';
 import {
   FIXTURE_STAMPS,
@@ -22,6 +22,7 @@ import {
   makeSegment,
   makeVerseBook,
   makeWordToken,
+  type PhraseDispatch,
   withSplitPhrase,
 } from '../test-helpers';
 import {
@@ -378,6 +379,12 @@ describe('SegmentView', () => {
     render(<SegmentView {...requiredProps()} gutterLabel="2–3" />, withEmptyAnalysis);
 
     expect(screen.getByTestId('segment-gutter-label')).toHaveTextContent('2–3');
+  });
+
+  it('isolates the gutter label left to right, so an RTL list keeps a range in reading order', () => {
+    render(<SegmentView {...requiredProps()} gutterLabel="2–3" />, withEmptyAnalysis);
+
+    expect(screen.getByText('2–3')).toHaveAttribute('dir', 'ltr');
   });
 
   it('renders the gutter label in baseline-text mode', () => {
@@ -771,11 +778,6 @@ describe('SegmentView', () => {
   });
 
   describe('baseline-text split gestures', () => {
-    // `dir` is document state no mock reset clears, so an RTL case would leak into later tests.
-    afterEach(() => {
-      document.documentElement.removeAttribute('dir');
-    });
-
     /**
      * Renders a SegmentView in baseline-text mode wrapped in the segmentation provider, so the
      * split gap markers can be exercised.
@@ -787,6 +789,7 @@ describe('SegmentView', () => {
         straddledBoundaryRefs?: ReadonlySet<string>;
         formerBoundaries?: ReadonlyMap<string, string>;
         localizedStrings?: LanguageStrings;
+        textDirection?: TextDirection;
       } = {},
     ) {
       const segment = options.segment ?? WORD_SEGMENT;
@@ -801,16 +804,18 @@ describe('SegmentView', () => {
         unmergeableStarts: new Set(),
       };
       render(
-        <SegmentationProvider value={value}>
-          <SegmentView
-            {...requiredProps()}
-            displayMode="baseline-text"
-            segment={segment}
-            phraseMode={options.phraseMode ?? { kind: 'view' }}
-            onSelect={onSelect}
-            localizedStrings={options.localizedStrings ?? keyAsValueStrings()}
-          />
-        </SegmentationProvider>,
+        <TextDirectionProvider value={options.textDirection ?? 'ltr'}>
+          <SegmentationProvider value={value}>
+            <SegmentView
+              {...requiredProps()}
+              displayMode="baseline-text"
+              segment={segment}
+              phraseMode={options.phraseMode ?? { kind: 'view' }}
+              onSelect={onSelect}
+              localizedStrings={options.localizedStrings ?? keyAsValueStrings()}
+            />
+          </SegmentationProvider>
+        </TextDirectionProvider>,
         withEmptyAnalysis,
       );
       return { dispatch, onSelect };
@@ -1017,7 +1022,7 @@ describe('SegmentView', () => {
         .mockReturnValue(new DOMRect(0, 0, width, 0));
     }
 
-    it('shifts the blank gap tooltip back over the space in an LTR interface', () => {
+    it('shifts the blank gap tooltip back over the space in LTR text', () => {
       stubSpaceWidth(8);
       renderBaseline({
         localizedStrings: keyAsValueStrings({
@@ -1031,10 +1036,10 @@ describe('SegmentView', () => {
       );
     });
 
-    it('shifts the blank gap tooltip the opposite way in an RTL interface', () => {
-      document.documentElement.dir = 'rtl';
+    it('shifts the blank gap tooltip the opposite way in RTL text', () => {
       stubSpaceWidth(8);
       renderBaseline({
+        textDirection: 'rtl',
         localizedStrings: keyAsValueStrings({
           '%interlinearizer_boundaryControl_split%': 'Split segment here',
         }),
@@ -1487,9 +1492,13 @@ describe('SegmentView', () => {
 
 describe('arePropsEqual', () => {
   /** Two segments, each holding one word token, in document order. */
-  const FIRST = makeSegment('GEN 1:1', 'In the', [makeWordToken('a-0', 'In')]);
-  const SECOND = makeSegment('GEN 1:2', 'beginning God', [makeWordToken('b-0', 'beginning')]);
-  const THIRD = makeSegment('GEN 1:3', 'created light', [makeWordToken('c-0', 'created')]);
+  const FIRST = makeSegment('GEN 29:1', 'Then Jacob went on his journey', [
+    makeWordToken('a-0', 'Then'),
+  ]);
+  const SECOND = makeSegment('GEN 29:2', 'And he looked', [makeWordToken('b-0', 'And')]);
+  const THIRD = makeSegment('GEN 29:3', 'And thither were all the flocks gathered', [
+    makeWordToken('c-0', 'And'),
+  ]);
 
   const tokenSegmentMap = new Map([
     ['a-0', FIRST.id],

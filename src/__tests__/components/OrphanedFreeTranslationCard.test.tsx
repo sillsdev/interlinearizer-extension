@@ -48,9 +48,15 @@ describe('OrphanedFreeTranslationCard', () => {
     expect(screen.getByTestId('orphaned-free-translation')).toHaveTextContent('Au début');
   });
 
+  it("flows the translation by its own script, not the source text's direction", () => {
+    renderCard();
+
+    expect(screen.getByText('Au début')).toHaveAttribute('dir', 'auto');
+  });
+
   it("offers the translation's full text in a tooltip", () => {
     const longText =
-      'In the beginning God created the heavens and the earth, and the earth was void';
+      'And he looked, and behold a well in the field, and, lo, there were three flocks of sheep lying by it';
     renderCard(longText);
 
     expect(screen.getByText(longText)).toHaveAttribute('title', longText);

@@ -63,8 +63,8 @@ interface PapiBackendTestMock {
   __mockReadUserData: jest.Mock;
   __mockWriteUserData: jest.Mock;
   __mockNotificationsSend: jest.Mock;
-  __mockProjectDataProvidersGet: jest.Mock;
   __mockGetLocalizedString: jest.Mock;
+  __mockGetLocalizedProjectTitle: jest.Mock;
   __mockCreateNetworkEventEmitterAsync: jest.Mock;
   __mockSettingsGet: jest.Mock;
   __mockReloadWebView: jest.Mock;
@@ -91,8 +91,8 @@ function isPapiBackendTestMock(m: unknown): m is PapiBackendTestMock {
     '__mockReadUserData' in m &&
     '__mockWriteUserData' in m &&
     '__mockNotificationsSend' in m &&
-    '__mockProjectDataProvidersGet' in m &&
     '__mockGetLocalizedString' in m &&
+    '__mockGetLocalizedProjectTitle' in m &&
     '__mockCreateNetworkEventEmitterAsync' in m &&
     '__mockSettingsGet' in m &&
     '__mockReloadWebView' in m &&
@@ -112,8 +112,8 @@ const {
   __mockOnDidCloseWebView,
   __mockRegisterValidator,
   __mockNotificationsSend,
-  __mockProjectDataProvidersGet,
   __mockGetLocalizedString,
+  __mockGetLocalizedProjectTitle,
   __mockCreateNetworkEventEmitterAsync,
   __mockSettingsGet,
   __mockReloadWebView,
@@ -211,10 +211,6 @@ const getCreateEditableCopyHandler = () =>
   activateAndGetHandler<(id: string, name: string, description?: string) => Promise<string>>(
     'interlinearizer.createEditableCopy',
   );
-
-/** Activates the extension and returns the `interlinearizer.getProject` handler. */
-const getGetProjectHandler = () =>
-  activateAndGetHandler<(id: string) => Promise<string | undefined>>('interlinearizer.getProject');
 
 /**
  * Activates the extension, opens a session on the empty draft of `src-project`, and returns the
@@ -608,7 +604,6 @@ describe('main', () => {
         expect.arrayContaining([
           'interlinearizer.openForWebView',
           'interlinearizer.createProject',
-          'interlinearizer.getProject',
           'interlinearizer.saveDraftToProject',
           'interlinearizer.saveDraftAsProject',
           'interlinearizer.getProjectsForSource',
@@ -692,6 +687,23 @@ describe('main', () => {
       expect(context.registrations.unsubscribers.size).toBe(expectedRegistrationCount);
     });
 
+    it('disposes the commands registered before a registration that fails', async () => {
+      const unsubscribers: jest.Mock[] = [];
+      __mockRegisterCommand.mockImplementation(async (commandName: string) => {
+        if (commandName === 'interlinearizer.writeGloss') throw new Error('registration failed');
+        const unsubscriber = jest.fn(async () => true);
+        unsubscribers.push(unsubscriber);
+        return unsubscriber;
+      });
+      const context = createTestActivationContext();
+
+      await expect(activate(context)).rejects.toThrow('registration failed');
+      await context.registrations.runAllUnsubscribers();
+
+      expect(unsubscribers.length).toBeGreaterThan(0);
+      unsubscribers.forEach((unsubscribe) => expect(unsubscribe).toHaveBeenCalled());
+    });
+
     it('logs activation start and finish', async () => {
       const context = createTestActivationContext();
 
@@ -705,18 +717,10 @@ describe('main', () => {
   });
 
   describe('mainWebViewProvider.getWebView', () => {
-    /** Stubs the source project's `platform.name` setting and the tab title format. */
-    function mockShortName(shortName: string | undefined): void {
-      __mockProjectDataProvidersGet.mockResolvedValue({
-        getSetting: jest.fn().mockResolvedValue(shortName),
-      });
-      __mockGetLocalizedString.mockResolvedValue('Interlinearizer: {projectName}');
-    }
-
     const myProjectOptions: InterlinearizerOpenOptions = { projectId: 'my-project' };
 
     beforeEach(() => {
-      mockShortName('WEB');
+      __mockGetLocalizedProjectTitle.mockResolvedValue('Interlinearizer: WEB');
     });
 
     it('returns WebView definition when webViewType matches', async () => {
@@ -836,32 +840,6 @@ describe('main', () => {
       expect(result?.state).toEqual({ duplicateOf: 'tab-a' });
     });
 
-    it('gives the project to the first tab it serves for it', async () => {
-      await activate(createTestActivationContext());
-      const provider = getRegisteredProvider();
-
-      await provider.getWebView({ id: 'tab-a', webViewType: mainWebViewType }, myProjectOptions);
-      const second = await provider.getWebView(
-        { id: 'tab-b', webViewType: mainWebViewType },
-        myProjectOptions,
-      );
-
-      expect(second?.state).toEqual({ duplicateOf: 'tab-a' });
-    });
-
-    it('serves a tab asked for again as itself', async () => {
-      await activate(createTestActivationContext());
-      const provider = getRegisteredProvider();
-
-      await provider.getWebView({ id: 'tab-a', webViewType: mainWebViewType }, myProjectOptions);
-      const again = await provider.getWebView(
-        { id: 'tab-a', webViewType: mainWebViewType },
-        myProjectOptions,
-      );
-
-      expect(again?.state).toEqual({});
-    });
-
     it('lets a duplicate take the project once the tab holding it closes', async () => {
       await activate(createTestActivationContext());
       const provider = getRegisteredProvider();
@@ -934,7 +912,7 @@ describe('main', () => {
         );
       });
 
-      it('hands the project to a duplicate whose reload failed once the next holder closes', async () => {
+      it('retries serving a duplicate whose reload failed once the next holder closes', async () => {
         __mockReloadWebView.mockRejectedValueOnce(new Error('gone')).mockResolvedValue('tab-b');
         await serveDuplicate();
         close('tab-a');
@@ -942,17 +920,17 @@ describe('main', () => {
           { id: 'tab-c', webViewType: mainWebViewType },
           myProjectOptions,
         );
-        __mockReloadWebView.mockClear();
 
         close('tab-c');
 
-        expect(__mockReloadWebView).toHaveBeenCalledWith(mainWebViewType, 'tab-b', {
+        expect(__mockReloadWebView).toHaveBeenCalledTimes(2);
+        expect(__mockReloadWebView).toHaveBeenLastCalledWith(mainWebViewType, 'tab-b', {
           bringToFront: false,
         });
       });
     });
 
-    it("titles the WebView with the project's short name", async () => {
+    it("titles the WebView from the project's localized title", async () => {
       await activate(createTestActivationContext());
 
       const result = await getRegisteredProvider().getWebView(
@@ -960,46 +938,11 @@ describe('main', () => {
         myProjectOptions,
       );
 
-      expect(__mockProjectDataProvidersGet).toHaveBeenCalledWith('platform.base', 'my-project');
+      expect(__mockGetLocalizedProjectTitle).toHaveBeenCalledWith({
+        localizeKey: '%interlinearizer_tabTitle%',
+        projectId: 'my-project',
+      });
       expect(result?.title).toBe('Interlinearizer: WEB');
-    });
-
-    it('titles the WebView with the project id when the project has no short name', async () => {
-      mockShortName(undefined);
-      await activate(createTestActivationContext());
-
-      const result = await getRegisteredProvider().getWebView(
-        { id: 'test-webview-id', webViewType: mainWebViewType },
-        myProjectOptions,
-      );
-
-      expect(result?.title).toBe('Interlinearizer: my-project');
-    });
-
-    it('titles the WebView with the project id when the short name cannot be read', async () => {
-      __mockProjectDataProvidersGet.mockRejectedValue(new Error('no such project'));
-      await activate(createTestActivationContext());
-
-      const result = await getRegisteredProvider().getWebView(
-        { id: 'test-webview-id', webViewType: mainWebViewType },
-        myProjectOptions,
-      );
-
-      expect(result?.title).toBe('Interlinearizer: my-project');
-      expect(__mockLogger.warn).toHaveBeenCalled();
-    });
-
-    it('titles the WebView with the base title when the title format cannot be read', async () => {
-      __mockGetLocalizedString.mockRejectedValue(new Error('localization unavailable'));
-      await activate(createTestActivationContext());
-
-      const result = await getRegisteredProvider().getWebView(
-        { id: 'test-webview-id', webViewType: mainWebViewType },
-        myProjectOptions,
-      );
-
-      expect(result?.title).toBe('Interlinearizer');
-      expect(__mockLogger.warn).toHaveBeenCalled();
     });
 
     it('throws when webViewType does not match', async () => {
@@ -1050,8 +993,25 @@ describe('main', () => {
       expect(__mockSelectProject).not.toHaveBeenCalled();
       expect(__mockOpenWebView).toHaveBeenCalledWith(
         mainWebViewType,
-        undefined,
+        expect.anything(),
         expect.objectContaining({ projectId: 'project-from-webview' }),
+      );
+    });
+
+    it('opens the Interlinearizer right after the given WebView, in its tab group', async () => {
+      __mockGetOpenWebViewDefinition.mockResolvedValue({
+        id: 'editor-webview',
+        webViewType: 'platformScriptureEditor.react',
+        projectId: 'project-from-webview',
+      });
+      const openForWebView = await getOpenForWebViewHandler();
+
+      await openForWebView('editor-webview');
+
+      expect(__mockOpenWebView).toHaveBeenCalledWith(
+        mainWebViewType,
+        { type: 'panel', direction: 'after-tab', targetTabId: 'editor-webview' },
+        expect.anything(),
       );
     });
 
@@ -1072,7 +1032,7 @@ describe('main', () => {
       );
       expect(__mockOpenWebView).toHaveBeenCalledWith(
         mainWebViewType,
-        undefined,
+        expect.anything(),
         expect.objectContaining({ offerPt9Import: true }),
       );
     });
@@ -1095,7 +1055,7 @@ describe('main', () => {
       );
       expect(__mockOpenWebView).toHaveBeenCalledWith(
         mainWebViewType,
-        undefined,
+        expect.anything(),
         expect.objectContaining({ activeProject }),
       );
     });
@@ -1119,7 +1079,7 @@ describe('main', () => {
       );
       expect(__mockOpenWebView).toHaveBeenCalledWith(
         mainWebViewType,
-        undefined,
+        expect.anything(),
         expect.objectContaining({ activeProject: undefined }),
       );
     });
@@ -1160,7 +1120,7 @@ describe('main', () => {
       expect(__mockSelectProject).toHaveBeenCalledTimes(1);
       expect(__mockOpenWebView).toHaveBeenCalledWith(
         mainWebViewType,
-        undefined,
+        expect.anything(),
         expect.objectContaining({ projectId: 'picker-project' }),
       );
     });
@@ -1240,10 +1200,11 @@ describe('main', () => {
         'interlinearizer.createProject',
         expect.any(Function),
         expect.any(Object),
+        undefined,
       );
     });
 
-    it('delegates to projectStorage.createProject and returns the JSON-serialized project', async () => {
+    it("delegates to projectStorage.createProject and returns the project's summary", async () => {
       mockCreateProject.mockResolvedValue(stubProject);
       const handler = await getCreateProjectHandler();
 
@@ -1257,7 +1218,7 @@ describe('main', () => {
         undefined,
         undefined,
       );
-      expect(result).toBe(JSON.stringify(stubProject));
+      expect(JSON.parse(result ?? '')).toStrictEqual(toProjectSummary(stubProject));
     });
 
     it('does not show a project picker dialog', async () => {
@@ -1337,22 +1298,32 @@ describe('main', () => {
         );
       });
 
-      it('keeps the project on the tab holding it when a duplicate reports an update', async () => {
-        __mockSelectProject.mockResolvedValue('my-project');
+      it('leaves the remembered active project alone when a duplicate reports an update', async () => {
+        const activeProject = toProjectSummary(makeStubProject('interlinear-1'));
         await activate(createTestActivationContext());
         getUpdateWebViewCallback()({
-          webView: { id: 'tab-a', webViewType: mainWebViewType, projectId: 'my-project' },
+          webView: {
+            id: 'tab-a',
+            webViewType: mainWebViewType,
+            projectId: 'my-project',
+            state: { activeProject },
+          },
         });
 
         getUpdateWebViewCallback()({
-          webView: { id: 'tab-b', webViewType: mainWebViewType, projectId: 'my-project' },
+          webView: {
+            id: 'tab-b',
+            webViewType: mainWebViewType,
+            projectId: 'my-project',
+            state: {},
+          },
         });
 
-        await findRegisteredHandler('interlinearizer.openForWebView')?.();
-        expect(__mockOpenWebView).toHaveBeenCalledWith(
-          mainWebViewType,
-          undefined,
-          expect.objectContaining({ existingId: 'tab-a' }),
+        expect(jest.mocked(projectStorage.rememberActiveProject)).toHaveBeenCalledTimes(1);
+        expect(jest.mocked(projectStorage.rememberActiveProject)).toHaveBeenCalledWith(
+          expect.anything(),
+          'my-project',
+          'interlinear-1',
         );
       });
 
@@ -1657,6 +1628,7 @@ describe('main', () => {
         'interlinearizer.deleteProject',
         expect.any(Function),
         expect.any(Object),
+        undefined,
       );
     });
 
@@ -1698,6 +1670,7 @@ describe('main', () => {
         'interlinearizer.getProjectsForSource',
         expect.any(Function),
         expect.any(Object),
+        undefined,
       );
     });
 
@@ -1736,6 +1709,7 @@ describe('main', () => {
         'interlinearizer.updateProjectMetadata',
         expect.any(Function),
         expect.any(Object),
+        undefined,
       );
     });
 
@@ -1752,6 +1726,16 @@ describe('main', () => {
         'My Desc',
         undefined,
       );
+    });
+
+    it("returns the updated project's summary", async () => {
+      const updated = { ...stubProject, name: 'My Name' };
+      mockUpdateProjectMetadata.mockResolvedValue(updated);
+      const handler = await getUpdateProjectMetadataHandler();
+
+      const result = await handler('proj-id', 'My Name', undefined);
+
+      expect(JSON.parse(result ?? '')).toStrictEqual(toProjectSummary(updated));
     });
 
     it('returns undefined when the project does not exist', async () => {
@@ -1778,53 +1762,6 @@ describe('main', () => {
     });
   });
 
-  describe('interlinearizer.getProject command', () => {
-    const mockGetProject = jest.mocked(projectStorage.getProject);
-    const stubProject = makeStubProject('proj-id');
-
-    it('registers the interlinearizer.getProject command', async () => {
-      const context = createTestActivationContext();
-
-      await activate(context);
-
-      expect(__mockRegisterCommand).toHaveBeenCalledWith(
-        'interlinearizer.getProject',
-        expect.any(Function),
-        expect.any(Object),
-      );
-    });
-
-    it('returns the JSON-stringified project when it exists', async () => {
-      mockGetProject.mockResolvedValue(stubProject);
-      const handler = await getGetProjectHandler();
-
-      const result = await handler('proj-id');
-
-      expect(mockGetProject).toHaveBeenCalledWith(expect.anything(), 'proj-id');
-      expect(result).toBe(JSON.stringify(stubProject));
-    });
-
-    it('returns undefined when the project does not exist', async () => {
-      mockGetProject.mockResolvedValue(undefined);
-      const handler = await getGetProjectHandler();
-
-      const result = await handler('missing-id');
-
-      expect(result).toBeUndefined();
-    });
-
-    it('logs the error and rethrows when storage throws', async () => {
-      mockGetProject.mockRejectedValue(new Error('disk full'));
-      const handler = await getGetProjectHandler();
-
-      await expect(handler('proj-id')).rejects.toThrow('disk full');
-      expect(__mockLogger.error).toHaveBeenCalledWith(
-        'Interlinearizer: failed to get project',
-        expect.any(Error),
-      );
-    });
-  });
-
   describe('interlinearizer.saveDraftToProject command', () => {
     const mockSaveDraftToProject = jest.mocked(projectStorage.saveDraftToProject);
 
@@ -1837,6 +1774,7 @@ describe('main', () => {
         'interlinearizer.saveDraftToProject',
         expect.any(Function),
         expect.any(Object),
+        undefined,
       );
     });
 
@@ -1954,6 +1892,7 @@ describe('main', () => {
         'interlinearizer.saveDraftAsProject',
         expect.any(Function),
         expect.any(Object),
+        undefined,
       );
     });
 
@@ -2219,7 +2158,7 @@ describe('main', () => {
       return new StubRepository(storage, draft.sourceProjectId, readOnly);
     }
 
-    /** "cats" on GEN 1:1:0, approved with a breakdown and nothing else. */
+    /** "cats" on GEN 29:1:0, approved with a breakdown and nothing else. */
     const CATS_BREAKDOWN: Partial<TextAnalysis> = {
       tokenAnalyses: [
         {
@@ -2238,7 +2177,7 @@ describe('main', () => {
           analysisId: 'ta-cats',
           ...FIXTURE_STAMPS,
           status: 'approved',
-          token: { tokenRef: 'GEN 1:1:0', surfaceText: 'cats' },
+          token: { tokenRef: 'GEN 29:1:0', surfaceText: 'cats' },
         },
       ],
     };
@@ -2412,25 +2351,6 @@ describe('main', () => {
         previewRemovals: handler<CommandHandlers['interlinearizer.previewRemovals']>(
           'interlinearizer.previewRemovals',
         ),
-        getBookOutline: handler<
-          (
-            address: { sessionId: string },
-            bookId: string,
-            segmentationJson?: string,
-          ) => Promise<string | undefined>
-        >('interlinearizer.getBookOutline'),
-        getStaleSummary: handler<CommandHandlers['interlinearizer.getStaleSummary']>(
-          'interlinearizer.getStaleSummary',
-        ),
-        getSegments: handler<
-          (
-            address: { sessionId: string },
-            bookId: string,
-            start: number,
-            end: number,
-            segmentationJson?: string,
-          ) => Promise<string | undefined>
-        >('interlinearizer.getSegments'),
         getTextReadStatus: handler<(address: string | { sessionId: string }) => Promise<string>>(
           'interlinearizer.getTextReadStatus',
         ),
@@ -2447,21 +2367,23 @@ describe('main', () => {
     const changesOf = (json: string) => JSON.parse(json).changes;
 
     const staleToken = {
-      tokenAnalyses: [{ id: 'ta-in', ...FIXTURE_STAMPS, surfaceText: 'In', gloss: { en: 'at' } }],
+      tokenAnalyses: [
+        { id: 'ta-then', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'next' } },
+      ],
       tokenAnalysisLinks: [
         {
           id: 'tl-stale',
-          analysisId: 'ta-in',
+          analysisId: 'ta-then',
           ...FIXTURE_STAMPS,
           status: 'stale' as const,
-          token: { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
+          token: { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' },
         },
       ],
     };
 
     const staleTranslation = {
       segmentAnalyses: [
-        { id: 'sa-1', ...FIXTURE_STAMPS, surfaceText: 'In the beginning', freeTranslation: {} },
+        { id: 'sa-1', ...FIXTURE_STAMPS, surfaceText: 'Then Jacob went', freeTranslation: {} },
       ],
       segmentAnalysisLinks: [
         {
@@ -2469,15 +2391,15 @@ describe('main', () => {
           analysisId: 'sa-1',
           ...FIXTURE_STAMPS,
           status: 'stale' as const,
-          segmentId: 'GEN 1:1-2',
+          segmentId: 'GEN 29:1-2',
         },
       ],
     };
 
     /** Two verses of Genesis, standing in for the source project's text. */
     const VERSE_BOOK = makeVerseBook([
-      { sid: 'GEN 1:1', text: 'In the beginning God' },
-      { sid: 'GEN 1:2', text: 'And the earth' },
+      { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+      { sid: 'GEN 29:2', text: 'And he looked' },
     ]);
 
     beforeEach(async () => {
@@ -2591,6 +2513,18 @@ describe('main', () => {
       await closeSession({ sessionId });
 
       expect(projectStorage.releaseDraftRepository).toHaveBeenCalledWith('src-project');
+    });
+
+    it('logs and rethrows when closing a session fails', async () => {
+      const { openSession, closeSession } = await activateSessionCommands();
+      const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
+      jest.spyOn(AnalysisSessions.prototype, 'close').mockRejectedValue(new Error('close failed'));
+
+      await expect(closeSession({ sessionId })).rejects.toThrow('close failed');
+      expect(__mockLogger.error).toHaveBeenCalledWith(
+        `Interlinearizer: failed to close session ${sessionId}`,
+        expect.any(Error),
+      );
     });
 
     it('sets the analysis language of an open session', async () => {
@@ -2712,23 +2646,6 @@ describe('main', () => {
       );
     });
 
-    it("replies with the session's draft envelope as its edits leave it", async () => {
-      await seedDraft(CATS_BREAKDOWN);
-      const { openSession, deleteMorphemes, getDraftEnvelope } = await activateSessionCommands();
-      const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-      await deleteMorphemes({ sessionId, tokenRef: 'GEN 1:1:0' });
-
-      const envelope = JSON.parse(await getDraftEnvelope({ sessionId }));
-
-      expect(envelope).toMatchObject({
-        sourceProjectId: 'src-project',
-        analysisLanguages: ['en'],
-        dirty: true,
-      });
-      expect(envelope).not.toHaveProperty('analysis');
-      expect(envelope).not.toHaveProperty('segmentation');
-    });
-
     it("closes the source's session before starting its draft over", async () => {
       await seedDraft(CATS_BREAKDOWN);
       jest.mocked(projectStorage.startDraftOver).mockResolvedValue();
@@ -2759,28 +2676,16 @@ describe('main', () => {
       });
     });
 
-    it('logs the error and rethrows when the draft envelope cannot be read', async () => {
-      const { getDraftEnvelope } = await activateSessionCommands();
-
-      await expect(getDraftEnvelope({ sessionId: 'not-a-session' })).rejects.toThrow(
-        'no session not-a-session is open',
-      );
-      expect(__mockLogger.error).toHaveBeenCalledWith(
-        'Interlinearizer: failed to read the draft envelope of session not-a-session',
-        expect.any(Error),
-      );
-    });
-
     it("marks the draft saved in the session's history, so an undo back to the save is saved", async () => {
       const repository = await seedDraft({});
       jest.mocked(projectStorage.saveDraftToProject).mockResolvedValue(makeStubProject('proj-1'));
       const { openSession, writeGloss, undoEdit, saveDraftToProject } =
         await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'puis' });
 
       await saveDraftToProject(sessionId, 'src-project', 'proj-1');
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'av' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'alors' });
       await undoEdit({ sessionId });
 
       await expect(repository.exportAll()).resolves.toMatchObject({ draft: { dirty: false } });
@@ -2808,10 +2713,10 @@ describe('main', () => {
       const { openSession, writeGloss, undoEdit, saveDraftToProject } =
         await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'puis' });
 
       await saveDraftToProject(sessionId, 'src-project', 'proj-1');
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'av' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'alors' });
       await undoEdit({ sessionId });
 
       await expect(repository.exportAll()).resolves.toMatchObject({ draft: { dirty: true } });
@@ -2825,10 +2730,10 @@ describe('main', () => {
       const { openSession, writeGloss, undoEdit, saveDraftAsProject } =
         await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'puis' });
 
       await saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Name');
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'av' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'alors' });
       await undoEdit({ sessionId });
 
       await expect(repository.exportAll()).resolves.toMatchObject({ draft: { dirty: false } });
@@ -2842,10 +2747,10 @@ describe('main', () => {
       const { openSession, writeGloss, undoEdit, saveDraftAsProject } =
         await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'puis' });
 
       await saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Name');
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'av' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'alors' });
       await undoEdit({ sessionId });
 
       await expect(repository.exportAll()).resolves.toMatchObject({ draft: { dirty: true } });
@@ -2869,167 +2774,20 @@ describe('main', () => {
       await setAnalysisLanguage({ sessionId, analysisLanguage: 'fr' });
 
       const { changes } = JSON.parse(
-        await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' }),
+        await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'puis' }),
       );
 
       expect(changes).toMatchObject({
         intent: 'writeGloss',
-        tokenAnalyses: { puts: [{ surfaceText: 'In', gloss: { fr: 'au' } }], deletes: [] },
+        tokenAnalyses: { puts: [{ surfaceText: 'Then', gloss: { fr: 'puis' } }], deletes: [] },
         tokenAnalysisLinks: {
-          puts: [{ status: 'approved', token: { tokenRef: 'GEN 1:1:0', surfaceText: 'In' } }],
+          puts: [{ status: 'approved', token: { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' } }],
           deletes: [],
         },
       });
     });
 
     describe("a session's text", () => {
-      const segmentation = { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] };
-      const orphaned = {
-        segmentAnalyses: [{ id: 'sa-9', ...FIXTURE_STAMPS, surfaceText: 'lost' }],
-        segmentAnalysisLinks: [
-          {
-            id: 'sl-9',
-            analysisId: 'sa-9',
-            ...FIXTURE_STAMPS,
-            status: 'stale' as const,
-            segmentId: 'GEN 1:9',
-          },
-        ],
-      };
-
-      it("outlines a book under the draft's boundaries, counting its orphaned cards", async () => {
-        await seedDraft(orphaned, segmentation);
-        jest.mocked(bookService.getOpenBook).mockResolvedValue(VERSE_BOOK);
-        const { openSession, getBookOutline } = await activateSessionCommands();
-        const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-
-        const json = await getBookOutline({ sessionId }, 'GEN');
-
-        expect(bookService.getOpenBook).toHaveBeenCalledWith('src-project', 'GEN', segmentation);
-        expect(
-          JSON.parse(json ?? '').segments.map(
-            ({ orphanedCardCount }: { orphanedCardCount: number }) => orphanedCardCount,
-          ),
-        ).toStrictEqual([0, 1]);
-      });
-
-      it("summarizes a book's stale analyses under the draft's boundaries", async () => {
-        await seedDraft({ ...staleToken, ...orphaned }, segmentation);
-        jest.mocked(bookService.getOpenBook).mockResolvedValue(VERSE_BOOK);
-        const { openSession, getStaleSummary } = await activateSessionCommands();
-        const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-
-        const json = await getStaleSummary({ sessionId, bookId: 'GEN' });
-
-        expect(bookService.getOpenBook).toHaveBeenCalledWith('src-project', 'GEN', segmentation);
-        expect(JSON.parse(json ?? '')).toStrictEqual({
-          glosses: [{ analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' }],
-          freeTranslations: [{ analysisId: 'sa-9', segmentId: 'GEN 1:2' }],
-        });
-      });
-
-      it('summarizes nothing for a book the project has no text for', async () => {
-        jest.mocked(bookService.getOpenBook).mockResolvedValue(undefined);
-        const { openSession, getStaleSummary } = await activateSessionCommands();
-        const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-
-        await expect(getStaleSummary({ sessionId, bookId: 'GEN' })).resolves.toBeUndefined();
-      });
-
-      it("serves a run of a book's segments under the draft's boundaries, with its analysis", async () => {
-        await seedDraft(orphaned, segmentation);
-        jest.mocked(bookService.getSegmentedBook).mockResolvedValue(VERSE_BOOK);
-        const { openSession, getSegments } = await activateSessionCommands();
-        const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-
-        const page = JSON.parse((await getSegments({ sessionId }, 'GEN', 1, 2)) ?? '');
-
-        expect(bookService.getSegmentedBook).toHaveBeenCalledWith(
-          'src-project',
-          'GEN',
-          segmentation,
-        );
-        expect(page).toMatchObject({
-          start: 1,
-          segments: [VERSE_BOOK.segments[1]],
-          analysis: { staleFreeTranslations: { orphanedAfter: { 'GEN 1:2': ['sl-9'] } } },
-        });
-      });
-
-      it("re-anchors the draft to a book's text before the book's first outline", async () => {
-        const repository = await seedDraft({
-          tokenAnalyses: [{ id: 'ta', ...FIXTURE_STAMPS, surfaceText: 'Out' }],
-          tokenAnalysisLinks: [makeTokenLink('ta', 'GEN 1:1:0', { id: 'tl', surfaceText: 'Out' })],
-        });
-        jest.mocked(bookService.getOpenBook).mockResolvedValue(VERSE_BOOK);
-        const { openSession, getBookOutline } = await activateSessionCommands();
-        const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-
-        await getBookOutline({ sessionId }, 'GEN');
-
-        expect(bookService.getOpenVerseBook).toHaveBeenCalledWith('src-project', 'GEN');
-        const { draft } = await repository.exportAll();
-        expect(draft.analysis.tokenAnalysisLinks[0].status).toBe('stale');
-      });
-
-      it('logs a failed re-anchor and still outlines the book', async () => {
-        jest
-          .mocked(bookService.getOpenVerseBook)
-          .mockRejectedValueOnce(new Error('unreadable'))
-          .mockResolvedValue(VERSE_BOOK);
-        jest.mocked(bookService.getOpenBook).mockResolvedValue(VERSE_BOOK);
-        const { openSession, getBookOutline } = await activateSessionCommands();
-        const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-
-        await expect(getBookOutline({ sessionId }, 'GEN')).resolves.toEqual(expect.any(String));
-        expect(__mockLogger.warn).toHaveBeenCalledWith(
-          `Interlinearizer: could not re-anchor GEN of session ${sessionId}`,
-          expect.any(Error),
-        );
-      });
-
-      it('names no boundaries for a book the draft sets none in', async () => {
-        jest.mocked(bookService.getOpenBook).mockResolvedValue(VERSE_BOOK);
-        const { openSession, getBookOutline, getSegments } = await activateSessionCommands();
-        const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-
-        await getBookOutline({ sessionId }, 'GEN');
-        await getSegments({ sessionId }, 'GEN', 0, 1);
-
-        expect(bookService.getOpenBook).toHaveBeenCalledWith('src-project', 'GEN', undefined);
-        expect(bookService.getSegmentedBook).toHaveBeenCalledWith('src-project', 'GEN', undefined);
-      });
-
-      it('logs and rethrows an outline, a page or a stale summary asked of a session not open', async () => {
-        const { getBookOutline, getSegments, getStaleSummary } = await activateSessionCommands();
-
-        await expect(getBookOutline({ sessionId: 'gone' }, 'GEN')).rejects.toThrow();
-        await expect(getSegments({ sessionId: 'gone' }, 'GEN', 0, 1)).rejects.toThrow();
-        await expect(getStaleSummary({ sessionId: 'gone', bookId: 'GEN' })).rejects.toThrow();
-        expect(__mockLogger.error).toHaveBeenCalledWith(
-          'Interlinearizer: failed to summarize the stale analyses of book GEN of session gone',
-          expect.any(Error),
-        );
-        expect(__mockLogger.error).toHaveBeenCalledWith(
-          'Interlinearizer: failed to outline book GEN of session gone',
-          expect.any(Error),
-        );
-        expect(__mockLogger.error).toHaveBeenCalledWith(
-          'Interlinearizer: failed to serve segments 0-1 of book GEN of session gone',
-          expect.any(Error),
-        );
-      });
-
-      it('resolves undefined for a book the source has no text for', async () => {
-        jest.mocked(bookService.getOpenBook).mockResolvedValue(undefined);
-        jest.mocked(bookService.getSegmentedBook).mockResolvedValue(undefined);
-        const { openSession, getBookOutline, getSegments } = await activateSessionCommands();
-        const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-
-        await expect(getBookOutline({ sessionId }, 'GEN')).resolves.toBeUndefined();
-        await expect(getSegments({ sessionId }, 'GEN', 0, 1)).resolves.toBeUndefined();
-      });
-
       it("reports how far the session source's text has been read", async () => {
         jest.mocked(bookService.getTextReadStatus).mockResolvedValue('{"booksRead":1}');
         const { openSession, getTextReadStatus } = await activateSessionCommands();
@@ -3153,25 +2911,25 @@ describe('main', () => {
       const reply = JSON.parse(
         await writeGloss({
           sessionId,
-          tokenRef: 'GEN 1:1:0',
-          surfaceText: 'In',
-          value: 'at',
+          tokenRef: 'GEN 29:1:0',
+          surfaceText: 'Then',
+          value: 'next',
           changeId: 'change-1',
         }),
       );
       const again = JSON.parse(
         await writeGloss({
           sessionId,
-          tokenRef: 'GEN 1:1:0',
-          surfaceText: 'In',
-          value: 'at',
+          tokenRef: 'GEN 29:1:0',
+          surfaceText: 'Then',
+          value: 'next',
           changeId: 'change-1',
         }),
       );
 
       expect(reply.changeId).toBe('change-1');
       expect(reply.poolBuckets).toStrictEqual({
-        in: [{ analysisId: reply.changes.tokenAnalyses.puts[0].id, frequency: 1 }],
+        then: [{ analysisId: reply.changes.tokenAnalyses.puts[0].id, frequency: 1 }],
       });
       expect(again).toStrictEqual(reply);
     });
@@ -3179,7 +2937,7 @@ describe('main', () => {
     it('tells views what an edit touched, in the book the source keeps under its boundaries', async () => {
       const emitter = { emit: jest.fn(), dispose: jest.fn() };
       __mockCreateNetworkEventEmitterAsync.mockResolvedValue(emitter);
-      const segmentation = { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] };
+      const segmentation = { removedVerseStarts: ['GEN 29:2:0'], addedStarts: [] };
       await seedDraft({}, segmentation);
       jest.mocked(bookService.heldBook).mockReturnValue(VERSE_BOOK);
       const { openSession, writeGloss } = await activateSessionCommands();
@@ -3188,7 +2946,7 @@ describe('main', () => {
       const { changes } = JSON.parse(
         await writeGloss({
           sessionId,
-          tokenRef: 'GEN 1:2:0',
+          tokenRef: 'GEN 29:2:0',
           surfaceText: 'And',
           value: 'and',
           changeId: 'change-1',
@@ -3210,27 +2968,29 @@ describe('main', () => {
       const { openSession, writeGloss } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'at' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'next' });
 
       expect(bookService.heldBook).toHaveBeenCalledWith('src-project', 'GEN', undefined);
     });
 
     describe('the steps undo hands back', () => {
-      const tokenIn = {
-        tokenAnalyses: [{ id: 'ta-in', ...FIXTURE_STAMPS, surfaceText: 'In', gloss: { en: 'at' } }],
+      const tokenThen = {
+        tokenAnalyses: [
+          { id: 'ta-then', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'next' } },
+        ],
         tokenAnalysisLinks: [
           {
-            id: 'tl-in',
-            analysisId: 'ta-in',
+            id: 'tl-then',
+            analysisId: 'ta-then',
             ...FIXTURE_STAMPS,
             status: 'approved' as const,
-            token: { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
+            token: { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' },
           },
         ],
       };
-      const inThe = [
-        { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-        { tokenRef: 'GEN 1:1:3', surfaceText: 'the' },
+      const thenJacob = [
+        { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' },
+        { tokenRef: 'GEN 29:1:5', surfaceText: 'Jacob' },
       ];
 
       /** The step that undoing the latest edit of `sessionId` hands back. */
@@ -3244,10 +3004,10 @@ describe('main', () => {
       it('places a token edit at its token', async () => {
         const { openSession, writeGloss, undoEdit } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-        await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'at' });
+        await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'next' });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
-          location: 'GEN 1:1:0',
+          location: 'GEN 29:1:0',
         });
       });
 
@@ -3255,14 +3015,14 @@ describe('main', () => {
         const { openSession, createPhrase, deletePhrase, undoEdit } =
           await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-        const { changes } = JSON.parse(await createPhrase({ sessionId, tokens: inThe }));
+        const { changes } = JSON.parse(await createPhrase({ sessionId, tokens: thenJacob }));
         await deletePhrase({ sessionId, phraseId: changes.phraseAnalysisLinks.puts[0].id });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
-          location: 'GEN 1:1:0',
+          location: 'GEN 29:1:0',
         });
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
-          location: 'GEN 1:1:0',
+          location: 'GEN 29:1:0',
         });
       });
 
@@ -3270,7 +3030,7 @@ describe('main', () => {
         const { openSession, createPhrase, updatePhrase, undoEdit } =
           await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-        const { changes } = JSON.parse(await createPhrase({ sessionId, tokens: inThe }));
+        const { changes } = JSON.parse(await createPhrase({ sessionId, tokens: thenJacob }));
         await updatePhrase({
           sessionId,
           phraseId: changes.phraseAnalysisLinks.puts[0].id,
@@ -3278,7 +3038,7 @@ describe('main', () => {
         });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
-          location: 'GEN 1:1:0',
+          location: 'GEN 29:1:0',
         });
       });
 
@@ -3288,70 +3048,70 @@ describe('main', () => {
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
         await writeSegmentFreeTranslation({
           sessionId,
-          segmentId: 'GEN 1:2',
-          surfaceText: 'And the earth',
+          segmentId: 'GEN 29:2',
+          surfaceText: 'And he looked',
           value: 'x',
         });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
-          location: 'GEN 1:2',
+          location: 'GEN 29:2',
         });
       });
 
       it('names a catalog edit by its row and the analysis it leaves holding it', async () => {
-        await seedDraft(tokenIn);
+        await seedDraft(tokenThen);
         const { openSession, writeAnalysisGloss, undoEdit } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-        await writeAnalysisGloss({ sessionId, analysisId: 'ta-in', value: 'into' });
+        await writeAnalysisGloss({ sessionId, analysisId: 'ta-then', value: 'later' });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
           summary: {
             kind: 'catalogEdit',
-            form: 'In',
-            analysisId: 'ta-in',
-            survivingAnalysisId: 'ta-in',
+            form: 'Then',
+            analysisId: 'ta-then',
+            survivingAnalysisId: 'ta-then',
           },
         });
       });
 
       it('names the analysis that an unused row was folded into', async () => {
         await seedDraft({
-          ...tokenIn,
+          ...tokenThen,
           tokenAnalyses: [
-            ...tokenIn.tokenAnalyses,
-            { id: 'ta-spare', ...FIXTURE_STAMPS, surfaceText: 'In', gloss: { en: 'on' } },
+            ...tokenThen.tokenAnalyses,
+            { id: 'ta-spare', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'on' } },
           ],
         });
         const { openSession, writeAnalysisGloss, undoEdit } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-        await writeAnalysisGloss({ sessionId, analysisId: 'ta-spare', value: 'at' });
+        await writeAnalysisGloss({ sessionId, analysisId: 'ta-spare', value: 'next' });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
           summary: {
             kind: 'catalogEdit',
-            form: 'In',
+            form: 'Then',
             analysisId: 'ta-spare',
-            survivingAnalysisId: 'ta-in',
+            survivingAnalysisId: 'ta-then',
           },
         });
       });
 
       it('names a deletion by the form and uses of what it deleted', async () => {
-        await seedDraft(tokenIn);
+        await seedDraft(tokenThen);
         const { openSession, deleteAnalyses, undoEdit } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-        await deleteAnalyses({ sessionId, analysisIds: ['ta-in'] });
+        await deleteAnalyses({ sessionId, analysisIds: ['ta-then'] });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
-          summary: { kind: 'catalogDelete', form: 'In', analysisId: 'ta-in', count: 1 },
+          summary: { kind: 'catalogDelete', form: 'Then', analysisId: 'ta-then', count: 1 },
         });
       });
 
       it('names a gloss clear by how many analyses it cleared', async () => {
-        await seedDraft(tokenIn);
+        await seedDraft(tokenThen);
         const { openSession, clearAnalysisGlosses, undoEdit } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-        await clearAnalysisGlosses({ sessionId, analysisIds: ['ta-in'] });
+        await clearAnalysisGlosses({ sessionId, analysisIds: ['ta-then'] });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
           summary: { kind: 'catalogClearGlossChecked', count: 1 },
@@ -3359,47 +3119,51 @@ describe('main', () => {
       });
 
       describe('keeping a stale breakdown', () => {
-        const staleIn = {
-          ...tokenIn,
-          tokenAnalyses: tokenIn.tokenAnalyses.map((analysis) => ({
+        const staleThen = {
+          ...tokenThen,
+          tokenAnalyses: tokenThen.tokenAnalyses.map((analysis) => ({
             ...analysis,
-            morphemes: [{ id: 'm-in', form: 'Inn', writingSystem: 'en' }],
+            morphemes: [{ id: 'm-then', form: 'Than', writingSystem: 'en' }],
             morphemesStale: true,
           })),
         };
 
         it('places the step at the token it was kept from', async () => {
-          await seedDraft(staleIn);
+          await seedDraft(staleThen);
           const { openSession, confirmAnalysisMorphemes, undoEdit } =
             await activateSessionCommands();
           const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-          await confirmAnalysisMorphemes({ sessionId, analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' });
+          await confirmAnalysisMorphemes({
+            sessionId,
+            analysisId: 'ta-then',
+            tokenRef: 'GEN 29:1:0',
+          });
 
           await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
-            location: 'GEN 1:1:0',
+            location: 'GEN 29:1:0',
           });
         });
 
         it('names the catalog row when kept from no token', async () => {
-          await seedDraft(staleIn);
+          await seedDraft(staleThen);
           const { openSession, confirmAnalysisMorphemes, undoEdit } =
             await activateSessionCommands();
           const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-          await confirmAnalysisMorphemes({ sessionId, analysisId: 'ta-in' });
+          await confirmAnalysisMorphemes({ sessionId, analysisId: 'ta-then' });
 
           await expect(undoneStep(undoEdit, sessionId)).resolves.toStrictEqual({
             summary: {
               kind: 'catalogEdit',
-              form: 'In',
-              analysisId: 'ta-in',
-              survivingAnalysisId: 'ta-in',
+              form: 'Then',
+              analysisId: 'ta-then',
+              survivingAnalysisId: 'ta-then',
             },
           });
         });
       });
 
       it('names a discard by what it discarded', async () => {
-        await seedDraft(tokenIn);
+        await seedDraft(tokenThen);
         const { openSession, discardBook, undoEdit } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
         await discardBook({ sessionId, bookCode: 'GEN' });
@@ -3413,7 +3177,7 @@ describe('main', () => {
         await seedDraft(staleToken);
         const { openSession, discardStaleAnalysis, undoEdit } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-        await discardStaleAnalysis({ sessionId, analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' });
+        await discardStaleAnalysis({ sessionId, analysisId: 'ta-then', tokenRef: 'GEN 29:1:0' });
 
         await expect(undoneStep(undoEdit, sessionId)).resolves.toBeUndefined();
       });
@@ -3425,9 +3189,9 @@ describe('main', () => {
       await expect(
         writeGloss({
           sessionId: 'not-a-session',
-          tokenRef: 'GEN 1:1:0',
-          surfaceText: 'In',
-          value: 'at',
+          tokenRef: 'GEN 29:1:0',
+          surfaceText: 'Then',
+          value: 'next',
         }),
       ).rejects.toThrow('no session not-a-session is open');
       expect(__mockLogger.error).toHaveBeenCalledWith(
@@ -3438,7 +3202,9 @@ describe('main', () => {
 
     it('approves an analysis for a token, replying with the changes', async () => {
       await seedDraft({
-        tokenAnalyses: [{ id: 'ta-in', ...FIXTURE_STAMPS, surfaceText: 'In', gloss: { en: 'at' } }],
+        tokenAnalyses: [
+          { id: 'ta-then', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'next' } },
+        ],
       });
       const { openSession, approveAnalysisForToken } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
@@ -3446,9 +3212,9 @@ describe('main', () => {
       const { changes } = JSON.parse(
         await approveAnalysisForToken({
           sessionId,
-          tokenRef: 'GEN 1:1:0',
-          surfaceText: 'In',
-          analysisId: 'ta-in',
+          tokenRef: 'GEN 29:1:0',
+          surfaceText: 'Then',
+          analysisId: 'ta-then',
         }),
       );
 
@@ -3457,9 +3223,9 @@ describe('main', () => {
         tokenAnalysisLinks: {
           puts: [
             {
-              analysisId: 'ta-in',
+              analysisId: 'ta-then',
               status: 'approved',
-              token: { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
+              token: { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' },
             },
           ],
           deletes: [],
@@ -3474,7 +3240,7 @@ describe('main', () => {
       const { changes } = JSON.parse(
         await writeMorphemes({
           sessionId,
-          tokenRef: 'GEN 1:1:0',
+          tokenRef: 'GEN 29:1:0',
           surfaceText: 'cats',
           forms: ['cat', '-s'],
           writingSystem: 'en',
@@ -3496,7 +3262,7 @@ describe('main', () => {
           deletes: [],
         },
         tokenAnalysisLinks: {
-          puts: [{ status: 'approved', token: { tokenRef: 'GEN 1:1:0', surfaceText: 'cats' } }],
+          puts: [{ status: 'approved', token: { tokenRef: 'GEN 29:1:0', surfaceText: 'cats' } }],
           deletes: [],
         },
       });
@@ -3507,7 +3273,7 @@ describe('main', () => {
       const { openSession, deleteMorphemes } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-      const { changes } = JSON.parse(await deleteMorphemes({ sessionId, tokenRef: 'GEN 1:1:0' }));
+      const { changes } = JSON.parse(await deleteMorphemes({ sessionId, tokenRef: 'GEN 29:1:0' }));
 
       expect(changes).toMatchObject({
         intent: 'deleteMorphemes',
@@ -3526,7 +3292,7 @@ describe('main', () => {
       const { changes } = JSON.parse(
         await writeMorphemeGloss({
           sessionId,
-          tokenRef: 'GEN 1:1:0',
+          tokenRef: 'GEN 29:1:0',
           morphemeId: 'm-cat',
           value: 'chat',
         }),
@@ -3549,12 +3315,12 @@ describe('main', () => {
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
       await expect(
-        discardStaleAnalysis({ sessionId, analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' }).then(
+        discardStaleAnalysis({ sessionId, analysisId: 'ta-then', tokenRef: 'GEN 29:1:0' }).then(
           changesOf,
         ),
       ).resolves.toStrictEqual({
         intent: 'discardStaleAnalysis',
-        tokenAnalyses: { puts: [], deletes: ['ta-in'] },
+        tokenAnalyses: { puts: [], deletes: ['ta-then'] },
         tokenAnalysisLinks: { puts: [], deletes: ['tl-stale'] },
       });
     });
@@ -3567,10 +3333,10 @@ describe('main', () => {
       const { changes } = JSON.parse(
         await reapplyStaleAnalysis({
           sessionId,
-          analysisId: 'ta-in',
-          staleTokenRef: 'GEN 1:1:0',
-          tokenRef: 'GEN 1:2:0',
-          surfaceText: 'In',
+          analysisId: 'ta-then',
+          staleTokenRef: 'GEN 29:1:0',
+          tokenRef: 'GEN 29:2:0',
+          surfaceText: 'Then',
         }),
       );
 
@@ -3579,9 +3345,9 @@ describe('main', () => {
         tokenAnalysisLinks: {
           puts: [
             {
-              analysisId: 'ta-in',
+              analysisId: 'ta-then',
               status: 'approved',
-              token: { tokenRef: 'GEN 1:2:0', surfaceText: 'In' },
+              token: { tokenRef: 'GEN 29:2:0', surfaceText: 'Then' },
             },
           ],
           deletes: ['tl-stale'],
@@ -3598,16 +3364,16 @@ describe('main', () => {
         await keepStaleFreeTranslation({
           sessionId,
           analysisId: 'sa-1',
-          segmentId: 'GEN 1:1',
-          surfaceText: 'In the start',
+          segmentId: 'GEN 29:1',
+          surfaceText: 'Then Jacob set out',
         }),
       );
 
       expect(changes).toMatchObject({
         intent: 'keepStaleFreeTranslation',
-        segmentAnalyses: { puts: [{ id: 'sa-1', surfaceText: 'In the start' }], deletes: [] },
+        segmentAnalyses: { puts: [{ id: 'sa-1', surfaceText: 'Then Jacob set out' }], deletes: [] },
         segmentAnalysisLinks: {
-          puts: [{ id: 'sl-stale', status: 'approved', segmentId: 'GEN 1:1' }],
+          puts: [{ id: 'sl-stale', status: 'approved', segmentId: 'GEN 29:1' }],
           deletes: [],
         },
       });
@@ -3627,50 +3393,50 @@ describe('main', () => {
       });
     });
 
-    const inThe: TokenSnapshot[] = [
-      { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-      { tokenRef: 'GEN 1:1:3', surfaceText: 'the' },
+    const thenJacob: TokenSnapshot[] = [
+      { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' },
+      { tokenRef: 'GEN 29:1:5', surfaceText: 'Jacob' },
     ];
 
-    const beginningGod: TokenSnapshot[] = [
-      { tokenRef: 'GEN 1:1:7', surfaceText: 'beginning' },
-      { tokenRef: 'GEN 1:1:17', surfaceText: 'God' },
+    const wentOn: TokenSnapshot[] = [
+      { tokenRef: 'GEN 29:1:11', surfaceText: 'went' },
+      { tokenRef: 'GEN 29:1:16', surfaceText: 'on' },
     ];
 
     it('creates a phrase, replying with the changes', async () => {
       const { openSession, createPhrase } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-      const { changes } = JSON.parse(await createPhrase({ sessionId, tokens: inThe }));
+      const { changes } = JSON.parse(await createPhrase({ sessionId, tokens: thenJacob }));
 
       expect(changes).toMatchObject({
         intent: 'createPhrase',
-        phraseAnalyses: { puts: [{ surfaceText: 'In the' }], deletes: [] },
-        phraseAnalysisLinks: { puts: [{ status: 'approved', tokens: inThe }], deletes: [] },
+        phraseAnalyses: { puts: [{ surfaceText: 'Then Jacob' }], deletes: [] },
+        phraseAnalysisLinks: { puts: [{ status: 'approved', tokens: thenJacob }], deletes: [] },
       });
       expect(bookService.getSegmentedBook).toHaveBeenCalledWith('src-project', 'GEN', undefined);
     });
 
     it("checks a phrase against the segments the draft's boundaries make", async () => {
-      await seedDraft({}, { removedVerseStarts: ['GEN 1:2:0', 'EXO 1:2:0'], addedStarts: [] });
+      await seedDraft({}, { removedVerseStarts: ['GEN 29:2:0', 'EXO 1:2:0'], addedStarts: [] });
       const { openSession, createPhrase } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-      await createPhrase({ sessionId, tokens: inThe });
+      await createPhrase({ sessionId, tokens: thenJacob });
 
       expect(bookService.getSegmentedBook).toHaveBeenCalledWith('src-project', 'GEN', {
-        removedVerseStarts: ['GEN 1:2:0', 'EXO 1:2:0'],
+        removedVerseStarts: ['GEN 29:2:0', 'EXO 1:2:0'],
         addedStarts: [],
       });
     });
 
-    const godAnd: TokenSnapshot[] = [
-      { tokenRef: 'GEN 1:1:17', surfaceText: 'God' },
-      { tokenRef: 'GEN 1:2:0', surfaceText: 'And' },
+    const journeyAnd: TokenSnapshot[] = [
+      { tokenRef: 'GEN 29:1:23', surfaceText: 'journey' },
+      { tokenRef: 'GEN 29:2:0', surfaceText: 'And' },
     ];
 
     const suggested = (tokens: TokenSnapshot[]): Partial<TextAnalysis> => ({
-      phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'God And' }],
+      phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'journey And' }],
       phraseAnalysisLinks: [
         { id: 'pl-1', analysisId: 'pa-1', ...FIXTURE_STAMPS, status: 'suggested', tokens },
       ],
@@ -3679,24 +3445,24 @@ describe('main', () => {
     it.each([
       [
         'createPhrase',
-        (c: SessionCommands, id: string) => c.createPhrase({ sessionId: id, tokens: godAnd }),
+        (c: SessionCommands, id: string) => c.createPhrase({ sessionId: id, tokens: journeyAnd }),
       ],
       [
         'updatePhrase',
         (c: SessionCommands, id: string) =>
-          c.updatePhrase({ sessionId: id, phraseId: 'pl-1', tokens: godAnd }),
+          c.updatePhrase({ sessionId: id, phraseId: 'pl-1', tokens: journeyAnd }),
       ],
       [
         'mergePhrases',
         (c: SessionCommands, id: string) =>
-          c.mergePhrases({ sessionId: id, targetPhraseId: 'pl-1', tokens: godAnd }),
+          c.mergePhrases({ sessionId: id, targetPhraseId: 'pl-1', tokens: journeyAnd }),
       ],
       [
         'approvePhrase',
         (c: SessionCommands, id: string) => c.approvePhrase({ sessionId: id, phraseId: 'pl-1' }),
       ],
     ])('refuses %s over tokens in two segments, logging the error', async (intent, command) => {
-      await seedDraft(suggested(godAnd));
+      await seedDraft(suggested(journeyAnd));
       const commands = await activateSessionCommands();
       const { sessionId } = JSON.parse(
         await commands.openSession({ sourceProjectId: 'src-project' }),
@@ -3718,13 +3484,13 @@ describe('main', () => {
       await expect(
         createPhrase({
           sessionId,
-          tokens: [inThe[0], { tokenRef: 'GEN 1:1:1', surfaceText: 'the' }],
+          tokens: [thenJacob[0], { tokenRef: 'GEN 29:1:1', surfaceText: 'Jacob' }],
         }),
       ).rejects.toThrow("a phrase's tokens must lie within one segment of the text");
     });
 
     it('approves a suggested phrase within one segment, replying with the changes', async () => {
-      await seedDraft(suggested(inThe));
+      await seedDraft(suggested(thenJacob));
       const { openSession, approvePhrase } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
@@ -3738,9 +3504,15 @@ describe('main', () => {
 
     it('leaves an approved phrase approved without reading the text', async () => {
       await seedDraft({
-        ...suggested(godAnd),
+        ...suggested(journeyAnd),
         phraseAnalysisLinks: [
-          { id: 'pl-1', analysisId: 'pa-1', ...FIXTURE_STAMPS, status: 'approved', tokens: godAnd },
+          {
+            id: 'pl-1',
+            analysisId: 'pa-1',
+            ...FIXTURE_STAMPS,
+            status: 'approved',
+            tokens: journeyAnd,
+          },
         ],
       });
       const { openSession, approvePhrase } = await activateSessionCommands();
@@ -3755,7 +3527,7 @@ describe('main', () => {
     });
 
     it('removes a phrase given no tokens without reading the text', async () => {
-      await seedDraft(suggested(godAnd));
+      await seedDraft(suggested(journeyAnd));
       const { openSession, updatePhrase } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
@@ -3770,9 +3542,15 @@ describe('main', () => {
 
     it("writes a phrase's gloss in the session's language, replying with the changes", async () => {
       await seedDraft({
-        phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'In the' }],
+        phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'Then Jacob' }],
         phraseAnalysisLinks: [
-          { id: 'pl-1', analysisId: 'pa-1', ...FIXTURE_STAMPS, status: 'approved', tokens: inThe },
+          {
+            id: 'pl-1',
+            analysisId: 'pa-1',
+            ...FIXTURE_STAMPS,
+            status: 'approved',
+            tokens: thenJacob,
+          },
         ],
       });
       const { openSession, setAnalysisLanguage, writePhraseGloss } =
@@ -3781,49 +3559,55 @@ describe('main', () => {
       await setAnalysisLanguage({ sessionId, analysisLanguage: 'fr' });
 
       const { changes } = JSON.parse(
-        await writePhraseGloss({ sessionId, phraseId: 'pl-1', value: 'au début' }),
+        await writePhraseGloss({ sessionId, phraseId: 'pl-1', value: 'puis Jacob' }),
       );
 
       expect(changes).toMatchObject({
         intent: 'writePhraseGloss',
-        phraseAnalyses: { puts: [{ id: 'pa-1', gloss: { fr: 'au début' } }], deletes: [] },
+        phraseAnalyses: { puts: [{ id: 'pa-1', gloss: { fr: 'puis Jacob' } }], deletes: [] },
         phraseAnalysisLinks: { puts: [{ id: 'pl-1' }], deletes: [] },
       });
     });
 
     it('merges a token into a phrase when no absorbed phrase is named, replying with the changes', async () => {
       await seedDraft({
-        phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'In the' }],
+        phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'Then Jacob' }],
         phraseAnalysisLinks: [
-          { id: 'pl-1', analysisId: 'pa-1', ...FIXTURE_STAMPS, status: 'approved', tokens: inThe },
+          {
+            id: 'pl-1',
+            analysisId: 'pa-1',
+            ...FIXTURE_STAMPS,
+            status: 'approved',
+            tokens: thenJacob,
+          },
         ],
       });
       const { openSession, mergePhrases } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-      const inTheBeginning = [...inThe, beginningGod[0]];
+      const thenJacobWent = [...thenJacob, wentOn[0]];
 
       const { changes } = JSON.parse(
-        await mergePhrases({ sessionId, targetPhraseId: 'pl-1', tokens: inTheBeginning }),
+        await mergePhrases({ sessionId, targetPhraseId: 'pl-1', tokens: thenJacobWent }),
       );
 
       expect(changes).toMatchObject({
         intent: 'mergePhrases',
-        phraseAnalyses: { puts: [{ id: 'pa-1', surfaceText: 'In the beginning' }], deletes: [] },
-        phraseAnalysisLinks: { puts: [{ id: 'pl-1', tokens: inTheBeginning }], deletes: [] },
+        phraseAnalyses: { puts: [{ id: 'pa-1', surfaceText: 'Then Jacob went' }], deletes: [] },
+        phraseAnalysisLinks: { puts: [{ id: 'pl-1', tokens: thenJacobWent }], deletes: [] },
       });
     });
 
     it("splits a phrase in its book's document order, replying with the changes", async () => {
       const before: TokenSnapshot[] = [
-        { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-        { tokenRef: 'GEN 1:1:3', surfaceText: 'the' },
+        { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' },
+        { tokenRef: 'GEN 29:1:5', surfaceText: 'Jacob' },
       ];
       const after: TokenSnapshot[] = [
-        { tokenRef: 'GEN 1:1:7', surfaceText: 'beginning' },
-        { tokenRef: 'GEN 1:2:0', surfaceText: 'And' },
+        { tokenRef: 'GEN 29:1:11', surfaceText: 'went' },
+        { tokenRef: 'GEN 29:2:0', surfaceText: 'And' },
       ];
       await seedDraft({
-        phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'In the beginning And' }],
+        phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'Then Jacob went And' }],
         phraseAnalysisLinks: [
           {
             id: 'pl-1',
@@ -3838,7 +3622,7 @@ describe('main', () => {
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
       const { changes } = JSON.parse(
-        await splitPhrase({ sessionId, phraseId: 'pl-1', splitAfterTokenRef: 'GEN 1:1:3' }),
+        await splitPhrase({ sessionId, phraseId: 'pl-1', splitAfterTokenRef: 'GEN 29:1:5' }),
       );
 
       expect(changes).toMatchObject({
@@ -3860,7 +3644,7 @@ describe('main', () => {
         'updatePhrase',
         'updatePhrase',
         (c: SessionCommands, id: string) =>
-          c.updatePhrase({ sessionId: id, phraseId: 'pl-1', tokens: inThe }),
+          c.updatePhrase({ sessionId: id, phraseId: 'pl-1', tokens: thenJacob }),
       ],
       [
         'deletePhrase',
@@ -3874,7 +3658,7 @@ describe('main', () => {
           c.mergePhrases({
             sessionId: id,
             targetPhraseId: 'pl-1',
-            tokens: inThe,
+            tokens: thenJacob,
             absorbedPhraseId: 'pl-2',
           }),
       ],
@@ -3882,7 +3666,7 @@ describe('main', () => {
         'mergePhrases absorbing a token in no phrase',
         'mergePhrases',
         (c: SessionCommands, id: string) =>
-          c.mergePhrases({ sessionId: id, targetPhraseId: 'pl-1', tokens: inThe }),
+          c.mergePhrases({ sessionId: id, targetPhraseId: 'pl-1', tokens: thenJacob }),
       ],
       [
         'approvePhrase',
@@ -3895,8 +3679,8 @@ describe('main', () => {
         (c: SessionCommands, id: string) =>
           c.writeSegmentFreeTranslation({
             sessionId: id,
-            segmentId: 'GEN 1:1',
-            surfaceText: 'In the beginning',
+            segmentId: 'GEN 29:1',
+            surfaceText: 'Then Jacob went',
             value: '',
             adoptStaleAnalysisId: 'sa-stale',
           }),
@@ -3907,8 +3691,8 @@ describe('main', () => {
         (c: SessionCommands, id: string) =>
           c.writeSegmentFreeTranslation({
             sessionId: id,
-            segmentId: 'GEN 1:1',
-            surfaceText: 'In the beginning',
+            segmentId: 'GEN 29:1',
+            surfaceText: 'Then Jacob went',
             value: '',
           }),
       ],
@@ -3916,19 +3700,19 @@ describe('main', () => {
         "mergeSegments on the book's first segment",
         'mergeSegments',
         (c: SessionCommands, id: string) =>
-          c.mergeSegments({ sessionId: id, secondSegmentStartRef: 'GEN 1:1:0' }),
+          c.mergeSegments({ sessionId: id, secondSegmentStartRef: 'GEN 29:1:0' }),
       ],
       [
         'splitSegment before a segment start',
         'splitSegment',
         (c: SessionCommands, id: string) =>
-          c.splitSegment({ sessionId: id, tokenRef: 'GEN 1:2:0' }),
+          c.splitSegment({ sessionId: id, tokenRef: 'GEN 29:2:0' }),
       ],
       [
         'moveBoundary onto the token it is at',
         'moveBoundary',
         (c: SessionCommands, id: string) =>
-          c.moveBoundary({ sessionId: id, fromRef: 'GEN 1:2:0', toRef: 'GEN 1:2:0' }),
+          c.moveBoundary({ sessionId: id, fromRef: 'GEN 29:2:0', toRef: 'GEN 29:2:0' }),
       ],
     ])(
       'runs %s as an edit of the session, replying with the changes',
@@ -3973,12 +3757,12 @@ describe('main', () => {
       [
         'createPhrase',
         (c: SessionCommands, id: string) =>
-          c.createPhrase({ sessionId: id, tokens: [inThe[1], beginningGod[0]] }),
+          c.createPhrase({ sessionId: id, tokens: [thenJacob[1], wentOn[0]] }),
       ],
       [
         'updatePhrase',
         (c: SessionCommands, id: string) =>
-          c.updatePhrase({ sessionId: id, phraseId: 'pl-2', tokens: [inThe[1], ...beginningGod] }),
+          c.updatePhrase({ sessionId: id, phraseId: 'pl-2', tokens: [thenJacob[1], ...wentOn] }),
       ],
       [
         'mergePhrases',
@@ -3986,23 +3770,29 @@ describe('main', () => {
           c.mergePhrases({
             sessionId: id,
             targetPhraseId: 'pl-2',
-            tokens: [inThe[1], ...beginningGod],
+            tokens: [thenJacob[1], ...wentOn],
           }),
       ],
     ])('refuses %s over a token in another approved phrase', async (_intent, command) => {
       await seedDraft({
         phraseAnalyses: [
-          { id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'In the' },
-          { id: 'pa-2', ...FIXTURE_STAMPS, surfaceText: 'beginning God' },
+          { id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'Then Jacob' },
+          { id: 'pa-2', ...FIXTURE_STAMPS, surfaceText: 'went on' },
         ],
         phraseAnalysisLinks: [
-          { id: 'pl-1', analysisId: 'pa-1', ...FIXTURE_STAMPS, status: 'approved', tokens: inThe },
+          {
+            id: 'pl-1',
+            analysisId: 'pa-1',
+            ...FIXTURE_STAMPS,
+            status: 'approved',
+            tokens: thenJacob,
+          },
           {
             id: 'pl-2',
             analysisId: 'pa-2',
             ...FIXTURE_STAMPS,
             status: 'approved',
-            tokens: beginningGod,
+            tokens: wentOn,
           },
         ],
       });
@@ -4023,8 +3813,8 @@ describe('main', () => {
       const { changes } = JSON.parse(
         await writeSegmentFreeTranslation({
           sessionId,
-          segmentId: 'GEN 1:1',
-          surfaceText: 'In the beginning',
+          segmentId: 'GEN 29:1',
+          surfaceText: 'Then Jacob went',
           value: 'Au commencement',
         }),
       );
@@ -4032,10 +3822,13 @@ describe('main', () => {
       expect(changes).toMatchObject({
         intent: 'writeSegmentFreeTranslation',
         segmentAnalyses: {
-          puts: [{ surfaceText: 'In the beginning', freeTranslation: { fr: 'Au commencement' } }],
+          puts: [{ surfaceText: 'Then Jacob went', freeTranslation: { fr: 'Au commencement' } }],
           deletes: [],
         },
-        segmentAnalysisLinks: { puts: [{ status: 'approved', segmentId: 'GEN 1:1' }], deletes: [] },
+        segmentAnalysisLinks: {
+          puts: [{ status: 'approved', segmentId: 'GEN 29:1' }],
+          deletes: [],
+        },
       });
     });
 
@@ -4043,22 +3836,22 @@ describe('main', () => {
       [
         'mergeSegments',
         (c: SessionCommands, id: string) =>
-          c.mergeSegments({ sessionId: id, secondSegmentStartRef: 'GEN 1:2:0' }),
-        { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] },
+          c.mergeSegments({ sessionId: id, secondSegmentStartRef: 'GEN 29:2:0' }),
+        { removedVerseStarts: ['GEN 29:2:0'], addedStarts: [] },
       ],
       [
         'splitSegment',
         (c: SessionCommands, id: string) =>
-          c.splitSegment({ sessionId: id, tokenRef: 'GEN 1:1:3' }),
-        { removedVerseStarts: [], addedStarts: [{ tokenRef: 'GEN 1:1:3', surfaceText: 'the' }] },
+          c.splitSegment({ sessionId: id, tokenRef: 'GEN 29:1:5' }),
+        { removedVerseStarts: [], addedStarts: [{ tokenRef: 'GEN 29:1:5', surfaceText: 'Jacob' }] },
       ],
       [
         'moveBoundary',
         (c: SessionCommands, id: string) =>
-          c.moveBoundary({ sessionId: id, fromRef: 'GEN 1:2:0', toRef: 'GEN 1:2:4' }),
+          c.moveBoundary({ sessionId: id, fromRef: 'GEN 29:2:0', toRef: 'GEN 29:2:4' }),
         {
-          removedVerseStarts: ['GEN 1:2:0'],
-          addedStarts: [{ tokenRef: 'GEN 1:2:4', surfaceText: 'the' }],
+          removedVerseStarts: ['GEN 29:2:0'],
+          addedStarts: [{ tokenRef: 'GEN 29:2:4', surfaceText: 'he' }],
         },
       ],
     ])(
@@ -4083,105 +3876,132 @@ describe('main', () => {
         ...FIXTURE_STAMPS,
         status: 'approved',
         tokens: [
-          { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
-          { tokenRef: 'GEN 1:1:3', surfaceText: 'the' },
-          { tokenRef: 'GEN 1:1:7', surfaceText: 'beginning' },
+          { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' },
+          { tokenRef: 'GEN 29:1:5', surfaceText: 'Jacob' },
+          { tokenRef: 'GEN 29:1:11', surfaceText: 'went' },
         ],
       };
       await seedDraft({
-        phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'In the beginning' }],
+        phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'Then Jacob went' }],
         phraseAnalysisLinks: [phrase],
       });
       const { openSession, splitSegment } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-      const { changes } = JSON.parse(await splitSegment({ sessionId, tokenRef: 'GEN 1:1:3' }));
+      const { changes } = JSON.parse(await splitSegment({ sessionId, tokenRef: 'GEN 29:1:5' }));
 
       expect(changes).toMatchObject({
         intent: 'splitSegment',
         phraseAnalysisLinks: { puts: [{ id: 'pl-1', tokens: phrase.tokens.slice(1) }] },
-        scope: { segmentation: { addedStarts: [{ tokenRef: 'GEN 1:1:3' }] } },
+        scope: { segmentation: { addedStarts: [{ tokenRef: 'GEN 29:1:5' }] } },
       });
     });
 
-    it("stales the free translation of a segment it splits, in the split's edit", async () => {
-      await seedDraft({
-        segmentAnalyses: [
-          {
-            id: 'sa-1',
-            ...FIXTURE_STAMPS,
-            surfaceText: 'In the beginning God',
-            freeTranslation: { en: 'At first God' },
-          },
-        ],
-        segmentAnalysisLinks: [
-          {
-            id: 'sl-1',
-            analysisId: 'sa-1',
-            ...FIXTURE_STAMPS,
-            status: 'approved',
-            segmentId: 'GEN 1:1',
-          },
-        ],
-      });
-      const { openSession, splitSegment } = await activateSessionCommands();
-      const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
+    it.each([
+      [
+        'mergeSegments',
+        (c: SessionCommands, id: string) =>
+          c.mergeSegments({ sessionId: id, secondSegmentStartRef: 'GEN 29:2:0' }),
+        { removedVerseStarts: ['GEN 29:2:0'], addedStarts: [] },
+      ],
+      [
+        'splitSegment',
+        (c: SessionCommands, id: string) =>
+          c.splitSegment({ sessionId: id, tokenRef: 'GEN 29:1:5' }),
+        { removedVerseStarts: [], addedStarts: [{ tokenRef: 'GEN 29:1:5' }] },
+      ],
+      [
+        'moveBoundary',
+        (c: SessionCommands, id: string) =>
+          c.moveBoundary({ sessionId: id, fromRef: 'GEN 29:2:0', toRef: 'GEN 29:2:4' }),
+        { removedVerseStarts: ['GEN 29:2:0'], addedStarts: [{ tokenRef: 'GEN 29:2:4' }] },
+      ],
+    ])(
+      "stales the free translation of a segment %s reshapes, in the boundary's edit",
+      async (intent, command, segmentation) => {
+        await seedDraft({
+          segmentAnalyses: [
+            {
+              id: 'sa-1',
+              ...FIXTURE_STAMPS,
+              surfaceText: 'Then Jacob went',
+              freeTranslation: { en: 'Jacob set out' },
+            },
+          ],
+          segmentAnalysisLinks: [
+            {
+              id: 'sl-1',
+              analysisId: 'sa-1',
+              ...FIXTURE_STAMPS,
+              status: 'approved',
+              segmentId: 'GEN 29:1',
+            },
+          ],
+        });
+        const commands = await activateSessionCommands();
+        const { sessionId } = JSON.parse(
+          await commands.openSession({ sourceProjectId: 'src-project' }),
+        );
 
-      const { changes } = JSON.parse(await splitSegment({ sessionId, tokenRef: 'GEN 1:1:3' }));
+        const { changes } = JSON.parse(await command(commands, sessionId));
 
-      expect(changes).toMatchObject({
-        intent: 'splitSegment',
-        segmentAnalysisLinks: { puts: [{ id: 'sl-1', status: 'stale' }] },
-        scope: { segmentation: { addedStarts: [{ tokenRef: 'GEN 1:1:3' }] } },
-      });
-    });
+        expect(changes).toMatchObject({
+          intent,
+          scope: { segmentation },
+          segmentAnalysisLinks: { puts: [{ id: 'sl-1', status: 'stale' }] },
+        });
+      },
+    );
 
-    const glossedIn = {
+    const glossedThen = {
       tokenAnalyses: [
         {
-          id: 'ta-in',
+          id: 'ta-then',
           ...FIXTURE_STAMPS,
-          surfaceText: 'In',
-          gloss: { en: 'at' },
-          morphemes: [{ id: 'm-in', form: 'In', writingSystem: 'qaa' }],
+          surfaceText: 'Then',
+          gloss: { en: 'next' },
+          morphemes: [{ id: 'm-then', form: 'Then', writingSystem: 'qaa' }],
           morphemesStale: true,
         },
       ],
       tokenAnalysisLinks: [
         {
-          id: 'tl-in',
-          analysisId: 'ta-in',
+          id: 'tl-then',
+          analysisId: 'ta-then',
           ...FIXTURE_STAMPS,
           status: 'approved' as const,
-          token: { tokenRef: 'GEN 1:1:0', surfaceText: 'In' },
+          token: { tokenRef: 'GEN 29:1:0', surfaceText: 'Then' },
         },
       ],
     };
 
     it("writes a token analysis's gloss in the session's language, replying with the changes", async () => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       const { openSession, setAnalysisLanguage, writeAnalysisGloss } =
         await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
       await setAnalysisLanguage({ sessionId, analysisLanguage: 'fr' });
 
       const { changes } = JSON.parse(
-        await writeAnalysisGloss({ sessionId, analysisId: 'ta-in', value: 'au' }),
+        await writeAnalysisGloss({ sessionId, analysisId: 'ta-then', value: 'puis' }),
       );
 
       expect(changes).toMatchObject({
         intent: 'writeAnalysisGloss',
-        tokenAnalyses: { puts: [{ id: 'ta-in', gloss: { en: 'at', fr: 'au' } }], deletes: [] },
+        tokenAnalyses: {
+          puts: [{ id: 'ta-then', gloss: { en: 'next', fr: 'puis' } }],
+          deletes: [],
+        },
       });
     });
 
     it("clears token analyses' glosses in the session's language, replying with the changes", async () => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       const { openSession, clearAnalysisGlosses } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
       const { changes } = JSON.parse(
-        await clearAnalysisGlosses({ sessionId, analysisIds: ['ta-in'] }),
+        await clearAnalysisGlosses({ sessionId, analysisIds: ['ta-then'] }),
       );
 
       expect(changes.intent).toBe('clearAnalysisGlosses');
@@ -4192,29 +4012,31 @@ describe('main', () => {
 
     it('names in its reply the token analyses a gloss clear left empty', async () => {
       await seedDraft({
-        tokenAnalyses: [{ id: 'ta-in', ...FIXTURE_STAMPS, surfaceText: 'In', gloss: { en: 'in' } }],
+        tokenAnalyses: [
+          { id: 'ta-then', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'then' } },
+        ],
         tokenAnalysisLinks: [
-          makeTokenLink('ta-in', 'GEN 1:1:0', { surfaceText: 'In', id: 'tl-in' }),
+          makeTokenLink('ta-then', 'GEN 29:1:0', { surfaceText: 'Then', id: 'tl-then' }),
         ],
       });
       const { openSession, clearAnalysisGlosses } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-      const reply = JSON.parse(await clearAnalysisGlosses({ sessionId, analysisIds: ['ta-in'] }));
+      const reply = JSON.parse(await clearAnalysisGlosses({ sessionId, analysisIds: ['ta-then'] }));
 
-      expect(reply.emptiedAnalysisIds).toStrictEqual(['ta-in']);
+      expect(reply.emptiedAnalysisIds).toStrictEqual(['ta-then']);
     });
 
     it("re-splits a token analysis's breakdown, minting a morpheme for a new form", async () => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       const { openSession, writeAnalysisMorphemes } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
       const { changes } = JSON.parse(
         await writeAnalysisMorphemes({
           sessionId,
-          analysisId: 'ta-in',
-          forms: ['In', 'n'],
+          analysisId: 'ta-then',
+          forms: ['Then', 'n'],
           writingSystem: 'qaa',
         }),
       );
@@ -4224,9 +4046,9 @@ describe('main', () => {
         tokenAnalyses: {
           puts: [
             {
-              id: 'ta-in',
+              id: 'ta-then',
               morphemes: [
-                { id: 'm-in', form: 'In' },
+                { id: 'm-then', form: 'Then' },
                 { id: expect.any(String), form: 'n', writingSystem: 'qaa' },
               ],
             },
@@ -4237,12 +4059,12 @@ describe('main', () => {
     });
 
     it("keeps a token analysis's stale breakdown, replying with the changes", async () => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       const { openSession, confirmAnalysisMorphemes } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
       const { changes } = JSON.parse(
-        await confirmAnalysisMorphemes({ sessionId, analysisId: 'ta-in' }),
+        await confirmAnalysisMorphemes({ sessionId, analysisId: 'ta-then' }),
       );
 
       expect(changes.intent).toBe('confirmAnalysisMorphemes');
@@ -4252,7 +4074,7 @@ describe('main', () => {
     });
 
     it("writes a morpheme's gloss in the session's language, replying with the changes", async () => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       const { openSession, setAnalysisLanguage, writeAnalysisMorphemeGloss } =
         await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
@@ -4261,62 +4083,62 @@ describe('main', () => {
       const { changes } = JSON.parse(
         await writeAnalysisMorphemeGloss({
           sessionId,
-          analysisId: 'ta-in',
-          morphemeId: 'm-in',
-          value: 'dans',
+          analysisId: 'ta-then',
+          morphemeId: 'm-then',
+          value: 'ensuite',
         }),
       );
 
       expect(changes).toMatchObject({
         intent: 'writeAnalysisMorphemeGloss',
-        tokenAnalyses: { puts: [{ morphemes: [{ id: 'm-in', gloss: { fr: 'dans' } }] }] },
+        tokenAnalyses: { puts: [{ morphemes: [{ id: 'm-then', gloss: { fr: 'ensuite' } }] }] },
       });
     });
 
     describe('lexicon sense links', () => {
-      const SENSE = { authority: 'x-test', senseId: 'sense-in' };
-      const ENTRY = { authority: 'x-test', entryId: 'entry-in' };
+      const SENSE = { authority: 'x-test', senseId: 'sense-then' };
+      const ENTRY = { authority: 'x-test', entryId: 'entry-then' };
       const linked = {
         tokenAnalyses: [
           {
-            id: 'ta-in',
+            id: 'ta-then',
             ...FIXTURE_STAMPS,
-            surfaceText: 'In',
-            gloss: { en: 'at' },
+            surfaceText: 'Then',
+            gloss: { en: 'next' },
             glossSenseRef: SENSE,
             morphemes: [
               {
-                id: 'm-in',
-                form: 'In',
+                id: 'm-then',
+                form: 'Then',
                 writingSystem: 'qaa',
-                gloss: { fr: 'dans' },
+                gloss: { fr: 'ensuite' },
                 entryRef: ENTRY,
                 senseRef: SENSE,
               },
             ],
           },
         ],
-        tokenAnalysisLinks: glossedIn.tokenAnalysisLinks,
+        tokenAnalysisLinks: glossedThen.tokenAnalysisLinks,
       };
 
       it('links an analysis to a sense, recording a link step', async () => {
-        await seedDraft(glossedIn);
+        await seedDraft(glossedThen);
         const { openSession, linkAnalysisSense } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
         const { changes, step } = JSON.parse(
-          await linkAnalysisSense({ sessionId, analysisId: 'ta-in', senseRef: SENSE }),
+          await linkAnalysisSense({ sessionId, analysisId: 'ta-then', senseRef: SENSE }),
         );
 
         expect(changes).toMatchObject({
           intent: 'linkAnalysisSense',
-          tokenAnalyses: { puts: [{ id: 'ta-in', gloss: { en: 'at' }, glossSenseRef: SENSE }] },
+          tokenAnalyses: { puts: [{ id: 'ta-then', gloss: { en: 'next' }, glossSenseRef: SENSE }] },
         });
         expect(step.summary).toStrictEqual({
           kind: 'catalogLinkSense',
-          form: 'In',
-          analysisId: 'ta-in',
-          survivingAnalysisId: 'ta-in',
+          form: 'Then',
+          analysisId: 'ta-then',
+          survivingAnalysisId: 'ta-then',
         });
       });
 
@@ -4328,26 +4150,26 @@ describe('main', () => {
         await setAnalysisLanguage({ sessionId, analysisLanguage: 'fr' });
 
         const { changes, step } = JSON.parse(
-          await unlinkAnalysisSense({ sessionId, analysisId: 'ta-in', keepGloss: 'dans' }),
+          await unlinkAnalysisSense({ sessionId, analysisId: 'ta-then', keepGloss: 'ensuite' }),
         );
 
         expect(changes.tokenAnalyses.puts).toStrictEqual([
-          expect.objectContaining({ gloss: { en: 'at', fr: 'dans' } }),
+          expect.objectContaining({ gloss: { en: 'next', fr: 'ensuite' } }),
         ]);
         expect(changes.tokenAnalyses.puts[0]).not.toHaveProperty('glossSenseRef');
         expect(step.summary.kind).toBe('catalogUnlinkSense');
       });
 
       it('links a morpheme to a sense, recording a link step', async () => {
-        await seedDraft(glossedIn);
+        await seedDraft(glossedThen);
         const { openSession, linkAnalysisMorphemeSense } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
         const { changes, step } = JSON.parse(
           await linkAnalysisMorphemeSense({
             sessionId,
-            analysisId: 'ta-in',
-            morphemeId: 'm-in',
+            analysisId: 'ta-then',
+            morphemeId: 'm-then',
             entryRef: ENTRY,
             senseRef: SENSE,
           }),
@@ -4356,7 +4178,7 @@ describe('main', () => {
         expect(changes).toMatchObject({
           intent: 'linkAnalysisMorphemeSense',
           tokenAnalyses: {
-            puts: [{ morphemes: [{ id: 'm-in', entryRef: ENTRY, senseRef: SENSE }] }],
+            puts: [{ morphemes: [{ id: 'm-then', entryRef: ENTRY, senseRef: SENSE }] }],
           },
         });
         expect(step.summary.kind).toBe('catalogLinkSense');
@@ -4372,14 +4194,19 @@ describe('main', () => {
         const { changes, step } = JSON.parse(
           await unlinkAnalysisMorphemeSense({
             sessionId,
-            analysisId: 'ta-in',
-            morphemeId: 'm-in',
-            keepGloss: 'in',
+            analysisId: 'ta-then',
+            morphemeId: 'm-then',
+            keepGloss: 'then',
           }),
         );
 
         expect(changes.tokenAnalyses.puts[0].morphemes).toStrictEqual([
-          { id: 'm-in', form: 'In', writingSystem: 'qaa', gloss: { fr: 'dans', en: 'in' } },
+          {
+            id: 'm-then',
+            form: 'Then',
+            writingSystem: 'qaa',
+            gloss: { fr: 'ensuite', en: 'then' },
+          },
         ]);
         expect(step.summary.kind).toBe('catalogUnlinkSense');
       });
@@ -4390,11 +4217,11 @@ describe('main', () => {
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
         const { changes, step } = JSON.parse(
-          await adoptAnalysisSenseGloss({ sessionId, analysisId: 'ta-in', value: 'in' }),
+          await adoptAnalysisSenseGloss({ sessionId, analysisId: 'ta-then', value: 'then' }),
         );
 
         expect(changes.tokenAnalyses.puts).toStrictEqual([
-          expect.objectContaining({ gloss: { en: 'in' }, glossSenseRef: SENSE }),
+          expect.objectContaining({ gloss: { en: 'then' }, glossSenseRef: SENSE }),
         ]);
         expect(step.summary.kind).toBe('catalogAdoptGloss');
       });
@@ -4407,14 +4234,14 @@ describe('main', () => {
         const { changes, step } = JSON.parse(
           await adoptAnalysisMorphemeSenseGloss({
             sessionId,
-            analysisId: 'ta-in',
-            morphemeId: 'm-in',
-            value: 'in',
+            analysisId: 'ta-then',
+            morphemeId: 'm-then',
+            value: 'then',
           }),
         );
 
         expect(changes.tokenAnalyses.puts[0].morphemes[0]).toMatchObject({
-          gloss: { en: 'in', fr: 'dans' },
+          gloss: { en: 'then', fr: 'ensuite' },
           entryRef: ENTRY,
           senseRef: SENSE,
         });
@@ -4427,39 +4254,39 @@ describe('main', () => {
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
         await expect(
-          adoptAnalysisSenseGloss({ sessionId, analysisId: 'ta-in', value: '' }),
+          adoptAnalysisSenseGloss({ sessionId, analysisId: 'ta-then', value: '' }),
         ).rejects.toThrow('must not be blank');
       });
     });
 
     it('deletes token analyses with their links, replying with the changes', async () => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       const { openSession, deleteAnalyses } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
       await expect(
-        deleteAnalyses({ sessionId, analysisIds: ['ta-in'] }).then(changesOf),
+        deleteAnalyses({ sessionId, analysisIds: ['ta-then'] }).then(changesOf),
       ).resolves.toStrictEqual({
         intent: 'deleteAnalyses',
-        tokenAnalyses: { puts: [], deletes: ['ta-in'] },
-        tokenAnalysisLinks: { puts: [], deletes: ['tl-in'] },
+        tokenAnalyses: { puts: [], deletes: ['ta-then'] },
+        tokenAnalysisLinks: { puts: [], deletes: ['tl-then'] },
       });
     });
 
     it("merges token analyses into a survivor in the session's language, replying with the changes", async () => {
       await seedDraft({
         tokenAnalyses: [
-          ...glossedIn.tokenAnalyses,
-          { id: 'ta-into', ...FIXTURE_STAMPS, surfaceText: 'In', gloss: { en: 'into' } },
+          ...glossedThen.tokenAnalyses,
+          { id: 'ta-later', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'later' } },
         ],
         tokenAnalysisLinks: [
-          ...glossedIn.tokenAnalysisLinks,
+          ...glossedThen.tokenAnalysisLinks,
           {
-            id: 'tl-into',
-            analysisId: 'ta-into',
+            id: 'tl-later',
+            analysisId: 'ta-later',
             ...FIXTURE_STAMPS,
             status: 'approved',
-            token: { tokenRef: 'GEN 1:2:0', surfaceText: 'In' },
+            token: { tokenRef: 'GEN 29:2:0', surfaceText: 'Then' },
           },
         ],
       });
@@ -4469,16 +4296,16 @@ describe('main', () => {
       const { changes } = JSON.parse(
         await mergeAnalysesInto({
           sessionId,
-          survivorAnalysisId: 'ta-in',
-          mergedAnalysisIds: ['ta-into'],
-          content: { gloss: 'in', morphemes: [] },
+          survivorAnalysisId: 'ta-then',
+          mergedAnalysisIds: ['ta-later'],
+          content: { gloss: 'then', morphemes: [] },
         }),
       );
 
       expect(changes).toMatchObject({
         intent: 'mergeAnalysesInto',
-        tokenAnalyses: { puts: [{ id: 'ta-in', gloss: { en: 'in' } }], deletes: ['ta-into'] },
-        tokenAnalysisLinks: { puts: [{ id: 'tl-into', analysisId: 'ta-in' }] },
+        tokenAnalyses: { puts: [{ id: 'ta-then', gloss: { en: 'then' } }], deletes: ['ta-later'] },
+        tokenAnalysisLinks: { puts: [{ id: 'tl-later', analysisId: 'ta-then' }] },
       });
     });
 
@@ -4487,8 +4314,8 @@ describe('main', () => {
         {
           id: 'sa-1',
           ...FIXTURE_STAMPS,
-          surfaceText: 'In the beginning God',
-          freeTranslation: { en: 'At first God' },
+          surfaceText: 'Then Jacob went on his journey',
+          freeTranslation: { en: 'Jacob set out' },
         },
       ],
       segmentAnalysisLinks: [
@@ -4497,7 +4324,7 @@ describe('main', () => {
           analysisId: 'sa-1',
           ...FIXTURE_STAMPS,
           status: 'approved' as const,
-          segmentId: 'GEN 1:1',
+          segmentId: 'GEN 29:1',
         },
       ],
     };
@@ -4515,7 +4342,7 @@ describe('main', () => {
     }
 
     it('has a session restore from the project it was retargeted to', async () => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       storeProjectHolding({});
       const { openSession, setSaveTarget, discardAll } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
@@ -4527,7 +4354,7 @@ describe('main', () => {
     });
 
     it('has a session save to no project once its target is cleared', async () => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       storeProjectHolding({});
       const { openSession, setSaveTarget, discardAll } = await activateSessionCommands();
       const { sessionId } = JSON.parse(
@@ -4553,7 +4380,7 @@ describe('main', () => {
     });
 
     it('marks the draft unsaved once the project it saves to is deleted', async () => {
-      const repository = await seedDraft(glossedIn);
+      const repository = await seedDraft(glossedThen);
       storeProjectHolding({});
       const { openSession, detachFromProject } = await activateSessionCommands();
       const { sessionId } = JSON.parse(
@@ -4566,7 +4393,7 @@ describe('main', () => {
     });
 
     it('marks the draft saved when an undo leads back to an emptied draft it saved, once its project is deleted', async () => {
-      const repository = await seedDraft(glossedIn);
+      const repository = await seedDraft(glossedThen);
       jest.mocked(projectStorage.saveDraftToProject).mockResolvedValue(makeStubProject('proj-1'));
       const {
         openSession,
@@ -4577,9 +4404,9 @@ describe('main', () => {
         undoEdit,
       } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
-      await deleteAnalyses({ sessionId, analysisIds: ['ta-in'] });
+      await deleteAnalyses({ sessionId, analysisIds: ['ta-then'] });
       await saveDraftToProject(sessionId, 'src-project', 'proj-1');
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'puis' });
 
       await detachFromProject({ sessionId });
       await undoEdit({ sessionId });
@@ -4588,16 +4415,16 @@ describe('main', () => {
     });
 
     it('marks the draft unsaved when an undo leads back to content it saved that is not empty, once its project is deleted', async () => {
-      const repository = await seedDraft(glossedIn);
+      const repository = await seedDraft(glossedThen);
       jest.mocked(projectStorage.saveDraftToProject).mockResolvedValue({
         ...makeStubProject('proj-1'),
-        analysis: { ...emptyAnalysis(), ...glossedIn },
+        analysis: { ...emptyAnalysis(), ...glossedThen },
       });
       const { openSession, writeGloss, saveDraftToProject, detachFromProject, undoEdit } =
         await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
       await saveDraftToProject(sessionId, 'src-project', 'proj-1');
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'puis' });
 
       await detachFromProject({ sessionId });
       await undoEdit({ sessionId });
@@ -4618,7 +4445,7 @@ describe('main', () => {
     });
 
     it("discards a book's changes in a draft saving to no project, marking it unsaved", async () => {
-      const repository = await seedDraft({ ...glossedIn, ...translatedVerse });
+      const repository = await seedDraft({ ...glossedThen, ...translatedVerse });
       const { openSession, discardBook } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
@@ -4632,10 +4459,10 @@ describe('main', () => {
           intent: 'discardBook',
           segmentAnalyses: { puts: [], deletes: ['sa-1'] },
           segmentAnalysisLinks: { puts: [], deletes: ['sl-1'] },
-          tokenAnalyses: { puts: [], deletes: ['ta-in'] },
-          tokenAnalysisLinks: { puts: [], deletes: ['tl-in'] },
+          tokenAnalyses: { puts: [], deletes: ['ta-then'] },
+          tokenAnalysisLinks: { puts: [], deletes: ['tl-then'] },
         },
-        poolBuckets: { in: [] },
+        poolBuckets: { then: [] },
         poolAnalyses: [],
         resegmentedBooks: [],
         staleTranslationBooks: [],
@@ -4688,7 +4515,7 @@ describe('main', () => {
 
     it('reads its envelope and discards changes to a book and then to the whole draft, never reading the draft whole', async () => {
       const repository = await seedDraft({});
-      storeProjectHolding(glossedIn);
+      storeProjectHolding(glossedThen);
       const exportAll = jest.spyOn(repository, 'exportAll');
       const getWholeDraft = jest.spyOn(repository, 'getWholeDraft');
       const { openSession, getDraftEnvelope, writeGloss, discardBook, discardAll } =
@@ -4698,15 +4525,15 @@ describe('main', () => {
         await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' }),
       );
       await getDraftEnvelope({ sessionId });
-      const gloss = { sessionId, tokenRef: 'GEN 1:2:0', surfaceText: 'And', value: 'and' };
+      const gloss = { sessionId, tokenRef: 'GEN 29:2:0', surfaceText: 'And', value: 'and' };
       await writeGloss(gloss);
       const bookReply = JSON.parse(await discardBook({ sessionId, bookCode: 'GEN' }));
       await writeGloss(gloss);
       const allReply = JSON.parse(await discardAll({ sessionId }));
 
       expect(bookReply.changes).toMatchObject({
-        tokenAnalyses: { puts: [{ id: 'ta-in' }] },
-        tokenAnalysisLinks: { puts: [{ id: 'tl-in' }] },
+        tokenAnalyses: { puts: [{ id: 'ta-then' }] },
+        tokenAnalysisLinks: { puts: [{ id: 'tl-then' }] },
       });
       expect(bookReply.changes.tokenAnalysisLinks.deletes).toHaveLength(1);
       expect(allReply.changes.tokenAnalysisLinks.deletes).toHaveLength(1);
@@ -4733,12 +4560,12 @@ describe('main', () => {
 
     it('discards every unsaved change, marking the draft saved', async () => {
       const repository = await seedDraft({});
-      storeProjectHolding(glossedIn);
+      storeProjectHolding(glossedThen);
       const { openSession, writeGloss, discardAll } = await activateSessionCommands();
       const { sessionId } = JSON.parse(
         await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' }),
       );
-      await writeGloss({ sessionId, tokenRef: 'GEN 1:2:0', surfaceText: 'And', value: 'and' });
+      await writeGloss({ sessionId, tokenRef: 'GEN 29:2:0', surfaceText: 'And', value: 'and' });
 
       const reply = JSON.parse(await discardAll({ sessionId, changeId: 'change-1' }));
 
@@ -4746,8 +4573,8 @@ describe('main', () => {
         changeId: 'change-1',
         changes: {
           intent: 'discardAll',
-          tokenAnalyses: { puts: [{ id: 'ta-in' }] },
-          tokenAnalysisLinks: { puts: [{ id: 'tl-in' }] },
+          tokenAnalyses: { puts: [{ id: 'ta-then' }] },
+          tokenAnalysisLinks: { puts: [{ id: 'tl-then' }] },
         },
         hasFreeTranslations: false,
       });
@@ -4758,26 +4585,26 @@ describe('main', () => {
     it.each<[string, RemovalPreviewRequest, Partial<TextAnalysis>]>([
       [
         'clearing glosses empties',
-        { intent: 'clearAnalysisGlosses', analysisIds: ['ta-in'] },
+        { intent: 'clearAnalysisGlosses', analysisIds: ['ta-then'] },
         {
           tokenAnalyses: [
-            { id: 'ta-in', ...FIXTURE_STAMPS, surfaceText: 'In', gloss: { en: 'at' } },
+            { id: 'ta-then', ...FIXTURE_STAMPS, surfaceText: 'Then', gloss: { en: 'next' } },
           ],
         },
       ],
       [
         'giving up a stale place reclaims',
-        { intent: 'discardStaleAnalysis', analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' },
+        { intent: 'discardStaleAnalysis', analysisId: 'ta-then', tokenRef: 'GEN 29:1:0' },
         staleToken,
       ],
       [
         'reapplying under another spelling reclaims',
         {
           intent: 'reapplyStaleAnalysis',
-          analysisId: 'ta-in',
-          staleTokenRef: 'GEN 1:1:0',
-          tokenRef: 'GEN 1:2:0',
-          surfaceText: 'Inn',
+          analysisId: 'ta-then',
+          staleTokenRef: 'GEN 29:1:0',
+          tokenRef: 'GEN 29:2:0',
+          surfaceText: 'Than',
         },
         staleToken,
       ],
@@ -4787,16 +4614,16 @@ describe('main', () => {
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
       await expect(previewRemovals({ sessionId, request }).then(JSON.parse)).resolves.toStrictEqual(
-        ['ta-in'],
+        ['ta-then'],
       );
       await expect(undoEdit({ sessionId })).resolves.toBeUndefined();
     });
 
     it.each([
-      ['changes analyses without removing one', 'ta-in'],
+      ['changes analyses without removing one', 'ta-then'],
       ['changes nothing', 'ta-unknown'],
     ])('names no analysis for a command that %s', async (_case, analysisId) => {
-      await seedDraft(glossedIn);
+      await seedDraft(glossedThen);
       const { openSession, previewRemovals } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
@@ -4996,10 +4823,11 @@ describe('main', () => {
         'interlinearizer.createEditableCopy',
         expect.any(Function),
         expect.any(Object),
+        undefined,
       );
     });
 
-    it('returns the created copy as JSON', async () => {
+    it("returns the created copy's summary", async () => {
       const copy = { ...makeStubProject('copy-id'), name: 'My Copy' };
       mockCopy.mockResolvedValue(copy);
       const handler = await getCreateEditableCopyHandler();
@@ -5012,7 +4840,7 @@ describe('main', () => {
         'My Copy',
         'my description',
       );
-      expect(JSON.parse(result)).toStrictEqual(copy);
+      expect(JSON.parse(result)).toStrictEqual(toProjectSummary(copy));
     });
 
     it('logs the error, sends an error notification, and rethrows when the copy fails', async () => {

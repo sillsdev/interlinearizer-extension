@@ -24,7 +24,7 @@ import {
 import { makePhraseLink } from '../test-helpers';
 import { sessionOver } from './session-source';
 
-const SNAPSHOTS = [{ tokenRef: 'GEN 1:1:0', surfaceText: 'In' }];
+const SNAPSHOTS = [{ tokenRef: 'GEN 29:1:0', surfaceText: 'Then' }];
 
 /** A provider over a session whose commands the tests send to a stubbed `sendCommand`. */
 async function sessionWrapper() {
@@ -48,73 +48,73 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useGlossCommand',
     () => {
       const write = useGlossCommand();
-      return () => write('GEN 1:1:0', 'In', 'au');
+      return () => write('GEN 29:1:0', 'Then', 'puis');
     },
     'interlinearizer.writeGloss',
-    { tokenRef: 'GEN 1:1:0', surfaceText: 'In', value: 'au' },
+    { tokenRef: 'GEN 29:1:0', surfaceText: 'Then', value: 'puis' },
   ],
   [
     'useApproveAnalysisDispatch',
     () => {
       const approve = useApproveAnalysisDispatch();
-      return () => approve('GEN 1:1:0', 'In', 'ta-in');
+      return () => approve('GEN 29:1:0', 'Then', 'ta-then');
     },
     'interlinearizer.approveAnalysisForToken',
-    { tokenRef: 'GEN 1:1:0', surfaceText: 'In', analysisId: 'ta-in' },
+    { tokenRef: 'GEN 29:1:0', surfaceText: 'Then', analysisId: 'ta-then' },
   ],
   [
     'useConfirmMorphemesDispatch at a token',
     () => {
       const confirm = useConfirmMorphemesDispatch();
-      return () => confirm('ta-in', 'GEN 1:1:0');
+      return () => confirm('ta-then', 'GEN 29:1:0');
     },
     'interlinearizer.confirmAnalysisMorphemes',
-    { analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' },
+    { analysisId: 'ta-then', tokenRef: 'GEN 29:1:0' },
   ],
   [
     'useConfirmMorphemesDispatch at no token',
     () => {
       const confirm = useConfirmMorphemesDispatch();
-      return () => confirm('ta-in');
+      return () => confirm('ta-then');
     },
     'interlinearizer.confirmAnalysisMorphemes',
-    { analysisId: 'ta-in' },
+    { analysisId: 'ta-then' },
   ],
   [
     'useMorphemeBreakdownDispatch',
     () => {
       const write = useMorphemeBreakdownDispatch();
-      return () => write('GEN 1:1:0', 'In', ['I', 'n'], 'en');
+      return () => write('GEN 29:1:0', 'Then', ['Th', 'en'], 'en');
     },
     'interlinearizer.writeMorphemes',
-    { tokenRef: 'GEN 1:1:0', surfaceText: 'In', forms: ['I', 'n'], writingSystem: 'en' },
+    { tokenRef: 'GEN 29:1:0', surfaceText: 'Then', forms: ['Th', 'en'], writingSystem: 'en' },
   ],
   [
     'useMorphemeDeleteDispatch',
     () => {
       const remove = useMorphemeDeleteDispatch();
-      return () => remove('GEN 1:1:0');
+      return () => remove('GEN 29:1:0');
     },
     'interlinearizer.deleteMorphemes',
-    { tokenRef: 'GEN 1:1:0' },
+    { tokenRef: 'GEN 29:1:0' },
   ],
   [
     'useMorphemeGlossDispatch',
     () => {
       const write = useMorphemeGlossDispatch();
-      return () => write('GEN 1:1:0', 'm-1', 'in');
+      return () => write('GEN 29:1:0', 'm-1', 'then');
     },
     'interlinearizer.writeMorphemeGloss',
-    { tokenRef: 'GEN 1:1:0', morphemeId: 'm-1', value: 'in' },
+    { tokenRef: 'GEN 29:1:0', morphemeId: 'm-1', value: 'then' },
   ],
   [
     'usePhraseGlossDispatch',
     () => {
       const write = usePhraseGlossDispatch();
-      return () => write('pl-1', 'in the');
+      return () => write('pl-1', 'then Jacob');
     },
     'interlinearizer.writePhraseGloss',
-    { phraseId: 'pl-1', value: 'in the' },
+    { phraseId: 'pl-1', value: 'then Jacob' },
   ],
   [
     'usePhraseDispatch.createPhrase',
@@ -165,22 +165,22 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'usePhraseDispatch.splitPhrase',
     () => {
       const { splitPhrase } = usePhraseDispatch();
-      return () => splitPhrase(makePhraseLink('pl-1', ['GEN 1:1:0', 'GEN 1:1:2']), 'GEN 1:1:0');
+      return () => splitPhrase(makePhraseLink('pl-1', ['GEN 29:1:0', 'GEN 29:1:2']), 'GEN 29:1:0');
     },
     'interlinearizer.splitPhrase',
-    { phraseId: 'pl-1', splitAfterTokenRef: 'GEN 1:1:0' },
+    { phraseId: 'pl-1', splitAfterTokenRef: 'GEN 29:1:0' },
   ],
   [
     'useSegmentFreeTranslationDispatch adopting a stale one',
     () => {
       const write = useSegmentFreeTranslationDispatch();
-      return () => write('GEN 1:1', 'In the', 'At first', 'sa-old');
+      return () => write('GEN 29:1', 'Then his', 'Jacob set out', 'sa-old');
     },
     'interlinearizer.writeSegmentFreeTranslation',
     {
-      segmentId: 'GEN 1:1',
-      surfaceText: 'In the',
-      value: 'At first',
+      segmentId: 'GEN 29:1',
+      surfaceText: 'Then his',
+      value: 'Jacob set out',
       adoptStaleAnalysisId: 'sa-old',
     },
   ],
@@ -188,19 +188,19 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useSegmentFreeTranslationDispatch adopting none',
     () => {
       const write = useSegmentFreeTranslationDispatch();
-      return () => write('GEN 1:1', 'In the', 'At first');
+      return () => write('GEN 29:1', 'Then his', 'Jacob set out');
     },
     'interlinearizer.writeSegmentFreeTranslation',
-    { segmentId: 'GEN 1:1', surfaceText: 'In the', value: 'At first' },
+    { segmentId: 'GEN 29:1', surfaceText: 'Then his', value: 'Jacob set out' },
   ],
   [
     'useStaleFreeTranslationDispatch.keep',
     () => {
       const { keep } = useStaleFreeTranslationDispatch();
-      return () => keep('sa-old', 'GEN 1:1', 'In the');
+      return () => keep('sa-old', 'GEN 29:1', 'Then his');
     },
     'interlinearizer.keepStaleFreeTranslation',
-    { analysisId: 'sa-old', segmentId: 'GEN 1:1', surfaceText: 'In the' },
+    { analysisId: 'sa-old', segmentId: 'GEN 29:1', surfaceText: 'Then his' },
   ],
   [
     'useStaleFreeTranslationDispatch.discard',
@@ -215,19 +215,24 @@ const EDITS: [string, () => () => void, string, Record<string, unknown>][] = [
     'useStaleLocationDispatch.discard',
     () => {
       const { discard } = useStaleLocationDispatch();
-      return () => discard('ta-in', 'GEN 1:1:0');
+      return () => discard('ta-then', 'GEN 29:1:0');
     },
     'interlinearizer.discardStaleAnalysis',
-    { analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' },
+    { analysisId: 'ta-then', tokenRef: 'GEN 29:1:0' },
   ],
   [
     'useStaleLocationDispatch.reapply',
     () => {
       const { reapply } = useStaleLocationDispatch();
-      return () => reapply('ta-in', 'GEN 1:1:0', 'GEN 1:2:0', 'And');
+      return () => reapply('ta-then', 'GEN 29:1:0', 'GEN 29:2:0', 'And');
     },
     'interlinearizer.reapplyStaleAnalysis',
-    { analysisId: 'ta-in', staleTokenRef: 'GEN 1:1:0', tokenRef: 'GEN 1:2:0', surfaceText: 'And' },
+    {
+      analysisId: 'ta-then',
+      staleTokenRef: 'GEN 29:1:0',
+      tokenRef: 'GEN 29:2:0',
+      surfaceText: 'And',
+    },
   ],
 ];
 
@@ -255,11 +260,11 @@ describe('session edit hooks', () => {
     const { result } = renderHook(() => useMorphemeDeleteDispatch(), { wrapper });
 
     await act(async () => {
-      result.current('GEN 1:1:0');
+      result.current('GEN 29:1:0');
     });
 
     expect(logger.error).toHaveBeenCalledWith(
-      'Interlinearizer: failed to remove the breakdown of GEN 1:1:0',
+      'Interlinearizer: failed to remove the breakdown of GEN 29:1:0',
       expect.any(Error),
     );
   });
@@ -284,7 +289,7 @@ function catalogReply(extra: object = {}): string {
 const MERGED = {
   kind: 'merged',
   survivingAnalysisId: 'ta-other',
-  survivingGloss: 'at',
+  survivingGloss: 'next',
   survivingUsageCount: 1,
 } as const;
 
@@ -294,12 +299,12 @@ describe('useAnalysisRowDispatch', () => {
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
 
-    await expect(result.current.writeGloss('ta-in', 'at')).resolves.toStrictEqual(MERGED);
+    await expect(result.current.writeGloss('ta-then', 'next')).resolves.toStrictEqual(MERGED);
     expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.writeAnalysisGloss', {
       sessionId: 's-1',
       changeId: expect.any(String),
-      analysisId: 'ta-in',
-      value: 'at',
+      analysisId: 'ta-then',
+      value: 'next',
     });
   });
 
@@ -308,12 +313,14 @@ describe('useAnalysisRowDispatch', () => {
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
 
-    await expect(result.current.writeMorphemes('ta-in', ['I', 'n'], 'en')).resolves.toStrictEqual({
+    await expect(
+      result.current.writeMorphemes('ta-then', ['Th', 'en'], 'en'),
+    ).resolves.toStrictEqual({
       kind: 'edited',
     });
     expect(papi.commands.sendCommand).toHaveBeenCalledWith(
       'interlinearizer.writeAnalysisMorphemes',
-      expect.objectContaining({ analysisId: 'ta-in', forms: ['I', 'n'], writingSystem: 'en' }),
+      expect.objectContaining({ analysisId: 'ta-then', forms: ['Th', 'en'], writingSystem: 'en' }),
     );
   });
 
@@ -322,17 +329,17 @@ describe('useAnalysisRowDispatch', () => {
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
 
-    await expect(result.current.writeMorphemeGloss('ta-in', 'm-1', 'at')).resolves.toStrictEqual(
-      MERGED,
-    );
+    await expect(
+      result.current.writeMorphemeGloss('ta-then', 'm-1', 'next'),
+    ).resolves.toStrictEqual(MERGED);
     expect(papi.commands.sendCommand).toHaveBeenCalledWith(
       'interlinearizer.writeAnalysisMorphemeGloss',
-      expect.objectContaining({ analysisId: 'ta-in', morphemeId: 'm-1', value: 'at' }),
+      expect.objectContaining({ analysisId: 'ta-then', morphemeId: 'm-1', value: 'next' }),
     );
   });
 
-  const SENSE = { authority: 'x-test', senseId: 'sense-in' };
-  const ENTRY = { authority: 'x-test', entryId: 'entry-in' };
+  const SENSE = { authority: 'x-test', senseId: 'sense-then' };
+  const ENTRY = { authority: 'x-test', entryId: 'entry-then' };
   const senseCommands: [
     string,
     (dispatch: ReturnType<typeof useAnalysisRowDispatch>) => Promise<unknown>,
@@ -340,33 +347,33 @@ describe('useAnalysisRowDispatch', () => {
   ][] = [
     [
       'linkAnalysisSense',
-      (dispatch) => dispatch.linkSense('ta-in', SENSE),
-      { analysisId: 'ta-in', senseRef: SENSE },
+      (dispatch) => dispatch.linkSense('ta-then', SENSE),
+      { analysisId: 'ta-then', senseRef: SENSE },
     ],
     [
       'unlinkAnalysisSense',
-      (dispatch) => dispatch.unlinkSense('ta-in', 'at'),
-      { analysisId: 'ta-in', keepGloss: 'at' },
+      (dispatch) => dispatch.unlinkSense('ta-then', 'next'),
+      { analysisId: 'ta-then', keepGloss: 'next' },
     ],
     [
       'linkAnalysisMorphemeSense',
-      (dispatch) => dispatch.linkMorphemeSense('ta-in', 'm-1', ENTRY, SENSE),
-      { analysisId: 'ta-in', morphemeId: 'm-1', entryRef: ENTRY, senseRef: SENSE },
+      (dispatch) => dispatch.linkMorphemeSense('ta-then', 'm-1', ENTRY, SENSE),
+      { analysisId: 'ta-then', morphemeId: 'm-1', entryRef: ENTRY, senseRef: SENSE },
     ],
     [
       'unlinkAnalysisMorphemeSense',
-      (dispatch) => dispatch.unlinkMorphemeSense('ta-in', 'm-1', 'at'),
-      { analysisId: 'ta-in', morphemeId: 'm-1', keepGloss: 'at' },
+      (dispatch) => dispatch.unlinkMorphemeSense('ta-then', 'm-1', 'next'),
+      { analysisId: 'ta-then', morphemeId: 'm-1', keepGloss: 'next' },
     ],
     [
       'adoptAnalysisSenseGloss',
-      (dispatch) => dispatch.adoptSenseGloss('ta-in', 'at'),
-      { analysisId: 'ta-in', value: 'at' },
+      (dispatch) => dispatch.adoptSenseGloss('ta-then', 'next'),
+      { analysisId: 'ta-then', value: 'next' },
     ],
     [
       'adoptAnalysisMorphemeSenseGloss',
-      (dispatch) => dispatch.adoptMorphemeSenseGloss('ta-in', 'm-1', 'at'),
-      { analysisId: 'ta-in', morphemeId: 'm-1', value: 'at' },
+      (dispatch) => dispatch.adoptMorphemeSenseGloss('ta-then', 'm-1', 'next'),
+      { analysisId: 'ta-then', morphemeId: 'm-1', value: 'next' },
     ],
   ];
 
@@ -391,15 +398,15 @@ describe('useAnalysisRowDispatch', () => {
       .mockResolvedValue(catalogReply({ outcome: { kind: 'edited' } }));
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
-    const content = { gloss: 'at', morphemes: [] };
+    const content = { gloss: 'next', morphemes: [] };
 
-    await expect(result.current.mergeAll('ta-in', ['ta-2'], content)).resolves.toStrictEqual({
+    await expect(result.current.mergeAll('ta-then', ['ta-2'], content)).resolves.toStrictEqual({
       kind: 'edited',
     });
     expect(papi.commands.sendCommand).toHaveBeenCalledWith(
       'interlinearizer.mergeAnalysesInto',
       expect.objectContaining({
-        survivorAnalysisId: 'ta-in',
+        survivorAnalysisId: 'ta-then',
         mergedAnalysisIds: ['ta-2'],
         content,
       }),
@@ -409,14 +416,16 @@ describe('useAnalysisRowDispatch', () => {
   it('names the records a gloss clear left empty', async () => {
     jest
       .mocked(papi.commands.sendCommand)
-      .mockResolvedValue(catalogReply({ emptiedAnalysisIds: ['ta-in'] }));
+      .mockResolvedValue(catalogReply({ emptiedAnalysisIds: ['ta-then'] }));
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
 
-    await expect(result.current.clearGlosses(['ta-in', 'ta-2'])).resolves.toStrictEqual(['ta-in']);
+    await expect(result.current.clearGlosses(['ta-then', 'ta-2'])).resolves.toStrictEqual([
+      'ta-then',
+    ]);
     expect(papi.commands.sendCommand).toHaveBeenCalledWith(
       'interlinearizer.clearAnalysisGlosses',
-      expect.objectContaining({ analysisIds: ['ta-in', 'ta-2'] }),
+      expect.objectContaining({ analysisIds: ['ta-then', 'ta-2'] }),
     );
   });
 
@@ -425,7 +434,7 @@ describe('useAnalysisRowDispatch', () => {
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
 
-    await expect(result.current.clearGlosses(['ta-in'])).resolves.toStrictEqual([]);
+    await expect(result.current.clearGlosses(['ta-then'])).resolves.toStrictEqual([]);
   });
 
   it('deletes records through the session', async () => {
@@ -433,11 +442,11 @@ describe('useAnalysisRowDispatch', () => {
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
 
-    await result.current.deleteAnalyses(['ta-in']);
+    await result.current.deleteAnalyses(['ta-then']);
 
     expect(papi.commands.sendCommand).toHaveBeenCalledWith(
       'interlinearizer.deleteAnalyses',
-      expect.objectContaining({ analysisIds: ['ta-in'] }),
+      expect.objectContaining({ analysisIds: ['ta-then'] }),
     );
   });
 
@@ -446,7 +455,7 @@ describe('useAnalysisRowDispatch', () => {
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useAnalysisRowDispatch(), { wrapper });
 
-    await expect(result.current.deleteAnalyses(['ta-in'])).rejects.toThrow('refused');
+    await expect(result.current.deleteAnalyses(['ta-then'])).rejects.toThrow('refused');
     expect(logger.error).toHaveBeenCalledWith(
       'Interlinearizer: failed to deleteAnalyses',
       expect.any(Error),
@@ -460,13 +469,13 @@ describe('useBreakdownPreview', () => {
     jest.spyOn(logger, 'warn').mockImplementation(() => {});
     const { wrapper } = await sessionWrapper();
 
-    const { result } = renderHook(() => useBreakdownPreview('GEN 1:1:0', true), { wrapper });
+    const { result } = renderHook(() => useBreakdownPreview('GEN 29:1:0', true), { wrapper });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({ solelyOwned: true, resetLosesAnnotation: true }),
     );
     expect(logger.warn).toHaveBeenCalledWith(
-      'Interlinearizer: could not preview a breakdown edit at GEN 1:1:0',
+      'Interlinearizer: could not preview a breakdown edit at GEN 29:1:0',
       expect.any(Error),
     );
   });
@@ -476,33 +485,33 @@ describe('useRemovalPreviews', () => {
   it.each([
     [
       'a gloss clear',
-      (previews: ReturnType<typeof useRemovalPreviews>) => previews.clearGlosses(['ta-in']),
-      { intent: 'clearAnalysisGlosses', analysisIds: ['ta-in'] },
+      (previews: ReturnType<typeof useRemovalPreviews>) => previews.clearGlosses(['ta-then']),
+      { intent: 'clearAnalysisGlosses', analysisIds: ['ta-then'] },
     ],
     [
       'a stale discard',
       (previews: ReturnType<typeof useRemovalPreviews>) =>
-        previews.discardStale('ta-in', 'GEN 1:1:0'),
-      { intent: 'discardStaleAnalysis', analysisId: 'ta-in', tokenRef: 'GEN 1:1:0' },
+        previews.discardStale('ta-then', 'GEN 29:1:0'),
+      { intent: 'discardStaleAnalysis', analysisId: 'ta-then', tokenRef: 'GEN 29:1:0' },
     ],
     [
       'a stale reapply',
       (previews: ReturnType<typeof useRemovalPreviews>) =>
-        previews.reapplyStale('ta-in', 'GEN 1:1:0', 'GEN 1:2:0', 'And'),
+        previews.reapplyStale('ta-then', 'GEN 29:1:0', 'GEN 29:2:0', 'And'),
       {
         intent: 'reapplyStaleAnalysis',
-        analysisId: 'ta-in',
-        staleTokenRef: 'GEN 1:1:0',
-        tokenRef: 'GEN 1:2:0',
+        analysisId: 'ta-then',
+        staleTokenRef: 'GEN 29:1:0',
+        tokenRef: 'GEN 29:2:0',
         surfaceText: 'And',
       },
     ],
   ])('asks the session what %s would remove', async (_name, preview, request) => {
-    jest.mocked(papi.commands.sendCommand).mockResolvedValue('["ta-in"]');
+    jest.mocked(papi.commands.sendCommand).mockResolvedValue('["ta-then"]');
     const { wrapper } = await sessionWrapper();
     const { result } = renderHook(() => useRemovalPreviews(), { wrapper });
 
-    await expect(preview(result.current)).resolves.toStrictEqual(['ta-in']);
+    await expect(preview(result.current)).resolves.toStrictEqual(['ta-then']);
     expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.previewRemovals', {
       sessionId: 's-1',
       request,

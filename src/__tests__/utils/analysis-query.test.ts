@@ -4,11 +4,17 @@ import type { AssignmentStatus, TextAnalysis, TokenAnalysisLink } from 'interlin
 import { Collator } from 'platform-bible-utils';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { FIXTURE_STAMPS, makeVerseBook } from '../test-helpers';
+import type { TokenAnalysisSummary } from '../../types/analysis-repository';
+import { AnalysisIndex } from '../../services/analysisIndex';
 import {
   applyCatalogQuery,
+  buildCatalogEntries,
   buildCatalogRows,
+  catalogKeyOrder,
   deriveFacets,
+  narrowCatalog,
   placeHeadings,
+  placeUsages,
   reconcileFilters,
   type CatalogFilters,
   type CatalogQuery,
@@ -339,16 +345,19 @@ describe('buildCatalogRows', () => {
 
   it('orders a usage in a placed mid-verse heading between the text either side of it', () => {
     const book = makeVerseBook([
-      { sid: 'GEN 1:2', text: 'Darkness was here. And the Spirit moved.' },
-      { heading: 's1', verseId: 'GEN 1:2', text: 'The Spirit', charIndex: 18 },
+      {
+        sid: 'EXO 15:27',
+        text: 'They came to Elim, where there were twelve springs of water, and seventy palm trees. They encamped there by the waters.',
+      },
+      { heading: 's1', verseId: 'EXO 15:27', text: 'The Waters', charIndex: 85 },
     ]);
     const analysis: TextAnalysis = {
       ...emptyAnalysis(),
-      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'Spirit' }],
+      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'waters' }],
       tokenAnalysisLinks: [
-        link('ta-1', 'GEN 1:2:27'),
-        link('ta-1', 'GEN 1:2/s1:4'),
-        link('ta-1', 'GEN 1:2:0'),
+        link('ta-1', 'EXO 15:27:112'),
+        link('ta-1', 'EXO 15:27/s1:4'),
+        link('ta-1', 'EXO 15:27:0'),
       ],
     };
 
@@ -357,22 +366,22 @@ describe('buildCatalogRows', () => {
         ...scope,
         headingPlacements: placeHeadings(book.segments),
       })[0].usages.map((u) => u.tokenRef),
-    ).toEqual(['GEN 1:2:0', 'GEN 1:2/s1:4', 'GEN 1:2:27']);
+    ).toEqual(['EXO 15:27:0', 'EXO 15:27/s1:4', 'EXO 15:27:112']);
   });
 
   it('keeps each placed heading at one offset together, in book order', () => {
     const book = makeVerseBook([
-      { sid: 'MAT 3:17', text: 'This is my Son.' },
-      { heading: 's1', verseId: 'MAT 3:17', text: 'The Temptation of Jesus' },
-      { heading: 'r', verseId: 'MAT 3:17', text: 'Mark 1 Luke 4' },
+      { sid: 'GEN 29:14', text: 'And he abode with him the space of a month.' },
+      { heading: 's1', verseId: 'GEN 29:14', text: 'The Wedding of Jacob' },
+      { heading: 'r', verseId: 'GEN 29:14', text: 'Genesis 24 Genesis 28' },
     ]);
     const analysis: TextAnalysis = {
       ...emptyAnalysis(),
       tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'word' }],
       tokenAnalysisLinks: [
-        link('ta-1', 'MAT 3:17/r:0'),
-        link('ta-1', 'MAT 3:17/s1:4'),
-        link('ta-1', 'MAT 3:17/s1:0'),
+        link('ta-1', 'GEN 29:14/r:0'),
+        link('ta-1', 'GEN 29:14/s1:4'),
+        link('ta-1', 'GEN 29:14/s1:0'),
       ],
     };
 
@@ -381,22 +390,175 @@ describe('buildCatalogRows', () => {
         ...scope,
         headingPlacements: placeHeadings(book.segments),
       })[0].usages.map((u) => u.tokenRef),
-    ).toEqual(['MAT 3:17/s1:0', 'MAT 3:17/s1:4', 'MAT 3:17/r:0']);
+    ).toEqual(['GEN 29:14/s1:0', 'GEN 29:14/s1:4', 'GEN 29:14/r:0']);
+  });
+});
+
+describe('buildCatalogRows place totals', () => {
+  /** One analysis used in GEN and EXO, and stale in EXO. */
+  const spread: TextAnalysis = {
+    ...emptyAnalysis(),
+    tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'word' }],
+    tokenAnalysisLinks: [
+      link('ta-1', 'EXO 1:1:0'),
+      link('ta-1', 'GEN 1:2:0'),
+      link('ta-1', 'EXO 2:1:0', 'stale'),
+      link('ta-1', 'EXO 2:2:0', 'stale'),
+    ],
+  };
+
+  it('carries the first usage in document order', () => {
+    expect(buildCatalogRows(spread, scope)[0].firstUsage?.tokenRef).toBe('GEN 1:2:0');
+  });
+
+  it('carries no first usage for an unused analysis', () => {
+    const unused = { ...spread, tokenAnalysisLinks: [] };
+
+    expect(buildCatalogRows(unused, scope)[0]).not.toHaveProperty('firstUsage');
+  });
+
+  it('counts the stale places and lists the books they are in', () => {
+    const [row] = buildCatalogRows(spread, scope);
+
+    expect(row.staleCount).toBe(2);
+    expect(row.staleBooks).toEqual(['EXO']);
+  });
+});
+
+describe('buildCatalogEntries', () => {
+  /** A summary of an analysis of `surfaceText`, glossed in English and French, used nowhere. */
+  function summary(overrides: Partial<TokenAnalysisSummary> = {}): TokenAnalysisSummary {
+    return {
+      analysis: {
+        ...FIXTURE_STAMPS,
+        id: 'ta-1',
+        surfaceText: 'Word',
+        gloss: { en: 'word', fr: 'mot' },
+      },
+      approvalsByBook: {},
+      staleByBook: {},
+      firstApprovals: [],
+      firstStale: [],
+      ...overrides,
+    };
+  }
+
+  it('derives each entry as the row of the same analysis, but for its place lists', () => {
+    const analysis: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'Word', gloss: { en: 'word' }, pos: 'noun' },
+        { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'other' },
+      ],
+      tokenAnalysisLinks: [
+        link('ta-1', 'GEN 1:2:0'),
+        link('ta-1', 'EXO 1:1:0'),
+        link('ta-1', 'GEN 1:1/s1:0'),
+        link('ta-1', 'EXO 2:1:0', 'stale'),
+      ],
+    };
+    const placed: CatalogScope = {
+      ...scope,
+      headingPlacements: new Map([['GEN 1:1/s1', { charIndex: 0, order: 0 }]]),
+    };
+
+    const entries = buildCatalogEntries(
+      new AnalysisIndex(analysis).summarizeTokenAnalyses(),
+      placed,
+    );
+
+    expect(entries).toEqual(
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only to leave them out
+      buildCatalogRows(analysis, placed).map(({ usages, staleLocations, ...row }) => row),
+    );
+  });
+
+  it('places the first usage among the headings the scope places', () => {
+    const headingLast = summary({
+      approvalsByBook: { GEN: 2 },
+      firstApprovals: ['GEN 1:1:5', 'GEN 1:1/s1:0'],
+    });
+    const placed: CatalogScope = {
+      ...scope,
+      headingPlacements: new Map([['GEN 1:1/s1', { charIndex: 0, order: 0 }]]),
+    };
+
+    expect(buildCatalogEntries([headingLast], placed)[0].firstUsage?.tokenRef).toBe('GEN 1:1/s1:0');
+  });
+
+  it('takes the first usage from the first verse alone', () => {
+    const twoVerses = summary({
+      approvalsByBook: { GEN: 2 },
+      firstApprovals: ['GEN 1:1:5', 'GEN 1:2:0'],
+    });
+
+    expect(buildCatalogEntries([twoVerses], scope)[0].firstUsage?.tokenRef).toBe('GEN 1:1:5');
+  });
+
+  it('keeps the entry of a summary it derived for the same language and book', () => {
+    const used = summary({ approvalsByBook: { GEN: 1 }, firstApprovals: ['GEN 1:1:0'] });
+    const [before] = buildCatalogEntries([used], scope);
+
+    expect(buildCatalogEntries([used], { ...scope })[0]).toBe(before);
+  });
+
+  it('derives the entry again for another book', () => {
+    const used = summary({ approvalsByBook: { GEN: 1 }, firstApprovals: ['GEN 1:1:0'] });
+    buildCatalogEntries([used], scope);
+
+    expect(buildCatalogEntries([used], { ...scope, currentBook: 'EXO' })[0].usageCountInBook).toBe(
+      0,
+    );
+  });
+
+  it('derives the entry again for another analysis language', () => {
+    const used = summary();
+    buildCatalogEntries([used], scope);
+
+    expect(buildCatalogEntries([used], { ...scope, analysisLanguage: 'fr' })[0].gloss).toBe('mot');
+  });
+
+  it('derives the entry again when the scope may place a heading in its first verse anew', () => {
+    const headingLast = summary({
+      approvalsByBook: { GEN: 2 },
+      firstApprovals: ['GEN 1:1:5', 'GEN 1:1/s1:0'],
+    });
+    buildCatalogEntries([headingLast], scope);
+
+    const [entry] = buildCatalogEntries([headingLast], {
+      ...scope,
+      headingPlacements: new Map([['GEN 1:1/s1', { charIndex: 0, order: 0 }]]),
+    });
+
+    expect(entry.firstUsage?.tokenRef).toBe('GEN 1:1/s1:0');
+  });
+});
+
+describe('placeUsages', () => {
+  it('lists the places in document order, headings placed as the scope places them', () => {
+    const placed: CatalogScope = {
+      ...scope,
+      headingPlacements: new Map([['GEN 1:1/s1', { charIndex: 0, order: 0 }]]),
+    };
+
+    expect(
+      placeUsages(['GEN 1:2:0', 'GEN 1:1:5', 'GEN 1:1/s1:0'], placed).map((u) => u.tokenRef),
+    ).toEqual(['GEN 1:1/s1:0', 'GEN 1:1:5', 'GEN 1:2:0']);
   });
 });
 
 describe('placeHeadings', () => {
   it("maps each heading to its offset in its verse and its segment's position in the book", () => {
     const book = makeVerseBook([
-      { heading: 's1', verseId: 'PSA 3:0', text: 'A prayer', charIndex: 0 },
-      { sid: 'PSA 3:0', text: 'A psalm.' },
-      { sid: 'PSA 3:1', text: 'Yahweh.' },
-      { heading: 's2', verseId: 'PSA 3:1', text: 'Selah' },
+      { heading: 's1', verseId: 'PSA 133:0', text: 'A prayer', charIndex: 0 },
+      { sid: 'PSA 133:0', text: 'A Song of Ascents.' },
+      { sid: 'PSA 133:1', text: 'See how good and how pleasant it is.' },
+      { heading: 's2', verseId: 'PSA 133:1', text: 'Selah' },
     ]);
 
     expect([...placeHeadings(book.segments)]).toEqual([
-      ['PSA 3:0/s1', { charIndex: 0, order: 0 }],
-      ['PSA 3:1/s2', { charIndex: 7, order: 3 }],
+      ['PSA 133:0/s1', { charIndex: 0, order: 0 }],
+      ['PSA 133:1/s2', { charIndex: 36, order: 3 }],
     ]);
   });
 });
@@ -747,6 +909,22 @@ describe('applyCatalogQuery sort', () => {
   });
 });
 
+describe('applyCatalogQuery ties', () => {
+  it('orders rows alike in every sorted field by id', () => {
+    const alike: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'α' },
+        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'α' },
+      ],
+    };
+
+    expect(
+      applyCatalogQuery(buildCatalogRows(alike, scope), makeQuery()).map((r) => r.analysisId),
+    ).toEqual(['ta-1', 'ta-2']);
+  });
+});
+
 /** Analyses with and without a morpheme breakdown. */
 const mixedBreakdowns: TextAnalysis = {
   ...emptyAnalysis(),
@@ -784,6 +962,39 @@ const tagged: TextAnalysis = {
     { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'c' },
   ],
 };
+
+describe('catalogKeyOrder', () => {
+  it('orders rows by the sort key alone, tying rows it cannot separate', () => {
+    const rows = buildCatalogRows(
+      {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'α' },
+          { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'β' },
+          { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'γ' },
+        ],
+        tokenAnalysisLinks: [link('ta-3', 'GEN 1:1:0')],
+      },
+      scope,
+    );
+    const byKey = catalogKeyOrder(makeQuery({ sort: 'usageCount' }));
+
+    expect(byKey(rows[0], rows[1])).toBe(0);
+    expect(byKey(rows[2], rows[0])).toBeLessThan(0);
+  });
+});
+
+describe('narrowCatalog', () => {
+  it('keeps the rows the query keeps in the order given, sorting none', () => {
+    const rows = buildCatalogRows(tagged, scope).toReversed();
+
+    expect(
+      narrowCatalog(rows, makeQuery({ filters: { pos: ['noun', 'verb'] } })).map(
+        (r) => r.analysisId,
+      ),
+    ).toEqual(['ta-2', 'ta-1']);
+  });
+});
 
 describe('applyCatalogQuery filters', () => {
   it('keeps only rows used in one of the selected books', () => {
@@ -925,17 +1136,19 @@ describe('applyCatalogQuery filters', () => {
     expect(applyCatalogQuery(rows, query)).toEqual([]);
   });
 
+  /** One analysis glossed in the scope's language (`ta-1`), one only in another (`ta-2`). */
+  const glossedInEnglishAndFrench: TextAnalysis = {
+    ...emptyAnalysis(),
+    tokenAnalyses: [
+      { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'a', gloss: { en: 'word' } },
+      { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'b', gloss: { fr: 'parole' } },
+    ],
+  };
+
   // ta-2 is glossed, just not in the scope's language, so an any-language check would drop it.
   it('keeps a row glossed only in another language when filtering for a missing gloss', () => {
-    const analysis: TextAnalysis = {
-      ...emptyAnalysis(),
-      tokenAnalyses: [
-        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'a', gloss: { en: 'word' } },
-        { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'b', gloss: { fr: 'parole' } },
-      ],
-    };
-    const rows = buildCatalogRows(analysis, scope);
-    const query = makeQuery({ filters: { missingGloss: true } });
+    const rows = buildCatalogRows(glossedInEnglishAndFrench, scope);
+    const query = makeQuery({ filters: { gloss: 'lacks' } });
 
     expect(applyCatalogQuery(rows, query).map((r) => r.analysisId)).toEqual(['ta-2']);
   });
@@ -950,9 +1163,16 @@ describe('applyCatalogQuery filters', () => {
       ],
     };
     const rows = buildCatalogRows(analysis, scope);
-    const query = makeQuery({ filters: { missingGloss: true } });
+    const query = makeQuery({ filters: { gloss: 'lacks' } });
 
     expect(applyCatalogQuery(rows, query).map((r) => r.analysisId)).toEqual(['ta-2']);
+  });
+
+  it('keeps only rows glossed in the scope language when filtering for a gloss', () => {
+    const rows = buildCatalogRows(glossedInEnglishAndFrench, scope);
+    const query = makeQuery({ filters: { gloss: 'has' } });
+
+    expect(applyCatalogQuery(rows, query).map((r) => r.analysisId)).toEqual(['ta-1']);
   });
 
   it('keeps only rows with a morpheme breakdown when filtering for one', () => {
@@ -1206,18 +1426,18 @@ describe('reconcileFilters', () => {
   });
 
   it('returns the same object when every selection survives', () => {
-    const chosen: CatalogFilters = { books: ['GEN'], missingGloss: true };
+    const chosen: CatalogFilters = { books: ['GEN'], gloss: 'lacks' };
 
     expect(reconcileFilters(chosen, { books: ['GEN', 'JHN'] })).toBe(chosen);
   });
 
   it('leaves the filters no facet governs untouched', () => {
     const filters = reconcileFilters(
-      { books: ['EXO'], missingGloss: true, zeroUsages: true, stale: true, morphemes: 'has' },
+      { books: ['EXO'], gloss: 'lacks', zeroUsages: true, stale: true, morphemes: 'has' },
       { books: undefined },
     );
 
-    expect(filters.missingGloss).toBe(true);
+    expect(filters.gloss).toBe('lacks');
     expect(filters.zeroUsages).toBe(true);
     expect(filters.stale).toBe(true);
     expect(filters.morphemes).toBe('has');

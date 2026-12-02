@@ -70,11 +70,11 @@ describe('buildVerseStartLabels', () => {
 
   it('qualifies a verse-0 superscription at a chapter transition', () => {
     const book = makeVerseBook([
-      { sid: 'PSA 3:0', text: 'A song.', number: '0' },
-      { sid: 'PSA 3:1', text: 'Yahweh.' },
+      { sid: 'PSA 133:0', text: 'A Song of Ascents.', number: '0' },
+      { sid: 'PSA 133:1', text: 'See how good and how pleasant it is.' },
     ]);
-    expect(labelsFor(book, 'PSA 3:0')).toEqual(['3:0']);
-    expect(labelsFor(book, 'PSA 3:1')).toEqual(['1']);
+    expect(labelsFor(book, 'PSA 133:0')).toEqual(['133:0']);
+    expect(labelsFor(book, 'PSA 133:1')).toEqual(['1']);
   });
 });
 

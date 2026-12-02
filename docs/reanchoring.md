@@ -21,33 +21,30 @@ Do not grow this into a general diff, fuzzy matching, or cross-verse tracking. F
 
 ## Algorithm
 
-When it runs, for an editable project only:
+The pass runs on the host, for an editable project only:
 
-- On the WebView path:
-  - for the loaded book, whenever its text, its boundaries, or the draft changes;
-  - for every other book the draft has records in, each time the whole source text is read (for the concordance, or a catalog filter that needs the text).
-- On the host path:
-  - for a book each time a session outlines it, before the outline answers;
-  - for the open book, whenever its text changes;
-  - for each book as the session's whole-text read reaches it, and for each linked book the text lacks once the read finishes;
-  - for the books that a boundary edit, an undo, a redo, or a discard touches, in the same step.
+- for a book each time a session outlines it, before the outline answers;
+- for the open book, whenever its text changes;
+- for each book as the session's whole-text read reaches it, and for each linked book the text lacks once the read finishes;
+- for the books that a boundary edit, an undo, a redo, or a discard touches, in the same step.
 
-  An outline, a text change, or the read skips a book that the session last re-anchored to the same text.
+An outline, a text change, or the read reaching a book skips it when the session last re-anchored it to the same text. Until the session first re-anchors a book, these passes also skip it when the draft records it as anchored to the same text. The pass for a linked book that the text lacks runs unless text for that book arrives after the read finishes.
 
-A book the project no longer has is treated as holding no text, so every approval in it goes stale. An imported, read-only project is a record of what was imported and is never healed. A pass that moves nothing leaves the analysis identical, so opening a book neither dirties the draft nor writes storage.
+A book the project no longer has is treated as holding no text, so every approval in it goes stale. An imported, read-only project is a record of what was imported and is never healed. A pass that moves nothing leaves the analysis identical, so opening a book never dirties the draft. It still writes storage, to record the text the book is anchored to, so that a later session can skip it.
 
-Token and phrase links carry a `TokenSnapshot` (`tokenRef` plus the `surfaceText` it was written against). Approved, candidate, and stale links are the evidence the alignment weighs; rejected and suggested links align afterward, among themselves, against the tokens those leave unclaimed, so a verdict never decides which occurrence an approval names. For each verse independently:
+Token and phrase links carry a `TokenSnapshot` (`tokenRef` plus the `surfaceText` it was written against). A snapshot also records `formCount`, how many tokens of its form the verse held. An edit records the count from the text the host holds for the book. Snapshots written without that text, such as those imported from Paratext 9, carry none. Approved, candidate, and stale links are the evidence the alignment weighs; rejected and suggested links align afterward, among themselves, against the tokens those leave unclaimed, so a verdict never decides which occurrence an approval names. For each verse independently:
 
 1. Collect the snapshots that point into the verse, deduplicated by ref and normalized form, in offset order. Where interchangeable copies of a form outnumber the verse's tokens of that form, leave the later surplus unplaced and drop it from the steps below. Every copy carries the same links and no phrase names any of them, so it makes no difference which one the edit removed.
 2. A snapshot whose own ref still names a token of the same normalized form has not moved; keep it, and withhold both from the alignment below. A form the verse now holds fewer of than were stored is the exception, since a surviving twin may have shifted onto that ref. A stale link's ref may predate an earlier edit, so it never unsettles an approved or candidate link here: only those count and order against each other.
 3. Align the remaining stored forms against the verse's remaining tokens by longest common subsequence, comparing forms through `normalizeSurfaceForm`, so case and Unicode normalization alone never orphan a link. Matching is positional, so the second `"the"` lands on the second surviving `"the"`. The alignment repeats with each round's placements withheld until a round places nothing new, so a word moved past its neighbors still places.
 4. Place a form only when the pairing is forced: every stored occurrence found a counterpart, and the verse holds exactly as many of that form as were stored. Otherwise leave it unplaced.
+5. Never align a form whose snapshots record more copies than they store, when the verse now holds fewer than they record. The verse lost a copy that no link names, or one that a link does name, and the text cannot say which. Its snapshots still keep their own refs under step 2.
 
 Verses are independent because a token never migrates between verses, and a verse whose own text is untouched must not shift because a neighbor changed.
 
 Outcomes per link:
 
-- **Placed:** the snapshot takes the new ref. A phrase is placed only when every member token is.
+- **Placed:** the snapshot takes the new ref, and a snapshot recording `formCount` takes the verse's current count. A phrase is placed only when every member token is.
 - **Unplaced:** the link keeps its old ref, and an `'approved'` link becomes `'stale'`. The record survives for review rather than being dropped or misattached. A phrase still moves those of its tokens that place, so a token it shares with another link stays on one word.
 - **Revived:** a `'stale'` link that places again returns to `'approved'`, unless another approved or candidate link already holds that token (or, for a phrase, any of its tokens). This way an edit that is later undone restores its analyses.
 
@@ -55,13 +52,14 @@ Only approvals are staled and only stale links revived. `'rejected'` and `'candi
 
 The pass is idempotent: run again over its own result, it changes nothing, so a later open never places what an earlier one declined. That is why stale links weigh in beside live ones, since staling an approval then leaves the evidence the next pass counts unchanged. Where staling one approval frees what it held ambiguous, the pass repeats until nothing changes.
 
-Custom split boundaries (`SegmentationDelta.addedStarts`) are snapshots too, carrying the word each split was set before, and re-anchor through the same alignment in `InterlinearizerLoader` before the book is re-segmented, so a split follows its word and the segments it bounds keep their text. A split that cannot be placed keeps its ref, stops applying while that ref names a different word, and is reported by the lost-boundaries notice; it applies again once its word reads that way there. Merged verses (`removedVerseStarts`) name a verse's first token, which leading whitespace can shift, so they re-anchor to the verse's current first token.
+Custom split boundaries (`SegmentationDelta.addedStarts`) are snapshots too, carrying the word each split was set before, and re-anchor through the same alignment before the book is re-segmented, so a split follows its word and the segments it bounds keep their text. A split that cannot be placed keeps its ref, stops applying while that ref names a different word, and is reported by the lost-boundaries notice; it applies again once its word reads that way there. Merged verses (`removedVerseStarts`) name a verse's first token, which leading whitespace can shift, so they re-anchor to the verse's current first token.
 
-Segment analyses (free translations) have no offsets to heal, so they are checked instead: a segment whose `baselineText` differs at all from the stored analysis's `surfaceText` stales its approval, as does a segment of the loaded book that no longer exists, and it revives once the segment reads exactly that way again. A split piece's id is its first token's ref, so an edit earlier in its verse re-keys it; its translation follows the piece's own split boundary through the same alignment — never onto an identical sibling piece — and goes stale when that boundary cannot be placed. Where the boundary moves but the piece no longer reads exactly as before, the translation still moves with it, stale, so it revives once the piece's text is restored.
+Segment analyses (free translations) have no offsets to heal, so they are checked instead: a segment whose `baselineText` differs at all from the stored analysis's `surfaceText` stales its approval, as does a segment the book no longer has, and it revives once the segment reads exactly that way again. A split piece's id is its first token's ref, so an edit earlier in its verse re-keys it; its translation follows the piece's own split boundary through the same alignment — never onto an identical sibling piece — and goes stale when that boundary cannot be placed. Where the boundary moves but the piece no longer reads exactly as before, the translation still moves with it, stale, so it revives once the piece's text is restored. Neither revival happens while another approved or candidate translation holds the segment.
 
 ## Known limits
 
-- **A deleted word with an unglossed twin.** When the glossed occurrences of a form stored once, or as interchangeable copies, are deleted and an identical unglossed word stays in the verse, the result looks exactly like the glosses shifting onto that twin. A snapshot cannot tell the two apart. In "wug wug wug" with the first two glossed alike, deleting those two keeps one approval on the remaining `wug`, which was never glossed.
+- **A deleted word whose unglossed twin shifts onto its ref.** Step 2 keeps a gloss whose own ref still names its form, even when the verse lost a copy. Deleting the first of "wug wug" with only the first glossed leaves the second on ref 0, so the gloss stays, on the twin. The two words read alike in the same place, so this is the case where a wrong guess matters least.
+- **A snapshot that records no count** re-anchors as if every copy of its form in the verse were stored. Deleting or respelling a glossed word then moves its gloss onto an identical unglossed word, if one remains.
 - **An insertion that shifts an unglossed twin onto a glossed word's ref.** In "bank x bank" with the second `bank` glossed at 7, inserting seven characters at the front moves the first `bank` onto 7, so rule 2 keeps the gloss there, on the wrong word, silently. From a snapshot this is indistinguishable from the gloss staying put.
 - **Words that moved between verses** go stale rather than following.
 - **Alignment endpoints** (`AlignmentLink`) are not re-anchored. No feature writes them yet, so they need handling when one does.

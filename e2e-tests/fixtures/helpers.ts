@@ -1225,17 +1225,18 @@ export async function openInterlinearizerFromScriptureEditor(
 
   // The name is the resolved English of %interlinearizer_openForProject%, since the real app
   // resolves localized strings. With a project loaded, this opens the Interlinearizer directly (no
-  // papi.dialogs.selectProject, so no picker dialog).
-  await editorFrame.getByRole('menuitem', { name: 'Interlinearizer', exact: true }).first().click();
+  // papi.dialogs.selectProject, so no picker dialog). The editor opens its menu in the main window's
+  // overlay, not inside its own frame.
+  await page.getByRole('menuitem', { name: 'Interlinearizer', exact: true }).first().click();
 
   // Wait for the Interlinearizer tab to appear and focus it.
   const interlinearizerTab = interlinearizerTabLocator(page);
   await expect(interlinearizerTab).toBeVisible({ timeout: 15_000 });
   await interlinearizerTab.click();
 
-  // Close any leftover project-picker dock tab. This flow no longer opens one, but on the shared CDP
-  // instance a prior test that hit the picker path can leave one mounted, and leaked pickers
-  // accumulate (the DOM is never reset) until a `.select-project-dialog` read trips strict mode.
+  // Close any leftover project-picker dock tab. This flow opens none, but on the shared CDP
+  // instance a prior test can leave one mounted. Because the DOM is never reset, leaked pickers
+  // accumulate until a `.select-project-dialog` read trips strict mode.
   await closeSelectProjectPickers(page);
 }
 

@@ -21,9 +21,9 @@ describe('useStaleSummary', () => {
   const STALE: TextAnalysis = {
     ...ANALYSIS,
     tokenAnalysisLinks: [
-      makeTokenLink('ta-beginning', ref('beginning'), {
-        surfaceText: 'beginning',
-        id: 'tl-beginning',
+      makeTokenLink('ta-journey', ref('journey'), {
+        surfaceText: 'journey',
+        id: 'tl-journey',
         status: 'stale',
       }),
     ],
@@ -36,7 +36,8 @@ describe('useStaleSummary', () => {
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
-        glosses: [{ analysisId: 'ta-beginning', tokenRef: ref('beginning') }],
+        glosses: [{ analysisId: 'ta-journey', tokenRef: ref('journey') }],
+        phrases: [],
         freeTranslations: [],
       }),
     );

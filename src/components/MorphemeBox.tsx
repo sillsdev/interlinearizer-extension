@@ -413,6 +413,7 @@ function ReadOnlyMorphemeGloss({
     <span
       className={`tw:min-h-lh tw:truncate tw:px-1 tw:text-center tw:text-xs ${glossStyle}`}
       data-testid={testId}
+      dir="auto"
       style={{ ...placement, minWidth: '2ch' }}
     >
       {gloss || noGlossLabel || ''}
@@ -540,6 +541,7 @@ export function MorphemeGlossInput({
       data-draft-field={draft === committed ? 'committed' : 'pending'}
       className="tw:gloss-input tw:text-xs"
       data-morpheme-gloss="true"
+      dir="auto"
       disabled={disabled}
       placeholder="—"
       // `field-sizing: content` sizes the input to its current value and grows it as the user types,

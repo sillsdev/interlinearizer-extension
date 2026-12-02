@@ -705,6 +705,27 @@ describe('AnalysisSessions', () => {
       await expect(stored(storage)).resolves.toMatchObject({ analysis: { tokenAnalyses: [] } });
     });
 
+    it('records how often the form of a token it links occurs in the verse the host holds', async () => {
+      const { host, sessions, storage } = makeSessions();
+      host.heldBook.mockReturnValue(makeVerseBook([{ sid: 'GEN 1:1', text: 'wug blicket wug' }]));
+      const { sessionId } = await sessions.open(SOURCE);
+
+      await sessions.edit(sessionId, 'link', async (buffer) => {
+        buffer.create('tokenAnalyses', payload('a'));
+        buffer.create(
+          'tokenAnalysisLinks',
+          makeTokenLink('a', 'GEN 1:1:0', { surfaceText: 'wug' }),
+        );
+      });
+
+      const { analysis } = await stored(storage);
+      expect(analysis.tokenAnalysisLinks[0].token).toStrictEqual({
+        tokenRef: 'GEN 1:1:0',
+        surfaceText: 'wug',
+        formCount: 2,
+      });
+    });
+
     it("lists the session's analysis language on a draft listing none, undoing it with the edit", async () => {
       const { host, sessions, storage } = makeSessions();
       host.getInterfaceLanguages.mockResolvedValue(['de']);
@@ -990,7 +1011,8 @@ describe('AnalysisSessions', () => {
     it("keeps the error of an edit that applied before its reply failed, so it isn't applied again", async () => {
       const { sessions, host } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      host.heldBook.mockImplementation(() => {
+      // The first call counts the edit's forms before it applies; the reply's call fails.
+      host.heldBook.mockReturnValueOnce(undefined).mockImplementation(() => {
         throw new Error('read failed');
       });
       const command = jest.fn(async (buffer: ChangeBuffer) => linking(buffer, 'GEN 1:1:0'));
@@ -1235,7 +1257,7 @@ describe('AnalysisSessions', () => {
         'link',
         async (buffer) => {
           buffer.create('tokenAnalyses', payload('ta'));
-          buffer.create('tokenAnalysisLinks', makeTokenLink('ta', gamma));
+          buffer.create('tokenAnalysisLinks', makeTokenLink('ta', gamma, { surfaceText: 'ta' }));
         },
         { changeId: 'change-1' },
       );
@@ -1369,7 +1391,7 @@ describe('AnalysisSessions', () => {
         keepsUnsavedMark: true,
         books: [{ bookId: 'GEN', ranges: [{ start: 0, end: 1 }] }],
         analysisIds: ['ta'],
-        forms: [],
+        forms: ['beta'],
         queries: ['getCatalogRows', 'getConcordance'],
       });
     });
@@ -1464,7 +1486,7 @@ describe('AnalysisSessions', () => {
           keepsUnsavedMark: true,
           books: [{ bookId: 'GEN' }],
           analysisIds: ['ta'],
-          forms: [],
+          forms: ['beta'],
           queries: ['getCatalogRows', 'getConcordance', 'getStaleSummary'],
         });
       });
@@ -1869,6 +1891,24 @@ describe('AnalysisSessions', () => {
       expect((await storedLink(storage)).status).toBe('approved');
     });
 
+    it('revives the links into a missing book that returns with the text it had, after describing its pass failed', async () => {
+      const { sessions, sessionId, storage } = await sessionGlossingBeta();
+      await sessions.reanchorBook(SOURCE, AFTER);
+      await sessions.run(sessionId, async ({ repository }) => {
+        const getScope = repository.getScope.bind(repository);
+        // The pass reads the scope first; describing the applied pass reads it second.
+        jest
+          .spyOn(repository, 'getScope')
+          .mockImplementationOnce(getScope)
+          .mockRejectedValueOnce(new Error('unreadable'));
+      });
+      await expect(sessions.reanchorMissingBooks(SOURCE, [])).rejects.toThrow('unreadable');
+
+      await sessions.reanchorBook(SOURCE, AFTER);
+
+      expect((await storedLink(storage)).status).toBe('approved');
+    });
+
     it('skips the pass for an edit that leaves the same text', async () => {
       const { sessions, sessionId } = await sessionGlossingBeta();
       await sessions.reanchorBook(SOURCE, AFTER, true);
@@ -2117,6 +2157,115 @@ describe('AnalysisSessions', () => {
         await sessions.reanchorOpenedBook(sessionId, 'GEN');
 
         expect(host.getOpenVerseBook).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('in a later session', () => {
+      /**
+       * A session glossing "beta", with a spy on its reads of a book's links. An earlier session on
+       * its draft opened Genesis as `AFTER` reads it.
+       */
+      async function reopenedAfterAnchoring() {
+        const made = await sessionGlossingBeta();
+        made.host.getOpenVerseBook.mockResolvedValue(AFTER);
+        await made.sessions.reanchorOpenedBook(made.sessionId, 'GEN');
+        await made.sessions.close(made.sessionId);
+        const { sessionId } = await made.sessions.open(SOURCE);
+        const read = await made.sessions.run(sessionId, async (session) =>
+          jest.spyOn(session.repository, 'findLinksInBooks'),
+        );
+        return { ...made, sessionId, read };
+      }
+
+      /**
+       * Stages a second gloss of "beta", linked where `AFTER` has it, and has the edit re-anchor
+       * Genesis to `BEFORE`.
+       */
+      async function relinkingBeta(buffer: ChangeBuffer) {
+        buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
+        buffer.put('tokenAnalysisLinks', betaLink(AFTER, 'ta-2'));
+        return { reanchorTo: [BEFORE] };
+      }
+
+      it('skips the first pass of a book stored as anchored to its text', async () => {
+        const { sessions, sessionId, read } = await reopenedAfterAnchoring();
+
+        await sessions.reanchorOpenedBook(sessionId, 'GEN');
+
+        expect(read).not.toHaveBeenCalled();
+      });
+
+      it("skips the whole-text read's first pass of a book stored as anchored to its text", async () => {
+        const { sessions, read } = await reopenedAfterAnchoring();
+
+        await sessions.reanchorBook(SOURCE, AFTER);
+
+        expect(read).not.toHaveBeenCalled();
+      });
+
+      it('re-anchors a book whose text changed since it was stored as anchored', async () => {
+        const { host, sessions, sessionId, storage } = await reopenedAfterAnchoring();
+        host.getOpenVerseBook.mockResolvedValue(BEFORE);
+
+        await sessions.reanchorOpenedBook(sessionId, 'GEN');
+
+        expect((await storedLink(storage)).token.tokenRef).toBe(tokenRefOf(BEFORE, 'beta'));
+      });
+
+      it('re-anchors a book whose text returns to its stored version after other text', async () => {
+        const { host, sessions, sessionId, storage } = await reopenedAfterAnchoring();
+        host.getOpenVerseBook.mockResolvedValueOnce(BEFORE).mockResolvedValue(AFTER);
+
+        await sessions.reanchorOpenedBook(sessionId, 'GEN');
+        await sessions.reanchorOpenedBook(sessionId, 'GEN');
+
+        expect((await storedLink(storage)).token.tokenRef).toBe(tokenRefOf(AFTER, 'beta'));
+      });
+
+      it('re-anchors a book stored as anchored once an edit has re-anchored it to other text', async () => {
+        const { sessions, sessionId, storage } = await reopenedAfterAnchoring();
+        await sessions.edit(sessionId, 'relink', relinkingBeta);
+
+        await sessions.reanchorOpenedBook(sessionId, 'GEN');
+
+        expect((await storedLink(storage)).token.tokenRef).toBe(tokenRefOf(AFTER, 'beta'));
+      });
+
+      it('re-anchors, in a later session, a book stored as anchored once an edit has re-anchored it to other text', async () => {
+        const { sessions, sessionId, storage } = await reopenedAfterAnchoring();
+        await sessions.edit(sessionId, 'relink', relinkingBeta);
+        await sessions.close(sessionId);
+        const reopened = await sessions.open(SOURCE);
+
+        await sessions.reanchorOpenedBook(reopened.sessionId, 'GEN');
+
+        expect((await storedLink(storage)).token.tokenRef).toBe(tokenRefOf(AFTER, 'beta'));
+      });
+
+      it('re-anchors a book stored as anchored once an edit has re-anchored it, though reading the draft after then fails', async () => {
+        const { sessions, sessionId, storage } = await reopenedAfterAnchoring();
+        await sessions.run(sessionId, async (session) =>
+          jest
+            .spyOn(session.repository, 'getDraftState')
+            .mockRejectedValueOnce(new Error('read failed')),
+        );
+        await expect(
+          sessions.edit(sessionId, 'relink', relinkingBeta, { unsavedMark: 'keep' }),
+        ).rejects.toThrow('read failed');
+
+        await sessions.reanchorOpenedBook(sessionId, 'GEN');
+
+        expect((await storedLink(storage)).token.tokenRef).toBe(tokenRefOf(AFTER, 'beta'));
+      });
+
+      it('re-anchors a book stored as anchored once the text has lacked it', async () => {
+        const { sessions, sessionId, read } = await reopenedAfterAnchoring();
+        await sessions.reanchorMissingBooks(SOURCE, []);
+        read.mockClear();
+
+        await sessions.reanchorOpenedBook(sessionId, 'GEN');
+
+        expect(read).toHaveBeenCalled();
       });
     });
   });

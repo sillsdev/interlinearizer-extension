@@ -6,11 +6,13 @@
       "Tokens": [
         {
           "TokenRef": "GEN 1:1 tok 1",
-          "SurfaceText": "the"
+          "SurfaceText": "the",
+          "FormCount": null
         },
         {
           "TokenRef": "GEN 1:1 tok 0",
-          "SurfaceText": "In"
+          "SurfaceText": "In",
+          "FormCount": null
         }
       ],
       "Confidence": "high",
@@ -22,11 +24,13 @@
       "Tokens": [
         {
           "TokenRef": "GEN 1:1 tok 0",
-          "SurfaceText": "In"
+          "SurfaceText": "In",
+          "FormCount": null
         },
         {
           "TokenRef": "GEN 1:1 tok 1",
-          "SurfaceText": "the"
+          "SurfaceText": "the",
+          "FormCount": null
         }
       ],
       "Status": "candidate",

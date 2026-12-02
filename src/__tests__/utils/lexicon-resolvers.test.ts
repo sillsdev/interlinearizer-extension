@@ -6,12 +6,10 @@ import type {
   LexiconProvider,
   LexiconResolver,
   ResolvedSense,
+  SenseCandidate,
 } from 'interlinearizer/lexicon';
-import {
-  connectLexiconRegistry,
-  createLexiconRegistry,
-  nullLexiconResolver,
-} from '../../utils/lexicon-resolvers';
+import { connectLexiconRegistry, createLexiconRegistry } from '../../utils/lexicon-resolvers';
+import { nullLexiconResolver } from '../test-helpers';
 
 const NO_CAPABILITIES: LexiconCapabilities = {
   search: false,
@@ -22,6 +20,14 @@ const NO_CAPABILITIES: LexiconCapabilities = {
 
 const SENSE: ResolvedSense = { gloss: { en: 'water' } };
 
+const ENTRY_SENSES: SenseCandidate[] = [
+  {
+    ...SENSE,
+    entryRef: { authority: 'mine', entryId: 'e-1' },
+    senseRef: { authority: 'mine', senseId: 's-1' },
+  },
+];
+
 /** A lexicon whose every call is observable, so a test can assert what did and did not reach it. */
 function stubResolver(
   authorities: readonly string[],
@@ -31,6 +37,7 @@ function stubResolver(
     authorities,
     capabilities,
     resolveSense: jest.fn(async () => SENSE),
+    listEntrySenses: jest.fn(async () => ENTRY_SENSES),
     searchByForm: jest.fn(async () => []),
     createEntry: jest.fn(async () => {
       throw new Error('unused');
@@ -41,30 +48,6 @@ function stubResolver(
 function senseRef(authority: string): SenseRef {
   return { authority, senseId: 's-1' };
 }
-
-describe('nullLexiconResolver', () => {
-  it('declares no authority, so every ref is foreign to it', () => {
-    expect(nullLexiconResolver.authorities).toEqual([]);
-  });
-
-  it('declares no capability, so no lexicon UI is offered', () => {
-    expect(nullLexiconResolver.capabilities).toEqual(NO_CAPABILITIES);
-  });
-
-  it('resolves no sense', async () => {
-    await expect(nullLexiconResolver.resolveSense(senseRef('anything'))).resolves.toBeUndefined();
-  });
-
-  it('finds nothing to gloss a form with', async () => {
-    await expect(nullLexiconResolver.searchByForm('mayim')).resolves.toEqual([]);
-  });
-
-  it('refuses to create an entry rather than reporting one it did not create', async () => {
-    await expect(
-      nullLexiconResolver.createEntry({ form: 'mayim', writingSystem: 'hbo' }),
-    ).rejects.toThrow('No lexicon is connected');
-  });
-});
 
 describe('createLexiconRegistry', () => {
   it('resolves a ref through the lexicon whose authority minted it', async () => {
@@ -83,6 +66,24 @@ describe('createLexiconRegistry', () => {
 
     await expect(registry.resolveSense(senseRef('unregistered'))).resolves.toBeUndefined();
     expect(mine.resolveSense).not.toHaveBeenCalled();
+  });
+
+  it('lists an entry’s senses through the lexicon whose authority minted the ref', async () => {
+    const mine = stubResolver(['mine']);
+    const other = stubResolver(['other']);
+    const registry = createLexiconRegistry([mine, other]);
+
+    await expect(registry.listEntrySenses(senseRef('mine'))).resolves.toBe(ENTRY_SENSES);
+    expect(mine.listEntrySenses).toHaveBeenCalledWith(senseRef('mine'));
+    expect(other.listEntrySenses).not.toHaveBeenCalled();
+  });
+
+  it('lists no senses for a foreign ref, and hands it to no lexicon', async () => {
+    const mine = stubResolver(['mine']);
+    const registry = createLexiconRegistry([mine]);
+
+    await expect(registry.listEntrySenses(senseRef('unregistered'))).resolves.toBeUndefined();
+    expect(mine.listEntrySenses).not.toHaveBeenCalled();
   });
 
   it('calls a ref foreign when no connected lexicon declares its authority', () => {

@@ -65,8 +65,8 @@ function reanchorInTurn(
  * because an undo or redo may restore links or boundary edits there. A book the text lacks is
  * passed as a book with no segments.
  *
- * @returns The changes applied, with their inverse: the changes that undo them. `undefined` when
- *   the draft already read as re-anchored.
+ * @returns What the repository reports that the pass changed, with the changes that restore what
+ *   the pass replaced. `undefined` when the draft already read as re-anchored.
  * @throws Whatever reading the draft or applying the changes throws; nothing is applied or
  *   recorded.
  */
@@ -92,7 +92,15 @@ export function reanchorRestored(repository: AnalysisRepository): ReanchorBooks 
       books.map(({ bookRef }) => bookRef),
       changes.segmentAnalysisLinks?.puts,
     );
-    const restored = applyChangeSet(stored, changes).draft;
+    // The analyses that the changes delete take their links with them, as the apply would.
+    const tokenAnalyses = await repository.getTokenAnalyses(changes.tokenAnalyses?.deletes ?? []);
+    const phraseAnalyses = await repository.getPhraseAnalyses(
+      changes.phraseAnalyses?.deletes ?? [],
+    );
+    const restored = applyChangeSet(
+      { ...stored, analysis: { ...stored.analysis, tokenAnalyses, phraseAnalyses } },
+      changes,
+    ).draft;
     const linked = booksLinkedIn(restored.analysis);
     return reanchorInTurn(
       restored,

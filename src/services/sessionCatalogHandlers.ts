@@ -1,19 +1,24 @@
-import type { TextAnalysis } from 'interlinearizer';
+import type { TextAnalysis, TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
 import type { CommandHandlers } from 'papi-shared-types';
 import type { AnalysisSessions, Session } from './analysisSessions';
 import type * as bookService from './bookService';
 import {
-  countUsages as countAnalysisUsages,
   getCatalogPage,
+  getCatalogPlaces as catalogPlacesOf,
   getHomographRows as homographRowsOf,
   getRowsByIds,
+  locateCatalogRows as locateRows,
   restoreUntagged,
   summarizeSelection,
   type CatalogPageRequest,
 } from './catalogPages';
 import { placeHeadings, type CatalogRow, type CatalogScope } from '../utils/analysis-query';
 import { bookOfRef } from '../utils/analysis-book';
+import { normalizeSurfaceForm } from '../utils/analysis-identity';
+import type { AnalysisRepository } from '../types/analysis-repository';
+import { emptyAnalysis } from '../types/empty-factories';
 import { selectAnalysisDeletionOutcome } from '../utils/analysis-selectors';
+import { perfTime, perfTimeAsync } from '../utils/perf-marks';
 
 /** What a view asks of a session's catalog: a {@link CatalogPageRequest}, against one book. */
 export type CatalogRowsRequest = CatalogPageRequest & {
@@ -37,8 +42,60 @@ export type SessionCatalogHost = Readonly<{
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
 
 /** A row as JSON carries it, its books listed. */
-function wireRow<T extends CatalogRow>(row: T) {
+function wireRow<T extends Pick<CatalogRow, 'books'>>(row: T) {
   return { ...row, books: [...row.books] };
+}
+
+/**
+ * The token analyses that `analysisIds` names, with every token link to them and none of the
+ * draft's other records.
+ */
+async function analysesWithLinks(
+  repository: AnalysisRepository,
+  analysisIds: readonly string[],
+): Promise<Pick<TextAnalysis, 'tokenAnalyses' | 'tokenAnalysisLinks'>> {
+  const tokenAnalyses = await repository.getTokenAnalyses([...analysisIds]);
+  const { tokenAnalysisLinks } = await repository.findLinksToAnalyses([...analysisIds]);
+  return { tokenAnalyses, tokenAnalysisLinks };
+}
+
+/**
+ * The records that deleting `target` reaches, from which the deletion outcome matches the one the
+ * whole draft gives.
+ *
+ * They are `targetLinks`, every link on the tokens that approve `target`, and the payloads those
+ * links name. They also include the pool candidates for those tokens' live text, with every
+ * approval of the candidates.
+ */
+async function deletionReach(
+  repository: AnalysisRepository,
+  target: TokenAnalysis,
+  targetLinks: readonly TokenAnalysisLink[],
+  affectedRefs: string[],
+  liveSurfaceText: (tokenRef: string) => string | undefined,
+): Promise<Pick<TextAnalysis, 'tokenAnalyses' | 'tokenAnalysisLinks'>> {
+  const forms = new Set<string>();
+  affectedRefs.forEach((tokenRef) => {
+    const live = liveSurfaceText(tokenRef);
+    if (live !== undefined) forms.add(normalizeSurfaceForm(live));
+  });
+  const { tokenAnalysisLinks: tokenLinks } = await repository.findLinksByToken(affectedRefs);
+  const candidates = await repository.findTokenAnalysesByForm([...forms]);
+  const { tokenAnalysisLinks: candidateLinks } = await repository.findLinksToAnalyses(
+    candidates.map(({ id }) => id),
+  );
+  const tokenPayloads = await repository.getTokenAnalyses([
+    ...new Set(tokenLinks.map(({ analysisId }) => analysisId)),
+  ]);
+  const links = new Map(
+    [...targetLinks, ...tokenLinks, ...candidateLinks.filter((l) => l.status === 'approved')].map(
+      (link) => [link.id, link],
+    ),
+  );
+  const payloads = new Map(
+    [target, ...tokenPayloads, ...candidates].map((payload) => [payload.id, payload]),
+  );
+  return { tokenAnalyses: [...payloads.values()], tokenAnalysisLinks: [...links.values()] };
 }
 
 /** The handlers of the commands that read a session's analysis catalog, keyed by command name. */
@@ -66,143 +123,169 @@ export function sessionCatalogHandlers({
   }
 
   /**
-   * Runs `read` on the session over its draft's analysis. An error is logged as a failure to `what`
-   * before it is rethrown.
+   * Runs `read` on the session. An error is logged as a failure to `what` before it is rethrown.
    *
-   * @throws If the session is not open, its analysis cannot be read, or `read` throws.
+   * @throws If the session is not open, or `read` throws.
    */
   async function readSession<T>(
     sessionId: string,
     what: string,
-    read: (session: Session, analysis: TextAnalysis) => Promise<T> | T,
+    read: (session: Session) => Promise<T>,
   ): Promise<T> {
     try {
-      return await sessions.run(sessionId, async (session) =>
-        read(session, (await session.repository.getWholeDraft()).analysis),
-      );
+      return await sessions.run(sessionId, read);
     } catch (e) {
       logger.error(`Interlinearizer: failed to ${what} in session ${sessionId}`, e);
       throw e;
     }
   }
 
-  /**
-   * Serves one page of a session's catalog, its usages placed among the current book's headings, or
-   * among none when that book cannot be read.
-   *
-   * @returns A JSON string of the `CatalogPage`, each row's books listed.
-   * @throws If the session is not open or its analysis cannot be read. The error is logged before
-   *   rethrowing.
-   */
   async function getCatalogRows({
     sessionId,
     request,
   }: ArgsOf<'interlinearizer.getCatalogRows'>): Promise<string> {
-    return readSession(sessionId, 'serve the catalog', async (session, analysis) => {
-      const { sourceProjectId } = session.scope;
-      const page = getCatalogPage(
-        analysis,
-        await scopeOf(session, request.currentBook),
-        { ...request, filters: restoreUntagged(request.filters) },
-        (form) => isFormInText(sourceProjectId, form),
-      );
-      return JSON.stringify({ ...page, rows: page.rows.map(wireRow) });
-    });
-  }
-
-  /**
-   * Counts the distinct tokens in a session's draft that approve any of the analyses.
-   *
-   * @throws If the session is not open or its analysis cannot be read. The error is logged before
-   *   rethrowing.
-   */
-  async function countUsages({
-    sessionId,
-    analysisIds,
-  }: ArgsOf<'interlinearizer.countUsages'>): Promise<number> {
-    return readSession(sessionId, 'count usages', (_session, analysis) =>
-      countAnalysisUsages(analysis, analysisIds),
+    return perfTimeAsync('getCatalogRows', () =>
+      readSession(sessionId, 'serve the catalog', async (session) => {
+        const { sourceProjectId } = session.scope;
+        const summaries = await session.repository.summarizeTokenAnalyses();
+        const scope = await scopeOf(session, request.currentBook);
+        const page = perfTime('getCatalogRows:query', () =>
+          getCatalogPage(
+            summaries,
+            scope,
+            { ...request, filters: restoreUntagged(request.filters) },
+            (form) => isFormInText(sourceProjectId, form),
+          ),
+        );
+        return perfTime('getCatalogRows:serialize', () =>
+          JSON.stringify({ ...page, rows: page.rows.map(wireRow) }),
+        );
+      }),
     );
   }
 
   /**
-   * Serves the rows of the analyses in a session's draft that `analysisIds` names, in that order,
-   * leaving out unstored ids.
-   *
-   * @returns A JSON string of the rows, each row's books listed.
-   * @throws If the session is not open or its analysis cannot be read. The error is logged before
-   *   rethrowing.
+   * Where in the listing that `request` asks for each kept analysis sits: those of `analysisIds`,
+   * or every kept one when `analysisIds` is absent.
    */
+  async function locate(
+    session: Session,
+    request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
+    analysisIds?: readonly string[],
+  ): Promise<[analysisId: string, index: number][]> {
+    const { sourceProjectId } = session.scope;
+    return locateRows(
+      await session.repository.summarizeTokenAnalyses(),
+      await scopeOf(session, request.currentBook),
+      { ...request, filters: restoreUntagged(request.filters) },
+      (form) => isFormInText(sourceProjectId, form),
+      analysisIds,
+    );
+  }
+
+  async function locateCatalogRows({
+    sessionId,
+    request,
+    analysisIds,
+  }: ArgsOf<'interlinearizer.locateCatalogRows'>): Promise<string> {
+    return readSession(sessionId, 'locate catalog rows', async (session) =>
+      JSON.stringify(await locate(session, request, analysisIds ?? undefined)),
+    );
+  }
+
+  async function countUsages({
+    sessionId,
+    analysisIds,
+  }: ArgsOf<'interlinearizer.countUsages'>): Promise<number> {
+    // A token approves one analysis at most, so summing the analyses' counts counts no token twice.
+    return readSession(sessionId, 'count usages', async ({ repository }) =>
+      Object.values(await repository.countApprovals([...analysisIds])).reduce((a, b) => a + b, 0),
+    );
+  }
+
   async function getCatalogRowsByIds({
     sessionId,
     currentBook,
     analysisIds,
   }: ArgsOf<'interlinearizer.getCatalogRowsByIds'>): Promise<string> {
-    return readSession(sessionId, 'serve catalog rows', async (session, analysis) => {
-      const rows = getRowsByIds(analysis, await scopeOf(session, currentBook), analysisIds);
+    return readSession(sessionId, 'serve catalog rows', async (session) => {
+      const rows = getRowsByIds(
+        await analysesWithLinks(session.repository, analysisIds),
+        await scopeOf(session, currentBook),
+        analysisIds,
+      );
       return JSON.stringify(rows.map(wireRow));
     });
   }
 
-  /**
-   * Serves the rows in a session's draft sharing the analysis's normalized surface form, the
-   * analysis's own among them, most used first.
-   *
-   * @returns A JSON string of the rows, each row's books listed; `"[]"` when no analysis carries
-   *   the id.
-   * @throws If the session is not open or its analysis cannot be read. The error is logged before
-   *   rethrowing.
-   */
+  async function getCatalogPlaces({
+    sessionId,
+    currentBook,
+    analysisId,
+  }: ArgsOf<'interlinearizer.getCatalogPlaces'>): Promise<string> {
+    return readSession(sessionId, 'serve catalog places', async (session) => {
+      const places = catalogPlacesOf(
+        await analysesWithLinks(session.repository, [analysisId]),
+        await scopeOf(session, currentBook),
+        analysisId,
+      );
+      return places ? JSON.stringify(places) : 'null';
+    });
+  }
+
   async function getHomographRows({
     sessionId,
     currentBook,
     analysisId,
   }: ArgsOf<'interlinearizer.getHomographRows'>): Promise<string> {
-    return readSession(sessionId, 'serve homographs', async (session, analysis) => {
-      const rows = homographRowsOf(analysis, await scopeOf(session, currentBook), analysisId);
+    return readSession(sessionId, 'serve homographs', async (session) => {
+      const { repository } = session;
+      const forms = (await repository.getTokenAnalyses([analysisId])).map(({ surfaceText }) =>
+        normalizeSurfaceForm(surfaceText),
+      );
+      const homographIds = (await repository.findTokenAnalysesByForm(forms)).map(({ id }) => id);
+      const rows = homographRowsOf(
+        await analysesWithLinks(repository, homographIds),
+        await scopeOf(session, currentBook),
+        analysisId,
+      );
       return JSON.stringify(rows.map(wireRow));
     });
   }
 
-  /**
-   * Summarizes the selected analyses of a session's draft for a bulk action over them.
-   *
-   * @returns A JSON string of the `SelectionSummary`.
-   * @throws If the session is not open or its analysis cannot be read. The error is logged before
-   *   rethrowing.
-   */
   async function getSelectionSummary({
     sessionId,
+    request,
     analysisIds,
   }: ArgsOf<'interlinearizer.getSelectionSummary'>): Promise<string> {
-    return readSession(sessionId, 'summarize a selection', (session, analysis) => {
+    return readSession(sessionId, 'summarize a selection', async (session) => {
+      const kept = (await locate(session, request, analysisIds)).map(([analysisId]) => analysisId);
       const scope = { analysisLanguage: session.analysisLanguage, currentBook: '' };
-      return JSON.stringify(summarizeSelection(analysis, scope, analysisIds));
+      const analysis = await analysesWithLinks(session.repository, kept);
+      return JSON.stringify(summarizeSelection(analysis, scope, kept));
     });
   }
 
-  /**
-   * Reports what deleting a token analysis in a session's draft would do to the tokens that approve
-   * it, whichever book they sit in. An outcome that depends on a token whose book cannot be read is
-   * `uncertain`.
-   *
-   * @returns A JSON string of the `AnalysisDeletionOutcome`; `"null"` when no analysis carries the
-   *   id.
-   * @throws If the session is not open or its analysis cannot be read. The error is logged before
-   *   rethrowing.
-   */
   async function previewDeletion({
     sessionId,
     analysisId,
   }: ArgsOf<'interlinearizer.previewDeletion'>): Promise<string> {
     try {
       return await sessions.run(sessionId, async (session) => {
-        const { analysis } = await session.repository.getWholeDraft();
-        const bookIds = new Set(
-          analysis.tokenAnalysisLinks
-            .filter((link) => link.analysisId === analysisId && link.status === 'approved')
-            .map((link) => bookOfRef(link.token.tokenRef)),
-        );
+        const { repository } = session;
+        const [target] = await repository.getTokenAnalyses([analysisId]);
+        if (!target) return 'null';
+        const { tokenAnalysisLinks: targetLinks } = await repository.findLinksToAnalyses([
+          analysisId,
+        ]);
+        const affectedRefs = [
+          ...new Set(
+            targetLinks
+              .filter((link) => link.status === 'approved')
+              .map((link) => link.token.tokenRef),
+          ),
+        ];
+        const bookIds = new Set(affectedRefs.map(bookOfRef));
         const liveText = new Map<string, string>();
         const readBooks = new Set<string>();
         await Promise.all(
@@ -218,12 +301,23 @@ export function sessionCatalogHandlers({
             );
           }),
         );
+        const analysis = await deletionReach(
+          repository,
+          target,
+          targetLinks,
+          affectedRefs,
+          (tokenRef) => liveText.get(tokenRef),
+        );
         const outcome = selectAnalysisDeletionOutcome(
-          { analysis, analysisLanguage: session.analysisLanguage },
+          {
+            analysis: { ...emptyAnalysis(), ...analysis },
+            analysisLanguage: session.analysisLanguage,
+          },
           analysisId,
           (tokenRef) => liveText.get(tokenRef),
           (tokenRef) => readBooks.has(bookOfRef(tokenRef)),
         );
+        /* v8 ignore next -- the payload was read above, so the outcome is always derived */
         return outcome ? JSON.stringify(outcome) : 'null';
       });
     } catch (e) {
@@ -234,10 +328,12 @@ export function sessionCatalogHandlers({
 
   return {
     'interlinearizer.getCatalogRows': getCatalogRows,
+    'interlinearizer.locateCatalogRows': locateCatalogRows,
     'interlinearizer.previewDeletion': previewDeletion,
     'interlinearizer.getSelectionSummary': getSelectionSummary,
     'interlinearizer.countUsages': countUsages,
     'interlinearizer.getCatalogRowsByIds': getCatalogRowsByIds,
+    'interlinearizer.getCatalogPlaces': getCatalogPlaces,
     'interlinearizer.getHomographRows': getHomographRows,
   } satisfies Partial<CommandHandlers>;
 }

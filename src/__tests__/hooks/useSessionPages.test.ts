@@ -5,12 +5,13 @@ import { useEvent } from 'platform-bible-react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useSessionPages from '../../hooks/useSessionPages';
 import { resegmentBook } from '../../parsers/papi/resegmentBook';
+import type { PageFailure } from '../../types/segment-pages';
 import { BOOK, glossing, ref, sessionOver } from '../cache/session-source';
 
 /** Stands in for the network event that the session reports changes on. */
 const ANALYSIS_CHANGED_EVENT = () => () => true;
 
-const SCR_REF = { book: 'GEN', chapterNum: 1, verseNum: 1 };
+const SCR_REF = { book: 'GEN', chapterNum: 29, verseNum: 1 };
 
 /** Props of a hook whose book can change. */
 type BookProps = { bookId: string | undefined };
@@ -90,12 +91,12 @@ describe('useSessionPages', () => {
     made.onChange(relay);
 
     await act(async () => {
-      await made.edit('writeGloss', glossing('earth', 'land'));
+      await made.edit('writeGloss', glossing('well', 'spring'));
       await result.current.client?.settled();
     });
 
     expect(result.current.client?.heldAnalysis().tokenAnalyses.map(({ id }) => id)).toContain(
-      'ta-land',
+      'ta-spring',
     );
   });
 
@@ -122,7 +123,7 @@ describe('useSessionPages', () => {
     made.onChange(relay);
 
     await act(async () => {
-      await made.edit('writeGloss', glossing('earth', 'land'));
+      await made.edit('writeGloss', glossing('well', 'spring'));
       releasePages();
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -131,7 +132,7 @@ describe('useSessionPages', () => {
     });
 
     expect(result.current.client?.heldAnalysis().tokenAnalyses.map(({ id }) => id)).toContain(
-      'ta-land',
+      'ta-spring',
     );
   });
 
@@ -209,6 +210,27 @@ describe('useSessionPages', () => {
 
     expect(pages?.segmentAt(2)?.id).toBe(BOOK.segments[2].id);
     expect(pages?.loadedVersion()).toBe(result.current.client?.loadedVersion());
+  });
+
+  it("reports segment failures, and retries them, through the book's client", async () => {
+    const made = await sessionOver();
+    serve(made);
+    const { result } = renderHook(() =>
+      useSessionPages({ sessionId: made.sessionId, bookId: 'GEN', scrRef: SCR_REF }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const { client, pages } = result.current;
+    if (!client) throw new Error('no client');
+    const failure: PageFailure = { isRetrying: false };
+    const failureAt = jest.spyOn(client, 'failureAt').mockReturnValue(failure);
+    const retryFailed = jest.spyOn(client, 'retryFailed').mockImplementation(() => {});
+
+    const reported = pages?.failureAt(2);
+    pages?.retryFailed();
+
+    expect(reported).toBe(failure);
+    expect(failureAt).toHaveBeenCalledWith(2);
+    expect(retryFailed).toHaveBeenCalledTimes(1);
   });
 
   it('reports an outline that fails with something other than an error', async () => {

@@ -11,6 +11,7 @@ import {
   isPt9ImportProvenance,
   isSavedAsProject,
   isStringArray,
+  isStringRecord,
   isTextAnalysis,
   validateTextAnalysis,
 } from '../../types/type-guards';
@@ -102,6 +103,16 @@ describe('isTextAnalysis', () => {
   it('rejects a token link that carries no id', () => {
     const link: Partial<TokenAnalysisLink> = makeTokenLink('ta-1', 'GEN 1:1:0');
     delete link.id;
+    expect(isTextAnalysis({ ...emptyAnalysis(), tokenAnalysisLinks: [link] })).toBe(false);
+  });
+
+  it('accepts a token link whose snapshot counts its form', () => {
+    const link = makeTokenLink('ta-1', 'GEN 1:1:0', { formCount: 2 });
+    expect(isTextAnalysis({ ...emptyAnalysis(), tokenAnalysisLinks: [link] })).toBe(true);
+  });
+
+  it('rejects a token link whose snapshot counts its form with a non-number', () => {
+    const link = { ...makeTokenLink('ta-1', 'GEN 1:1:0'), token: { ...TOKEN, formCount: '2' } };
     expect(isTextAnalysis({ ...emptyAnalysis(), tokenAnalysisLinks: [link] })).toBe(false);
   });
 
@@ -594,5 +605,23 @@ describe('isStringArray', () => {
 
   it('rejects a non-array', () => {
     expect(isStringArray('GEN')).toBe(false);
+  });
+});
+
+describe('isStringRecord', () => {
+  it('accepts an object mapping keys to strings', () => {
+    expect(isStringRecord({ GEN: 'v1' })).toBe(true);
+  });
+
+  it('rejects an object holding a non-string', () => {
+    expect(isStringRecord({ GEN: 1 })).toBe(false);
+  });
+
+  it('rejects an array', () => {
+    expect(isStringRecord(['v1'])).toBe(false);
+  });
+
+  it('rejects a non-object', () => {
+    expect(isStringRecord('v1')).toBe(false);
   });
 });

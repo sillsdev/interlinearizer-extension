@@ -44,7 +44,9 @@ export default function OrphanedFreeTranslationCard({
         {/* The tooltip is the only place a truncated translation can be read in full. */}
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="tw:truncate tw:gloss-stale">{text}</span>
+            <span className="tw:truncate tw:gloss-stale" dir="auto">
+              {text}
+            </span>
           </TooltipTrigger>
           <TooltipContent>{text}</TooltipContent>
         </Tooltip>

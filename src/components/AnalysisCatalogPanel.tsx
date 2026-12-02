@@ -2,7 +2,13 @@ import { logger } from '@papi/frontend';
 import { useSetting } from '@papi/frontend/react';
 import type { SenseCandidate } from 'interlinearizer/lexicon';
 import { X } from 'lucide-react';
-import { Button, EmptyState, RetryableErrorView, TooltipProvider } from 'platform-bible-react';
+import {
+  Button,
+  EmptyState,
+  RetryableErrorView,
+  Spinner,
+  TooltipProvider,
+} from 'platform-bible-react';
 import {
   formatReplacementString,
   isPlatformError,
@@ -12,6 +18,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -52,11 +59,11 @@ import useRowSelection from '../hooks/useRowSelection';
 import useRowWindow from '../hooks/useRowWindow';
 import { whenSettled, type Settles } from '../utils/settles';
 import {
+  useCatalogPositions,
   useCatalogReads,
   useCatalogRowsByIds,
   useCatalogView,
   useHomographRows,
-  useSelectionSummary,
 } from '../cache/catalogHooks';
 import { useTextReadStatus } from '../cache/concordanceHooks';
 import {
@@ -65,6 +72,7 @@ import {
 } from '../utils/deletion-announcement';
 import {
   reconcileFilters,
+  USAGE_SORTS,
   type CatalogFilters,
   type CatalogFacets,
   type CatalogRow,
@@ -72,6 +80,7 @@ import {
   type CatalogUsage,
 } from '../utils/analysis-query';
 import { languageNameForTag } from '../utils/language-tags';
+import { perfMark, perfMeasure } from '../utils/perf-marks';
 
 /** How many rows the panel first asks the host for, enough to fill the window it first mounts. */
 const INITIAL_FETCH_COUNT = 40;
@@ -140,6 +149,7 @@ export const ANALYSIS_CATALOG_PANEL_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_deletedChecked%',
   '%interlinearizer_analysisCatalog_empty%',
   '%interlinearizer_analysisCatalog_loadFailed%',
+  '%interlinearizer_analysisCatalog_loading%',
   '%interlinearizer_analysisCatalog_mergedEmpty%',
   '%interlinearizer_analysisCatalog_usageCountInBook%',
   '%interlinearizer_analysisCatalog_noMatches%',
@@ -241,6 +251,7 @@ export default function AnalysisCatalogPanel({
   localizedStrings,
   currentBookName,
 }: AnalysisCatalogPanelProps) {
+  useLayoutEffect(() => perfMark('catalog-start'), []);
   const analysisLanguage = useAnalysisLanguage();
 
   /**
@@ -300,18 +311,23 @@ export default function AnalysisCatalogPanel({
   // reconciled filters being the chosen set itself once every choice survives.
   if (filters !== chosenFilters) setFilters(filters);
 
+  // A usage sort would tie every row that the unused-only filter keeps, because none is used.
+  if (filters.zeroUsages && USAGE_SORTS.has(sort)) setSort('surfaceText');
+
   const request = useMemo(
     () => ({ currentBook, search, sort, filters, sourceLanguageTag }),
     [currentBook, search, sort, filters, sourceLanguageTag],
   );
 
   const { view, retry } = useCatalogView(request, fetchCount);
+  const hasRows = Boolean(view);
+  // Times the wait from opening the panel to its first rows.
+  useLayoutEffect(() => {
+    if (hasRows) perfMeasure('catalog-rows', 'catalog-start');
+  }, [hasRows]);
   if (view && view.facets !== facets) setFacets(view.facets);
-  const keptIds = useMemo(() => view?.keptIds ?? [], [view]);
+  const keptCount = view?.keptCount ?? 0;
   const rowCount = view?.rowCount ?? 0;
-
-  /** The ids of the rows the listing keeps, in the shape the selection and the window take. */
-  const rows = useMemo(() => keptIds.map((analysisId) => ({ analysisId })), [keptIds]);
 
   /** Whether every book of the text has been read, none failing. */
   const isTextRead =
@@ -340,9 +356,9 @@ export default function AnalysisCatalogPanel({
   const [interfaceLanguages] = useSetting('platform.interfaceLanguage', ['und']);
 
   /**
-   * What the analysis language is called, for the filter that asks after a missing gloss to name it
-   * in prose: the question is about a language rather than about a code, and a reader who never
-   * chose the tag has no reason to recognize it.
+   * What the analysis language is called, for the gloss filter to name it in prose. The filter asks
+   * about a language rather than a code; a reader who never chose the tag has no reason to
+   * recognize it.
    *
    * Named in the interface's own languages rather than the host's, which the platform's interface
    * language does not follow — a name resolved against the host would read in one language beside a
@@ -359,8 +375,7 @@ export default function AnalysisCatalogPanel({
    * elsewhere. Elsewhere its collation can reorder only homographs that tie on the sort key. Those
    * stay adjacent, so the scroll position holds even when they trade places.
    */
-  const listingGlossLanguage =
-    sort === 'gloss' || filters.missingGloss ? analysisLanguage : undefined;
+  const listingGlossLanguage = sort === 'gloss' || filters.gloss ? analysisLanguage : undefined;
 
   /**
    * Everything that decides which listing is on screen. The book counts alongside the query because
@@ -406,19 +421,24 @@ export default function AnalysisCatalogPanel({
    * Where the row to reveal sits in the listing, or `undefined` when there is none or the listing
    * does not hold it; that row can sit anywhere, so it is not otherwise within the mounted window.
    */
-  const revealedRowIndex = useMemo(() => {
-    if (!rowToReveal) return undefined;
-    const index = keptIds.indexOf(rowToReveal.analysisId);
-    /* v8 ignore next -- the window ignores -1 just as it does undefined */
-    return index === -1 ? undefined : index;
-  }, [keptIds, rowToReveal]);
+  const revealPositions = useCatalogPositions(request, rowToReveal && [rowToReveal.analysisId]);
+  const revealedRowIndex = rowToReveal && revealPositions?.get(rowToReveal.analysisId);
 
   // Capped at FETCH_AHEAD_COUNT past the rows that have arrived, but long enough to reach a revealed
   // row. Without the cap, a sentinel that stays in reach keeps growing the window while rows are
   // fetched. Each step then asks the host for more rows.
   const windowedRows = useMemo(
-    () => rows.slice(0, Math.max(sentRows.size + FETCH_AHEAD_COUNT, (revealedRowIndex ?? -1) + 1)),
-    [rows, sentRows, revealedRowIndex],
+    () =>
+      Array.from(
+        {
+          length: Math.min(
+            keptCount,
+            Math.max(sentRows.size + FETCH_AHEAD_COUNT, (revealedRowIndex ?? -1) + 1),
+          ),
+        },
+        (_unused, index) => index,
+      ),
+    [keptCount, sentRows, revealedRowIndex],
   );
 
   /**
@@ -487,16 +507,7 @@ export default function AnalysisCatalogPanel({
   const confirmMorphemes = useConfirmMorphemesDispatch();
   const readOnly = useAnalysisReadOnly();
 
-  const { checkedIds, setChecked, setAllChecked } = useRowSelection(rows);
-
-  /** The checked rows' ids in listing order, which picks a merge's survivor when uses tie. */
-  const orderedCheckedIds = useMemo(
-    () => keptIds.filter((analysisId) => checkedIds.has(analysisId)),
-    [keptIds, checkedIds],
-  );
-
-  /** What a bulk action over the checked rows reaches. */
-  const selection = useSelectionSummary(orderedCheckedIds);
+  const { checkedIds, summary: selection, setChecked, setAllChecked } = useRowSelection(request);
 
   /** How many uses the checked rows have between them, which is what a bulk action reaches. */
   const checkedUsageCount = selection?.usageCount ?? 0;
@@ -586,7 +597,7 @@ export default function AnalysisCatalogPanel({
 
   /** The row for `analysisId`, from those the host has sent, or `undefined` when none has. */
   const rowOf = useCallback(
-    (analysisId: string): CatalogRow | undefined =>
+    (analysisId: string): Pick<CatalogRow, 'morphemes' | 'surfaceText'> | undefined =>
       trackedRows?.get(analysisId) ?? sentRows.get(analysisId),
     [trackedRows, sentRows],
   );
@@ -923,13 +934,14 @@ export default function AnalysisCatalogPanel({
   );
 
   const handleDeleteChecked = useCallback(() => {
-    const analysisIds = [...checkedIds];
+    /* v8 ignore next -- the bar disables Delete until the summary arrives */
+    const analysisIds = selection?.analysisIds ?? [];
     requestDiscard(
       'delete',
       () => analysisIds,
       () => deleteChecked(analysisIds),
     );
-  }, [checkedIds, deleteChecked, requestDiscard]);
+  }, [selection, deleteChecked, requestDiscard]);
 
   /**
    * Clears the glosses on `analysisIds` as one step, announcing how many of the records it removes,
@@ -1192,9 +1204,10 @@ export default function AnalysisCatalogPanel({
           />
         )}
 
-        {!readOnly && rows.length > 0 && (
+        {!readOnly && keptCount > 0 && (
           <CatalogSelectionBar
-            allChecked={checkedIds.size === rows.length}
+            actionsDisabled={!selection}
+            allChecked={checkedIds.size === keptCount}
             count={checkedIds.size}
             localizedStrings={localizedStrings}
             onCheckAll={setAllChecked}
@@ -1221,6 +1234,17 @@ export default function AnalysisCatalogPanel({
           />
         )}
 
+        {!view && !retry && !isAwaitingText && (
+          <p
+            className="tw:flex tw:items-center tw:gap-2 tw:px-3 tw:py-2 tw:text-sm tw:text-muted-foreground"
+            data-testid="analysis-catalog-loading"
+            role="status"
+          >
+            <Spinner className="tw:size-4" />
+            {localizedStrings['%interlinearizer_analysisCatalog_loading%']}
+          </p>
+        )}
+
         {!view && retry && !isAwaitingText && (
           <RetryableErrorView
             className="tw:px-3 tw:py-2"
@@ -1232,7 +1256,7 @@ export default function AnalysisCatalogPanel({
 
         {view &&
           !isAwaitingText &&
-          (rows.length === 0 ? (
+          (keptCount === 0 ? (
             // Two ways to have nothing to list, and they call for different answers: a draft that has
             // recorded nothing yet, and a query that kept none of what it did. Telling a reader the
             // draft is empty when they have merely mistyped would send them looking for lost work.
@@ -1248,7 +1272,7 @@ export default function AnalysisCatalogPanel({
           ) : (
             <CatalogList scrollRef={scrollRef} sentinelRef={sentinelRef}>
               {windowRows
-                .flatMap(({ analysisId }) => sentRows.get(analysisId) ?? [])
+                .flatMap((index) => view?.rows[index] ?? [])
                 .map((row) => (
                   <CatalogRowView
                     key={row.analysisId}
@@ -1282,6 +1306,7 @@ export default function AnalysisCatalogPanel({
                     onStaleSelect={handleStaleSelect}
                     onUsageSelect={handleUsageSelect}
                     row={row}
+                    currentBook={currentBook}
                     revealRequest={
                       row.analysisId === rowToReveal?.analysisId ? rowToReveal : undefined
                     }

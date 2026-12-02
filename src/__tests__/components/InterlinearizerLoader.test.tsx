@@ -44,14 +44,16 @@ import { PT9_MANIFEST_TIMEOUT_MS } from '../../utils/pt9-manifest';
 import type { PhraseMode } from '../../types/phrase-mode';
 import type { ViewOptions } from '../../types/view-options';
 import type { SegmentationDispatch } from '../../components/SegmentationStore';
+import { useTextDirection } from '../../components/TextDirectionContext';
 import {
+  EMPTY_GEN_BOOK,
   FIXTURE_STAMPS,
   GEN_1_1_BOOK,
+  getMockedPdpGet,
   makePunctToken,
   makeScrollGroupHook,
   makeSegment,
   makeVerseBook,
-  getMockedPdpGet,
   makeWebViewState,
   makeWordToken,
   type ScrollGroupTuple,
@@ -313,8 +315,12 @@ jest.mock('../../components/Interlinearizer', () => {
       useEffect(() => {
         interlinearizerMountCount += 1;
       }, []);
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- stub render fn acts as a component
+      const textDirection = useTextDirection();
       return (
-        <div data-testid="interlinearizer">{mountStoreProbe ? <StoreProbe /> : undefined}</div>
+        <div data-testid="interlinearizer" data-text-direction={textDirection}>
+          {mountStoreProbe ? <StoreProbe /> : undefined}
+        </div>
       );
     },
   };
@@ -339,10 +345,7 @@ function analysisApprovingAt(tokenRef: string, surfaceText: string): TextAnalysi
 
 /** A one-verse book with a second word to split before. */
 const ALPHA_BETA_BOOK: Book = {
-  id: 'GEN',
-  bookRef: 'GEN',
-  textVersion: 'v1',
-  duplicateVerseIds: [],
+  ...EMPTY_GEN_BOOK,
   segments: [
     makeSegment('GEN 1:1', 'Alpha beta.', [
       makeWordToken('GEN 1:1:0', 'Alpha'),
@@ -417,6 +420,19 @@ beforeEach(async () => {
     },
   );
 });
+
+/** Waits for the view's first page fetch, so that a later `mockClear` cannot race it. */
+async function waitForFirstPage(): Promise<void> {
+  await waitFor(() =>
+    expect(mockSendCommand).toHaveBeenCalledWith(
+      'interlinearizer.getSegments',
+      expect.anything(),
+      'GEN',
+      0,
+      32,
+    ),
+  );
+}
 
 /**
  * Lets every command the view has sent the fake host finish, and the view render its reply.
@@ -772,8 +788,9 @@ function analysisWithFreeTranslation(): TextAnalysis {
   analysis.segmentAnalyses.push({
     ...FIXTURE_STAMPS,
     id: 'sa-1',
-    surfaceText: 'In the beginning God created the heavens and the earth.',
-    freeTranslation: { en: 'At first God made everything.' },
+    surfaceText:
+      'Then Jacob went on his journey, and came into the land of the people of the east.',
+    freeTranslation: { en: 'Jacob traveled to the east.' },
   });
   return analysis;
 }
@@ -801,6 +818,18 @@ function mockSettings(
       return [interfaceLanguage, jest.fn(), jest.fn(), false];
     throw new Error(`useSetting mock: unexpected key "${key}"`);
   });
+}
+
+/** Configures `useProjectSetting` to report the source project's `platform.name` as still loading. */
+function mockSourceShortNameLoading(): void {
+  jest
+    .mocked(useProjectSetting)
+    .mockImplementation((_source, key, defaultState) => [
+      defaultState,
+      jest.fn(),
+      jest.fn(),
+      key === 'platform.name',
+    ]);
 }
 
 /** Configures `useProjectSetting` to report `shortName` as the source project's `platform.name`. */
@@ -834,6 +863,7 @@ function mockLostBoundaries(undismissedLostBoundaries: readonly string[]): jest.
 function mockStaleAnalyses(
   undismissed: Partial<{
     glossCount: number;
+    phraseCount: number;
     freeTranslationCount: number;
     freeTranslationSegmentIds: readonly string[];
   }> = {},
@@ -841,6 +871,7 @@ function mockStaleAnalyses(
   const onDismiss = jest.fn();
   jest.mocked(useStaleAnalysisDismissal).mockReturnValue({
     glossCount: 0,
+    phraseCount: 0,
     freeTranslationCount: 0,
     freeTranslationSegmentIds: [],
     ...undismissed,
@@ -859,6 +890,7 @@ function mockLexiconRegistry(openChooser?: () => Promise<boolean>) {
     isForeign: () => true,
     resolverWith: () => undefined,
     resolveSense: async () => undefined,
+    listEntrySenses: async () => undefined,
     openChooser,
   });
 }
@@ -989,6 +1021,23 @@ describe('InterlinearizerLoader', () => {
     });
   });
 
+  it("lays the book out in the source project's text direction", async () => {
+    jest
+      .mocked(useProjectSetting)
+      .mockImplementation((projectId, key, defaultState) => [
+        key === 'platform.textDirection' && projectId === testProjectId ? 'rtl' : defaultState,
+        jest.fn(),
+        jest.fn(),
+        false,
+      ]);
+
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    expect(screen.getByTestId('interlinearizer')).toHaveAttribute('data-text-direction', 'rtl');
+  });
+
   it("resolves a verse-0 reference to the chapter's earliest verse when it lacks verse 1", async () => {
     mockBookData({
       book: makeVerseBook([
@@ -1035,10 +1084,9 @@ describe('InterlinearizerLoader', () => {
 
   it('keeps a verse-0 reference when the book has a verse-0 (superscription) segment', async () => {
     const bookWithSuperscription: Book = {
+      ...EMPTY_GEN_BOOK,
       id: 'PSA',
       bookRef: 'PSA',
-      textVersion: 'v1',
-      duplicateVerseIds: [],
       segments: [makeSegment('PSA 3:0', 'A Psalm by David.', [])],
     };
     mockBookData({ book: bookWithSuperscription });
@@ -1091,10 +1139,7 @@ describe('InterlinearizerLoader', () => {
     // to the chapter's last segment rather than letting the views fall back to the start of the
     // book. Chapter 4 exists so the test proves resolution stays within the requested chapter.
     const multiSegmentBook: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      duplicateVerseIds: [],
+      ...EMPTY_GEN_BOOK,
       segments: [
         makeSegment('GEN 3:1', 'First verse.', []),
         makeSegment('GEN 3:2', 'Last verse of the chapter.', []),
@@ -1126,10 +1171,7 @@ describe('InterlinearizerLoader', () => {
     // (verse 4 here, with only 5:1..5:3 present), the fallback must still find the nearest preceding
     // verse start in chapter 5 — 5:3 — even though no segment's `startRef` sits in chapter 5.
     const crossChapterBook: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      duplicateVerseIds: [],
+      ...EMPTY_GEN_BOOK,
       segments: [
         {
           id: 'GEN 4:20',
@@ -1170,10 +1212,7 @@ describe('InterlinearizerLoader', () => {
     // segment, so the loader resolves it to the nearest preceding segment start in the chapter —
     // skipping the later segment that also sits in the chapter.
     const gappedBook: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      duplicateVerseIds: [],
+      ...EMPTY_GEN_BOOK,
       segments: [
         makeSegment('GEN 3:1', 'First verse.', []),
         makeSegment('GEN 3:3', 'Verse after the gap.', []),
@@ -1203,10 +1242,7 @@ describe('InterlinearizerLoader', () => {
     // segment even though no segment starts at it, so the loader passes the reference through
     // unchanged and the views resolve it to the containing segment.
     const mergedSegmentBook: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      duplicateVerseIds: [],
+      ...EMPTY_GEN_BOOK,
       segments: [
         {
           id: 'GEN 3:1',
@@ -1829,8 +1865,6 @@ describe('InterlinearizerLoader', () => {
       copyJson?: string;
     } = {}): void {
       otherCommands.mockImplementation(async (...args) => {
-        if (args[0] === 'interlinearizer.getProject')
-          return JSON.stringify({ ...FRESH_IMPORT_SUMMARY, analysis: emptyAnalysis() });
         if (args[0] === 'interlinearizer.getProjectSummary')
           return JSON.stringify(FRESH_IMPORT_SUMMARY);
         if (args[0] === 'interlinearizer.importPt9Project') {
@@ -1902,6 +1936,7 @@ describe('InterlinearizerLoader', () => {
     it('silences Save, Save As, and Discard Unsaved Changes while an import is open', async () => {
       mockImportCommands();
       await renderImportView();
+      await waitForFirstPage();
       mockSendCommand.mockClear();
 
       await userEvent.click(screen.getByTestId('tab-toolbar-save'));
@@ -2014,6 +2049,17 @@ describe('InterlinearizerLoader', () => {
       expect(screen.queryByTestId('pt9-convert-prompt-message')).not.toBeInTheDocument();
     });
 
+    it('holds the offer while the short name is still loading', async () => {
+      mockOfferProbe();
+      mockImportCommands();
+      mockSourceShortNameLoading();
+      await flushHost(async () => {
+        renderLoader({ useWebViewState: makeWebViewState({ offerPt9Import: true }) });
+      });
+
+      expect(screen.queryByTestId('pt9-convert-prompt-message')).not.toBeInTheDocument();
+    });
+
     it('never offers when the probe finds no convertible data', async () => {
       mockOfferProbe({});
       mockImportCommands();
@@ -2042,6 +2088,28 @@ describe('InterlinearizerLoader', () => {
         });
 
         expect(screen.getByTestId('pt9-checking')).toBeInTheDocument();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('holds the checking status while the short name is still loading', async () => {
+      jest.useFakeTimers();
+      try {
+        mockPdpGet.mockResolvedValue({
+          getPt9InterlinearManifest: jest.fn(() => new Promise(() => {})),
+        });
+        mockImportCommands();
+        mockSourceShortNameLoading();
+        await flushHost(async () => {
+          renderLoader({ useWebViewState: makeWebViewState({ offerPt9Import: true }) });
+        });
+
+        await flushHost(async () => {
+          jest.advanceTimersByTime(400);
+        });
+
+        expect(screen.queryByTestId('pt9-checking')).not.toBeInTheDocument();
       } finally {
         jest.useRealTimers();
       }
@@ -2515,6 +2583,7 @@ describe('InterlinearizerLoader', () => {
       mockBookData({ book: ALPHA_BETA_BOOK });
       jest.useFakeTimers();
       await flushHost(async () => renderLoader());
+      expect(capturedInterlinearizerProps).toBeDefined();
       await flushHost(() => capturedInterlinearizerProps?.segmentationDispatch.split('GEN 1:1:6'));
       act(() => jest.advanceTimersByTime(300));
       fireEvent.click(screen.getByTestId('tab-toolbar-project-menu'));
@@ -2537,7 +2606,9 @@ describe('InterlinearizerLoader', () => {
     it('hands the import view a segmentation dispatch that cannot write the draft', async () => {
       mockImportCommands();
       await renderImportView();
+      await waitForFirstPage();
       mockSendCommand.mockClear();
+      expect(capturedInterlinearizerProps).toBeDefined();
 
       await flushHost(() => {
         capturedInterlinearizerProps?.segmentationDispatch.merge('GEN 1:2:0');
@@ -2769,8 +2840,6 @@ describe('InterlinearizerLoader', () => {
 
     it('logs and keeps the dialog when the copy command rejects', async () => {
       otherCommands.mockImplementation(async (...args) => {
-        if (args[0] === 'interlinearizer.getProject')
-          return JSON.stringify({ ...FRESH_IMPORT_SUMMARY, analysis: emptyAnalysis() });
         if (args[0] === 'interlinearizer.createEditableCopy') throw new Error('copy failed');
         return JSON.stringify(emptyDraft(testProjectId));
       });
@@ -3195,10 +3264,7 @@ describe('InterlinearizerLoader', () => {
   describe('segmentation dispatch', () => {
     /** A two-verse book so boundary edits produce real, non-default deltas. */
     const TWO_VERSE_BOOK: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      duplicateVerseIds: [],
+      ...EMPTY_GEN_BOOK,
       segments: [
         makeSegment('GEN 1:1', 'Alpha beta.', [
           makeWordToken('GEN 1:1:0', 'Alpha'),
@@ -3326,10 +3392,7 @@ describe('InterlinearizerLoader', () => {
      * verse with no word token at all (1:4), and a token-less verse (1:5).
      */
     const BOUNDARY_SHAPES_BOOK: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      duplicateVerseIds: [],
+      ...EMPTY_GEN_BOOK,
       segments: [
         makeSegment('GEN 1:1', 'Alpha.', [makeWordToken('GEN 1:1:0', 'Alpha')]),
         makeSegment('GEN 1:2', '“Gamma.', [
@@ -3527,36 +3590,44 @@ describe('InterlinearizerLoader', () => {
   });
 
   describe('stale analyses notice', () => {
-    /** Genesis 1:1–3, verse 2 emptied of its words. */
+    /** Genesis 29:1–3, verse 2 emptied of its words. */
     const THREE_VERSE_BOOK: Book = {
       ...GEN_1_1_BOOK,
       segments: [
-        makeSegment('GEN 1:1', 'In the beginning.', [makeWordToken('GEN 1:1:0', 'In')]),
-        makeSegment('GEN 1:2', '', []),
-        makeSegment('GEN 1:3', 'And God said.', [makeWordToken('GEN 1:3:0', 'And')]),
+        makeSegment('GEN 29:1', 'Then Jacob went on his journey.', [
+          makeWordToken('GEN 29:1:0', 'Then'),
+        ]),
+        makeSegment('GEN 29:2', '', []),
+        makeSegment('GEN 29:3', 'And thither were all the flocks gathered.', [
+          makeWordToken('GEN 29:3:0', 'And'),
+        ]),
       ],
     };
 
-    /** Genesis 1:1–3, verse 2 resuming after a mid-verse heading with only its closing stop. */
+    /** Genesis 29:1–3, verse 2 resuming after a mid-verse heading with only its closing stop. */
     const RESUMED_PUNCTUATION_BOOK: Book = {
       ...GEN_1_1_BOOK,
       segments: [
-        makeSegment('GEN 1:1', 'In the beginning.', [makeWordToken('GEN 1:1:0', 'In')]),
-        makeSegment('GEN 1:2', 'God said', [makeWordToken('GEN 1:2:0', 'God')]),
+        makeSegment('GEN 29:1', 'Then Jacob went on his journey.', [
+          makeWordToken('GEN 29:1:0', 'Then'),
+        ]),
+        makeSegment('GEN 29:2', 'And he looked', [makeWordToken('GEN 29:2:0', 'And')]),
         {
-          ...makeSegment('GEN 1:2', '.', [makePunctToken('GEN 1:2:9')]),
-          id: 'GEN 1:2:9',
-          startRef: { book: 'GEN', chapter: 1, verse: 2, charIndex: 9 },
+          ...makeSegment('GEN 29:2', '.', [makePunctToken('GEN 29:2:13')]),
+          id: 'GEN 29:2:13',
+          startRef: { book: 'GEN', chapter: 29, verse: 2, charIndex: 13 },
         },
-        makeSegment('GEN 1:3', 'And God said.', [makeWordToken('GEN 1:3:0', 'And')]),
+        makeSegment('GEN 29:3', 'And thither were all the flocks gathered.', [
+          makeWordToken('GEN 29:3:0', 'And'),
+        ]),
       ],
     };
 
     /**
-     * Renders the loader on `book` parked at `verseNum` of Genesis 1, the scroll group's reference
+     * Renders the loader on `book` parked at `verseNum` of Genesis 29, the scroll group's reference
      * held in state so each step starts from where the last one took the reader.
      *
-     * @returns A way to move the reader to another verse of Genesis 1.
+     * @returns A way to move the reader to another verse of Genesis 29.
      */
     async function renderWithHeldScrRef(
       book: Book,
@@ -3569,7 +3640,7 @@ describe('InterlinearizerLoader', () => {
         // eslint-disable-next-line react-hooks/rules-of-hooks -- stands in for the host's hook
         const [scrRef, setScrRef] = useReactState<SerializedVerseRef>({
           book: 'GEN',
-          chapterNum: 1,
+          chapterNum: 29,
           verseNum,
         });
         setHeldScrRef = setScrRef;
@@ -3579,7 +3650,7 @@ describe('InterlinearizerLoader', () => {
         renderLoader({ useWebViewScrollGroupScrRef: useScrollGroup });
       });
       return (toVerse) =>
-        act(() => setHeldScrRef({ book: 'GEN', chapterNum: 1, verseNum: toVerse }));
+        act(() => setHeldScrRef({ book: 'GEN', chapterNum: 29, verseNum: toVerse }));
     }
 
     /** A stale place of `analysisId` at `tokenRef`, whose word read differently when glossed. */
@@ -3663,6 +3734,7 @@ describe('InterlinearizerLoader', () => {
       const report: StaleAnalysesReport = {
         bookRef: 'GEN',
         glosses: ['gloss ta-1 GEN 1:1:0'],
+        phrases: [],
         freeTranslations: [],
       };
 
@@ -3743,6 +3815,38 @@ describe('InterlinearizerLoader', () => {
       expect(screen.getByTestId('stale-analyses-banner')).toHaveTextContent('2 translations');
     });
 
+    it('counts only the phrases when the book has no other stale analysis', async () => {
+      mockTemplate('%interlinearizer_staleNotice_phrases%', '{count} phrases');
+      mockStaleAnalyses({ phraseCount: 2 });
+
+      await renderOnLoadedBook();
+
+      expect(screen.getByTestId('stale-analyses-banner')).toHaveTextContent(/^2 phrases$/);
+    });
+
+    it('counts the phrases after the other stale analyses', async () => {
+      mockKeyAsValueLocalizedStrings({
+        '%interlinearizer_staleNotice_glosses%': '{count} glosses.',
+        '%interlinearizer_staleNotice_phrases%': '{count} phrases.',
+      });
+      mockStaleAnalyses({ glossCount: 3, phraseCount: 2 });
+
+      await renderOnLoadedBook();
+
+      expect(screen.getByTestId('stale-analyses-banner')).toHaveTextContent(
+        '3 glosses. 2 phrases.',
+      );
+    });
+
+    it('offers neither review when it reports only phrases', async () => {
+      mockStaleAnalyses({ phraseCount: 1 });
+
+      await renderOnLoadedBook();
+
+      expect(screen.queryByTestId('stale-review-glosses')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('stale-next-free-translation')).not.toBeInTheDocument();
+    });
+
     it('offers a review of the glosses when it reports some', async () => {
       mockStaleAnalyses({ glossCount: 1 });
 
@@ -3801,45 +3905,45 @@ describe('InterlinearizerLoader', () => {
     });
 
     it('takes the reader to the next segment showing a stale free translation', async () => {
-      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 1:3'] });
+      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 29:3'] });
       const setScrRef = await renderOnLoadedBook({ book: THREE_VERSE_BOOK });
 
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
 
-      expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 1, verseNum: 3 });
+      expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 3 });
     });
 
     it('asks to focus that segment', async () => {
       mountStoreProbe = true;
-      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 1:3'] });
+      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 29:3'] });
       await renderOnLoadedBook({ book: THREE_VERSE_BOOK });
 
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
 
-      expect(probeFocusRequest).toBe('GEN 1:3');
+      expect(probeFocusRequest).toBe('GEN 29:3');
     });
 
     it('asks the segment list to recenter on that segment', async () => {
       mountStoreProbe = true;
-      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 1:3'] });
+      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 29:3'] });
       await renderOnLoadedBook({ book: THREE_VERSE_BOOK });
 
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
 
       expect(probeRecenterRequest).toEqual({
-        ref: { book: 'GEN', chapterNum: 1, verseNum: 3 },
-        segmentId: 'GEN 1:3',
+        ref: { book: 'GEN', chapterNum: 29, verseNum: 3 },
+        segmentId: 'GEN 29:3',
       });
     });
 
     it('withdraws a pending focus request for a segment with no word to focus', async () => {
       mockStaleAnalyses({
         freeTranslationCount: 2,
-        freeTranslationSegmentIds: ['GEN 1:1', 'GEN 1:2'],
+        freeTranslationSegmentIds: ['GEN 29:1', 'GEN 29:2'],
       });
       await renderWithHeldScrRef(THREE_VERSE_BOOK, 3);
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
-      expect(probeFocusRequest).toBe('GEN 1:1');
+      expect(probeFocusRequest).toBe('GEN 29:1');
 
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
       await flushHost();
@@ -3851,7 +3955,7 @@ describe('InterlinearizerLoader', () => {
       beforeEach(() => {
         mockStaleAnalyses({
           freeTranslationCount: 3,
-          freeTranslationSegmentIds: ['GEN 1:1', 'GEN 1:2:9', 'GEN 1:3'],
+          freeTranslationSegmentIds: ['GEN 29:1', 'GEN 29:2:13', 'GEN 29:3'],
         });
       });
 
@@ -3867,32 +3971,32 @@ describe('InterlinearizerLoader', () => {
       it('moves on rather than landing there again', async () => {
         await renderWithHeldScrRef(RESUMED_PUNCTUATION_BOOK, 1);
         await stepToNext();
-        expect(probeRecenterRequest?.segmentId).toBe('GEN 1:2:9');
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:13');
 
         await stepToNext();
 
-        expect(probeRecenterRequest?.segmentId).toBe('GEN 1:3');
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
       });
 
       it('moves on while the word focused before landing there stays focused', async () => {
         await renderWithHeldScrRef(RESUMED_PUNCTUATION_BOOK, 2);
-        await flushHost(() => probePublishFocus?.('GEN 1:2:0'));
+        await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
         await stepToNext();
-        expect(probeRecenterRequest?.segmentId).toBe('GEN 1:2:9');
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:13');
 
         await stepToNext();
 
-        expect(probeRecenterRequest?.segmentId).toBe('GEN 1:3');
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
       });
 
       it('starts from a word the reader focuses after landing there', async () => {
         await renderWithHeldScrRef(RESUMED_PUNCTUATION_BOOK, 1);
         await stepToNext();
-        await flushHost(() => probePublishFocus?.('GEN 1:3:0'));
+        await flushHost(() => probePublishFocus?.('GEN 29:3:0'));
 
         await stepToNext();
 
-        expect(probeRecenterRequest?.segmentId).toBe('GEN 1:1');
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:1');
       });
 
       it('starts from a verse the reader moves to after landing there', async () => {
@@ -3902,13 +4006,13 @@ describe('InterlinearizerLoader', () => {
 
         await stepToNext();
 
-        expect(probeRecenterRequest?.segmentId).toBe('GEN 1:1');
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:1');
       });
     });
 
     it('turns the free translation line on to show it', async () => {
       const onChangeByKey = mockOptimisticSetting(false);
-      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 1:3'] });
+      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 29:3'] });
       await renderOnLoadedBook({ book: THREE_VERSE_BOOK });
 
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
@@ -3918,7 +4022,7 @@ describe('InterlinearizerLoader', () => {
 
     it('leaves a free translation line already on alone', async () => {
       const onChangeByKey = mockOptimisticSetting(true);
-      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 1:3'] });
+      mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 29:3'] });
       await renderOnLoadedBook({ book: THREE_VERSE_BOOK });
 
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
@@ -3961,7 +4065,7 @@ describe('InterlinearizerLoader', () => {
       });
       const activeProject = { ...STUB_ACTIVE_PROJECT, targetProjectId: 'target-1' };
       await act(async () => renderLoader({ useWebViewState: makeWebViewState({ activeProject }) }));
-
+      await waitForFirstPage();
       mockSendCommand.mockClear();
       await userEvent.click(screen.getByTestId('tab-toolbar-save'));
 
@@ -4877,8 +4981,8 @@ describe('InterlinearizerLoader', () => {
       });
     });
 
-    it('falls back to the project id when the short name is empty', async () => {
-      mockSourceShortName('');
+    it.each(['', '  '])('falls back to the project id when the short name is %j', async (name) => {
+      mockSourceShortName(name);
       let result: ReturnType<typeof renderLoader> | undefined;
       await flushHost(async () => {
         result = renderLoader();
@@ -5995,13 +6099,9 @@ describe('analysis language switch', () => {
 
   const IMPORT_LISTING_TWO = { ...STUB_IMPORT_PROJECT, analysisLanguages: ['swh', 'en'] };
 
-  /** Stores a draft listing `languages`, and serves {@link IMPORT_LISTING_TWO} for any import. */
+  /** Stores a draft listing `languages`. */
   async function mockDraftLanguages(languages: string[]): Promise<void> {
-    otherCommands.mockImplementation(async (...args) =>
-      args[0] === 'interlinearizer.getProject'
-        ? JSON.stringify({ ...IMPORT_LISTING_TWO, analysis: emptyAnalysis() })
-        : undefined,
-    );
+    otherCommands.mockImplementation(async () => undefined);
     await seedDraft({ ...emptyDraft(testProjectId), analysisLanguages: languages });
   }
 

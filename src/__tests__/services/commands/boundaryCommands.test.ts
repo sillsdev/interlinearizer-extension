@@ -17,28 +17,28 @@ const NOW = '2026-06-01T00:00:00.000Z';
 const SOURCE = 'src-project';
 
 const VERSE_BOOK = makeVerseBook([
-  { sid: 'GEN 1:1', text: 'In the beginning God created.' },
-  { sid: 'GEN 1:2', text: 'And the earth was void.' },
+  { sid: 'GEN 29:4', text: 'And Jacob said unto them.' },
+  { sid: 'GEN 29:5', text: 'And he said unto them.' },
 ]);
 
-const IN: TokenSnapshot = { tokenRef: 'GEN 1:1:0', surfaceText: 'In' };
-const THE: TokenSnapshot = { tokenRef: 'GEN 1:1:3', surfaceText: 'the' };
-const GOD: TokenSnapshot = { tokenRef: 'GEN 1:1:17', surfaceText: 'God' };
-const AND: TokenSnapshot = { tokenRef: 'GEN 1:2:0', surfaceText: 'And' };
+const AND_1: TokenSnapshot = { tokenRef: 'GEN 29:4:0', surfaceText: 'And' };
+const JACOB: TokenSnapshot = { tokenRef: 'GEN 29:4:4', surfaceText: 'Jacob' };
+const UNTO: TokenSnapshot = { tokenRef: 'GEN 29:4:15', surfaceText: 'unto' };
+const AND_2: TokenSnapshot = { tokenRef: 'GEN 29:5:0', surfaceText: 'And' };
 
 function phraseLink(id: string, analysisId: string, tokens: TokenSnapshot[]): PhraseAnalysisLink {
   return { id, analysisId, ...FIXTURE_STAMPS, status: 'approved', tokens };
 }
 
-/** A draft whose verses 1 and 2 are merged, holding `phraseAnalysisLinks` over payload `pa-1`. */
+/** A draft whose verses 4 and 5 are merged, holding `phraseAnalysisLinks` over payload `pa-1`. */
 function draftWith(...phraseAnalysisLinks: PhraseAnalysisLink[]): DraftProject {
   return {
     ...emptyDraft(SOURCE),
     analysisLanguages: ['en'],
-    segmentation: { removedVerseStarts: [AND.tokenRef], addedStarts: [] },
+    segmentation: { removedVerseStarts: [AND_2.tokenRef], addedStarts: [] },
     analysis: {
       ...emptyAnalysis(),
-      phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'In the God' }],
+      phraseAnalyses: [{ id: 'pa-1', ...FIXTURE_STAMPS, surfaceText: 'And Jacob unto' }],
       phraseAnalysisLinks,
     },
   };
@@ -57,7 +57,7 @@ describe('splitSegment', () => {
   it('reverts the boundaries and the phrases it broke as one undo step, and redoes both', async () => {
     const { storage } = memoryStorage();
     const logger = silentLogger();
-    const seeded = draftWith(phraseLink('pl-1', 'pa-1', [IN, THE, GOD]));
+    const seeded = draftWith(phraseLink('pl-1', 'pa-1', [AND_1, JACOB, UNTO]));
     await seedRepository(new DraftRepository(storage, SOURCE, logger), seeded);
     const sessions = new AnalysisSessions({
       findProject: async () => undefined,
@@ -84,7 +84,7 @@ describe('splitSegment', () => {
     await sessions.edit(sessionId, 'splitSegment', (buffer) =>
       splitSegment(buffer, {
         verseBook: VERSE_BOOK,
-        tokenRef: GOD.tokenRef,
+        tokenRef: UNTO.tokenRef,
         now: NOW,
         newId: idSequence(),
       }),
@@ -92,11 +92,11 @@ describe('splitSegment', () => {
     const split = await stored();
 
     expect(split.segmentation).toStrictEqual({
-      removedVerseStarts: [AND.tokenRef],
-      addedStarts: [GOD],
+      removedVerseStarts: [AND_2.tokenRef],
+      addedStarts: [UNTO],
     });
     expect(split.analysis.phraseAnalysisLinks.map(({ tokens }) => tokens)).toStrictEqual([
-      [IN, THE],
+      [AND_1, JACOB],
     ]);
     await sessions.undo(sessionId);
     await expect(stored()).resolves.toStrictEqual({

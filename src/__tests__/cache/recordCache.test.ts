@@ -31,8 +31,8 @@ describe('RecordCache', () => {
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
-    expect(cache.apply(await edit('writeGloss', glossing('earth', 'land')))).toBe('none');
-    expect(cache.apply(await edit('writeGloss', glossing('God', '')))).toBe('none');
+    expect(cache.apply(await edit('writeGloss', glossing('well', 'spring')))).toBe('none');
+    expect(cache.apply(await edit('writeGloss', glossing('Jacob', '')))).toBe('none');
 
     expect(comparable(cache.pageAt(0, 3))).toStrictEqual(comparable(await fetchPage(0, 3)));
   });
@@ -44,8 +44,8 @@ describe('RecordCache', () => {
     const request = cache.beginFetch();
     const stale = await fetchPage(0, 3);
 
-    cache.apply(await edit('writeGloss', glossing('earth', 'land')));
-    cache.apply(await edit('writeGloss', glossing('God', '')));
+    cache.apply(await edit('writeGloss', glossing('well', 'spring')));
+    cache.apply(await edit('writeGloss', glossing('Jacob', '')));
     cache.absorb(stale, request);
 
     expect(comparable(cache.pageAt(0, 3))).toStrictEqual(comparable(await fetchPage(0, 3)));
@@ -61,7 +61,7 @@ describe('RecordCache', () => {
         ...(await buffer.getScope()),
         segmentation: {
           removedVerseStarts: [],
-          addedStarts: [{ tokenRef: ref('beginning'), surfaceText: 'beginning' }],
+          addedStarts: [{ tokenRef: ref('journey'), surfaceText: 'journey' }],
         },
       });
     });
@@ -78,7 +78,7 @@ describe('RecordCache', () => {
         {
           id: 'sl-1',
           analysisId: 'sa-1',
-          segmentId: 'GEN 1:9',
+          segmentId: 'GEN 29:9',
           status: 'stale',
           ...FIXTURE_STAMPS,
         },
@@ -89,8 +89,8 @@ describe('RecordCache', () => {
 
     const reply = await edit('keep', (buffer) =>
       freeTranslationCommands.writeSegmentFreeTranslation(buffer, {
-        segmentId: 'GEN 1:2',
-        surfaceText: 'And the earth',
+        segmentId: 'GEN 29:2',
+        surfaceText: 'And he looked, and behold a well',
         value: 'new',
         analysisLanguage: 'en',
         adoptStaleAnalysisId: 'sa-1',
@@ -119,21 +119,21 @@ describe('RecordCache', () => {
 describe('RecordCache with phrases and stale translations', () => {
   const phrased = {
     ...GLOSSED,
-    phraseAnalyses: [{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'the earth' }],
-    phraseAnalysisLinks: [makePhraseLink('pl', [ref('the'), ref('beginning'), 'GEN 1:9:0'])],
+    phraseAnalyses: [{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'a well' }],
+    phraseAnalysisLinks: [makePhraseLink('pl', [ref('his'), ref('journey'), 'GEN 29:9:0'])],
     segmentAnalyses: ['sa-2', 'sa-9'].map((id) => ({ id, ...FIXTURE_STAMPS, surfaceText: id })),
     segmentAnalysisLinks: [
       {
         id: 'sl-2',
         analysisId: 'sa-2',
-        segmentId: 'GEN 1:2',
+        segmentId: 'GEN 29:2',
         status: 'stale' as const,
         ...FIXTURE_STAMPS,
       },
       {
         id: 'sl-9',
         analysisId: 'sa-9',
-        segmentId: 'GEN 1:9',
+        segmentId: 'GEN 29:9',
         status: 'stale' as const,
         ...FIXTURE_STAMPS,
       },
@@ -157,10 +157,10 @@ describe('RecordCache with phrases and stale translations', () => {
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
     const reshaped = await edit('reshape', async (buffer) => {
-      buffer.put('phraseAnalysisLinks', phrase([ref('earth'), ref('said')]));
+      buffer.put('phraseAnalysisLinks', phrase([ref('well'), ref('said')]));
     });
     const removed = await edit('remove', async (buffer) => {
-      buffer.delete('phraseAnalysisLinks', phrase([ref('earth'), ref('said')]));
+      buffer.delete('phraseAnalysisLinks', phrase([ref('well'), ref('said')]));
     });
 
     expect(cache.apply(reshaped)).toBe('none');
@@ -174,7 +174,7 @@ describe('RecordCache with phrases and stale translations', () => {
     cache.absorb(await fetchPage(0, 1), cache.beginFetch());
 
     const reply = await edit('reshape', async (buffer) => {
-      buffer.put('phraseAnalysisLinks', phrase([ref('In'), ref('said')]));
+      buffer.put('phraseAnalysisLinks', phrase([ref('Then'), ref('said')]));
     });
 
     expect(cache.apply(reply)).toBe('pages');
@@ -186,7 +186,7 @@ describe('RecordCache with phrases and stale translations', () => {
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
     const reply = await edit('discard', async (buffer) => {
-      const [link] = await buffer.findLinksBySegment(['GEN 1:2']);
+      const [link] = await buffer.findLinksBySegment(['GEN 29:2']);
       buffer.delete('segmentAnalysisLinks', link);
     });
 
@@ -206,13 +206,13 @@ describe('RecordCache with phrases and stale translations', () => {
 
   it('spans a phrase over only the words the text still holds once it takes a new outline', async () => {
     const shortened = makeVerseBook([
-      { sid: 'GEN 1:1', text: 'In the beginning' },
-      { sid: 'GEN 1:2', text: 'And the earth' },
-      { sid: 'GEN 1:3', text: 'And God said' },
+      { sid: 'GEN 29:1', text: 'Then Jacob went on his' },
+      { sid: 'GEN 29:2', text: 'And he looked, and behold a well' },
+      { sid: 'GEN 29:4', text: 'And Jacob said' },
     ]);
     const { fetchPage, fetchOutline, outline } = await sessionOver({
-      phraseAnalyses: [{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'beginning God' }],
-      phraseAnalysisLinks: [phrase([ref('beginning'), ref('God')])],
+      phraseAnalyses: [{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'journey Jacob' }],
+      phraseAnalysisLinks: [phrase([ref('journey'), ref('Jacob')])],
     });
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 1), cache.beginFetch());
@@ -271,7 +271,7 @@ describe('RecordCache with phrases and stale translations', () => {
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
-    expect(cache.heldIndexesReading(['ta-god'], [])).toStrictEqual([0]);
+    expect(cache.heldIndexesReading(['ta-jacob'], [])).toStrictEqual([0]);
     expect(cache.heldIndexesReading([phrased.phraseAnalysisLinks[0].analysisId], [])).toStrictEqual(
       [0],
     );
@@ -285,20 +285,25 @@ describe('RecordCache with phrases and stale translations', () => {
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
-    expect(cache.heldIndexesReading([], ['god'])).toStrictEqual([0, 2]);
+    expect(cache.heldIndexesReading([], ['jacob'])).toStrictEqual([0, 2]);
   });
 });
 
 describe('RecordCache and free translations', () => {
   const translated = {
     segmentAnalyses: [
-      { id: 'sa-3', ...FIXTURE_STAMPS, surfaceText: 'And God said', freeTranslation: { en: 'x' } },
+      {
+        id: 'sa-3',
+        ...FIXTURE_STAMPS,
+        surfaceText: 'And Jacob said',
+        freeTranslation: { en: 'x' },
+      },
     ],
     segmentAnalysisLinks: [
       {
         id: 'sl-3',
         analysisId: 'sa-3',
-        segmentId: 'GEN 1:3',
+        segmentId: 'GEN 29:4',
         status: 'approved' as const,
         ...FIXTURE_STAMPS,
       },
@@ -312,8 +317,8 @@ describe('RecordCache and free translations', () => {
 
     const written = await edit('write', (buffer) =>
       freeTranslationCommands.writeSegmentFreeTranslation(buffer, {
-        segmentId: 'GEN 1:1',
-        surfaceText: 'In the beginning God',
+        segmentId: 'GEN 29:1',
+        surfaceText: 'Then Jacob went on his journey',
         value: 'first',
         analysisLanguage: 'en',
         analysisId: 'sa-1',
@@ -332,7 +337,7 @@ describe('RecordCache and free translations', () => {
     cache.absorb(await fetchPage(0, 2), cache.beginFetch());
 
     const removed = await edit('remove', async (buffer) => {
-      const [link] = await buffer.findLinksBySegment(['GEN 1:3']);
+      const [link] = await buffer.findLinksBySegment(['GEN 29:4']);
       buffer.delete('segmentAnalysisLinks', link);
     });
 
@@ -349,7 +354,7 @@ describe('RecordCache and free translations', () => {
     cache.absorb(await fetchPage(0, 2), cache.beginFetch());
 
     const removed = await edit('remove', async (buffer) => {
-      const [link] = await buffer.findLinksBySegment(['GEN 1:3']);
+      const [link] = await buffer.findLinksBySegment(['GEN 29:4']);
       buffer.delete('segmentAnalysisLinks', link);
     });
 
@@ -360,7 +365,7 @@ describe('RecordCache and free translations', () => {
     const { fetchPage, outline, edit } = await sessionOver();
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
-    await edit('writeGloss', glossing('God', ''));
+    await edit('writeGloss', glossing('Jacob', ''));
 
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
@@ -371,18 +376,23 @@ describe('RecordCache and free translations', () => {
 describe('RecordCache and discards', () => {
   const analyzed = {
     ...GLOSSED,
-    phraseAnalyses: [{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'the earth' }],
+    phraseAnalyses: [{ id: 'pa', ...FIXTURE_STAMPS, surfaceText: 'a well' }],
     phraseAnalysisLinks: [
-      { ...makePhraseLink('pl', [ref('the'), ref('beginning')]), analysisId: 'pa' },
+      { ...makePhraseLink('pl', [ref('his'), ref('journey')]), analysisId: 'pa' },
     ],
     segmentAnalyses: [
-      { id: 'sa-2', ...FIXTURE_STAMPS, surfaceText: 'And the earth', freeTranslation: { en: 'x' } },
+      {
+        id: 'sa-2',
+        ...FIXTURE_STAMPS,
+        surfaceText: 'And he looked, and behold a well',
+        freeTranslation: { en: 'x' },
+      },
     ],
     segmentAnalysisLinks: [
       {
         id: 'sl-2',
         analysisId: 'sa-2',
-        segmentId: 'GEN 1:2',
+        segmentId: 'GEN 29:2',
         status: 'approved' as const,
         ...FIXTURE_STAMPS,
       },
@@ -420,7 +430,7 @@ describe('RecordCache and discards', () => {
   it('asks for the outline again once a discard restores the boundaries', async () => {
     const { fetchPage, outline, edit } = await sessionOver(analyzed, {
       removedVerseStarts: [],
-      addedStarts: [{ tokenRef: ref('beginning'), surfaceText: 'beginning' }],
+      addedStarts: [{ tokenRef: ref('journey'), surfaceText: 'journey' }],
     });
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());

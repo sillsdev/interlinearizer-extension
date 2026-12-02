@@ -29,6 +29,9 @@ function stale(analysisId: string, text = 'Au début'): StaleFreeTranslation {
   return { linkId: `link-${analysisId}`, analysisId, segmentId: 'GEN 1:1', text };
 }
 
+/** Two stale translations, which the input lists rather than adopting either. */
+const TWO_STALE = [stale('sa-1', 'Au début'), stale('sa-2', 'Tout au début')];
+
 describe('SegmentFreeTranslationInput', () => {
   beforeEach(() => {
     mockKeyAsValueLocalizedStrings();
@@ -59,6 +62,12 @@ describe('SegmentFreeTranslationInput', () => {
     );
   });
 
+  it("flows the translation by its own script, not the source text's direction", () => {
+    render(<SegmentFreeTranslationInput segmentId="GEN 1:1" surfaceText="In the beginning" />);
+
+    expect(screen.getByTestId('segment-free-translation-input')).toHaveAttribute('dir', 'auto');
+  });
+
   it('marks the input as holding uncommitted text once typed into', async () => {
     render(<SegmentFreeTranslationInput segmentId="GEN 1:1" surfaceText="In the beginning" />);
 
@@ -76,6 +85,15 @@ describe('SegmentFreeTranslationInput', () => {
 
     expect(screen.getByTestId('readonly-free-translation')).toHaveTextContent('Au commencement');
     expect(screen.queryByTestId('segment-free-translation-input')).not.toBeInTheDocument();
+  });
+
+  it("flows a read-only translation by its own script, not the source text's direction", () => {
+    mockReadOnlyState.value = true;
+    mockCommittedState.value = 'Au début';
+
+    render(<SegmentFreeTranslationInput segmentId="GEN 1:1" surfaceText="In the beginning" />);
+
+    expect(screen.getByTestId('readonly-free-translation')).toHaveAttribute('dir', 'auto');
   });
 
   it('renders nothing when read-only with no stored translation', () => {
@@ -234,7 +252,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={TWO_STALE}
           surfaceText="In the beginning"
         />,
       );
@@ -253,7 +271,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={TWO_STALE}
           surfaceText="In the beginning"
         />,
       );
@@ -267,7 +285,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={TWO_STALE}
           surfaceText="In the beginning"
         />,
       );
@@ -281,7 +299,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={TWO_STALE}
           surfaceText="In the beginning"
         />,
       );
@@ -384,7 +402,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={TWO_STALE}
           surfaceText="In the beginning"
         />,
       );
@@ -402,7 +420,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={TWO_STALE}
           surfaceText="In the beginning"
         />,
       );
@@ -422,7 +440,7 @@ describe('SegmentFreeTranslationInput', () => {
       render(
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
-          stale={[stale('sa-1', 'Au début'), stale('sa-2', 'Dieu créa')]}
+          stale={TWO_STALE}
           surfaceText="In the beginning"
         />,
       );
@@ -430,8 +448,20 @@ describe('SegmentFreeTranslationInput', () => {
       const rows = screen.getAllByTestId('stale-free-translation');
       expect(rows).toHaveLength(2);
       expect(rows[0]).toHaveTextContent('Au début');
-      expect(rows[1]).toHaveTextContent('Dieu créa');
+      expect(rows[1]).toHaveTextContent('Tout au début');
       expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('');
+    });
+
+    it("flows a stale translation by its own script, not the source text's direction", () => {
+      render(
+        <SegmentFreeTranslationInput
+          segmentId="GEN 1:1"
+          stale={TWO_STALE}
+          surfaceText="In the beginning"
+        />,
+      );
+
+      expect(screen.getByText('Au début')).toHaveAttribute('dir', 'auto');
     });
 
     it('lists a lone stale translation holding nothing in the active language', () => {

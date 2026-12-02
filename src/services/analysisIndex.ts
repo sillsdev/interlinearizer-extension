@@ -1,3 +1,4 @@
+import { Canon } from '@sillsdev/scripture';
 import type {
   AssignmentStatus,
   PhraseAnalysis,
@@ -11,15 +12,19 @@ import type {
 import type {
   AnalysisLinks,
   AnalysisPayloads,
+  ApprovalsByForm,
   ChangeSet,
   IndexDifference,
   RecordChanges,
+  TokenAnalysisSummary,
 } from '../types/analysis-repository';
+import { SUMMARY_PLACE_COUNT } from '../types/analysis-repository';
 import { bookOfRef, BOOKLESS_PARTITION } from '../utils/analysis-book';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only for its doc links
 import type { splitAnalysisByBook } from '../utils/analysis-book';
 import { normalizeSurfaceForm } from '../utils/analysis-identity';
-import { preferredLink } from '../utils/pick-rules';
+import { compareDocumentOrder, parseUsage, type CatalogUsage } from '../utils/analysis-query';
+import { preferredLink, preferredLinkByKey } from '../utils/pick-rules';
 import { fileId, idsLacking, type IdsByKey, RecordTable, unfileId } from '../utils/record-table';
 
 /** The key a link is filed under for its book and status. */
@@ -138,6 +143,57 @@ const formKeyers = {
   form: (payload: { surfaceText: string }) => [normalizeSurfaceForm(payload.surfaceText)],
 };
 
+/** How many of `tokenRefs` sit in each book, leaving out books with none. */
+function countByBook(tokenRefs: Iterable<string>): Record<string, number> {
+  const counts: Record<string, number> = {};
+  [...tokenRefs].forEach((tokenRef) => {
+    const book = bookOfRef(tokenRef);
+    counts[book] = (counts[book] ?? 0) + 1;
+  });
+  return counts;
+}
+
+/** Orders two usages by verse alone, taking books in canonical order. */
+function compareVerses(a: CatalogUsage, b: CatalogUsage): number {
+  return (
+    Canon.bookIdToNumber(a.book) - Canon.bookIdToNumber(b.book) ||
+    a.chapter - b.chapter ||
+    a.verse - b.verse
+  );
+}
+
+/**
+ * The refs among `tokenRefs` in their first verses, in document order: whole verses, as few as hold
+ * {@link SUMMARY_PLACE_COUNT} refs, or all of them when fewer do.
+ */
+function firstVerseRefs(tokenRefs: Iterable<string>): string[] {
+  const usages = [...tokenRefs].map((tokenRef) => parseUsage(tokenRef, undefined));
+  usages.sort(compareDocumentOrder);
+  let end = Math.min(SUMMARY_PLACE_COUNT, usages.length);
+  while (end < usages.length && compareVerses(usages[end - 1], usages[end]) === 0) end += 1;
+  return usages.slice(0, end).map(({ tokenRef }) => tokenRef);
+}
+
+/** Totals the token links to `analysis` from `links`, which must hold every such link. */
+function summarize(
+  analysis: TokenAnalysis,
+  links: readonly TokenAnalysisLink[],
+): TokenAnalysisSummary {
+  const approved = new Set<string>();
+  const stale = new Set<string>();
+  links.forEach(({ status, token }) => {
+    if (status === 'approved') approved.add(token.tokenRef);
+    else if (status === 'stale') stale.add(token.tokenRef);
+  });
+  return {
+    analysis,
+    approvalsByBook: countByBook(approved),
+    staleByBook: countByBook(stale),
+    firstApprovals: firstVerseRefs(approved),
+    firstStale: firstVerseRefs(stale),
+  };
+}
+
 /**
  * An analysis's records by id, with the derived indexes its lookups answer from. Built from the
  * records and kept current as changes are applied. It hands out the records it holds, not copies.
@@ -164,11 +220,32 @@ export class AnalysisIndex {
     'analysisId' | 'book' | 'bookStatus' | 'segmentId'
   >;
 
-  /** The analysis each token approves, for tokens approving one. */
-  private readonly approvedByTokenRef = new Map<string, string>();
+  /**
+   * The analysis each token approves, for tokens approving one, with the normalized surface form
+   * the approval is filed under.
+   */
+  private readonly approvalByTokenRef = new Map<
+    string,
+    Readonly<{ analysisId: string; form: string }>
+  >();
 
   /** The tokens that approve each analysis. An analysis that no token approves has no entry. */
   private readonly approvingTokens: IdsByKey = new Map();
+
+  /** The approving tokens filed under each normalized surface form. */
+  private readonly approvingTokensByForm: IdsByKey = new Map();
+
+  /**
+   * Each token analysis's summary by id, or `undefined` until summaries are first asked for. An
+   * apply leaves the summaries that it may change in place, naming them in `unsummarized`.
+   */
+  private summaries: Map<string, TokenAnalysisSummary> | undefined;
+
+  /** The token analyses whose kept summary an apply may have changed. */
+  private readonly unsummarized = new Set<string>();
+
+  /** The kept summaries as last listed, or `undefined` when an apply may have changed one since. */
+  private summaryList: TokenAnalysisSummary[] | undefined;
 
   constructor(analysis: TextAnalysis) {
     this.tokenAnalyses = new RecordTable('tokenAnalyses', formKeyers, analysis.tokenAnalyses);
@@ -198,9 +275,7 @@ export class AnalysisIndex {
       },
       analysis.segmentAnalysisLinks,
     );
-    new Set(analysis.tokenAnalysisLinks.map(({ token }) => token.tokenRef)).forEach((tokenRef) =>
-      this.settleApproval(tokenRef),
-    );
+    this.settleAllApprovals();
   }
 
   /**
@@ -208,6 +283,7 @@ export class AnalysisIndex {
    * put records themselves, not copies.
    */
   apply(changes: ChangeSet): void {
+    if (this.summaries) this.analysesReachedBy(changes).forEach((id) => this.unsummarized.add(id));
     const unsettled = this.tokensReachedBy(changes);
     this.tokenAnalyses.apply(changes.tokenAnalyses);
     this.phraseAnalyses.apply(changes.phraseAnalyses);
@@ -229,6 +305,51 @@ export class AnalysisIndex {
       [...new Set(analysisIds)].flatMap((id) => {
         const size = this.approvingTokens.get(id)?.size;
         return size ? [[id, size]] : [];
+      }),
+    );
+  }
+
+  /**
+   * Every token analysis with totals of the token links to it. The summaries hold the records this
+   * index holds, and are shared between calls, as is the list while no apply changes one.
+   */
+  summarizeTokenAnalyses(): readonly TokenAnalysisSummary[] {
+    if (this.summaryList && this.unsummarized.size === 0) return this.summaryList;
+    if (!this.summaries) {
+      const linksByAnalysis = Map.groupBy(this.tokenLinks.all(), ({ analysisId }) => analysisId);
+      this.summaries = new Map(
+        this.tokenAnalyses
+          .all()
+          .map((ta) => [ta.id, summarize(ta, linksByAnalysis.get(ta.id) ?? [])]),
+      );
+    }
+    const { summaries } = this;
+    this.unsummarized.forEach((id) => {
+      const [ta] = this.tokenAnalyses.get([id]);
+      if (ta) summaries.set(id, summarize(ta, this.tokenLinks.find('analysisId', [id])));
+      else summaries.delete(id);
+    });
+    this.unsummarized.clear();
+    this.summaryList = [...summaries.values()];
+    return this.summaryList;
+  }
+
+  /**
+   * The approvals filed under each of `normalizedForms`, leaving out a form with none. A token's
+   * approval is filed under its approved link's token surface text, normalized.
+   */
+  findApprovalsByForm(normalizedForms: readonly string[]): ApprovalsByForm {
+    return Object.fromEntries(
+      [...new Set(normalizedForms)].flatMap((form) => {
+        const tokenRefs = this.approvingTokensByForm.get(form);
+        if (!tokenRefs) return [];
+        const approvals = [...tokenRefs].map((tokenRef) => {
+          const approval = this.approvalByTokenRef.get(tokenRef);
+          /* v8 ignore next -- a token is filed under a form only while it holds an approval */
+          if (!approval) throw new Error(`Token ${tokenRef} is filed with no approval`);
+          return [tokenRef, approval.analysisId];
+        });
+        return [[form, Object.fromEntries(approvals)]];
       }),
     );
   }
@@ -427,15 +548,13 @@ export class AnalysisIndex {
   /** Where this index differs from one built afresh from `analysis`. */
   differencesFrom(analysis: TextAnalysis): IndexDifference[] {
     const rebuilt = new AnalysisIndex(analysis);
-    const approved = new Set([...this.approvingTokens.keys(), ...rebuilt.approvingTokens.keys()]);
-    const approvalDifferences = [...approved].flatMap((analysisId): IndexDifference[] => {
-      const kept = this.approvingTokens.get(analysisId);
-      const fresh = rebuilt.approvingTokens.get(analysisId);
-      const missing = idsLacking(fresh, kept);
-      const extra = idsLacking(kept, fresh);
-      if (missing.length === 0 && extra.length === 0) return [];
-      return [{ index: 'tokenAnalyses by approving token', key: analysisId, missing, extra }];
-    });
+    const differencesOf = (index: string, kept: IdsByKey, fresh: IdsByKey) =>
+      [...new Set([...kept.keys(), ...fresh.keys()])].flatMap((key): IndexDifference[] => {
+        const missing = idsLacking(fresh.get(key), kept.get(key));
+        const extra = idsLacking(kept.get(key), fresh.get(key));
+        if (missing.length === 0 && extra.length === 0) return [];
+        return [{ index, key, missing, extra }];
+      });
     return [
       ...this.tokenAnalyses.differencesFrom(rebuilt.tokenAnalyses),
       ...this.phraseAnalyses.differencesFrom(rebuilt.phraseAnalyses),
@@ -443,7 +562,66 @@ export class AnalysisIndex {
       ...this.tokenLinks.differencesFrom(rebuilt.tokenLinks),
       ...this.phraseLinks.differencesFrom(rebuilt.phraseLinks),
       ...this.segmentLinks.differencesFrom(rebuilt.segmentLinks),
-      ...approvalDifferences,
+      ...differencesOf(
+        'tokenAnalyses by approving token',
+        this.approvingTokens,
+        rebuilt.approvingTokens,
+      ),
+      ...this.summaryDifferencesFrom(rebuilt),
+      ...differencesOf(
+        'tokenAnalyses by approved form',
+        this.approvingTokensByForm,
+        rebuilt.approvingTokensByForm,
+      ),
+    ];
+  }
+
+  /**
+   * Where the kept summaries differ from `rebuilt`'s, a summary that differs being both missing and
+   * extra; none while no summaries are kept.
+   */
+  private summaryDifferencesFrom(rebuilt: AnalysisIndex): IndexDifference[] {
+    if (!this.summaries) return [];
+    // Books are compared in sorted order, because a link retargeted by a merge is listed under its
+    // new analysis after that analysis's other links, whereas a rebuild lists it in stored order.
+    const sortedBooks = (counts: Readonly<Record<string, number>>) =>
+      Object.entries(counts).sort(([a], [b]) => a.localeCompare(b));
+    const byId = (summaries: readonly TokenAnalysisSummary[]) =>
+      new Map(
+        summaries.map((summary) => [
+          summary.analysis.id,
+          JSON.stringify({
+            ...summary,
+            approvalsByBook: sortedBooks(summary.approvalsByBook),
+            staleByBook: sortedBooks(summary.staleByBook),
+          }),
+        ]),
+      );
+    const kept = byId(this.summarizeTokenAnalyses());
+    const fresh = byId(rebuilt.summarizeTokenAnalyses());
+    return [...new Set([...kept.keys(), ...fresh.keys()])].flatMap((id): IndexDifference[] =>
+      kept.get(id) === fresh.get(id)
+        ? []
+        : [
+            {
+              index: 'tokenAnalyses by summary',
+              key: id,
+              missing: fresh.has(id) ? [id] : [],
+              extra: kept.has(id) ? [id] : [],
+            },
+          ],
+    );
+  }
+
+  /**
+   * The token analyses whose summary `changes` may alter: those they put or delete, and those named
+   * by a token link they put, or by the stored link that a put or delete replaces.
+   */
+  private analysesReachedBy({ tokenAnalyses, tokenAnalysisLinks }: ChangeSet): string[] {
+    return [
+      ...idsNamedBy(tokenAnalyses),
+      ...this.tokenLinks.get(idsNamedBy(tokenAnalysisLinks)).map(({ analysisId }) => analysisId),
+      ...(tokenAnalysisLinks?.puts ?? []).map(({ analysisId }) => analysisId),
     ];
   }
 
@@ -461,24 +639,48 @@ export class AnalysisIndex {
     );
   }
 
-  /** Files `tokenRef` under the analysis that the approval tie-break picks among its approved links. */
+  /**
+   * Whether `link` counts toward its token's approval: approved, naming an analysis the index
+   * holds.
+   */
+  private countsAsApproval({ status, analysisId }: TokenAnalysisLink): boolean {
+    return status === 'approved' && this.tokenAnalyses.hasRecord(analysisId);
+  }
+
+  /**
+   * Files every token under the analysis that the approval tie-break picks among its approved
+   * links, and under that link's normalized surface form.
+   */
+  private settleAllApprovals(): void {
+    preferredLinkByKey(this.tokenLinks.all(), (link) =>
+      this.countsAsApproval(link) ? link.token.tokenRef : undefined,
+    ).forEach((link, tokenRef) => this.fileApproval(tokenRef, link));
+  }
+
+  /**
+   * Files `tokenRef` under the analysis that the approval tie-break picks among its approved links,
+   * and under that link's normalized surface form.
+   */
   private settleApproval(tokenRef: string): void {
-    const settled = preferredLink(
-      this.tokenLinks
-        .find('tokenRef', [tokenRef])
-        .filter(
-          ({ status, analysisId }) =>
-            status === 'approved' && this.tokenAnalyses.hasRecord(analysisId),
-        ),
-    )?.analysisId;
-    const held = this.approvedByTokenRef.get(tokenRef);
-    if (held === settled) return;
-    if (held !== undefined) unfileId(this.approvingTokens, held, tokenRef);
-    if (settled === undefined) {
-      this.approvedByTokenRef.delete(tokenRef);
+    const link = preferredLink(
+      this.tokenLinks.find('tokenRef', [tokenRef]).filter((each) => this.countsAsApproval(each)),
+    );
+    const held = this.approvalByTokenRef.get(tokenRef);
+    if (held) {
+      unfileId(this.approvingTokens, held.analysisId, tokenRef);
+      unfileId(this.approvingTokensByForm, held.form, tokenRef);
+    }
+    if (!link) {
+      this.approvalByTokenRef.delete(tokenRef);
       return;
     }
-    this.approvedByTokenRef.set(tokenRef, settled);
-    fileId(this.approvingTokens, settled, tokenRef);
+    this.fileApproval(tokenRef, link);
+  }
+
+  private fileApproval(tokenRef: string, { analysisId, token }: TokenAnalysisLink): void {
+    const form = normalizeSurfaceForm(token.surfaceText);
+    this.approvalByTokenRef.set(tokenRef, { analysisId, form });
+    fileId(this.approvingTokens, analysisId, tokenRef);
+    fileId(this.approvingTokensByForm, form, tokenRef);
   }
 }

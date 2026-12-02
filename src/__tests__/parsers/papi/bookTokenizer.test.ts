@@ -29,6 +29,14 @@ describe('tokenizeBook', () => {
     ).toEqual([]);
   });
 
+  it('forwards invalid verse SIDs onto the Book', () => {
+    const raw = {
+      ...makeRawBook([{ sid: 'GEN 1:1', text: 'First.' }]),
+      invalidVerseIds: ['GEN 1:'],
+    };
+    expect(tokenizeBook(raw).invalidVerseIds).toEqual(['GEN 1:']);
+  });
+
   it('produces one segment per verse in order', () => {
     const raw = makeRawBook([
       { sid: 'GEN 1:1', text: 'First.' },
@@ -41,8 +49,9 @@ describe('tokenizeBook', () => {
   });
 
   it('sets baselineText to the raw verse text', () => {
-    const text = 'In the beginning God created the heavens and the earth.';
-    const { segments } = tokenizeBook(makeRawBook([{ sid: 'GEN 1:1', text }]));
+    const text =
+      'Then Jacob went on his journey, and came into the land of the people of the east.';
+    const { segments } = tokenizeBook(makeRawBook([{ sid: 'GEN 29:1', text }]));
     expect(segments[0].baselineText).toBe(text);
   });
 
@@ -92,6 +101,7 @@ describe('tokenizeBook', () => {
       writingSystem: 'en',
       contentHash: 'abc123',
       duplicateVerseIds: [],
+      invalidVerseIds: [],
       frontMatter: [],
       segments: [{ kind: 'verse', sid: 'PSA 3:0', number: '0', text: 'A Psalm by David.' }],
     };
@@ -110,8 +120,8 @@ describe('tokenizeBook', () => {
   });
 
   it('upholds the charStart/charEnd invariant for every token', () => {
-    const text = 'In the beginning, God created.';
-    const { segments } = tokenizeBook(makeRawBook([{ sid: 'GEN 1:1', text }]));
+    const text = 'They came to Elim, where there were twelve springs of water.';
+    const { segments } = tokenizeBook(makeRawBook([{ sid: 'EXO 15:27', text }]));
     segments[0].tokens.forEach((token) =>
       expect(text.slice(token.charStart, token.charEnd)).toBe(token.surfaceText),
     );
@@ -224,34 +234,34 @@ describe('tokenizeBook', () => {
   describe('headings', () => {
     const book = tokenizeBook(
       makeRawBook([
-        { sid: 'PHP 1:2', text: 'Grace and peace.' },
-        { heading: 's1', verseId: 'PHP 1:2', text: 'Thanksgiving and Prayer' },
-        { sid: 'PHP 1:3', text: 'I thank my God.' },
+        { sid: 'GEN 29:14', text: 'He lived with him for a month.' },
+        { heading: 's1', verseId: 'GEN 29:14', text: 'Jacob Serves Laban' },
+        { sid: 'GEN 29:15', text: 'Laban said to Jacob.' },
       ]),
     );
     const heading = book.segments[1];
 
     it('keeps a heading in document order among the verses', () => {
-      expect(book.segments.map((s) => s.id)).toEqual(['PHP 1:2', 'PHP 1:2/s1', 'PHP 1:3']);
+      expect(book.segments.map((s) => s.id)).toEqual(['GEN 29:14', 'GEN 29:14/s1', 'GEN 29:15']);
     });
 
     it('anchors a heading at its place in the verse it falls within', () => {
-      const ref = { book: 'PHP', chapter: 1, verse: 2, charIndex: 16 };
+      const ref = { book: 'GEN', chapter: 29, verse: 14, charIndex: 30 };
       expect(heading.startRef).toEqual(ref);
       expect(heading.endRef).toEqual(ref);
     });
 
     it('marks a heading with its marker and verse and gives it no verse starts', () => {
-      expect(heading.heading).toEqual({ marker: 's1', verseId: 'PHP 1:2', verseNumber: '2' });
+      expect(heading.heading).toEqual({ marker: 's1', verseId: 'GEN 29:14', verseNumber: '14' });
       expect(heading.verseStarts).toEqual([]);
     });
 
     it('tokenizes a heading under refs prefixed by its id', () => {
-      expect(heading.baselineText).toBe('Thanksgiving and Prayer');
+      expect(heading.baselineText).toBe('Jacob Serves Laban');
       expect(heading.tokens.map((t) => t.ref)).toEqual([
-        'PHP 1:2/s1:0',
-        'PHP 1:2/s1:13',
-        'PHP 1:2/s1:17',
+        'GEN 29:14/s1:0',
+        'GEN 29:14/s1:6',
+        'GEN 29:14/s1:13',
       ]);
     });
 
@@ -350,8 +360,8 @@ describe('tokenizeBook', () => {
       expect(segments[0].tokens[0].type).toBe('punctuation');
     });
 
-    it("tokenizes word-initial U+0027 as part of the word (e.g. Hebrew aleph romanization 'Elohim)", () => {
-      const text = "'Elohim";
+    it("tokenizes word-initial U+0027 as part of the word (e.g. Hebrew aleph romanization 'erets)", () => {
+      const text = "'erets";
       const { segments } = tokenizeBook(makeRawBook([{ sid: 'GEN 1:1', text }]));
       expect(segments[0].tokens).toHaveLength(1);
       expect(segments[0].tokens[0].type).toBe('word');
@@ -359,7 +369,7 @@ describe('tokenizeBook', () => {
     });
 
     it('tokenizes word-initial U+2019 as part of the word', () => {
-      const text = '’Elohim';
+      const text = '’erets';
       const { segments } = tokenizeBook(makeRawBook([{ sid: 'GEN 1:1', text }]));
       expect(segments[0].tokens).toHaveLength(1);
       expect(segments[0].tokens[0].type).toBe('word');
@@ -383,7 +393,7 @@ describe('tokenizeBook', () => {
     });
     it('tokenizes U+02BC (modifier letter apostrophe) as a word character regardless of position', () => {
       // U+02BC is \p{L} so it is inherently a word character — no special handling needed.
-      const text = 'ʼelohim';
+      const text = 'ʼerets';
       const { segments } = tokenizeBook(makeRawBook([{ sid: 'GEN 1:1', text }]));
       expect(segments[0].tokens).toHaveLength(1);
       expect(segments[0].tokens[0].type).toBe('word');

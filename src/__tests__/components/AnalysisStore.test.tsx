@@ -48,21 +48,23 @@ import { sessionEditHandlers } from '../../services/sessionEditHandlers';
 import { FIXTURE_STAMPS, makePhraseLink, makeTokenLink, tokenRefOf } from '../test-helpers';
 import { BOOK, NOW, ref, sessionOver } from '../cache/session-source';
 
-const SENSE = { authority: 'fwlite', senseId: 's-god' };
+const SENSE = { authority: 'fwlite', senseId: 's-jacob' };
 
 const GLOSSED_NOTHING: Partial<TextAnalysis> = {};
 
-const GOD_WITH_SENSE: Partial<TextAnalysis> = {
+const JACOB_WITH_SENSE: Partial<TextAnalysis> = {
   tokenAnalyses: [
     {
-      id: 'ta-god',
+      id: 'ta-jacob',
       ...FIXTURE_STAMPS,
-      surfaceText: 'God',
-      gloss: { en: 'God' },
+      surfaceText: 'Jacob',
+      gloss: { en: 'Jacob' },
       glossSenseRef: SENSE,
     },
   ],
-  tokenAnalysisLinks: [makeTokenLink('ta-god', ref('God'), { surfaceText: 'God', id: 'tl-god' })],
+  tokenAnalysisLinks: [
+    makeTokenLink('ta-jacob', ref('Jacob'), { surfaceText: 'Jacob', id: 'tl-jacob' }),
+  ],
 };
 
 /** Whether `args` carry the fields that the WebView sends with `interlinearizer.writeGloss`. */
@@ -148,23 +150,23 @@ async function sessionProviderOver(
 
 describe('AnalysisStore', () => {
   it("reads a held token's gloss from the session's pages", async () => {
-    const { wrapper } = await sessionProviderOver(GOD_WITH_SENSE);
+    const { wrapper } = await sessionProviderOver(JACOB_WITH_SENSE);
 
-    const { result } = renderHook(() => useGloss(ref('God')), { wrapper });
+    const { result } = renderHook(() => useGloss(ref('Jacob')), { wrapper });
 
-    expect(result.current).toBe('God');
+    expect(result.current).toBe('Jacob');
   });
 
   it("reads the sense ref on a held token's approved payload", async () => {
-    const { wrapper } = await sessionProviderOver(GOD_WITH_SENSE);
+    const { wrapper } = await sessionProviderOver(JACOB_WITH_SENSE);
 
-    const { result } = renderHook(() => useGlossSenseRef(ref('God')), { wrapper });
+    const { result } = renderHook(() => useGlossSenseRef(ref('Jacob')), { wrapper });
 
     expect(result.current).toStrictEqual(SENSE);
   });
 
   it('marks a gloss commit, timing it to the commit rendering its reply', async () => {
-    const { wrapper, client } = await sessionProviderOver(GOD_WITH_SENSE);
+    const { wrapper, client } = await sessionProviderOver(JACOB_WITH_SENSE);
     jest.spyOn(perfMarks, 'perfMarksEnabled').mockReturnValue(true);
     const perfMark = jest.spyOn(perfMarks, 'perfMark').mockImplementation(() => {});
     const perfMeasureFromFirst = jest
@@ -172,7 +174,7 @@ describe('AnalysisStore', () => {
       .mockImplementation(() => {});
     const { result } = renderHook(() => useGlossDispatch(), { wrapper });
 
-    act(() => result.current(ref('earth'), 'earth', 'land'));
+    act(() => result.current(ref('well'), 'well', 'spring'));
     expect(perfMark).toHaveBeenCalledWith('gloss-commit');
     expect(perfMeasureFromFirst).not.toHaveBeenCalled();
     await act(async () => {
@@ -185,25 +187,25 @@ describe('AnalysisStore', () => {
   });
 
   it('writes a gloss through the session, reading it back from the reply', async () => {
-    const { wrapper, client, sessionId } = await sessionProviderOver(GOD_WITH_SENSE);
+    const { wrapper, client, sessionId } = await sessionProviderOver(JACOB_WITH_SENSE);
     const { result } = renderHook(
-      () => ({ gloss: useGloss(ref('earth')), write: useGlossDispatch() }),
+      () => ({ gloss: useGloss(ref('well')), write: useGlossDispatch() }),
       { wrapper },
     );
 
     await act(async () => {
-      result.current.write(ref('earth'), 'earth', 'land');
+      result.current.write(ref('well'), 'well', 'spring');
       await client.settled();
     });
 
     expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.writeGloss', {
       sessionId,
       changeId: expect.any(String),
-      tokenRef: ref('earth'),
-      surfaceText: 'earth',
-      value: 'land',
+      tokenRef: ref('well'),
+      surfaceText: 'well',
+      value: 'spring',
     });
-    expect(result.current.gloss).toBe('land');
+    expect(result.current.gloss).toBe('spring');
   });
 });
 
@@ -213,7 +215,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useApproveAnalysisDispatch',
     () => {
       const approve = useApproveAnalysisDispatch();
-      return () => approve(ref('God'), 'God', 'ta-god');
+      return () => approve(ref('Jacob'), 'Jacob', 'ta-jacob');
     },
     'interlinearizer.approveAnalysisForToken',
   ],
@@ -221,7 +223,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useConfirmMorphemesDispatch',
     () => {
       const confirm = useConfirmMorphemesDispatch();
-      return () => confirm('ta-god');
+      return () => confirm('ta-jacob');
     },
     'interlinearizer.confirmAnalysisMorphemes',
   ],
@@ -229,7 +231,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useMorphemeBreakdownDispatch',
     () => {
       const write = useMorphemeBreakdownDispatch();
-      return () => write(ref('God'), 'God', ['G', 'od'], 'en');
+      return () => write(ref('Jacob'), 'Jacob', ['Ja', 'cob'], 'en');
     },
     'interlinearizer.writeMorphemes',
   ],
@@ -237,7 +239,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useMorphemeDeleteDispatch',
     () => {
       const remove = useMorphemeDeleteDispatch();
-      return () => remove(ref('God'));
+      return () => remove(ref('Jacob'));
     },
     'interlinearizer.deleteMorphemes',
   ],
@@ -245,7 +247,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useMorphemeGlossDispatch',
     () => {
       const write = useMorphemeGlossDispatch();
-      return () => write(ref('God'), 'm-1', 'god');
+      return () => write(ref('Jacob'), 'm-1', 'jacob');
     },
     'interlinearizer.writeMorphemeGloss',
   ],
@@ -269,7 +271,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'usePhraseDispatch splitting',
     () => {
       const { splitPhrase } = usePhraseDispatch();
-      return () => splitPhrase(makePhraseLink('pl-1', [ref('In'), ref('the')]), ref('In'));
+      return () => splitPhrase(makePhraseLink('pl-1', [ref('Then'), ref('his')]), ref('Then'));
     },
     'interlinearizer.splitPhrase',
   ],
@@ -277,7 +279,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useSegmentFreeTranslationDispatch',
     () => {
       const write = useSegmentFreeTranslationDispatch();
-      return () => write('GEN 1:1', 'In the beginning God', 'At first');
+      return () => write('GEN 29:1', 'Then Jacob went on his journey', 'Jacob set out');
     },
     'interlinearizer.writeSegmentFreeTranslation',
   ],
@@ -293,7 +295,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useStaleLocationDispatch',
     () => {
       const { discard } = useStaleLocationDispatch();
-      return () => discard('ta-god', ref('God'));
+      return () => discard('ta-jacob', ref('Jacob'));
     },
     'interlinearizer.discardStaleAnalysis',
   ],
@@ -301,7 +303,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'usePhraseDispatch creating',
     () => {
       const { createPhrase } = usePhraseDispatch();
-      return () => createPhrase([{ tokenRef: ref('In'), surfaceText: 'In' }]);
+      return () => createPhrase([{ tokenRef: ref('Then'), surfaceText: 'Then' }]);
     },
     'interlinearizer.createPhrase',
   ],
@@ -309,7 +311,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'usePhraseDispatch updating',
     () => {
       const { updatePhrase } = usePhraseDispatch();
-      return () => updatePhrase('pl-1', [{ tokenRef: ref('In'), surfaceText: 'In' }]);
+      return () => updatePhrase('pl-1', [{ tokenRef: ref('Then'), surfaceText: 'Then' }]);
     },
     'interlinearizer.updatePhrase',
   ],
@@ -317,7 +319,8 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'usePhraseDispatch merging',
     () => {
       const { mergePhrases } = usePhraseDispatch();
-      return () => mergePhrases('pl-1', [{ tokenRef: ref('In'), surfaceText: 'In' }], undefined);
+      return () =>
+        mergePhrases('pl-1', [{ tokenRef: ref('Then'), surfaceText: 'Then' }], undefined);
     },
     'interlinearizer.mergePhrases',
   ],
@@ -325,7 +328,7 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useStaleFreeTranslationDispatch keeping',
     () => {
       const { keep } = useStaleFreeTranslationDispatch();
-      return () => keep('sa-old', 'GEN 1:1', 'In the beginning God');
+      return () => keep('sa-old', 'GEN 29:1', 'Then Jacob went on his journey');
     },
     'interlinearizer.keepStaleFreeTranslation',
   ],
@@ -333,49 +336,49 @@ const DISPATCHES: [string, () => () => void, string][] = [
     'useStaleLocationDispatch reapplying',
     () => {
       const { reapply } = useStaleLocationDispatch();
-      return () => reapply('ta-god', ref('God'), ref('earth'), 'earth');
+      return () => reapply('ta-jacob', ref('Jacob'), ref('well'), 'well');
     },
     'interlinearizer.reapplyStaleAnalysis',
   ],
 ];
 
-/** The ref of the second "God", in GEN 1:3. */
-const secondGod = () => tokenRefOf({ ...BOOK, segments: [BOOK.segments[2]] }, 'God');
+/** The ref of the second "Jacob", in GEN 29:4. */
+const secondJacob = () => tokenRefOf({ ...BOOK, segments: [BOOK.segments[2]] }, 'Jacob');
 
 describe('AnalysisStore suggestions', () => {
   it('suggests from the pool buckets of the pages held, though the approval is elsewhere', async () => {
-    const { wrapper } = await sessionProviderOver(GOD_WITH_SENSE, { start: 2, end: 3 });
+    const { wrapper } = await sessionProviderOver(JACOB_WITH_SENSE, { start: 2, end: 3 });
 
-    const { result } = renderHook(() => useResolvedTokenAnalysis(secondGod(), 'God'), {
+    const { result } = renderHook(() => useResolvedTokenAnalysis(secondJacob(), 'Jacob'), {
       wrapper,
     });
 
-    expect(result.current).toMatchObject({ status: 'suggested', suggested: { id: 'ta-god' } });
+    expect(result.current).toMatchObject({ status: 'suggested', suggested: { id: 'ta-jacob' } });
   });
 
   it('previews what a cleared approval would leave, counting approvals on pages not held', async () => {
     const bothApproved: Partial<TextAnalysis> = {
-      ...GOD_WITH_SENSE,
+      ...JACOB_WITH_SENSE,
       tokenAnalysisLinks: [
-        ...(GOD_WITH_SENSE.tokenAnalysisLinks ?? []),
-        makeTokenLink('ta-god', secondGod(), { surfaceText: 'God', id: 'tl-god-2' }),
+        ...(JACOB_WITH_SENSE.tokenAnalysisLinks ?? []),
+        makeTokenLink('ta-jacob', secondJacob(), { surfaceText: 'Jacob', id: 'tl-jacob-2' }),
       ],
     };
     const { wrapper } = await sessionProviderOver(bothApproved, { start: 0, end: 1 });
 
-    const { result } = renderHook(() => useSuggestionAfterClearing(ref('God'), 'God', true), {
+    const { result } = renderHook(() => useSuggestionAfterClearing(ref('Jacob'), 'Jacob', true), {
       wrapper,
     });
 
-    expect(result.current).toMatchObject({ status: 'suggested', suggested: { id: 'ta-god' } });
+    expect(result.current).toMatchObject({ status: 'suggested', suggested: { id: 'ta-jacob' } });
   });
 });
 
 describe('AnalysisStore suggestions not asked for', () => {
   it('resolves nothing for a token not showing suggestions', async () => {
-    const { wrapper } = await sessionProviderOver(GOD_WITH_SENSE);
+    const { wrapper } = await sessionProviderOver(JACOB_WITH_SENSE);
 
-    const { result } = renderHook(() => useResolvedTokenAnalysis(ref('God'), 'God', false), {
+    const { result } = renderHook(() => useResolvedTokenAnalysis(ref('Jacob'), 'Jacob', false), {
       wrapper,
     });
 
@@ -383,9 +386,9 @@ describe('AnalysisStore suggestions not asked for', () => {
   });
 
   it('previews nothing for a token whose gloss is not being cleared', async () => {
-    const { wrapper } = await sessionProviderOver(GOD_WITH_SENSE);
+    const { wrapper } = await sessionProviderOver(JACOB_WITH_SENSE);
 
-    const { result } = renderHook(() => useSuggestionAfterClearing(ref('God'), 'God', false), {
+    const { result } = renderHook(() => useSuggestionAfterClearing(ref('Jacob'), 'Jacob', false), {
       wrapper,
     });
 
@@ -394,19 +397,19 @@ describe('AnalysisStore suggestions not asked for', () => {
 });
 
 describe('AnalysisStore payload sharing', () => {
-  /** "God" approved twice with one payload, whose breakdown carries a gloss. */
+  /** "Jacob" approved twice with one payload, whose breakdown carries a gloss. */
   const sharedBreakdown: Partial<TextAnalysis> = {
     tokenAnalyses: [
       {
-        id: 'ta-god',
+        id: 'ta-jacob',
         ...FIXTURE_STAMPS,
-        surfaceText: 'God',
-        morphemes: [{ id: 'm-god', form: 'God', writingSystem: 'en', gloss: { en: 'god' } }],
+        surfaceText: 'Jacob',
+        morphemes: [{ id: 'm-jacob', form: 'Jacob', writingSystem: 'en', gloss: { en: 'jacob' } }],
       },
     ],
     tokenAnalysisLinks: [
-      makeTokenLink('ta-god', ref('God'), { surfaceText: 'God', id: 'tl-god' }),
-      makeTokenLink('ta-god', secondGod(), { surfaceText: 'God', id: 'tl-god-2' }),
+      makeTokenLink('ta-jacob', ref('Jacob'), { surfaceText: 'Jacob', id: 'tl-jacob' }),
+      makeTokenLink('ta-jacob', secondJacob(), { surfaceText: 'Jacob', id: 'tl-jacob-2' }),
     ],
   };
 
@@ -431,7 +434,7 @@ describe('AnalysisStore payload sharing', () => {
     const made = await sessionProviderOver(sharedBreakdown, { start: 0, end: 1 });
     servePreviews(made);
 
-    const { result } = renderHook(() => useBreakdownPreview(ref('God'), true), {
+    const { result } = renderHook(() => useBreakdownPreview(ref('Jacob'), true), {
       wrapper: made.wrapper,
     });
 
@@ -444,7 +447,7 @@ describe('AnalysisStore payload sharing', () => {
     const made = await sessionProviderOver(sharedBreakdown);
     servePreviews(made);
 
-    const { result } = renderHook(() => useBreakdownPreview(ref('God'), false), {
+    const { result } = renderHook(() => useBreakdownPreview(ref('Jacob'), false), {
       wrapper: made.wrapper,
     });
 
@@ -455,7 +458,7 @@ describe('AnalysisStore payload sharing', () => {
 
 describe('AnalysisStore dispatches', () => {
   it.each(DISPATCHES)('%s sends its edit to the session', async (_name, useEdit, command) => {
-    const { wrapper, client } = await sessionProviderOver(GOD_WITH_SENSE);
+    const { wrapper, client } = await sessionProviderOver(JACOB_WITH_SENSE);
     jest.mocked(papi.commands.sendCommand).mockResolvedValue(undefined);
     const { result } = renderHook(useEdit, { wrapper });
 
@@ -469,10 +472,10 @@ describe('AnalysisStore dispatches', () => {
 });
 
 describe('AnalysisStore removal previews', () => {
-  /** A provider whose host answers each removal preview with `ta-god`. */
+  /** A provider whose host answers each removal preview with `ta-jacob`. */
   async function previewing() {
-    const made = await sessionProviderOver(GOD_WITH_SENSE);
-    jest.mocked(papi.commands.sendCommand).mockResolvedValue('["ta-god"]');
+    const made = await sessionProviderOver(JACOB_WITH_SENSE);
+    jest.mocked(papi.commands.sendCommand).mockResolvedValue('["ta-jacob"]');
     return made;
   }
 
@@ -480,17 +483,19 @@ describe('AnalysisStore removal previews', () => {
     const { wrapper } = await previewing();
     const { result } = renderHook(() => useGlossClearReclaims(), { wrapper });
 
-    await expect(result.current(['ta-god'])).resolves.toStrictEqual(['ta-god']);
+    await expect(result.current(['ta-jacob'])).resolves.toStrictEqual(['ta-jacob']);
   });
 
   it('asks the session what a stale discard and a reapply would reclaim', async () => {
     const { wrapper } = await previewing();
     const { result } = renderHook(() => useStaleLocationReclaims(), { wrapper });
 
-    await expect(result.current.discard('ta-god', ref('God'))).resolves.toStrictEqual(['ta-god']);
+    await expect(result.current.discard('ta-jacob', ref('Jacob'))).resolves.toStrictEqual([
+      'ta-jacob',
+    ]);
     await expect(
-      result.current.reapply('ta-god', ref('God'), ref('earth'), 'earth'),
-    ).resolves.toStrictEqual(['ta-god']);
+      result.current.reapply('ta-jacob', ref('Jacob'), ref('well'), 'well'),
+    ).resolves.toStrictEqual(['ta-jacob']);
   });
 });
 
@@ -500,13 +505,13 @@ const PHRASE_SENSE = { authority: 'fwlite', senseId: 's-in-the' };
 const READ_FIXTURE: Partial<TextAnalysis> = {
   tokenAnalyses: [
     {
-      id: 'ta-god',
+      id: 'ta-jacob',
       ...FIXTURE_STAMPS,
-      surfaceText: 'God',
-      gloss: { en: 'God' },
-      morphemes: [{ id: 'm-1', form: 'God', writingSystem: 'en' }],
+      surfaceText: 'Jacob',
+      gloss: { en: 'Jacob' },
+      morphemes: [{ id: 'm-1', form: 'Jacob', writingSystem: 'en' }],
     },
-    { id: 'ta-earth', ...FIXTURE_STAMPS, surfaceText: 'earth', gloss: { en: 'land' } },
+    { id: 'ta-well', ...FIXTURE_STAMPS, surfaceText: 'well', gloss: { en: 'spring' } },
     {
       id: 'ta-said',
       ...FIXTURE_STAMPS,
@@ -516,82 +521,97 @@ const READ_FIXTURE: Partial<TextAnalysis> = {
     },
   ],
   tokenAnalysisLinks: [
-    makeTokenLink('ta-god', ref('God'), { surfaceText: 'God', id: 'tl-god' }),
-    makeTokenLink('ta-earth', ref('earth'), {
-      surfaceText: 'earth',
+    makeTokenLink('ta-jacob', ref('Jacob'), { surfaceText: 'Jacob', id: 'tl-jacob' }),
+    makeTokenLink('ta-well', ref('well'), {
+      surfaceText: 'well',
       status: 'suggested',
-      id: 'tl-earth',
+      id: 'tl-well',
     }),
     makeTokenLink('ta-said', ref('said'), { surfaceText: 'said', id: 'tl-said' }),
-    makeTokenLink('ta-god', ref('earth'), { surfaceText: 'God', status: 'stale', id: 'tl-stale' }),
+    makeTokenLink('ta-jacob', ref('well'), {
+      surfaceText: 'Jacob',
+      status: 'stale',
+      id: 'tl-stale',
+    }),
   ],
   phraseAnalyses: [
     {
       id: 'pa-1',
       ...FIXTURE_STAMPS,
-      surfaceText: 'In the',
+      surfaceText: 'Then his',
       gloss: { en: 'in the' },
       senseRef: PHRASE_SENSE,
     },
   ],
-  phraseAnalysisLinks: [{ ...makePhraseLink('pl-1', [ref('In'), ref('the')]), analysisId: 'pa-1' }],
+  phraseAnalysisLinks: [
+    { ...makePhraseLink('pl-1', [ref('Then'), ref('his')]), analysisId: 'pa-1' },
+  ],
   segmentAnalyses: [
     {
       id: 'sa-1',
       ...FIXTURE_STAMPS,
-      surfaceText: 'In the beginning God',
-      freeTranslation: { en: 'At first' },
+      surfaceText: 'Then Jacob went on his journey',
+      freeTranslation: { en: 'Jacob set out' },
     },
     {
       id: 'sa-old',
       ...FIXTURE_STAMPS,
-      surfaceText: 'And the land',
+      surfaceText: 'And the spring',
       freeTranslation: { en: 'old' },
     },
   ],
   segmentAnalysisLinks: [
-    { id: 'sl-1', ...FIXTURE_STAMPS, analysisId: 'sa-1', status: 'approved', segmentId: 'GEN 1:1' },
+    {
+      id: 'sl-1',
+      ...FIXTURE_STAMPS,
+      analysisId: 'sa-1',
+      status: 'approved',
+      segmentId: 'GEN 29:1',
+    },
     {
       id: 'sl-old',
       ...FIXTURE_STAMPS,
       analysisId: 'sa-old',
       status: 'stale',
-      segmentId: 'GEN 1:2',
+      segmentId: 'GEN 29:2',
     },
   ],
 };
 
 /** Each read hook, a read of {@link READ_FIXTURE} through it, and what that read answers. */
 const READS: [string, () => unknown, unknown][] = [
-  ['useMorphemes', () => useMorphemes(ref('God')).map((m) => m.form), ['God']],
+  ['useMorphemes', () => useMorphemes(ref('Jacob')).map((m) => m.form), ['Jacob']],
   [
     'useUnapprovedTokenAnalysis',
-    () => useUnapprovedTokenAnalysis(ref('earth'), true)?.id,
-    'ta-earth',
+    () => useUnapprovedTokenAnalysis(ref('well'), true)?.id,
+    'ta-well',
   ],
   ['useStaleMorphemesAnalysisId', () => useStaleMorphemesAnalysisId(ref('said')), 'ta-said'],
-  ['usePhraseLinkMap', () => [...usePhraseLinkMap().keys()], [ref('In'), ref('the')]],
+  ['usePhraseLinkMap', () => [...usePhraseLinkMap().keys()], [ref('Then'), ref('his')]],
   ['usePhraseLinkByIdMap', () => [...usePhraseLinkByIdMap().keys()], ['pl-1']],
-  ['usePhraseLinkForToken', () => usePhraseLinkForToken(ref('the'))?.id, 'pl-1'],
+  ['usePhraseLinkForToken', () => usePhraseLinkForToken(ref('his'))?.id, 'pl-1'],
   ['usePhraseGloss', () => usePhraseGloss('pl-1'), 'in the'],
   ['usePhraseSenseRef', () => usePhraseSenseRef('pl-1'), PHRASE_SENSE],
-  ['useSegmentFreeTranslation', () => useSegmentFreeTranslation('GEN 1:1'), 'At first'],
+  ['useSegmentFreeTranslation', () => useSegmentFreeTranslation('GEN 29:1'), 'Jacob set out'],
   [
     'useFreeTranslationsBySegment',
     () => useFreeTranslationsBySegment(),
-    new Map([['GEN 1:1', 'At first']]),
+    new Map([['GEN 29:1', 'Jacob set out']]),
   ],
-  ['useSegmentHasApprovedTranslation', () => useSegmentHasApprovedTranslation('GEN 1:1'), true],
+  ['useSegmentHasApprovedTranslation', () => useSegmentHasApprovedTranslation('GEN 29:1'), true],
   [
     'useSegmentsWithApprovedTranslation',
     () => useSegmentsWithApprovedTranslation(),
-    new Set(['GEN 1:1']),
+    new Set(['GEN 29:1']),
   ],
   [
     'usePlacedStaleFreeTranslations',
     () => usePlacedStaleFreeTranslations().bySegment,
     new Map([
-      ['GEN 1:2', [{ linkId: 'sl-old', analysisId: 'sa-old', segmentId: 'GEN 1:2', text: 'old' }]],
+      [
+        'GEN 29:2',
+        [{ linkId: 'sl-old', analysisId: 'sa-old', segmentId: 'GEN 29:2', text: 'old' }],
+      ],
     ]),
   ],
   ['useAnalysisLanguage', () => useAnalysisLanguage(), 'en'],
@@ -620,13 +640,18 @@ describe('AnalysisStore reads', () => {
   it('reads glosses in the language the provider switches to', async () => {
     const { Provider } = await sessionProviderOver({
       tokenAnalyses: [
-        { id: 'ta-god', ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'God', de: 'Gott' } },
+        {
+          id: 'ta-jacob',
+          ...FIXTURE_STAMPS,
+          surfaceText: 'Jacob',
+          gloss: { en: 'Jacob', de: 'Jakob' },
+        },
       ],
-      tokenAnalysisLinks: [makeTokenLink('ta-god', ref('God'), { surfaceText: 'God' })],
+      tokenAnalysisLinks: [makeTokenLink('ta-jacob', ref('Jacob'), { surfaceText: 'Jacob' })],
     });
     let language = 'en';
     const { result, rerender } = renderHook(
-      () => ({ language: useAnalysisLanguage(), gloss: useGloss(ref('God')) }),
+      () => ({ language: useAnalysisLanguage(), gloss: useGloss(ref('Jacob')) }),
       {
         wrapper: ({ children }) => <Provider analysisLanguage={language}>{children}</Provider>,
       },
@@ -635,7 +660,7 @@ describe('AnalysisStore reads', () => {
     language = 'de';
     rerender();
 
-    expect(result.current).toStrictEqual({ language: 'de', gloss: 'Gott' });
+    expect(result.current).toStrictEqual({ language: 'de', gloss: 'Jakob' });
   });
 });
 

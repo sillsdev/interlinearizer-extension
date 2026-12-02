@@ -9,20 +9,22 @@ import { selectApprovedGlossSenseRef, selectPhraseSenseRef } from '../../utils/a
 import { FIXTURE_STAMPS, makePhraseLink, makeTokenLink } from '../test-helpers';
 import { glossing, ref, sessionOver } from './session-source';
 
-const SENSE = { authority: 'fwlite', senseId: 's-god' };
+const SENSE = { authority: 'fwlite', senseId: 's-jacob' };
 
-/** "God" approved with a payload whose gloss resolves through {@link SENSE}. */
-const GOD_WITH_SENSE: Partial<TextAnalysis> = {
+/** "Jacob" approved with a payload whose gloss resolves through {@link SENSE}. */
+const JACOB_WITH_SENSE: Partial<TextAnalysis> = {
   tokenAnalyses: [
     {
-      id: 'ta-god',
+      id: 'ta-jacob',
       ...FIXTURE_STAMPS,
-      surfaceText: 'God',
-      gloss: { en: 'God' },
+      surfaceText: 'Jacob',
+      gloss: { en: 'Jacob' },
       glossSenseRef: SENSE,
     },
   ],
-  tokenAnalysisLinks: [makeTokenLink('ta-god', ref('God'), { surfaceText: 'God', id: 'tl-god' })],
+  tokenAnalysisLinks: [
+    makeTokenLink('ta-jacob', ref('Jacob'), { surfaceText: 'Jacob', id: 'tl-jacob' }),
+  ],
 };
 
 /**
@@ -49,10 +51,10 @@ async function loadedClientOver(analysis: Partial<TextAnalysis>) {
 
 describe('usePageSelector', () => {
   it("reads the sense ref on a held token's approved payload", async () => {
-    const { wrapper } = await loadedClientOver(GOD_WITH_SENSE);
+    const { wrapper } = await loadedClientOver(JACOB_WITH_SENSE);
 
     const { result } = renderHook(
-      () => usePageSelector((state) => selectApprovedGlossSenseRef(state, ref('God'))),
+      () => usePageSelector((state) => selectApprovedGlossSenseRef(state, ref('Jacob'))),
       { wrapper },
     );
 
@@ -60,10 +62,10 @@ describe('usePageSelector', () => {
   });
 
   it('reads no sense ref for a token with no approved payload', async () => {
-    const { wrapper } = await loadedClientOver(GOD_WITH_SENSE);
+    const { wrapper } = await loadedClientOver(JACOB_WITH_SENSE);
 
     const { result } = renderHook(
-      () => usePageSelector((state) => selectApprovedGlossSenseRef(state, ref('earth'))),
+      () => usePageSelector((state) => selectApprovedGlossSenseRef(state, ref('well'))),
       { wrapper },
     );
 
@@ -71,9 +73,9 @@ describe('usePageSelector', () => {
   });
 
   it('reads the sense ref a command reply clears', async () => {
-    const { wrapper, client, edit } = await loadedClientOver(GOD_WITH_SENSE);
+    const { wrapper, client, edit } = await loadedClientOver(JACOB_WITH_SENSE);
     const { result } = renderHook(
-      () => usePageSelector((state) => selectApprovedGlossSenseRef(state, ref('God'))),
+      () => usePageSelector((state) => selectApprovedGlossSenseRef(state, ref('Jacob'))),
       { wrapper },
     );
 
@@ -82,7 +84,7 @@ describe('usePageSelector', () => {
         edit(
           'clearSense',
           async (buffer) => {
-            const [payload] = await buffer.getTokenAnalyses(['ta-god']);
+            const [payload] = await buffer.getTokenAnalyses(['ta-jacob']);
             delete payload.glossSenseRef;
             buffer.put('tokenAnalyses', payload);
           },
@@ -95,15 +97,15 @@ describe('usePageSelector', () => {
   });
 });
 
-/** "the beginning" as one phrase, whose payload resolves through {@link SENSE}. */
+/** "his journey" as one phrase, whose payload resolves through {@link SENSE}. */
 const PHRASE_WITH_SENSE: Partial<TextAnalysis> = {
   phraseAnalyses: [
-    { id: 'pa-beginning', ...FIXTURE_STAMPS, surfaceText: 'the beginning', senseRef: SENSE },
+    { id: 'pa-journey', ...FIXTURE_STAMPS, surfaceText: 'his journey', senseRef: SENSE },
   ],
   phraseAnalysisLinks: [
     {
-      ...makePhraseLink('pl-beginning', [ref('the'), ref('beginning')], ['the', 'beginning']),
-      analysisId: 'pa-beginning',
+      ...makePhraseLink('pl-journey', [ref('his'), ref('journey')], ['his', 'journey']),
+      analysisId: 'pa-journey',
     },
   ],
 };
@@ -113,7 +115,7 @@ describe('usePageSelector over phrases', () => {
     const { wrapper } = await loadedClientOver(PHRASE_WITH_SENSE);
 
     const { result } = renderHook(
-      () => usePageSelector((state) => selectPhraseSenseRef(state, 'pl-beginning')),
+      () => usePageSelector((state) => selectPhraseSenseRef(state, 'pl-journey')),
       { wrapper },
     );
 
@@ -134,13 +136,13 @@ describe('usePageSelector over phrases', () => {
 
 describe('usePageSelector re-rendering', () => {
   it('keeps its answer, unrendered, through a change that leaves it equal', async () => {
-    const { wrapper, client, edit } = await loadedClientOver(GOD_WITH_SENSE);
+    const { wrapper, client, edit } = await loadedClientOver(JACOB_WITH_SENSE);
     let renders = 0;
     const { result } = renderHook(
       () => {
         renders += 1;
         return usePageSelector(
-          (state) => selectApprovedGlossSenseRef(state, ref('God')),
+          (state) => selectApprovedGlossSenseRef(state, ref('Jacob')),
           (a, b) => a?.senseId === b?.senseId,
         );
       },
@@ -150,7 +152,7 @@ describe('usePageSelector re-rendering', () => {
     const rendersBefore = renders;
 
     await act(() =>
-      client.send((changeId) => edit('writeGloss', glossing('earth', 'land'), changeId)),
+      client.send((changeId) => edit('writeGloss', glossing('well', 'spring'), changeId)),
     );
 
     expect(result.current).toBe(before);

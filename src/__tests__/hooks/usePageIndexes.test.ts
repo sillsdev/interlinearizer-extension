@@ -44,9 +44,9 @@ describe('usePageIndexes', () => {
 
     const { result } = renderHook(() => usePageIndexes(pages));
 
-    expect(result.current.tokenSegmentMap.get(ref('In'))).toBe('GEN 1:1');
-    expect(result.current.tokenSegmentMap.has(ref('earth'))).toBe(false);
-    expect(result.current.outlineSegmentById.has('GEN 1:3')).toBe(true);
+    expect(result.current.tokenSegmentMap.get(ref('Then'))).toBe('GEN 29:1');
+    expect(result.current.tokenSegmentMap.has(ref('well'))).toBe(false);
+    expect(result.current.outlineSegmentById.has('GEN 29:4')).toBe(true);
   });
 
   it('indexes again as more pages load', () => {
@@ -55,7 +55,7 @@ describe('usePageIndexes', () => {
 
     act(() => hold(2));
 
-    expect(result.current.tokenSegmentMap.get(ref('earth'))).toBe('GEN 1:2');
+    expect(result.current.tokenSegmentMap.get(ref('well'))).toBe('GEN 29:2');
   });
 
   it('keeps the same indexes while nothing loads', () => {

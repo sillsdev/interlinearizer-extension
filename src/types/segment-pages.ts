@@ -26,15 +26,18 @@ export type OutlineSegment = Readonly<{
   textLength: number;
   /**
    * How many orphaned free-translation cards the view shows beside the segment. An orphaned card
-   * holds a free translation of a verse that the book no longer holds. Present only when a session
-   * asked for the outline.
+   * holds a free translation of a verse that the book no longer holds. Absent when the segment
+   * shows none, or when no session asked for the outline.
    */
   orphanedCardCount?: number;
-  /** Whether a token of the segment holds a stale analysis. Present only when a session asked. */
+  /**
+   * `true` when a stale token link sits on one of the segment's tokens, or a stale phrase link is
+   * placed at one of them. Absent otherwise, or when no session asked.
+   */
   hasStaleGloss?: boolean;
   /**
-   * Whether the view shows a stale free translation at the segment, on an orphaned card or not.
-   * Present only when a session asked.
+   * `true` when the view shows a stale free translation at the segment, on an orphaned card or not.
+   * Absent otherwise, or when no session asked.
    */
   hasStaleFreeTranslation?: boolean;
 }>;
@@ -60,17 +63,33 @@ export type BookOutline = Readonly<{
   segments: readonly OutlineSegment[];
   /** The verse markers that the book repeats; the text under each repeat is not shown. */
   duplicateVerseIds: readonly string[];
+  /** The verse markers that name no verse; the text under each is not shown. */
+  invalidVerseIds: readonly string[];
   /** Present only when a session asked for the outline. */
   boundaries?: OutlineBoundaries;
+}>;
+
+/** How a segment's page stands after every retry of it failed. */
+export type PageFailure = Readonly<{
+  /** Whether the page is being asked for again. */
+  isRetrying: boolean;
 }>;
 
 /** A place in a book where a token's analysis went stale. */
 export type StaleGlossPlace = Readonly<{ analysisId: string; tokenRef: string }>;
 
+/**
+ * A stale phrase link, placed at the earliest of its tokens that the book holds, or at its first
+ * token when the book holds none.
+ */
+export type StalePhrasePlace = Readonly<{ linkId: string; tokenRef: string }>;
+
 /** The stale analyses that a book holds. */
 export type StaleSummary = Readonly<{
   /** Each place, once, in document order; a place whose token the book no longer holds comes last. */
   glosses: readonly StaleGlossPlace[];
+  /** Each stale phrase link, in document order; one holding no token of the book comes last. */
+  phrases: readonly StalePhrasePlace[];
   /**
    * Each stale free translation, with the segment showing it or, for one whose verse is gone, the
    * segment it is shown beside, in the order the view shows them.
@@ -189,6 +208,8 @@ export interface SegmentPages {
   boundaries: OutlineBoundaries;
   /** The verse markers that the book repeats; the text under each repeat is not shown. */
   duplicateVerseIds: readonly string[];
+  /** The verse markers that name no verse; the text under each is not shown. */
+  invalidVerseIds: readonly string[];
   /** The segment at `index` of the outline, `undefined` until its page has loaded. */
   segmentAt: (index: number) => Segment | undefined;
   /**
@@ -203,9 +224,16 @@ export interface SegmentPages {
   load: (start: number, end: number, caller: PageCaller) => void;
   /** Drops the range that `caller` last asked for, so that later outlines do not reload it. */
   release: (caller: PageCaller) => void;
-  /** Calls `onChange` whenever pages load, until the returned function is called. */
+  /**
+   * Where the loading of the segment at `index` stands, when its page failed every retry;
+   * `undefined` when it is held, was never asked for, or is loading for the first time.
+   */
+  failureAt: (index: number) => PageFailure | undefined;
+  /** Asks again for every page that failed every retry. */
+  retryFailed: () => void;
+  /** Calls `onChange` whenever pages load or fail, until the returned function is called. */
   subscribe: (onChange: () => void) => () => void;
-  /** A number that changes whenever pages load. */
+  /** A number that changes whenever pages load or fail. */
   loadedVersion: () => number;
 }
 

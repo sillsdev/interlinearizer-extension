@@ -91,12 +91,12 @@ jest.mock('../../components/modals/DiscardChangesModal', () => ({
   ),
 }));
 
-/** Shows the gloss of "earth", and writes one when clicked, as a token chip would. */
+/** Shows the gloss of "well", and writes one when clicked, as a token chip would. */
 function EarthProbe() {
-  const gloss = useGloss(ref('earth'));
+  const gloss = useGloss(ref('well'));
   const write = useGlossDispatch();
   return (
-    <button data-testid="earth" type="button" onClick={() => write(ref('earth'), 'earth', 'land')}>
+    <button data-testid="well" type="button" onClick={() => write(ref('well'), 'well', 'spring')}>
       {gloss}
     </button>
   );
@@ -126,6 +126,7 @@ function mockLoaderHooks(): void {
   });
   jest.mocked(useStaleAnalysisDismissal).mockReturnValue({
     glossCount: 0,
+    phraseCount: 0,
     freeTranslationCount: 0,
     freeTranslationSegmentIds: [],
     onDismiss: jest.fn(),
@@ -134,6 +135,7 @@ function mockLoaderHooks(): void {
     isForeign: () => true,
     resolverWith: () => undefined,
     resolveSense: async () => undefined,
+    listEntrySenses: async () => undefined,
     openChooser: undefined,
   });
   jest
@@ -192,7 +194,7 @@ async function renderLoaded(
       updateWebViewDefinition={jest.fn(() => true)}
     />,
   );
-  await screen.findByTestId('earth');
+  await screen.findByTestId('well');
   return host;
 }
 
@@ -205,7 +207,7 @@ describe('InterlinearizerLoader', () => {
   it("shows the session's analysis of the loaded book", async () => {
     await renderLoaded();
 
-    expect(screen.getByTestId('earth')).toHaveTextContent('');
+    expect(screen.getByTestId('well')).toHaveTextContent('');
     expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.openSession', {
       sourceProjectId: 'src',
     });
@@ -214,21 +216,21 @@ describe('InterlinearizerLoader', () => {
   it('writes a gloss through the session and shows it from the reply', async () => {
     await renderLoaded();
 
-    fireEvent.click(screen.getByTestId('earth'));
+    fireEvent.click(screen.getByTestId('well'));
 
-    await waitFor(() => expect(screen.getByTestId('earth')).toHaveTextContent('land'));
+    await waitFor(() => expect(screen.getByTestId('well')).toHaveTextContent('spring'));
   });
 
   it('undoes an edit through the session from the undo key', async () => {
     await renderLoaded();
-    fireEvent.click(screen.getByTestId('earth'));
-    await waitFor(() => expect(screen.getByTestId('earth')).toHaveTextContent('land'));
+    fireEvent.click(screen.getByTestId('well'));
+    await waitFor(() => expect(screen.getByTestId('well')).toHaveTextContent('spring'));
 
     act(() => {
       fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     });
 
-    await waitFor(() => expect(screen.getByTestId('earth')).toHaveTextContent(''));
+    await waitFor(() => expect(screen.getByTestId('well')).toHaveTextContent(''));
     expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.undoEdit', {
       sessionId: expect.any(String),
       changeId: expect.any(String),
@@ -290,7 +292,7 @@ describe('InterlinearizerLoader opening on a missing project', () => {
 });
 
 describe('InterlinearizerLoader starting over', () => {
-  it('opens a project by sending the host its id, reading no project', async () => {
+  it('opens a project by sending the host its id', async () => {
     await renderLoaded();
 
     fireEvent.click(screen.getByTestId('open-project'));
@@ -301,11 +303,7 @@ describe('InterlinearizerLoader starting over', () => {
         from: { interlinearProjectId: STORED_PROJECT.id },
       }),
     );
-    await screen.findByTestId('earth');
-    expect(papi.commands.sendCommand).not.toHaveBeenCalledWith(
-      'interlinearizer.getProject',
-      expect.anything(),
-    );
+    await screen.findByTestId('well');
   });
 
   it('starts a new draft by sending the host its configuration', async () => {
@@ -323,7 +321,7 @@ describe('InterlinearizerLoader starting over', () => {
 });
 
 describe('InterlinearizerLoader discarding', () => {
-  it("discards the draft through its session, leaving the saved project's content to the host", async () => {
+  it('discards the draft through its session', async () => {
     await renderLoaded({ activeProject: ACTIVE_PROJECT });
 
     fireEvent.click(screen.getByTestId('tab-toolbar-discard-changes'));
@@ -334,10 +332,6 @@ describe('InterlinearizerLoader discarding', () => {
         sessionId: expect.any(String),
         changeId: expect.any(String),
       }),
-    );
-    expect(papi.commands.sendCommand).not.toHaveBeenCalledWith(
-      'interlinearizer.getProject',
-      expect.anything(),
     );
   });
   it('tells the user when the session fails the discard, and closes the dialog', async () => {
@@ -372,7 +366,7 @@ describe('InterlinearizerLoader opening a Paratext 9 import', () => {
     pt9Import: { fileHashes: {}, importedAt: '2026-01-01T00:00:00.000Z' },
   };
 
-  it("opens the report's import from its summary, reading no project", async () => {
+  it("opens the report's import from its summary", async () => {
     await renderLoaded(
       {},
       {
@@ -400,10 +394,6 @@ describe('InterlinearizerLoader opening a Paratext 9 import', () => {
       'interlinearizer.getProjectSummary',
       IMPORT_SUMMARY.id,
     );
-    expect(papi.commands.sendCommand).not.toHaveBeenCalledWith(
-      'interlinearizer.getProject',
-      expect.anything(),
-    );
   });
 });
 
@@ -427,7 +417,7 @@ describe('InterlinearizerLoader changing book', () => {
       />
     );
     const { rerender } = render(loader('GEN'));
-    await screen.findByTestId('earth');
+    await screen.findByTestId('well');
 
     holdOutlines = true;
     rerender(loader('EXO'));

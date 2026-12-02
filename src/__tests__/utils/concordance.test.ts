@@ -1,52 +1,38 @@
 /// <reference types="jest" />
 
-import type { TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
+import type { TokenAnalysis } from 'interlinearizer';
 import { Collator } from 'platform-bible-utils';
+import type { ApprovalsByForm } from '../../types/analysis-repository';
 import { FIXTURE_STAMPS, makeVerseBook } from '../test-helpers';
 import {
   CONTEXT_RADIUS,
-  approvedAnalysisByToken,
+  ConcordanceEntryList,
   approvedAnalysisOf,
   buildConcordanceEntries,
   contextLine,
   deriveConcordanceRows,
   indexBook,
   tallyAnalyses,
-  type ApprovedAnalyses,
   type ConcordanceOccurrence,
 } from '../../utils/concordance';
 
 const collator = new Collator('en');
 
-/**
- * Builds a link from `tokenRef`, recorded as reading `surfaceText`, to the analysis, approved
- * unless another status is given.
- */
-function link(
-  analysisId: string,
-  tokenRef: string,
-  surfaceText = 'word',
-  status: TokenAnalysisLink['status'] = 'approved',
-): TokenAnalysisLink {
-  return {
-    id: `${tokenRef}:${analysisId}:${status}`,
-    ...FIXTURE_STAMPS,
-    analysisId,
-    status,
-    token: { tokenRef, surfaceText },
-  };
-}
+/** A token's approval of an analysis, filed under `form`, or `word` when none is given. */
+type Approval = readonly [analysisId: string, tokenRef: string, form?: string];
 
 /** Builds a token analysis glossed in English. */
 function analysis(id: string, gloss?: string): TokenAnalysis {
   return { ...FIXTURE_STAMPS, id, surfaceText: 'word', gloss: gloss ? { en: gloss } : undefined };
 }
 
-function approvals(links: readonly TokenAnalysisLink[]): ApprovedAnalyses {
-  return approvedAnalysisByToken(
-    links,
-    new Map(links.map((l) => [l.analysisId, analysis(l.analysisId)])),
-  );
+/** The approvals filed by form, as a repository's `findApprovalsByForm` returns them. */
+function approvals(filed: readonly Approval[]): ApprovalsByForm {
+  const byForm: Record<string, Record<string, string>> = {};
+  filed.forEach(([analysisId, tokenRef, form = 'word']) => {
+    byForm[form] = { ...byForm[form], [tokenRef]: analysisId };
+  });
+  return byForm;
 }
 
 /** Builds an occurrence of the form at `charStart` in `contextText`. */
@@ -73,18 +59,20 @@ describe('indexBook', () => {
   });
 
   it('carries each occurrence with its verse text and location', () => {
-    const index = indexBook(makeVerseBook([{ sid: 'GEN 2:3', text: 'God rested' }]));
+    const index = indexBook(
+      makeVerseBook([{ sid: 'EXO 15:27', text: 'They encamped there by the waters.' }]),
+    );
 
-    expect(index.occurrencesByForm.get('rested')).toEqual([
+    expect(index.occurrencesByForm.get('encamped')).toEqual([
       {
-        tokenRef: 'GEN 2:3:4',
-        book: 'GEN',
-        chapter: 2,
-        verse: 3,
-        surfaceText: 'rested',
-        contextText: 'God rested',
-        charStart: 4,
-        charEnd: 10,
+        tokenRef: 'EXO 15:27:5',
+        book: 'EXO',
+        chapter: 15,
+        verse: 27,
+        surfaceText: 'encamped',
+        contextText: 'They encamped there by the waters.',
+        charStart: 5,
+        charEnd: 13,
       },
     ]);
   });
@@ -159,17 +147,70 @@ describe('buildConcordanceEntries', () => {
   });
 
   it('shows an entry by its most frequent spelling across books', () => {
-    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'LORD LORD Lord' }]));
-    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'Lord Lord' }]));
+    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'JACOB JACOB Jacob' }]));
+    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'Jacob Jacob' }]));
 
-    expect(buildConcordanceEntries([genesis, exodus], collator)[0].displayText).toBe('Lord');
+    expect(buildConcordanceEntries([genesis, exodus], collator)[0].displayText).toBe('Jacob');
   });
 
   it('shows an entry by the spelling earliest in the text when books tie, whatever their order', () => {
-    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'LORD' }]));
-    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'Lord' }]));
+    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'JACOB' }]));
+    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'Jacob' }]));
 
-    expect(buildConcordanceEntries([exodus, genesis], collator)[0].displayText).toBe('LORD');
+    expect(buildConcordanceEntries([exodus, genesis], collator)[0].displayText).toBe('JACOB');
+  });
+});
+
+describe('ConcordanceEntryList', () => {
+  /** A collator over English, with a spy counting its comparisons. */
+  function countingCollator() {
+    const counting = new Collator('en');
+    return { collator: counting, compare: jest.spyOn(counting, 'compare') };
+  }
+
+  it('leaves a run of equally frequent forms uncollated until a slice reaches it', () => {
+    const { collator: counting, compare } = countingCollator();
+    const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light apple' }]));
+    const list = new ConcordanceEntryList([book], counting);
+
+    expect(list.slice(0, 1).map((e) => e.form)).toEqual(['light']);
+    expect(compare).not.toHaveBeenCalled();
+  });
+
+  it('collates a run a slice starts inside', () => {
+    const book = indexBook(
+      makeVerseBook([{ sid: 'GEN 1:1', text: 'light light light dark dark zeal apple' }]),
+    );
+    const list = new ConcordanceEntryList([book], collator);
+
+    expect(list.slice(3, 4).map((e) => e.form)).toEqual(['zeal']);
+    expect(list.slice(2, 3).map((e) => e.form)).toEqual(['apple']);
+  });
+
+  it('collates each run once', () => {
+    const { collator: counting, compare } = countingCollator();
+    const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal apple' }]));
+    const list = new ConcordanceEntryList([book], counting);
+    list.slice(0, 1);
+    const compared = compare.mock.calls.length;
+
+    list.slice(1, 2);
+
+    expect(compare).toHaveBeenCalledTimes(compared);
+  });
+
+  it('counts every entry, collated or not', () => {
+    const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light apple' }]));
+
+    expect(new ConcordanceEntryList([book], collator).length).toBe(3);
+  });
+
+  it('finds an entry by its form', () => {
+    const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal Light' }]));
+    const list = new ConcordanceEntryList([book], collator);
+
+    expect(list.find('light')?.displayText).toBe('Light');
+    expect(list.find('dark')).toBeUndefined();
   });
 });
 
@@ -179,45 +220,14 @@ describe('approvedAnalysisOf', () => {
   const [first, second] = entry.occurrences;
 
   it('finds the analysis an occurrence is approved to', () => {
-    const approved = approvals([link('a1', 'GEN 1:1:0', 'dark')]);
+    const approved = approvals([['a1', 'GEN 1:1:0', 'dark']]);
 
     expect(approvedAnalysisOf(approved, entry, first)).toBe('a1');
     expect(approvedAnalysisOf(approved, entry, second)).toBeUndefined();
   });
 
-  it('skips links of other statuses', () => {
-    const approved = approvals([link('a1', 'GEN 1:1:0', 'dark', 'suggested')]);
-
-    expect(approvedAnalysisOf(approved, entry, first)).toBeUndefined();
-  });
-
   it('ignores an approval recorded against a different word at the same place', () => {
-    const approved = approvals([link('a1', 'GEN 1:1:0', 'light')]);
-
-    expect(approvedAnalysisOf(approved, entry, first)).toBeUndefined();
-  });
-
-  it('accepts an approval recorded against the word in another case', () => {
-    const approved = approvals([link('a1', 'GEN 1:1:0', 'Dark')]);
-
-    expect(approvedAnalysisOf(approved, entry, first)).toBe('a1');
-  });
-
-  it.each([
-    ['listed first', ['a2', 'a1']],
-    ['listed last', ['a1', 'a2']],
-  ])('keeps the latest-written approval for a token approved twice when it is %s', (_, order) => {
-    const links = {
-      a1: link('a1', 'GEN 1:1:0', 'dark'),
-      a2: { ...link('a2', 'GEN 1:1:0', 'dark'), updatedAt: '2026-02-01T00:00:00.000Z' },
-    };
-    const approved = approvals(order.map((id) => (id === 'a1' ? links.a1 : links.a2)));
-
-    expect(approvedAnalysisOf(approved, entry, first)).toBe('a2');
-  });
-
-  it('leaves out an approval naming a missing record', () => {
-    const approved = approvedAnalysisByToken([link('gone', 'GEN 1:1:0', 'dark')], new Map());
+    const approved = approvals([['a1', 'GEN 1:1:0', 'light']]);
 
     expect(approvedAnalysisOf(approved, entry, first)).toBeUndefined();
   });
@@ -230,9 +240,9 @@ describe('deriveConcordanceRows', () => {
 
   it('marks a form with every occurrence approved as analyzed', () => {
     const approved = approvals([
-      link('a1', 'GEN 1:1:0', 'light'),
-      link('a1', 'GEN 1:1:6', 'light'),
-      link('a1', 'EXO 1:1:0', 'light'),
+      ['a1', 'GEN 1:1:0', 'light'],
+      ['a1', 'GEN 1:1:6', 'light'],
+      ['a1', 'EXO 1:1:0', 'light'],
     ]);
 
     expect(deriveConcordanceRows(entries, approved, 'GEN')[0]).toMatchObject({
@@ -242,7 +252,7 @@ describe('deriveConcordanceRows', () => {
   });
 
   it('marks a form with some occurrences approved as partly analyzed', () => {
-    const approved = approvals([link('a1', 'GEN 1:1:0', 'light')]);
+    const approved = approvals([['a1', 'GEN 1:1:0', 'light']]);
 
     expect(deriveConcordanceRows(entries, approved, 'GEN')[0]).toMatchObject({
       analyzedCount: 1,
@@ -251,14 +261,14 @@ describe('deriveConcordanceRows', () => {
   });
 
   it('marks a form with no occurrence approved as unanalyzed', () => {
-    expect(deriveConcordanceRows(entries, new Map(), 'GEN')[0]).toMatchObject({
+    expect(deriveConcordanceRows(entries, {}, 'GEN')[0]).toMatchObject({
       analyzedCount: 0,
       status: 'unanalyzed',
     });
   });
 
   it('does not count an occurrence whose token was approved as a different word', () => {
-    const approved = approvals([link('a1', 'GEN 1:1:0', 'dark')]);
+    const approved = approvals([['a1', 'GEN 1:1:0', 'dark']]);
 
     expect(deriveConcordanceRows(entries, approved, 'GEN')[0]).toMatchObject({
       analyzedCount: 0,
@@ -266,12 +276,24 @@ describe('deriveConcordanceRows', () => {
     });
   });
 
+  it('does not count an approval of the form at a place the form no longer occurs', () => {
+    const approved = approvals([
+      ['a1', 'GEN 1:1:0', 'light'],
+      ['a1', 'GEN 1:2:0', 'light'],
+    ]);
+
+    expect(deriveConcordanceRows(entries, approved, 'GEN')[0]).toMatchObject({
+      analyzedCount: 1,
+      status: 'partlyAnalyzed',
+    });
+  });
+
   it('counts the occurrences in the current book', () => {
-    expect(deriveConcordanceRows(entries, new Map(), 'EXO')[0].occurrenceCountInBook).toBe(1);
+    expect(deriveConcordanceRows(entries, {}, 'EXO')[0].occurrenceCountInBook).toBe(1);
   });
 
   it('counts none in a current book the form does not occur in', () => {
-    expect(deriveConcordanceRows(entries, new Map(), 'LEV')[0].occurrenceCountInBook).toBe(0);
+    expect(deriveConcordanceRows(entries, {}, 'LEV')[0].occurrenceCountInBook).toBe(0);
   });
 });
 
@@ -281,9 +303,9 @@ describe('tallyAnalyses', () => {
 
   it('counts the occurrences each analysis covers, most-used first', () => {
     const approved = approvals([
-      link('rare', 'GEN 1:1:0'),
-      link('common', 'GEN 1:1:5'),
-      link('common', 'GEN 1:1:10'),
+      ['rare', 'GEN 1:1:0'],
+      ['common', 'GEN 1:1:5'],
+      ['common', 'GEN 1:1:10'],
     ]);
     const records = new Map([
       ['rare', analysis('rare', 'utterance')],
@@ -297,7 +319,10 @@ describe('tallyAnalyses', () => {
   });
 
   it('orders equally used analyses by first use', () => {
-    const approved = approvals([link('second', 'GEN 1:1:5'), link('first', 'GEN 1:1:0')]);
+    const approved = approvals([
+      ['second', 'GEN 1:1:5'],
+      ['first', 'GEN 1:1:0'],
+    ]);
     const records = new Map([
       ['first', analysis('first', 'one')],
       ['second', analysis('second', 'two')],
@@ -310,13 +335,13 @@ describe('tallyAnalyses', () => {
   });
 
   it('leaves out an approval recorded against a different word', () => {
-    const approved = approvals([link('a1', 'GEN 1:1:0', 'light')]);
+    const approved = approvals([['a1', 'GEN 1:1:0', 'light']]);
 
     expect(tallyAnalyses(entry, approved, new Map(), 'en')).toEqual([]);
   });
 
   it('reads an analysis with no gloss in the language as unglossed', () => {
-    const approved = approvals([link('a1', 'GEN 1:1:0')]);
+    const approved = approvals([['a1', 'GEN 1:1:0']]);
     const records = new Map([['a1', analysis('a1', 'word')]]);
 
     expect(tallyAnalyses(entry, approved, records, 'fr')[0].gloss).toBe('');
@@ -325,10 +350,10 @@ describe('tallyAnalyses', () => {
 
 describe('contextLine', () => {
   it('keeps a short verse whole', () => {
-    expect(contextLine(occurrenceIn('In the beginning God', 'beginning'))).toEqual({
-      before: 'In the ',
-      form: 'beginning',
-      after: ' God',
+    expect(contextLine(occurrenceIn('Then Jacob went on his journey', 'went'))).toEqual({
+      before: 'Then Jacob ',
+      form: 'went',
+      after: ' on his journey',
       clippedBefore: false,
       clippedAfter: false,
     });
@@ -351,7 +376,7 @@ describe('contextLine', () => {
   it('keeps the whole word when the cut before the form lands on a space', () => {
     const word = 'b'.repeat(CONTEXT_RADIUS - 1);
 
-    const line = contextLine(occurrenceIn(`lead ${word} God`, 'God'));
+    const line = contextLine(occurrenceIn(`lead ${word} Jacob`, 'Jacob'));
 
     expect(line).toMatchObject({ before: `${word} `, clippedBefore: true });
   });
@@ -359,7 +384,7 @@ describe('contextLine', () => {
   it('keeps the whole word when the cut after the form lands on a space', () => {
     const word = 'b'.repeat(CONTEXT_RADIUS - 1);
 
-    const line = contextLine(occurrenceIn(`God ${word} tail`, 'God'));
+    const line = contextLine(occurrenceIn(`Jacob ${word} tail`, 'Jacob'));
 
     expect(line).toMatchObject({ after: ` ${word}`, clippedAfter: true });
   });

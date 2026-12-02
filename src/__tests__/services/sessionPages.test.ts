@@ -138,11 +138,19 @@ describe('readPoolBuckets', () => {
 });
 
 const book = makeVerseBook([
-  { sid: 'GEN 1:1', text: 'In the beginning' },
-  { sid: 'GEN 1:2', text: 'God created' },
-  { sid: 'GEN 1:3', text: 'the light' },
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+  { sid: 'GEN 29:2', text: 'And he looked' },
+  { sid: 'GEN 29:3', text: 'And thither were all the flocks gathered' },
 ]);
 const ref = (surfaceText: string) => tokenRefOf(book, surfaceText);
+
+/** A stored phrase payload with a stale link over `tokenRefs`, both named `id`. */
+function stalePhrase(id: string, tokenRefs: string[]): Partial<TextAnalysis> {
+  return {
+    phraseAnalyses: [{ id, ...FIXTURE_STAMPS, surfaceText: id }],
+    phraseAnalysisLinks: [{ ...makePhraseLink(id, tokenRefs), status: 'stale' }],
+  };
+}
 
 function staleTranslation(segmentId: string): Partial<TextAnalysis> {
   const analysisId = `sa ${segmentId}`;
@@ -156,7 +164,7 @@ function staleTranslation(segmentId: string): Partial<TextAnalysis> {
 
 describe('readBookOutline', () => {
   it('outlines the book, counting the orphaned free-translation cards beside each segment', async () => {
-    const translations = ['GEN 1:0', 'GEN 1:2', 'GEN 1:5', 'GEN 1:6'].map(staleTranslation);
+    const translations = ['GEN 29:0', 'GEN 29:2', 'GEN 29:5', 'GEN 29:6'].map(staleTranslation);
     const repository = await repositoryOver({
       segmentAnalyses: translations.flatMap((t) => t.segmentAnalyses ?? []),
       segmentAnalysisLinks: translations.flatMap((t) => t.segmentAnalysisLinks ?? []),
@@ -167,22 +175,26 @@ describe('readBookOutline', () => {
     expect(outline.bookRef).toBe('GEN');
     expect(outline.textVersion).toBe(book.textVersion);
     expect(outline.segments.map((segment) => segment.id)).toStrictEqual([
-      'GEN 1:1',
-      'GEN 1:2',
-      'GEN 1:3',
+      'GEN 29:1',
+      'GEN 29:2',
+      'GEN 29:3',
     ]);
-    expect(outline.segments.map((segment) => segment.orphanedCardCount)).toStrictEqual([1, 0, 2]);
+    expect(outline.segments.map((segment) => segment.orphanedCardCount)).toStrictEqual([
+      1,
+      undefined,
+      2,
+    ]);
   });
 });
 
 describe('readBookOutline boundaries', () => {
   it("names the draft's merged-away verse starts by the word that each verse begins with", async () => {
-    const delta = { removedVerseStarts: [ref('God')], addedStarts: [] };
+    const delta = { removedVerseStarts: [ref('And')], addedStarts: [] };
     const repository = await repositoryOver({}, delta);
 
     const outline = await readBookOutline(repository, resegmentBook(book, delta), book);
 
-    expect(outline.boundaries?.formerBoundaries).toStrictEqual({ [ref('God')]: ref('God') });
+    expect(outline.boundaries?.formerBoundaries).toStrictEqual({ [ref('And')]: ref('And') });
   });
 
   it('names the verse starts that no merge can remove', async () => {
@@ -190,19 +202,19 @@ describe('readBookOutline boundaries', () => {
 
     const outline = await readBookOutline(repository, book, book);
 
-    expect(outline.boundaries?.unmergeableStarts).toStrictEqual([ref('In')]);
+    expect(outline.boundaries?.unmergeableStarts).toStrictEqual([ref('Then')]);
   });
 
   it('names the boundaries that the text no longer carries', async () => {
     const delta = {
       removedVerseStarts: [],
-      addedStarts: [{ tokenRef: ref('created'), surfaceText: 'made' }],
+      addedStarts: [{ tokenRef: ref('he'), surfaceText: 'made' }],
     };
     const repository = await repositoryOver({}, delta);
 
     const outline = await readBookOutline(repository, resegmentBook(book, delta), book);
 
-    expect(outline.boundaries?.lostBoundaries).toStrictEqual([ref('created')]);
+    expect(outline.boundaries?.lostBoundaries).toStrictEqual([ref('he')]);
   });
 
   it("leaves out another book's boundaries", async () => {
@@ -216,7 +228,7 @@ describe('readBookOutline boundaries', () => {
 
     expect(outline.boundaries).toStrictEqual({
       formerBoundaries: {},
-      unmergeableStarts: [ref('In')],
+      unmergeableStarts: [ref('Then')],
       lostBoundaries: [],
     });
   });
@@ -225,25 +237,56 @@ describe('readBookOutline boundaries', () => {
 describe('readBookOutline stale flags', () => {
   it('flags each segment holding a stale gloss of a stored payload', async () => {
     const repository = await repositoryOver({
-      tokenAnalyses: [payload('ta-god', 'God')],
+      tokenAnalyses: [payload('ta-and', 'And')],
       tokenAnalysisLinks: [
-        makeTokenLink('ta-god', ref('God'), { status: 'stale' }),
-        makeTokenLink('ta-god', ref('light')),
-        makeTokenLink('ta-gone', ref('In'), { status: 'stale' }),
+        makeTokenLink('ta-and', ref('And'), { status: 'stale' }),
+        makeTokenLink('ta-and', ref('flocks')),
+        makeTokenLink('ta-gone', ref('Then'), { status: 'stale' }),
       ],
     });
 
     const outline = await readBookOutline(repository, book, book);
 
     expect(outline.segments.map((segment) => segment.hasStaleGloss)).toStrictEqual([
-      false,
+      undefined,
       true,
-      false,
+      undefined,
     ]);
   });
 
+  it('flags the segment where each stale phrase of a stored payload is placed', async () => {
+    const placed = stalePhrase('pl-placed', [ref('flocks'), ref('he')]);
+    const repository = await repositoryOver({
+      phraseAnalyses: placed.phraseAnalyses,
+      phraseAnalysisLinks: [
+        ...(placed.phraseAnalysisLinks ?? []),
+        { ...makePhraseLink('pl-gone', [ref('Then'), ref('Jacob')]), status: 'stale' },
+      ],
+    });
+
+    const outline = await readBookOutline(repository, book, book);
+
+    expect(outline.segments.map((segment) => segment.hasStaleGloss)).toStrictEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
+  });
+
+  it('flags no segment for a stale phrase whose first token is now punctuation and whose words are gone', async () => {
+    const original = makeVerseBook([{ sid: 'GEN 29:1', text: 'Alpha beta' }]);
+    const edited = makeVerseBook([{ sid: 'GEN 29:1', text: '"New' }]);
+    const repository = await repositoryOver(
+      stalePhrase('pl', [tokenRefOf(original, 'Alpha'), tokenRefOf(original, 'beta')]),
+    );
+
+    const outline = await readBookOutline(repository, edited, edited);
+
+    expect(outline.segments.map((segment) => segment.hasStaleGloss)).toStrictEqual([undefined]);
+  });
+
   it('flags each segment showing a stale free translation, an orphaned card included', async () => {
-    const translations = ['GEN 1:0', 'GEN 1:5'].map(staleTranslation);
+    const translations = ['GEN 29:0', 'GEN 29:5'].map(staleTranslation);
     const repository = await repositoryOver({
       segmentAnalyses: translations.flatMap((t) => t.segmentAnalyses ?? []),
       segmentAnalysisLinks: translations.flatMap((t) => t.segmentAnalysisLinks ?? []),
@@ -253,7 +296,7 @@ describe('readBookOutline stale flags', () => {
 
     expect(outline.segments.map((segment) => segment.hasStaleFreeTranslation)).toStrictEqual([
       true,
-      false,
+      undefined,
       true,
     ]);
   });
@@ -267,7 +310,7 @@ describe('readDraftEnvelope', () => {
       ...emptyDraft('src'),
       analysisLanguages: ['en'],
       dirty: true,
-      segmentation: { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] },
+      segmentation: { removedVerseStarts: ['GEN 29:2:0'], addedStarts: [] },
     });
 
     const envelope = await readDraftEnvelope(repository, 'fr');
@@ -294,45 +337,84 @@ describe('readStaleSummary', () => {
   it("lists each place in the book where a stored payload's link went stale, once", async () => {
     const stale: { status: 'stale' } = { status: 'stale' };
     const repository = await repositoryOver({
-      tokenAnalyses: [payload('ta-god', 'God'), payload('ta-light', 'light')],
+      tokenAnalyses: [payload('ta-and', 'And'), payload('ta-flocks', 'flocks')],
       tokenAnalysisLinks: [
-        makeTokenLink('ta-god', ref('God'), { ...stale, id: 'tl-1' }),
-        makeTokenLink('ta-god', ref('God'), { ...stale, id: 'tl-2' }),
-        makeTokenLink('ta-light', ref('light'), stale),
-        makeTokenLink('ta-light', ref('the')),
-        makeTokenLink('ta-gone', ref('created'), stale),
-        makeTokenLink('ta-god', 'EXO 1:1:0', stale),
+        makeTokenLink('ta-and', ref('And'), { ...stale, id: 'tl-1' }),
+        makeTokenLink('ta-and', ref('And'), { ...stale, id: 'tl-2' }),
+        makeTokenLink('ta-flocks', ref('flocks'), stale),
+        makeTokenLink('ta-flocks', ref('Jacob')),
+        makeTokenLink('ta-gone', ref('he'), stale),
+        makeTokenLink('ta-and', 'EXO 1:1:0', stale),
       ],
     });
 
     const summary = await readStaleSummary(repository, book);
 
     expect(summary.glosses).toStrictEqual([
-      { analysisId: 'ta-god', tokenRef: ref('God') },
-      { analysisId: 'ta-light', tokenRef: ref('light') },
+      { analysisId: 'ta-and', tokenRef: ref('And') },
+      { analysisId: 'ta-flocks', tokenRef: ref('flocks') },
     ]);
   });
 
   it('lists a place whose token the book no longer holds after those it holds', async () => {
     const stale: { status: 'stale' } = { status: 'stale' };
     const repository = await repositoryOver({
-      tokenAnalyses: [payload('ta-gone', 'lost'), payload('ta-god', 'God')],
+      tokenAnalyses: [payload('ta-gone', 'lost'), payload('ta-and', 'And')],
       tokenAnalysisLinks: [
-        makeTokenLink('ta-gone', 'GEN 1:9:0', stale),
-        makeTokenLink('ta-god', ref('God'), stale),
+        makeTokenLink('ta-gone', 'GEN 29:9:0', stale),
+        makeTokenLink('ta-and', ref('And'), stale),
       ],
     });
 
     const summary = await readStaleSummary(repository, book);
 
     expect(summary.glosses).toStrictEqual([
-      { analysisId: 'ta-god', tokenRef: ref('God') },
-      { analysisId: 'ta-gone', tokenRef: 'GEN 1:9:0' },
+      { analysisId: 'ta-and', tokenRef: ref('And') },
+      { analysisId: 'ta-gone', tokenRef: 'GEN 29:9:0' },
+    ]);
+  });
+
+  it("lists each stored payload's stale phrase link at its first token in the book, in document order", async () => {
+    const later = stalePhrase('pl-later', [ref('flocks'), ref('he')]);
+    const earlier = stalePhrase('pl-earlier', ['GEN 29:9:0', ref('went')]);
+    const repository = await repositoryOver({
+      phraseAnalyses: [...(later.phraseAnalyses ?? []), ...(earlier.phraseAnalyses ?? [])],
+      phraseAnalysisLinks: [
+        ...(later.phraseAnalysisLinks ?? []),
+        ...(earlier.phraseAnalysisLinks ?? []),
+        { ...makePhraseLink('pl-gone', [ref('Then'), ref('Jacob')]), status: 'stale' },
+      ],
+    });
+
+    const summary = await readStaleSummary(repository, book);
+
+    expect(summary.phrases).toStrictEqual([
+      { linkId: 'pl-earlier', tokenRef: ref('went') },
+      { linkId: 'pl-later', tokenRef: ref('he') },
+    ]);
+  });
+
+  it('lists a stale phrase holding no token of the book after those holding some', async () => {
+    const gone = stalePhrase('pl-gone', ['GEN 29:9:0', 'GEN 29:9:1']);
+    const held = stalePhrase('pl-held', [ref('flocks')]);
+    const repository = await repositoryOver({
+      phraseAnalyses: [...(gone.phraseAnalyses ?? []), ...(held.phraseAnalyses ?? [])],
+      phraseAnalysisLinks: [
+        ...(gone.phraseAnalysisLinks ?? []),
+        ...(held.phraseAnalysisLinks ?? []),
+      ],
+    });
+
+    const summary = await readStaleSummary(repository, book);
+
+    expect(summary.phrases).toStrictEqual([
+      { linkId: 'pl-held', tokenRef: ref('flocks') },
+      { linkId: 'pl-gone', tokenRef: 'GEN 29:9:0' },
     ]);
   });
 
   it('lists each stale free translation with the segment showing it or shown beside, in document order', async () => {
-    const translations = ['GEN 1:5', ref('created'), 'GEN 1:2', 'GEN 1:0'].map(staleTranslation);
+    const translations = ['GEN 29:5', ref('he'), 'GEN 29:2', 'GEN 29:0'].map(staleTranslation);
     const repository = await repositoryOver({
       segmentAnalyses: translations.flatMap((t) => t.segmentAnalyses ?? []),
       segmentAnalysisLinks: translations.flatMap((t) => t.segmentAnalysisLinks ?? []),
@@ -341,46 +423,42 @@ describe('readStaleSummary', () => {
     const summary = await readStaleSummary(repository, book);
 
     expect(summary.freeTranslations).toStrictEqual([
-      { analysisId: 'sa GEN 1:0', segmentId: 'GEN 1:1' },
-      { analysisId: 'sa GEN 1:2', segmentId: 'GEN 1:2' },
-      { analysisId: `sa ${ref('created')}`, segmentId: 'GEN 1:2' },
-      { analysisId: 'sa GEN 1:5', segmentId: 'GEN 1:3' },
+      { analysisId: 'sa GEN 29:0', segmentId: 'GEN 29:1' },
+      { analysisId: 'sa GEN 29:2', segmentId: 'GEN 29:2' },
+      { analysisId: `sa ${ref('he')}`, segmentId: 'GEN 29:2' },
+      { analysisId: 'sa GEN 29:5', segmentId: 'GEN 29:3' },
     ]);
   });
 });
 
 describe('readSegmentPage', () => {
   it("serves the range's segments with the links on them and the payloads those name", async () => {
-    const phrase = makePhraseLink('pl-god', [ref('God'), ref('created')]);
+    const phrase = makePhraseLink('pl-and', [ref('And'), ref('he')]);
     const repository = await repositoryOver({
-      tokenAnalyses: [
-        payload('ta-god', 'God'),
-        payload('ta-created', 'created'),
-        payload('ta-in', 'In'),
-      ],
+      tokenAnalyses: [payload('ta-and', 'And'), payload('ta-he', 'he'), payload('ta-then', 'Then')],
       tokenAnalysisLinks: [
-        makeTokenLink('ta-god', ref('God')),
-        makeTokenLink('ta-created', ref('created'), { status: 'suggested' }),
-        makeTokenLink('ta-in', ref('In')),
+        makeTokenLink('ta-and', ref('And')),
+        makeTokenLink('ta-he', ref('he'), { status: 'suggested' }),
+        makeTokenLink('ta-then', ref('Then')),
       ],
-      phraseAnalyses: [{ id: 'pl-god', ...FIXTURE_STAMPS, surfaceText: 'God created' }],
-      phraseAnalysisLinks: [phrase, makePhraseLink('pl-in', [ref('In'), ref('the')])],
+      phraseAnalyses: [{ id: 'pl-and', ...FIXTURE_STAMPS, surfaceText: 'And he looked' }],
+      phraseAnalysisLinks: [phrase, makePhraseLink('pl-then', [ref('Then'), ref('Jacob')])],
       segmentAnalyses: [
-        { id: 'sa-2', ...FIXTURE_STAMPS, surfaceText: 'God created' },
-        { id: 'sa-1', ...FIXTURE_STAMPS, surfaceText: 'In the beginning' },
+        { id: 'sa-2', ...FIXTURE_STAMPS, surfaceText: 'And he looked' },
+        { id: 'sa-1', ...FIXTURE_STAMPS, surfaceText: 'Then Jacob went on his journey' },
       ],
       segmentAnalysisLinks: [
         {
           id: 'sl-2',
           analysisId: 'sa-2',
-          segmentId: 'GEN 1:2',
+          segmentId: 'GEN 29:2',
           status: 'approved',
           ...FIXTURE_STAMPS,
         },
         {
           id: 'sl-1',
           analysisId: 'sa-1',
-          segmentId: 'GEN 1:1',
+          segmentId: 'GEN 29:1',
           status: 'approved',
           ...FIXTURE_STAMPS,
         },
@@ -395,35 +473,36 @@ describe('readSegmentPage', () => {
     const { analysis } = page;
     expect(idsOf(analysis?.tokenAnalysisLinks)).toStrictEqual(
       idsOf([
-        makeTokenLink('ta-created', ref('created'), { status: 'suggested' }),
-        makeTokenLink('ta-god', ref('God')),
+        makeTokenLink('ta-he', ref('he'), { status: 'suggested' }),
+        makeTokenLink('ta-and', ref('And')),
       ]),
     );
-    expect(idsOf(analysis?.tokenAnalyses)).toStrictEqual(['ta-created', 'ta-god']);
+    expect(idsOf(analysis?.tokenAnalyses)).toStrictEqual(['ta-and', 'ta-he']);
     expect(analysis?.phraseAnalysisLinks).toStrictEqual([phrase]);
-    expect(idsOf(analysis?.phraseAnalyses)).toStrictEqual(['pl-god']);
+    expect(idsOf(analysis?.phraseAnalyses)).toStrictEqual(['pl-and']);
     expect(idsOf(analysis?.segmentAnalysisLinks)).toStrictEqual(['sl-2']);
     expect(idsOf(analysis?.segmentAnalyses)).toStrictEqual(['sa-2']);
     expect(analysis?.poolBuckets).toStrictEqual({
-      god: [{ analysisId: 'ta-god', frequency: 1 }],
-      created: [],
+      and: [{ analysisId: 'ta-and', frequency: 1 }],
+      he: [],
+      looked: [],
     });
   });
 
   it('spans each phrase touching the range with every member the book holds, wherever it sits', async () => {
-    const phrase = makePhraseLink('pl', [ref('God'), ref('light'), 'GEN 1:9:0']);
+    const phrase = makePhraseLink('pl', [ref('And'), ref('flocks'), 'GEN 29:9:0']);
     const repository = await repositoryOver({
-      phraseAnalyses: [{ id: 'pl', ...FIXTURE_STAMPS, surfaceText: 'God light' }],
-      phraseAnalysisLinks: [phrase, makePhraseLink('pl-in', [ref('In'), ref('beginning')])],
+      phraseAnalyses: [{ id: 'pl', ...FIXTURE_STAMPS, surfaceText: 'And flocks' }],
+      phraseAnalysisLinks: [phrase, makePhraseLink('pl-then', [ref('Then'), ref('went')])],
     });
-    const [, light] = book.segments[2].tokens;
+    const flocks = book.segments[2].tokens.find((token) => token.surfaceText === 'flocks');
 
     const page = await readSegmentPage(repository, book, 1, 2);
 
     expect(page.analysis?.phraseSpans).toStrictEqual({
       pl: [
-        { token: book.segments[1].tokens[0], segmentId: 'GEN 1:2', docOrder: 3 },
-        { token: light, segmentId: 'GEN 1:3', docOrder: 6, gapText: ' ' },
+        { token: book.segments[1].tokens[0], segmentId: 'GEN 29:2', docOrder: 6 },
+        { token: flocks, segmentId: 'GEN 29:3', docOrder: 14, gapText: ' ' },
       ],
     });
   });
@@ -435,46 +514,48 @@ describe('readSegmentPage', () => {
     }
 
     it('files one whose segment stands under that segment', async () => {
-      const analysis = await pageWith('GEN 1:2', 1);
+      const analysis = await pageWith('GEN 29:2', 1);
 
       expect(analysis?.staleFreeTranslations).toStrictEqual({
-        bySegment: { 'GEN 1:2': ['sl GEN 1:2'] },
+        bySegment: { 'GEN 29:2': ['sl GEN 29:2'] },
         orphanedAfter: {},
         orphanedAhead: [],
       });
-      expect(idsOf(analysis?.segmentAnalysisLinks)).toStrictEqual(['sl GEN 1:2']);
+      expect(idsOf(analysis?.segmentAnalysisLinks)).toStrictEqual(['sl GEN 29:2']);
     });
 
     it('files one whose segment has vanished under the segment covering its place, with its link and payload', async () => {
-      const analysis = await pageWith(ref('created'), 1);
+      const analysis = await pageWith(ref('he'), 1);
 
       expect(analysis?.staleFreeTranslations.bySegment).toStrictEqual({
-        'GEN 1:2': [`sl ${ref('created')}`],
+        'GEN 29:2': [`sl ${ref('he')}`],
       });
-      expect(idsOf(analysis?.segmentAnalysisLinks)).toStrictEqual([`sl ${ref('created')}`]);
-      expect(idsOf(analysis?.segmentAnalyses)).toStrictEqual([`sa ${ref('created')}`]);
+      expect(idsOf(analysis?.segmentAnalysisLinks)).toStrictEqual([`sl ${ref('he')}`]);
+      expect(idsOf(analysis?.segmentAnalyses)).toStrictEqual([`sa ${ref('he')}`]);
     });
 
     it('orphans one whose verse the book lacks after the segment ending the verse before', async () => {
-      const analysis = await pageWith('GEN 1:5', 2);
+      const analysis = await pageWith('GEN 29:5', 2);
 
       expect(analysis?.staleFreeTranslations).toStrictEqual({
         bySegment: {},
-        orphanedAfter: { 'GEN 1:3': ['sl GEN 1:5'] },
+        orphanedAfter: { 'GEN 29:3': ['sl GEN 29:5'] },
         orphanedAhead: [],
       });
-      expect(idsOf(analysis?.segmentAnalyses)).toStrictEqual(['sa GEN 1:5']);
+      expect(idsOf(analysis?.segmentAnalyses)).toStrictEqual(['sa GEN 29:5']);
     });
 
     it('lists one orphaned ahead of every verse only on the first page', async () => {
-      expect((await pageWith('GEN 1:0', 0))?.staleFreeTranslations.orphanedAhead).toStrictEqual([
-        'sl GEN 1:0',
+      expect((await pageWith('GEN 29:0', 0))?.staleFreeTranslations.orphanedAhead).toStrictEqual([
+        'sl GEN 29:0',
       ]);
-      expect((await pageWith('GEN 1:0', 1))?.staleFreeTranslations.orphanedAhead).toStrictEqual([]);
+      expect((await pageWith('GEN 29:0', 1))?.staleFreeTranslations.orphanedAhead).toStrictEqual(
+        [],
+      );
     });
 
     it('leaves out one placed outside the range', async () => {
-      const analysis = await pageWith('GEN 1:5', 1);
+      const analysis = await pageWith('GEN 29:5', 1);
 
       expect(analysis?.staleFreeTranslations).toStrictEqual({
         bySegment: {},
@@ -485,14 +566,14 @@ describe('readSegmentPage', () => {
     });
 
     it('names each placement of a shared payload by its own link', async () => {
-      const shared = staleTranslation('GEN 1:1');
+      const shared = staleTranslation('GEN 29:1');
       const repository = await repositoryOver({
         segmentAnalyses: shared.segmentAnalyses,
         segmentAnalysisLinks: [
           ...(shared.segmentAnalysisLinks ?? []),
-          ...(staleTranslation('GEN 1:5').segmentAnalysisLinks ?? []).map((link) => ({
+          ...(staleTranslation('GEN 29:5').segmentAnalysisLinks ?? []).map((link) => ({
             ...link,
-            analysisId: 'sa GEN 1:1',
+            analysisId: 'sa GEN 29:1',
           })),
         ],
       });
@@ -500,33 +581,33 @@ describe('readSegmentPage', () => {
       const { analysis } = await readSegmentPage(repository, book, 0, 3);
 
       expect(analysis?.staleFreeTranslations).toStrictEqual({
-        bySegment: { 'GEN 1:1': ['sl GEN 1:1'] },
-        orphanedAfter: { 'GEN 1:3': ['sl GEN 1:5'] },
+        bySegment: { 'GEN 29:1': ['sl GEN 29:1'] },
+        orphanedAfter: { 'GEN 29:3': ['sl GEN 29:5'] },
         orphanedAhead: [],
       });
-      expect(idsOf(analysis?.segmentAnalyses)).toStrictEqual(['sa GEN 1:1']);
+      expect(idsOf(analysis?.segmentAnalyses)).toStrictEqual(['sa GEN 29:1']);
     });
 
     it('leaves out the link of a shared payload placed outside the range', async () => {
-      const shared = staleTranslation('GEN 1:1');
+      const shared = staleTranslation('GEN 29:1');
       const repository = await repositoryOver({
         segmentAnalyses: shared.segmentAnalyses,
         segmentAnalysisLinks: [
           ...(shared.segmentAnalysisLinks ?? []),
-          ...(staleTranslation('GEN 1:3').segmentAnalysisLinks ?? []).map((link) => ({
+          ...(staleTranslation('GEN 29:3').segmentAnalysisLinks ?? []).map((link) => ({
             ...link,
-            analysisId: 'sa GEN 1:1',
+            analysisId: 'sa GEN 29:1',
           })),
         ],
       });
 
       const { analysis } = await readSegmentPage(repository, book, 0, 1);
 
-      expect(idsOf(analysis?.segmentAnalysisLinks)).toStrictEqual(['sl GEN 1:1']);
+      expect(idsOf(analysis?.segmentAnalysisLinks)).toStrictEqual(['sl GEN 29:1']);
     });
 
     it('leaves out one whose payload is not stored', async () => {
-      const { segmentAnalysisLinks } = staleTranslation(ref('created'));
+      const { segmentAnalysisLinks } = staleTranslation(ref('he'));
       const repository = await repositoryOver({ segmentAnalysisLinks });
 
       const page = await readSegmentPage(repository, book, 1, 2);
@@ -540,13 +621,13 @@ describe('readSegmentPage', () => {
 describe('readTouchedPoolBuckets', () => {
   it('reads the bucket of each form whose payload or token link the change put or restored', async () => {
     const repository = await repositoryOver({
-      tokenAnalyses: [payload('ta-god', 'God'), payload('ta-light', 'light')],
+      tokenAnalyses: [payload('ta-and', 'And'), payload('ta-flocks', 'flocks')],
       tokenAnalysisLinks: [
-        makeTokenLink('ta-god', ref('God')),
-        makeTokenLink('ta-light', ref('light')),
+        makeTokenLink('ta-and', ref('And')),
+        makeTokenLink('ta-flocks', ref('flocks')),
       ],
     });
-    const approved = makeTokenLink('ta-light', ref('light'));
+    const approved = makeTokenLink('ta-flocks', ref('flocks'));
     const changes: ChangeSet = {
       intent: 'x',
       tokenAnalyses: { puts: [], deletes: ['ta-gone'] },
@@ -554,7 +635,7 @@ describe('readTouchedPoolBuckets', () => {
     };
     const inverse: ChangeSet = {
       intent: 'x',
-      tokenAnalyses: { puts: [payload('ta-gone', 'In')], deletes: [] },
+      tokenAnalyses: { puts: [payload('ta-gone', 'Then')], deletes: [] },
       tokenAnalysisLinks: { puts: [], deletes: [approved.id] },
     };
 
@@ -564,10 +645,10 @@ describe('readTouchedPoolBuckets', () => {
     });
 
     expect(poolBuckets).toStrictEqual({
-      in: [],
-      light: [{ analysisId: 'ta-light', frequency: 1 }],
+      flocks: [{ analysisId: 'ta-flocks', frequency: 1 }],
+      then: [],
     });
-    expect(poolAnalyses).toStrictEqual([payload('ta-light', 'light')]);
+    expect(poolAnalyses).toStrictEqual([payload('ta-flocks', 'flocks')]);
   });
 
   it('reads none for a change touching no token payload or link', async () => {

@@ -3,6 +3,7 @@
 
 import type { SerializedVerseRef } from '@sillsdev/scripture';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Book, PhraseAnalysisLink, ScriptureRef, Segment, Token } from 'interlinearizer';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
@@ -20,10 +21,13 @@ import {
 } from '../../components/SegmentationStore';
 import type { SegmentDisplayMode } from '../../components/SegmentView';
 import { RECENTER_FADE_MS } from '../../components/recenter-fade';
-import type { SegmentPages } from '../../types/segment-pages';
+import { TextDirectionProvider, type TextDirection } from '../../components/TextDirectionContext';
 import { EXTEND_CHUNK, INITIAL_WINDOW_HALF } from '../../hooks/useSegmentWindow';
+import type { PageFailure, SegmentPages } from '../../types/segment-pages';
+import type { StaleFreeTranslation } from '../../utils/stale-free-translations';
 import {
   defaultScrRef,
+  EMPTY_GEN_BOOK,
   GEN_1_1_BOOK,
   makePhraseLink,
   makeSegment,
@@ -38,7 +42,6 @@ import {
   resizeObserverInstances,
   TrackingResizeObserver,
 } from './test-helpers';
-import type { StaleFreeTranslation } from '../../utils/stale-free-translations';
 
 jest.mock('lucide-react', () => ({
   __esModule: true,
@@ -67,8 +70,8 @@ type CapturedContinuousViewProps = {
 let capturedContinuousViewProps: CapturedContinuousViewProps | undefined;
 
 /**
- * The segmentation context value seen by the (stubbed) ContinuousView — carries the force-break
- * wrapped dispatch built by InterlinearizerInner, so tests can invoke its methods directly.
+ * The segmentation context value seen by the stubbed ContinuousView. It carries the dispatch that
+ * Interlinearizer passes through, so tests can invoke its methods directly.
  */
 let capturedSegmentation: SegmentationContextValue | undefined;
 
@@ -100,13 +103,13 @@ let capturedSegmentViewPropsList: CapturedSegmentViewProps[] = [];
 /** Stable spy for `updatePhrase`. */
 const mockUpdatePhrase = jest.fn();
 
-/** Stable spies for `createPhrase` / `deletePhrase`, asserted on by the force-break tests. */
+/** Stable spies for `createPhrase` / `deletePhrase`, asserted on by the segmentation dispatch test. */
 const mockCreatePhrase = jest.fn();
 const mockDeletePhrase = jest.fn();
 
 /**
- * Phrase-link-by-id map served by the mocked `usePhraseLinkByIdGetter`. Force-break tests seed it
- * with phrases that straddle a boundary; cleared in the top-level `beforeEach`.
+ * Phrase-link-by-id map served by the mocked `usePhraseLinkByIdMap`. The segmentation dispatch test
+ * seeds it with a phrase that straddles a boundary, and the top-level `beforeEach` clears it.
  */
 const mockPhraseLinkById = new Map<string, PhraseAnalysisLink>();
 
@@ -161,11 +164,6 @@ jest.mock('../../components/AnalysisStore', () => ({
     phraseLinkByIdMapReads += 1;
     return mockPhraseLinkById;
   },
-  /**
-   * Returns a getter over the test-owned phrase-link map so force-break tests can seed straddling
-   * phrases.
-   */
-  usePhraseLinkByIdGetter: () => () => mockPhraseLinkById,
   usePhraseDispatch: () => ({
     createPhrase: (...args: Parameters<typeof mockCreatePhrase>) => mockCreatePhrase(...args),
     updatePhrase: (...args: Parameters<typeof mockUpdatePhrase>) => mockUpdatePhrase(...args),
@@ -176,8 +174,8 @@ jest.mock('../../components/AnalysisStore', () => ({
 jest.mock('../../components/ContinuousView', () => ({
   __esModule: true,
   /**
-   * ContinuousView stub; captures its props and the segmentation context (the wrapped,
-   * force-breaking dispatch) so tests can invoke the dispatch directly.
+   * ContinuousView stub; captures its props and the segmentation context so tests can invoke the
+   * dispatch directly.
    */
   default: function ContinuousViewStub(
     props: Omit<CapturedContinuousViewProps, 'focusedTokenRef' | 'onFocusedTokenRefChange'>,
@@ -278,13 +276,7 @@ jest.mock('../../components/modals/UnlinkPhraseConfirm', () => ({
 }));
 
 /** Pre-built Book with no segments. */
-const GEN_EMPTY_BOOK: Book = {
-  id: 'GEN',
-  bookRef: 'GEN',
-  textVersion: 'v1',
-  segments: [],
-  duplicateVerseIds: [],
-};
+const GEN_EMPTY_BOOK: Book = { ...EMPTY_GEN_BOOK };
 
 /**
  * Builds a GEN book with `count` single-token verses in chapter 1. Used to exercise the segment
@@ -303,15 +295,15 @@ function makeLargeBook(count: number): Book {
       verseStarts: [{ charStart: 0, number: String(v), chapter: 1 }],
     });
   }
-  return { id: 'GEN', bookRef: 'GEN', textVersion: 'v1', segments, duplicateVerseIds: [] };
+  return { ...EMPTY_GEN_BOOK, segments };
 }
+
+/** How a page failed, for segments that a test's pages report as failed. */
+const FAILED: PageFailure = { isRetrying: false };
 
 /** Book with two segments in GEN 1. */
 const GEN_1_MULTI_BOOK: Book = {
-  id: 'GEN',
-  bookRef: 'GEN',
-  textVersion: 'v1',
-  duplicateVerseIds: [],
+  ...EMPTY_GEN_BOOK,
   segments: [
     makeSegment('GEN 1:1', 'In the beginning.', [makeWordToken('GEN 1:1:0', 'In')]),
     makeSegment('GEN 1:2', 'And the earth.', [makeWordToken('GEN 1:2:0', 'And')]),
@@ -324,16 +316,20 @@ const GEN_1_MULTI_BOOK: Book = {
  * list must offer no merge button for the segment after the empty one.
  */
 const GEN_1_EMPTY_MIDDLE_BOOK: Book = {
-  id: 'GEN',
-  bookRef: 'GEN',
-  textVersion: 'v1',
-  duplicateVerseIds: [],
+  ...EMPTY_GEN_BOOK,
   segments: [
     makeSegment('GEN 1:1', 'Alpha.', [makeWordToken('GEN 1:1:0', 'Alpha')]),
     makeSegment('GEN 1:2', '', []),
     makeSegment('GEN 1:3', 'Gamma.', [makeWordToken('GEN 1:3:0', 'Gamma')]),
   ],
 };
+
+/** GEN book with a section heading between two verses. */
+const GEN_1_MID_HEADING_BOOK = makeVerseBook([
+  { sid: 'GEN 1:1', text: 'Alpha.' },
+  { heading: 's1', verseId: 'GEN 1:1', text: 'The Heading' },
+  { sid: 'GEN 1:2', text: 'Gamma.' },
+]);
 
 /**
  * Two-chapter GEN book: chapter 1 has verses 1-2, chapter 2 has verses 1-2. Exercises the
@@ -342,10 +338,7 @@ const GEN_1_EMPTY_MIDDLE_BOOK: Book = {
 /** Builds a single-chapter book with enough segments that the window mounts only part of it. */
 function makeManySegmentBook(count: number): Book {
   return {
-    id: 'GEN',
-    bookRef: 'GEN',
-    textVersion: 'v1',
-    duplicateVerseIds: [],
+    ...EMPTY_GEN_BOOK,
     segments: Array.from({ length: count }, (_unused, i) =>
       makeSegment(`GEN 1:${i + 1}`, 'Word.', [makeWordToken(`GEN 1:${i + 1}:0`, 'Word')]),
     ),
@@ -353,10 +346,7 @@ function makeManySegmentBook(count: number): Book {
 }
 
 const GEN_TWO_CHAPTER_BOOK: Book = {
-  id: 'GEN',
-  bookRef: 'GEN',
-  textVersion: 'v1',
-  duplicateVerseIds: [],
+  ...EMPTY_GEN_BOOK,
   segments: [1, 2].flatMap((chapter) =>
     [1, 2].map((verse) =>
       makeSegment(`GEN ${chapter}:${verse}`, 'Word.', [
@@ -372,10 +362,7 @@ const GEN_TWO_CHAPTER_BOOK: Book = {
  * counterpart.
  */
 const GEN_SPLITTABLE_V1_BOOK: Book = {
-  id: 'GEN',
-  bookRef: 'GEN',
-  textVersion: 'v1',
-  duplicateVerseIds: [],
+  ...EMPTY_GEN_BOOK,
   segments: [
     makeSegment('GEN 1:1', 'In beginning.', [
       makeWordToken('GEN 1:1:0', 'In'),
@@ -398,10 +385,7 @@ const GEN_V1_SPLIT_BOOK: Book = resegmentBook(GEN_SPLITTABLE_V1_BOOK, {
 
 /** GEN book whose chapter 1 opens with a verse-0 superscription segment before verse 1. */
 const GEN_SUPERSCRIPTION_BOOK: Book = {
-  id: 'GEN',
-  bookRef: 'GEN',
-  textVersion: 'v1',
-  duplicateVerseIds: [],
+  ...EMPTY_GEN_BOOK,
   segments: [
     makeSegment('GEN 1:0', 'A song.', [makeWordToken('GEN 1:0:0', 'A')]),
     makeSegment('GEN 1:1', 'In the beginning.', [makeWordToken('GEN 1:1:0', 'In')]),
@@ -451,6 +435,7 @@ function renderInterlinearizer({
   segmentationDispatch,
   formerBoundaries,
   unmergeableStarts,
+  textDirection,
 }: {
   book?: Book;
   pages?: SegmentPages;
@@ -462,24 +447,32 @@ function renderInterlinearizer({
   segmentationDispatch?: SegmentationDispatch;
   formerBoundaries?: ReadonlyMap<string, string>;
   unmergeableStarts?: ReadonlySet<string>;
+  textDirection?: TextDirection;
 } = {}) {
+  const view = (
+    <Interlinearizer
+      pages={pages}
+      continuousScroll={continuousScroll}
+      segmentationDispatch={segmentationDispatch}
+      formerBoundaries={formerBoundaries}
+      unmergeableStarts={unmergeableStarts}
+      scrRef={scrRef}
+      phraseMode={{ kind: 'view' }}
+      setPhraseMode={() => {}}
+      viewOptions={{
+        ...allFalseViewOptions,
+        showMorphology,
+        showFreeTranslation,
+      }}
+    />
+  );
   return render(
     withNav(
-      <Interlinearizer
-        pages={pages}
-        continuousScroll={continuousScroll}
-        segmentationDispatch={segmentationDispatch}
-        formerBoundaries={formerBoundaries}
-        unmergeableStarts={unmergeableStarts}
-        scrRef={scrRef}
-        phraseMode={{ kind: 'view' }}
-        setPhraseMode={() => {}}
-        viewOptions={{
-          ...allFalseViewOptions,
-          showMorphology,
-          showFreeTranslation,
-        }}
-      />,
+      textDirection === undefined ? (
+        view
+      ) : (
+        <TextDirectionProvider value={textDirection}>{view}</TextDirectionProvider>
+      ),
       navigate,
     ),
   );
@@ -528,6 +521,18 @@ describe('Interlinearizer', () => {
     renderInterlinearizer();
 
     expect(screen.getAllByTestId('segment-view')).toHaveLength(1);
+  });
+
+  it('lays the segments out left to right outside a direction provider', () => {
+    renderInterlinearizer();
+
+    expect(screen.getByTestId('segment-view').closest('[dir]')).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('lays the segments out right to left for RTL source text', () => {
+    renderInterlinearizer({ textDirection: 'rtl' });
+
+    expect(screen.getByTestId('segment-view').closest('[dir]')).toHaveAttribute('dir', 'rtl');
   });
 
   it('shows a no-verse message when the tokenized book has no segments at all', () => {
@@ -908,7 +913,7 @@ describe('Interlinearizer', () => {
   it('falls back to the active-verse first word when switching off continuousScroll with no strip position', () => {
     jest.useFakeTimers();
     try {
-      // Start in continuous mode without ContinuousView ever calling onFocusPhraseIndexChange.
+      // Start in continuous mode without ContinuousView ever reporting a strip position.
       const { rerender } = renderInterlinearizer({
         book: GEN_1_MULTI_BOOK,
         continuousScroll: true,
@@ -1115,6 +1120,26 @@ describe('Interlinearizer', () => {
     expect(reseededToFirstPortion).toBeUndefined();
   });
 
+  it('shows no focused word in a read-only analysis but keeps the active segment', () => {
+    mockReadOnly = true;
+    renderInterlinearizer({
+      book: GEN_1_MULTI_BOOK,
+      scrRef: { book: 'GEN', chapterNum: 1, verseNum: 1 },
+    });
+    const second = capturedSegmentViewPropsList.find((p) => p.segment.id === 'GEN 1:2');
+    if (!second?.onSelect) throw new Error('Expected an onSelect for GEN 1:2');
+
+    capturedSegmentViewPropsList = [];
+    act(() => {
+      second.onSelect?.({ book: 'GEN', chapter: 1, verse: 2 }, 'GEN 1:2:0');
+    });
+
+    expect(capturedSegmentViewPropsList.length).toBeGreaterThan(0);
+    capturedSegmentViewPropsList.forEach((p) => expect(p.focusedTokenRef).toBeUndefined());
+    const active = capturedSegmentViewPropsList.filter((p) => p.isActive);
+    expect(active.at(-1)?.segment.id).toBe('GEN 1:2');
+  });
+
   it('reseeds focus out of a split portion on an external jump to a verse it does not contain', () => {
     // Focus sits in portion "1b" (GEN 1:1:3), which contains verse 1 but not verse 2. A genuine
     // external jump to verse 2 lands outside the focused token's segment, so the containment guard
@@ -1167,12 +1192,6 @@ describe('Interlinearizer', () => {
     }
   });
 
-  /**
-   * Makes the segment `topSegmentId` the topmost one touching the container's top edge, so the
-   * pinned-chapter overlay resolves it deterministically in jsdom (which otherwise reports every
-   * rect as zero). Every `[data-segment-id]` before the target is placed fully above the top edge
-   * (negative bottom); the target and those after it sit at/below it. The container reports top 0.
-   */
   /**
    * Stubs the list's scroll position. The pinned-chapter header resolves the segment at the top
    * edge from this offset through the height table, so a test positions the list by scrolling
@@ -1301,10 +1320,7 @@ describe('Interlinearizer', () => {
    * chapter 1's start holds only chapter-1 segments.
    */
   const GEN_LONG_TWO_CHAPTER_BOOK: Book = {
-    id: 'GEN',
-    bookRef: 'GEN',
-    textVersion: 'v1',
-    duplicateVerseIds: [],
+    ...EMPTY_GEN_BOOK,
     segments: [1, 2].flatMap((chapter) =>
       Array.from({ length: 40 }, (_, i) => i + 1).map((verse) =>
         makeSegment(`GEN ${chapter}:${verse}`, 'Word.', [
@@ -1629,13 +1645,7 @@ describe('Interlinearizer', () => {
         ? makeSegment(`GEN 1:${i + 1}`, '', [])
         : makeSegment(`GEN 1:${i + 1}`, 'Word.', [makeWordToken(`GEN 1:${i + 1}:0`, 'Word')]),
     );
-    const book: Book = {
-      id: 'GEN',
-      bookRef: 'GEN',
-      textVersion: 'v1',
-      duplicateVerseIds: [],
-      segments,
-    };
+    const book: Book = { ...EMPTY_GEN_BOOK, segments };
     const scrRef = { book: 'GEN', chapterNum: 1, verseNum: 100 };
 
     // Read-only renders no merge controls at all, so its table charges no merge gaps: the difference
@@ -2272,7 +2282,7 @@ describe('Interlinearizer', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Segmentation dispatch force-break wrapper + between-rows merge control
+// Segmentation dispatch
 // ---------------------------------------------------------------------------
 
 describe('segmentation dispatch', () => {
@@ -2336,6 +2346,112 @@ describe('segment pages', () => {
     expect(placeholder.style.height).not.toBe('');
   });
 
+  it('names the verses that it mounts which failed to load', () => {
+    mockKeyAsValueLocalizedStrings({ '%interlinearizer_pageLoad_failed%': 'Failed: {places}' });
+    const book = makeLargeBook(6);
+    renderInterlinearizer({
+      book,
+      pages: { ...partlyLoaded(book, 2), failureAt: (index) => (index >= 2 ? FAILED : undefined) },
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed: Genesis 1:3–6');
+  });
+
+  it('names the verses being asked for again apart from those given up', () => {
+    mockKeyAsValueLocalizedStrings({
+      '%interlinearizer_pageLoad_failed%': 'Failed: {places}',
+      '%interlinearizer_pageLoad_retrying%': 'Retrying: {places}',
+    });
+    const book = makeLargeBook(6);
+    const retrying: PageFailure = { isRetrying: true };
+    renderInterlinearizer({
+      book,
+      pages: {
+        ...partlyLoaded(book, 2),
+        failureAt: (index) => {
+          if (index < 2) return undefined;
+          return index < 4 ? retrying : FAILED;
+        },
+      },
+    });
+
+    const [first, second] = screen.getAllByRole('alert');
+    expect(first).toHaveTextContent('Failed: Genesis 1:5–6');
+    expect(second).toHaveTextContent('Retrying: Genesis 1:3–4');
+  });
+
+  it('names in one banner the verses given up that do not adjoin', () => {
+    mockKeyAsValueLocalizedStrings({ '%interlinearizer_pageLoad_failed%': 'Failed: {places}' });
+    const book = makeLargeBook(6);
+    renderInterlinearizer({
+      book,
+      pages: {
+        ...partlyLoaded(book, 2),
+        failureAt: (index) => (index === 2 || index >= 4 ? FAILED : undefined),
+      },
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed: Genesis 1:3, 1:5–6');
+  });
+
+  it('says nothing of a failed segment beyond those it mounts', () => {
+    const book = makeLargeBook(300);
+    const lastIndex = book.segments.length - 1;
+    renderInterlinearizer({
+      book,
+      pages: {
+        ...segmentPagesOf(book),
+        segmentAt: (index) => (index === lastIndex ? undefined : book.segments[index]),
+        failureAt: (index) => (index === lastIndex ? FAILED : undefined),
+      },
+    });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('stops marking the place of a segment whose page failed to load as busy', () => {
+    renderInterlinearizer({
+      book: GEN_1_MULTI_BOOK,
+      pages: {
+        ...partlyLoaded(GEN_1_MULTI_BOOK, 1),
+        failureAt: (index) => (index >= 1 ? FAILED : undefined),
+      },
+    });
+
+    expect(screen.getByTestId('segment-placeholder')).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it('marks the place of a segment whose page is being asked for again as busy', () => {
+    renderInterlinearizer({
+      book: GEN_1_MULTI_BOOK,
+      pages: {
+        ...partlyLoaded(GEN_1_MULTI_BOOK, 1),
+        failureAt: (index) => (index >= 1 ? { ...FAILED, isRetrying: true } : undefined),
+      },
+    });
+
+    expect(screen.getByTestId('segment-placeholder')).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it("says nothing has failed while a segment's page loads", () => {
+    renderInterlinearizer({ book: GEN_1_MULTI_BOOK, pages: partlyLoaded(GEN_1_MULTI_BOOK, 1) });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('asks the pages to retry what failed when the reader asks to try again', async () => {
+    const user = userEvent.setup();
+    const pages = {
+      ...partlyLoaded(GEN_1_MULTI_BOOK, 1),
+      failureAt: (index: number) => (index >= 1 ? FAILED : undefined),
+    };
+    renderInterlinearizer({ book: GEN_1_MULTI_BOOK, pages });
+
+    await user.click(screen.getByRole('button', { name: '%interlinearizer_pageLoad_retry%' }));
+
+    expect(pages.retryFailed).toHaveBeenCalledTimes(1);
+  });
+
   it('marks the place of an active segment whose page has not loaded', () => {
     renderInterlinearizer({
       book: GEN_1_MULTI_BOOK,
@@ -2348,6 +2464,23 @@ describe('segment pages', () => {
         .getAllByTestId('segment-placeholder')
         .map((el) => el.getAttribute('aria-current') ?? undefined),
     ).toEqual([undefined, 'true']);
+  });
+
+  it('marks the scroll track at an unloaded segment that the outline flags stale', () => {
+    const pages = partlyLoaded(GEN_1_MULTI_BOOK, 1);
+    renderInterlinearizer({
+      book: GEN_1_MULTI_BOOK,
+      pages: {
+        ...pages,
+        outline: pages.outline.map((segment, index) =>
+          index === 1 ? { ...segment, hasStaleGloss: true } : segment,
+        ),
+      },
+    });
+
+    expect(
+      screen.getByTestId('stale-scroll-marks').querySelector('[data-stale-segment-id="GEN 1:2"]'),
+    ).toBeInTheDocument();
   });
 
   it('keeps the merge gap above a segment whose page has not loaded, without its button', () => {
@@ -2447,13 +2580,7 @@ describe('between-rows merge control', () => {
   });
 
   it('offers no merge button beside a heading', () => {
-    renderInterlinearizer({
-      book: makeVerseBook([
-        { sid: 'GEN 1:1', text: 'Alpha.' },
-        { heading: 's1', verseId: 'GEN 1:1', text: 'The Heading' },
-        { sid: 'GEN 1:2', text: 'Gamma.' },
-      ]),
-    });
+    renderInterlinearizer({ book: GEN_1_MID_HEADING_BOOK });
     expect(screen.queryByTestId('segment-merge-btn')).not.toBeInTheDocument();
   });
 
@@ -2502,6 +2629,35 @@ describe('between-rows merge control', () => {
   });
 });
 
+describe('heading divider', () => {
+  it('draws a divider above a heading that follows verse text', () => {
+    renderInterlinearizer({ book: GEN_1_MID_HEADING_BOOK });
+    expect(screen.getByTestId('heading-divider').nextElementSibling).toHaveAttribute(
+      'data-segment-id',
+      'GEN 1:1/s1',
+    );
+  });
+
+  it('draws no divider above a heading that opens the book', () => {
+    const { container } = renderInterlinearizer({
+      book: makeVerseBook([
+        { heading: 's1', verseId: 'GEN 1:0', text: 'The Heading' },
+        { sid: 'GEN 1:1', text: 'Alpha.' },
+      ]),
+    });
+    expect(container.querySelector('[data-segment-id]')).toHaveAttribute(
+      'data-segment-id',
+      'GEN 1:0/s1',
+    );
+    expect(screen.queryByTestId('heading-divider')).not.toBeInTheDocument();
+  });
+
+  it('draws no divider between verse segments', () => {
+    renderInterlinearizer({ book: GEN_1_MULTI_BOOK });
+    expect(screen.queryByTestId('heading-divider')).not.toBeInTheDocument();
+  });
+});
+
 describe('Alt-held wiring', () => {
   it('marks the document root while Alt is held', () => {
     renderInterlinearizer({ book: GEN_1_MULTI_BOOK });
@@ -2513,10 +2669,7 @@ describe('Alt-held wiring', () => {
 describe('focus preservation across segmentation edits', () => {
   /** GEN book whose verse 1 has two word tokens and verse 2 one — lets focus sit off a verse start. */
   const GEN_TWO_TOKEN_V1_BOOK: Book = {
-    id: 'GEN',
-    bookRef: 'GEN',
-    textVersion: 'v1',
-    duplicateVerseIds: [],
+    ...EMPTY_GEN_BOOK,
     segments: [
       makeSegment('GEN 1:1', 'In beginning.', [
         makeWordToken('GEN 1:1:0', 'In'),
@@ -2724,10 +2877,9 @@ describe('segmentationVersion pass-through', () => {
 
 /** Two-token LUK book, so a focus request can name a token that is not the segment's first. */
 const LUK_1_1_BOOK: Book = {
+  ...EMPTY_GEN_BOOK,
   id: 'LUK',
   bookRef: 'LUK',
-  textVersion: 'v1',
-  duplicateVerseIds: [],
   segments: [
     makeSegment('LUK 1:1', 'Since many', [
       makeWordToken('LUK 1:1:0', 'Since'),

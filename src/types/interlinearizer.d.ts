@@ -51,6 +51,8 @@ declare module 'papi-shared-types' {
      *
      * @returns A promise that resolves to the opened WebView ID, or `undefined` if the user
      *   dismissed the picker without selecting a project.
+     * @throws If reading the WebView's definition, showing the project picker, or opening the
+     *   WebView fails.
      */
     'interlinearizer.openForWebView': (webViewId?: string) => Promise<string | undefined>;
 
@@ -67,7 +69,7 @@ declare module 'papi-shared-types' {
      *   Omitted for analysis-only projects (LCM, PT9 single-sided).
      * @param name - User-facing name for the project.
      * @param description - User-facing description for the project.
-     * @returns The persisted `InterlinearProject` serialized as a JSON string.
+     * @returns The persisted project's `InterlinearProjectSummary` serialized as a JSON string.
      * @throws If storage fails. The error is logged and an error notification is sent before
      *   rethrowing so callers do not need to send a second notification.
      */
@@ -99,8 +101,12 @@ declare module 'papi-shared-types' {
     /**
      * Deletes an interlinearizer project by UUID. No-ops silently if the project does not exist.
      *
-     * @throws If the underlying storage write fails (the failure is also logged and surfaced as an
-     *   error notification before being re-thrown).
+     * @throws {SyntaxError} If the stored project summaries contain invalid JSON.
+     * @throws {Error} If the stored project summaries were written by a newer build, or are
+     *   corrupt.
+     * @throws If reading the summaries fails for a reason other than the file not existing, or
+     *   writing them fails. Every failure is logged and surfaced as an error notification before
+     *   being re-thrown.
      */
     'interlinearizer.deleteProject': (interlinearProjectId: string) => Promise<void>;
 
@@ -193,15 +199,6 @@ declare module 'papi-shared-types' {
     'interlinearizer.openLexiconChooser': () => Promise<void>;
 
     /**
-     * Loads the interlinearizer project with the given UUID, including its full `TextAnalysis`. The
-     * WebView calls this when the active project changes to load the stored analysis.
-     *
-     * @returns JSON-stringified `InterlinearProject`, or `undefined` if not found.
-     * @throws If storage fails (logged before rethrowing).
-     */
-    'interlinearizer.getProject': (interlinearProjectId: string) => Promise<string | undefined>;
-
-    /**
      * Returns the summary of the interlinearizer project with the given UUID, without reading its
      * analysis.
      *
@@ -270,8 +267,8 @@ declare module 'papi-shared-types' {
     /**
      * Outlines a book of the session's source as the session's draft segments it. The outline
      * counts each segment's orphaned free-translation cards and flags the segments that show a
-     * stale gloss or free translation. Before the session's first outline of a book, the session
-     * re-anchors its draft to the book's text.
+     * stale gloss, phrase, or free translation. Before the session's first outline of a book, the
+     * session re-anchors its draft to the book's text.
      *
      * @returns The `BookOutline` as a JSON string, or `undefined` when the project has no text for
      *   the book.
@@ -1123,6 +1120,8 @@ declare module 'papi-shared-types' {
      *
      * @returns A JSON string of the `ConcordancePage`, or of the `ConcordanceOccurrencePage` when
      *   the request names a form; `"null"` until the whole text has been read.
+     * @throws If the request's offset or count is not a non-negative integer (logged before
+     *   rethrowing).
      * @throws If the session is not open, or its analysis or its source's language tag cannot be
      *   read (logged before rethrowing).
      */
@@ -1146,14 +1145,39 @@ declare module 'papi-shared-types' {
     ) => Promise<string>;
 
     /**
-     * Summarizes the selected analyses of a session's draft for a bulk action over them. A tie in
-     * use for the merge's survivor goes to the analysis named first.
+     * Finds where in a page request's listing of a session's analysis catalog each kept analysis
+     * sits: those of `analysisIds`, or every kept one when `analysisIds` is absent or `null`.
+     *
+     * @returns A JSON string of `[analysisId, index]` pairs in listing order, leaving out an
+     *   analysis the request does not keep.
+     * @throws If the session is not open or its analysis cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.locateCatalogRows': (
+      args: import('interlinearizer').SessionCommandArgs & {
+        request: Omit<
+          import('../services/sessionCatalogHandlers').CatalogRowsRequest,
+          'offset' | 'count'
+        >;
+        analysisIds?: readonly string[] | null;
+      },
+    ) => Promise<string>;
+
+    /**
+     * Summarizes the selected analyses of a session's draft for a bulk action over them. It takes
+     * only those kept by the listing that `request` asks for, in listing order. A tie in use for
+     * the merge's survivor goes to the analysis listed first.
      *
      * @returns A JSON string of the `SelectionSummary`.
      * @throws If the session is not open or its analysis cannot be read (logged before rethrowing).
      */
     'interlinearizer.getSelectionSummary': (
-      args: import('interlinearizer').SessionCommandArgs & { analysisIds: readonly string[] },
+      args: import('interlinearizer').SessionCommandArgs & {
+        request: Omit<
+          import('../services/sessionCatalogHandlers').CatalogRowsRequest,
+          'offset' | 'count'
+        >;
+        analysisIds: readonly string[];
+      },
     ) => Promise<string>;
 
     /**
@@ -1176,6 +1200,20 @@ declare module 'papi-shared-types' {
       args: import('interlinearizer').SessionCommandArgs & {
         currentBook: string;
         analysisIds: readonly string[];
+      },
+    ) => Promise<string>;
+
+    /**
+     * Serves every place that an analysis in a session's draft is applied at, and every place it
+     * went stale at, for the catalog row that lists only the first of them.
+     *
+     * @returns A JSON string of the `CatalogPlaces`; `"null"` when no analysis carries the id.
+     * @throws If the session is not open or its analysis cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.getCatalogPlaces': (
+      args: import('interlinearizer').SessionCommandArgs & {
+        currentBook: string;
+        analysisId: string;
       },
     ) => Promise<string>;
 
@@ -1254,8 +1292,8 @@ declare module 'papi-shared-types' {
      * @param description - New user-facing description; omit or pass `undefined` to clear.
      * @param targetProjectId - New target-project ID; omit or pass `undefined` to clear (removes
      *   the target-side text binding).
-     * @returns The updated project as a JSON string, or `undefined` if no project with that ID
-     *   exists.
+     * @returns The updated project's `InterlinearProjectSummary` as a JSON string, or `undefined`
+     *   if no project with that ID exists.
      * @throws If storage fails. The error is logged and an error notification is sent before
      *   rethrowing so callers do not need to send a second notification.
      */
@@ -1299,7 +1337,7 @@ declare module 'papi-shared-types' {
      * @param interlinearProjectId - UUID of the Paratext 9 import to copy.
      * @param name - User-facing name for the copy, chosen in the copy dialog.
      * @param description - Optional user-facing description for the copy.
-     * @returns The created project as a JSON string.
+     * @returns The copy's `InterlinearProjectSummary` as a JSON string.
      * @throws If the project does not exist or is not a Paratext 9 import, or if storage fails. The
      *   error is logged and an error notification is sent before rethrowing so callers do not need
      *   to send a second notification.
@@ -1319,11 +1357,6 @@ declare module 'papi-shared-types' {
  * and BT Extension and support the new interlinearizer.
  *
  * Shape at a glance:
- *
- *     ActiveProject
- *       ├─ project : InterlinearProject
- *       ├─ source  : Book[]
- *       └─ target? : Book[]   — present only when targetProjectId is set
  *
  *     InterlinearProject
  *       ├─ sourceProjectId
@@ -1584,6 +1617,15 @@ declare module 'interlinearizer' {
      * non-empty, the book is missing those markers' text and any heading within it.
      */
     duplicateVerseIds: string[];
+
+    /**
+     * SIDs of verse markers that name no verse. The markers are skipped because there is no verse
+     * to segment them as. A `\v` with no number gives such a SID, e.g. `"1SA 9:"`.
+     *
+     * Empty for a well-formed book. When non-empty, the book is missing those markers' text and any
+     * heading within it. Paratext likewise assigns that text to no verse.
+     */
+    invalidVerseIds: string[];
 
     /**
      * Paragraphs ahead of the first chapter or verse — the identification line, headers, titles,
@@ -2378,6 +2420,14 @@ declare module 'interlinearizer' {
      * the link's `status` to `'stale'` to prompt re-review.
      */
     surfaceText: string;
+
+    /**
+     * How many tokens of the snapshot's normalized form its verse held when the link was written,
+     * or when re-anchoring last placed the link. A verse that later holds fewer tells re-anchoring
+     * that the copy removed may have been this one. Absent on snapshots written without the text at
+     * hand, which re-anchor as though every identical word in the verse were stored.
+     */
+    formCount?: number;
   }
 
   /**
@@ -2489,9 +2539,6 @@ declare module 'interlinearizer' {
      * Platform.Bible project ID for the target text. Present only for bilateral alignment projects
      * (e.g. BT Extension imports) where `AlignmentLink.targetEndpoints` must resolve to tokens in a
      * second text. Omitted for analysis-only projects (LCM, PT9 single-sided glossing).
-     *
-     * When present, the `ActiveProject.target` books are rebuilt from this project's USJ on load,
-     * exactly as `ActiveProject.source` is rebuilt from `sourceProjectId`.
      *
      * BT Extension: corresponds to one `Translation` scoped to two sides (`Translation.sideNum`).
      * By BT convention `sideNum = 1` is the source and `sideNum = 2` is the target;
@@ -2633,8 +2680,8 @@ declare module 'interlinearizer' {
      */
     staleTranslations?: true;
     /**
-     * Present when the change put or removed a stale token link in the book. Such a change can
-     * change the stale flags of the book's outline.
+     * Present when the change put or removed a stale token or phrase link in the book. Such a
+     * change can change the stale flags of the book's outline.
      */
     staleGlosses?: true;
   };
@@ -2644,7 +2691,10 @@ declare module 'interlinearizer' {
     books: ChangedBook[];
     /** The analyses whose payload, or whose links, the change put or removed. */
     analysisIds: string[];
-    /** The normalized surface forms whose pool buckets the change may have changed. */
+    /**
+     * The normalized surface forms whose pool buckets, or whose approvals, the change may have
+     * changed.
+     */
     forms: string[];
     /** The cross-book queries whose answers the change may have changed. */
     queries: AnalysisQuery[];
@@ -2736,42 +2786,4 @@ declare module 'interlinearizer' {
 
   /** A draft without its analysis or boundaries, which the view reads whole. */
   export type DraftEnvelope = Omit<DraftProject, 'analysis' | 'segmentation'>;
-
-  // ---------------------------------------------------------------------------
-  // §8 ActiveProject — runtime pairing of project envelope and text layers
-  // ---------------------------------------------------------------------------
-
-  /**
-   * The runtime object for an open interlinearizer project. Pairs the persisted
-   * {@link InterlinearProject} envelope with the reconstructed text hierarchies.
-   *
-   * `source` and `target` are rebuilt from Platform.Bible's USJ on each load and are never
-   * serialized. All annotation and alignment mutations target `project.analysis` and
-   * `project.links`; saving is done by writing those fields back to storage via `updateAnalysis`.
-   *
-   * `target` is present only when `project.targetProjectId` is set (bilateral alignment projects
-   * such as BT Extension imports). When present, `AlignmentLink.targetEndpoints` token IDs resolve
-   * against these books; when absent, only `sourceEndpoints` can be resolved.
-   *
-   * BT Extension: `source` corresponds to `Translation.sideNum = 1` and `target` to `sideNum = 2`,
-   * following BT's convention that side 1 is the input being analyzed and side 2 is the output.
-   */
-  export interface ActiveProject {
-    /** The persisted project envelope. Mutations target `project.analysis` and `project.links`. */
-    project: InterlinearProject;
-
-    /**
-     * The reconstructed source books, built from Platform.Bible USJ on load. Never serialized —
-     * rebuilt on every activation. Typically one book per scripture book code; multiple books may
-     * be present when the UI has prefetched adjacent books.
-     */
-    source: Book[];
-
-    /**
-     * The reconstructed target books, built from `project.targetProjectId`'s USJ on load. Present
-     * only when `project.targetProjectId` is set; absent for analysis-only projects (LCM, PT9).
-     * Never serialized — rebuilt on every activation alongside `source`.
-     */
-    target?: Book[];
-  }
 }

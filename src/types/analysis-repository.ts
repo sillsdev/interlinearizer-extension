@@ -10,6 +10,7 @@ import type {
 } from 'interlinearizer';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only for its doc links
 import type { normalizeSurfaceForm } from '../utils/analysis-identity';
+import type { TextCountsByTag } from '../utils/text-counts';
 
 /** Text records by key. */
 export interface KeyValueStorage {
@@ -73,6 +74,13 @@ export type DraftState = {
   hasFreeTranslations: boolean;
   /** As {@link DraftExport.unreadableBooks}. */
   unreadableBooks: string[];
+  /**
+   * The `textVersion` that each book's analysis was last re-anchored to, by book code, as
+   * {@link ApplyOptions.anchoredTo} recorded it. A later {@link ApplyOptions.unanchored} drops a
+   * book. A book not listed may hold analysis anchored to any text. A repository that records no
+   * such versions lists none.
+   */
+  anchoredVersions: Record<string, string>;
 };
 
 /** Payloads of every kind, one list per kind. */
@@ -102,19 +110,37 @@ export type ChangeSet = {
   [Kind in keyof TextAnalysis]?: RecordChanges<TextAnalysis[Kind][number]>;
 };
 
-/** How an apply treats the draft's unsaved mark. */
+/** How an apply treats the draft's unsaved mark and its recorded anchor versions. */
 export type ApplyOptions = {
   /**
    * Leave the draft as saved or unsaved as it was, for bookkeeping such as a re-anchor pass rather
    * than an edit. Absent, the draft is marked unsaved.
    */
   keepDirty?: boolean;
+  /**
+   * Records that once the changes apply, the analysis of the book `bookCode` is anchored to the
+   * text whose `textVersion` is given, as a re-anchor pass leaves it. A repository that records no
+   * such versions ignores it.
+   */
+  anchoredTo?: { bookCode: string; textVersion: string };
+  /**
+   * Book codes whose recorded `textVersion` is dropped once the changes apply, so that no later
+   * session skips the book's next re-anchor pass. A repository that records no such versions
+   * ignores it.
+   */
+  unanchored?: readonly string[];
 };
 
 /** What applying a {@link ChangeSet} tells its caller. */
 export type ApplyResult = {
   /** Restores what the applied changes replaced; applying it undoes them. */
   inverse: ChangeSet;
+  /**
+   * What the apply changed: the changes less each delete of a record not stored. A delete is added
+   * for each link that a deleted analysis took with it. A kind left with no changes is absent. Each
+   * put may come back as stored rather than as given.
+   */
+  applied: ChangeSet;
   /** Whether the draft was marked unsaved before the changes applied. */
   wasDirty: boolean;
 };
@@ -124,6 +150,36 @@ export type AnalysisLinks = Pick<
   TextAnalysis,
   'tokenAnalysisLinks' | 'phraseAnalysisLinks' | 'segmentAnalysisLinks'
 >;
+
+/** The analysis id each token approves, keyed by the approval's normalized form, then by token ref. */
+export type ApprovalsByForm = Record<string, Record<string, string>>;
+
+/** How many places a {@link TokenAnalysisSummary} lists at least, for each status it lists. */
+export const SUMMARY_PLACE_COUNT = 12;
+
+/**
+ * A token analysis with totals of the token links to it. A token counts once per status however
+ * many links carry it to the analysis, and a token approved to two analyses counts toward both.
+ */
+export type TokenAnalysisSummary = Readonly<{
+  analysis: Readonly<TokenAnalysis>;
+  /**
+   * How many tokens hold an approved link to the analysis, by book code, leaving out books with
+   * none.
+   */
+  approvalsByBook: Readonly<Record<string, number>>;
+  /** How many tokens hold a stale link to the analysis, by book code, leaving out books with none. */
+  staleByBook: Readonly<Record<string, number>>;
+  /**
+   * The refs of the tokens approving the analysis in its first verses, in canonical order: whole
+   * verses, as few as hold {@link SUMMARY_PLACE_COUNT} tokens, or every verse when all of them
+   * together hold fewer. Verses are listed whole because where a heading sits in its verse decides
+   * the order of the verse's tokens.
+   */
+  firstApprovals: readonly string[];
+  /** As {@link firstApprovals}, for the tokens holding a stale link to the analysis. */
+  firstStale: readonly string[];
+}>;
 
 /**
  * A difference between a repository's kept indexes and ones built afresh from its records. It can
@@ -204,14 +260,17 @@ export interface AnalysisRepository {
   /**
    * Applies `changes` to the stored draft whole or not at all, marked unsaved unless `options`
    * keeps the mark, and stamped with this build's model version. A draft never saved counts as an
-   * empty one.
+   * empty one. Deleting an analysis also deletes each stored link that names it and that the
+   * changes leave alone.
    *
    * @throws {ReadOnlyAnalysisError} If the repository is read-only; nothing is applied.
    * @throws {Error} If an id appears more than once in one record kind's changes, or the scope's
    *   record names another source project; nothing is applied.
    * @throws {Error} If the changes reach a book whose stored analysis could not be read; nothing is
    *   applied.
-   * @throws {Error} If a link names an analysis that won't be stored once the changes apply, in an
+   * @throws {Error} If the changes put a link that names a stored analysis they delete; nothing is
+   *   applied.
+   * @throws {Error} If the changes put a link that names an analysis not stored, in an
    *   implementation that refuses such a link rather than storing it; nothing is applied.
    * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
    * @throws {Error} If the stored draft was written by a newer build; nothing is applied.
@@ -338,6 +397,32 @@ export interface AnalysisRepository {
    * @throws Whatever {@link AnalysisRepository.exportAll} throws.
    */
   countApprovals(analysisIds: string[]): Promise<Record<string, number>>;
+
+  /**
+   * The approvals filed under each of `normalizedForms`, leaving out a form with none. A token
+   * approves the analysis that its approved link names. Where a token has several approved links
+   * naming stored payloads, the approval tie-break picks one. The approval is filed under that
+   * link's token surface text as {@link normalizeSurfaceForm} maps it.
+   *
+   * @throws Whatever {@link AnalysisRepository.exportAll} throws.
+   */
+  findApprovalsByForm(normalizedForms: string[]): Promise<ApprovalsByForm>;
+
+  /**
+   * Every token analysis, with totals of the token links to it. The summaries may be shared between
+   * calls, so callers must not change them.
+   *
+   * @throws Whatever {@link AnalysisRepository.exportAll} throws.
+   */
+  summarizeTokenAnalyses(): Promise<readonly TokenAnalysisSummary[]>;
+
+  /**
+   * How much text the analysis holds in each language, leaving out languages with none. Blank text
+   * counts as none.
+   *
+   * @throws Whatever {@link AnalysisRepository.exportAll} throws.
+   */
+  countTextByTag(): Promise<TextCountsByTag>;
 
   /**
    * Reports where the derived indexes the repository keeps differ from ones built afresh from its

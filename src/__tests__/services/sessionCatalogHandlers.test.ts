@@ -6,7 +6,15 @@ import {
   type CatalogRowsRequest,
 } from '../../services/sessionCatalogHandlers';
 import { FIXTURE_STAMPS, makeTokenLink, makeVerseBook, tokenRefOf } from '../test-helpers';
-import { BOOK, GLOSSED, glossing, ref, sessionOver } from '../cache/session-source';
+import { BOOK, glossing, ref, sessionOver } from '../cache/session-source';
+
+/** An analysis of the word "said", approved at its one use. */
+const SAID: Partial<TextAnalysis> = {
+  tokenAnalyses: [
+    { id: 'ta-said', ...FIXTURE_STAMPS, surfaceText: 'said', gloss: { en: 'spoke' } },
+  ],
+  tokenAnalysisLinks: [makeTokenLink('ta-said', ref('said'), { surfaceText: 'said' })],
+};
 
 /** A request for the first page of every row, sorted by surface form, against Genesis. */
 function makeRequest(overrides: Partial<CatalogRowsRequest> = {}): CatalogRowsRequest {
@@ -23,11 +31,11 @@ function makeRequest(overrides: Partial<CatalogRowsRequest> = {}): CatalogRowsRe
 }
 
 /**
- * The catalog handlers over a session of a draft holding `analysis`, {@link GLOSSED} by default, on
- * a source whose text holds every form unless `isFormInText` says otherwise.
+ * The catalog handlers over a session of a draft holding `analysis`, {@link SAID} by default, on a
+ * source whose text holds every form unless `isFormInText` says otherwise.
  */
 async function handlersOver({
-  analysis = GLOSSED,
+  analysis = SAID,
   isFormInText = () => true,
 }: {
   analysis?: Partial<TextAnalysis>;
@@ -44,6 +52,12 @@ async function handlersOver({
   return { handlers, sessionId, edit };
 }
 
+/** The ids of the rows a served page carries, in order. */
+function rowIds(json: string): string[] {
+  const { rows }: { rows: { analysisId: string }[] } = JSON.parse(json);
+  return rows.map(({ analysisId }) => analysisId);
+}
+
 describe('getCatalogRows', () => {
   it("serves a page of the session's catalog as JSON, each row's books as a list", async () => {
     const { handlers, sessionId } = await handlersOver();
@@ -55,8 +69,8 @@ describe('getCatalogRows', () => {
 
     expect(JSON.parse(json).rows).toEqual([
       expect.objectContaining({
-        analysisId: 'ta-god',
-        gloss: 'God',
+        analysisId: 'ta-said',
+        gloss: 'spoke',
         usageCount: 1,
         books: ['GEN'],
       }),
@@ -65,7 +79,7 @@ describe('getCatalogRows', () => {
 
   it("keeps a row whose form the session's source text lacks under the not-in-text filter", async () => {
     const { handlers, sessionId } = await handlersOver({
-      isFormInText: (source, form) => (source === 'src' ? form !== 'god' : true),
+      isFormInText: (source, form) => (source === 'src' ? form !== 'said' : true),
     });
 
     const json = await handlers['interlinearizer.getCatalogRows']({
@@ -73,7 +87,7 @@ describe('getCatalogRows', () => {
       request: makeRequest({ filters: { notInText: true } }),
     });
 
-    expect(JSON.parse(json).keptIds).toEqual(['ta-god']);
+    expect(rowIds(json)).toEqual(['ta-said']);
   });
 
   it('keeps no row under the not-in-text filter while the text is still being read', async () => {
@@ -84,11 +98,11 @@ describe('getCatalogRows', () => {
       request: makeRequest({ filters: { notInText: true } }),
     });
 
-    expect(JSON.parse(json).keptIds).toEqual([]);
+    expect(rowIds(json)).toEqual([]);
   });
 
   it('serves the catalog when the source has no text for the current book', async () => {
-    const { sessions, sessionId } = await sessionOver();
+    const { sessions, sessionId } = await sessionOver(SAID);
     const handlers = sessionCatalogHandlers({
       sessions,
       logger: { error: jest.fn() },
@@ -102,11 +116,11 @@ describe('getCatalogRows', () => {
       request: makeRequest({ currentBook: 'EXO' }),
     });
 
-    expect(JSON.parse(json).keptIds).toEqual(['ta-god']);
+    expect(rowIds(json)).toEqual(['ta-said']);
   });
 
   it('serves the catalog, logging the failure, when the current book cannot be read', async () => {
-    const { sessions, sessionId } = await sessionOver();
+    const { sessions, sessionId } = await sessionOver(SAID);
     const logger = { error: jest.fn() };
     const handlers = sessionCatalogHandlers({
       sessions,
@@ -123,7 +137,7 @@ describe('getCatalogRows', () => {
       request: makeRequest(),
     });
 
-    expect(JSON.parse(json).keptIds).toEqual(['ta-god']);
+    expect(rowIds(json)).toEqual(['ta-said']);
     expect(logger.error).toHaveBeenCalledWith(
       'Interlinearizer: could not read GEN to place its headings',
       expect.any(Error),
@@ -132,24 +146,80 @@ describe('getCatalogRows', () => {
 
   it('serves what an edit in the session left', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
-    await edit('gloss', glossing('beginning', 'start'));
+    await edit('gloss', glossing('journey', 'trip'));
 
     const json = await handlers['interlinearizer.getCatalogRows']({
       sessionId,
       request: makeRequest(),
     });
 
-    expect(JSON.parse(json).keptIds).toEqual(['ta-start', 'ta-god']);
+    expect(rowIds(json)).toEqual(['ta-trip', 'ta-said']);
+  });
+});
+
+describe('locateCatalogRows', () => {
+  it('places every kept row in listing order when no ids are named', async () => {
+    const { handlers, sessionId, edit } = await handlersOver();
+    await edit('gloss', glossing('journey', 'trip'));
+
+    const json = await handlers['interlinearizer.locateCatalogRows']({
+      sessionId,
+      request: makeRequest(),
+    });
+
+    expect(JSON.parse(json)).toEqual([
+      ['ta-trip', 0],
+      ['ta-said', 1],
+    ]);
+  });
+
+  it('places every kept row when the ids arrive as null', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.locateCatalogRows']({
+      sessionId,
+      request: makeRequest(),
+      // eslint-disable-next-line no-null/no-null -- JSON writes an absent list as null
+      analysisIds: null,
+    });
+
+    expect(JSON.parse(json)).toEqual([['ta-said', 0]]);
+  });
+
+  it('places only the named rows that the request keeps', async () => {
+    const { handlers, sessionId, edit } = await handlersOver();
+    await edit('gloss', glossing('journey', 'trip'));
+
+    const json = await handlers['interlinearizer.locateCatalogRows']({
+      sessionId,
+      request: makeRequest({ search: 'said' }),
+      analysisIds: ['ta-trip', 'ta-said'],
+    });
+
+    expect(JSON.parse(json)).toEqual([['ta-said', 0]]);
+  });
+
+  it("keeps a row whose form the session's source text lacks under the not-in-text filter", async () => {
+    const { handlers, sessionId } = await handlersOver({
+      isFormInText: (source, form) => (source === 'src' ? form !== 'said' : true),
+    });
+
+    const json = await handlers['interlinearizer.locateCatalogRows']({
+      sessionId,
+      request: makeRequest({ filters: { notInText: true } }),
+    });
+
+    expect(JSON.parse(json)).toEqual([['ta-said', 0]]);
   });
 });
 
 describe('countUsages', () => {
   it('counts the distinct tokens in the session that approve any of the analyses', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
-    await edit('gloss', glossing('beginning', 'start'));
+    await edit('gloss', glossing('journey', 'trip'));
 
     await expect(
-      handlers['interlinearizer.countUsages']({ sessionId, analysisIds: ['ta-god', 'ta-start'] }),
+      handlers['interlinearizer.countUsages']({ sessionId, analysisIds: ['ta-said', 'ta-trip'] }),
     ).resolves.toBe(2);
   });
 });
@@ -161,12 +231,41 @@ describe('getCatalogRowsByIds', () => {
     const json = await handlers['interlinearizer.getCatalogRowsByIds']({
       sessionId,
       currentBook: 'GEN',
-      analysisIds: ['ta-gone', 'ta-god'],
+      analysisIds: ['ta-gone', 'ta-said'],
     });
 
     expect(JSON.parse(json)).toEqual([
-      expect.objectContaining({ analysisId: 'ta-god', books: ['GEN'] }),
+      expect.objectContaining({ analysisId: 'ta-said', books: ['GEN'] }),
     ]);
+  });
+});
+
+describe('getCatalogPlaces', () => {
+  it("serves every place of the analysis in the session's draft", async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getCatalogPlaces']({
+      sessionId,
+      currentBook: 'GEN',
+      analysisId: 'ta-said',
+    });
+
+    expect(JSON.parse(json)).toEqual({
+      usages: [expect.objectContaining({ tokenRef: tokenRefOf(BOOK, 'said') })],
+      staleLocations: [],
+    });
+  });
+
+  it('answers null for an id no analysis carries', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getCatalogPlaces']({
+      sessionId,
+      currentBook: 'GEN',
+      analysisId: 'ta-gone',
+    });
+
+    expect(json).toBe('null');
   });
 });
 
@@ -174,10 +273,10 @@ describe('getHomographRows', () => {
   it("serves the rows sharing the analysis's form in the session's draft", async () => {
     const { handlers, sessionId } = await handlersOver({
       analysis: {
-        ...GLOSSED,
+        ...SAID,
         tokenAnalyses: [
-          ...(GLOSSED.tokenAnalyses ?? []),
-          { id: 'ta-deity', ...FIXTURE_STAMPS, surfaceText: 'god', gloss: { en: 'deity' } },
+          ...(SAID.tokenAnalyses ?? []),
+          { id: 'ta-told', ...FIXTURE_STAMPS, surfaceText: 'Said', gloss: { en: 'told' } },
         ],
       },
     });
@@ -185,12 +284,12 @@ describe('getHomographRows', () => {
     const json = await handlers['interlinearizer.getHomographRows']({
       sessionId,
       currentBook: 'GEN',
-      analysisId: 'ta-god',
+      analysisId: 'ta-said',
     });
 
     expect(JSON.parse(json).map((row: { analysisId: string }) => row.analysisId)).toEqual([
-      'ta-god',
-      'ta-deity',
+      'ta-said',
+      'ta-told',
     ]);
   });
 });
@@ -201,25 +300,60 @@ describe('getSelectionSummary', () => {
 
     const json = await handlers['interlinearizer.getSelectionSummary']({
       sessionId,
-      analysisIds: ['ta-god'],
+      request: makeRequest(),
+      analysisIds: ['ta-said'],
     });
 
-    expect(JSON.parse(json)).toEqual({ usageCount: 1, glossedIds: ['ta-god'] });
+    expect(JSON.parse(json)).toEqual({
+      analysisIds: ['ta-said'],
+      usageCount: 1,
+      glossedIds: ['ta-said'],
+    });
+  });
+
+  it('takes the selected analyses in listing order', async () => {
+    const { handlers, sessionId, edit } = await handlersOver();
+    await edit('gloss', glossing('journey', 'trip'));
+
+    const json = await handlers['interlinearizer.getSelectionSummary']({
+      sessionId,
+      request: makeRequest(),
+      analysisIds: ['ta-said', 'ta-trip'],
+    });
+
+    expect(JSON.parse(json).analysisIds).toEqual(['ta-trip', 'ta-said']);
+  });
+
+  it('leaves out the selected analyses the listing does not keep', async () => {
+    const { handlers, sessionId, edit } = await handlersOver();
+    await edit('gloss', glossing('journey', 'trip'));
+
+    const json = await handlers['interlinearizer.getSelectionSummary']({
+      sessionId,
+      request: makeRequest({ search: 'said' }),
+      analysisIds: ['ta-said', 'ta-trip'],
+    });
+
+    expect(JSON.parse(json)).toEqual({
+      analysisIds: ['ta-said'],
+      usageCount: 1,
+      glossedIds: ['ta-said'],
+    });
   });
 });
 
 describe('previewDeletion', () => {
-  const EXODUS = makeVerseBook([{ sid: 'EXO 1:1', text: 'God spoke' }]);
+  const EXODUS = makeVerseBook([{ sid: 'EXO 1:1', text: 'said nothing' }]);
 
   it('names the fallback of a token in a book other than the open one', async () => {
     const { sessions, sessionId } = await sessionOver({
       tokenAnalyses: [
-        { id: 'ta-god', ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'God' } },
-        { id: 'ta-deity', ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'Deity' } },
+        { id: 'ta-said', ...FIXTURE_STAMPS, surfaceText: 'said', gloss: { en: 'spoke' } },
+        { id: 'ta-told', ...FIXTURE_STAMPS, surfaceText: 'said', gloss: { en: 'told' } },
       ],
       tokenAnalysisLinks: [
-        makeTokenLink('ta-god', tokenRefOf(EXODUS, 'God'), { surfaceText: 'God' }),
-        makeTokenLink('ta-deity', ref('God'), { surfaceText: 'God' }),
+        makeTokenLink('ta-said', tokenRefOf(EXODUS, 'said'), { surfaceText: 'said' }),
+        makeTokenLink('ta-told', ref('said'), { surfaceText: 'said' }),
       ],
     });
     const handlers = sessionCatalogHandlers({
@@ -232,13 +366,13 @@ describe('previewDeletion', () => {
 
     const json = await handlers['interlinearizer.previewDeletion']({
       sessionId,
-      analysisId: 'ta-god',
+      analysisId: 'ta-said',
     });
 
     expect(JSON.parse(json)).toEqual({
       kind: 'fallback',
       usageCount: 1,
-      fallbackGloss: 'Deity',
+      fallbackGloss: 'told',
       unappliedCount: 0,
     });
   });
@@ -246,12 +380,12 @@ describe('previewDeletion', () => {
   it('leaves the fallback uncertain, logging the failure, when its book cannot be read', async () => {
     const { sessions, sessionId } = await sessionOver({
       tokenAnalyses: [
-        { id: 'ta-god', ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'God' } },
-        { id: 'ta-deity', ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'Deity' } },
+        { id: 'ta-said', ...FIXTURE_STAMPS, surfaceText: 'said', gloss: { en: 'spoke' } },
+        { id: 'ta-told', ...FIXTURE_STAMPS, surfaceText: 'said', gloss: { en: 'told' } },
       ],
       tokenAnalysisLinks: [
-        makeTokenLink('ta-god', tokenRefOf(EXODUS, 'God'), { surfaceText: 'God' }),
-        makeTokenLink('ta-deity', ref('God'), { surfaceText: 'God' }),
+        makeTokenLink('ta-said', tokenRefOf(EXODUS, 'said'), { surfaceText: 'said' }),
+        makeTokenLink('ta-told', ref('said'), { surfaceText: 'said' }),
       ],
     });
     const logger = { error: jest.fn() };
@@ -268,7 +402,7 @@ describe('previewDeletion', () => {
 
     const json = await handlers['interlinearizer.previewDeletion']({
       sessionId,
-      analysisId: 'ta-god',
+      analysisId: 'ta-said',
     });
 
     expect(JSON.parse(json)).toEqual(
@@ -283,9 +417,9 @@ describe('previewDeletion', () => {
   it('is certain when an approving token is gone from a book it read', async () => {
     const { sessions, sessionId } = await sessionOver({
       tokenAnalyses: [
-        { id: 'ta-god', ...FIXTURE_STAMPS, surfaceText: 'God', gloss: { en: 'God' } },
+        { id: 'ta-said', ...FIXTURE_STAMPS, surfaceText: 'said', gloss: { en: 'spoke' } },
       ],
-      tokenAnalysisLinks: [makeTokenLink('ta-god', 'EXO 1:1:99', { surfaceText: 'God' })],
+      tokenAnalysisLinks: [makeTokenLink('ta-said', 'EXO 1:1:99', { surfaceText: 'said' })],
     });
     const handlers = sessionCatalogHandlers({
       sessions,
@@ -297,7 +431,7 @@ describe('previewDeletion', () => {
 
     const json = await handlers['interlinearizer.previewDeletion']({
       sessionId,
-      analysisId: 'ta-god',
+      analysisId: 'ta-said',
     });
 
     expect(JSON.parse(json)).toEqual({ kind: 'blank', usageCount: 1, unappliedCount: 0 });
@@ -313,8 +447,64 @@ describe('previewDeletion', () => {
 });
 
 describe('a session not open', () => {
-  it('logs and rethrows each query asked of it', async () => {
-    const { sessions } = await sessionOver();
+  const sessionId = 'no-such-session';
+  const queries: [
+    string,
+    (handlers: ReturnType<typeof sessionCatalogHandlers>) => Promise<unknown>,
+  ][] = [
+    [
+      'getCatalogRows',
+      (h) => h['interlinearizer.getCatalogRows']({ sessionId, request: makeRequest() }),
+    ],
+    [
+      'locateCatalogRows',
+      (h) => h['interlinearizer.locateCatalogRows']({ sessionId, request: makeRequest() }),
+    ],
+    ['countUsages', (h) => h['interlinearizer.countUsages']({ sessionId, analysisIds: [] })],
+    [
+      'getCatalogRowsByIds',
+      (h) =>
+        h['interlinearizer.getCatalogRowsByIds']({
+          sessionId,
+          currentBook: 'GEN',
+          analysisIds: [],
+        }),
+    ],
+    [
+      'getCatalogPlaces',
+      (h) =>
+        h['interlinearizer.getCatalogPlaces']({
+          sessionId,
+          currentBook: 'GEN',
+          analysisId: 'ta-said',
+        }),
+    ],
+    [
+      'getHomographRows',
+      (h) =>
+        h['interlinearizer.getHomographRows']({
+          sessionId,
+          currentBook: 'GEN',
+          analysisId: 'ta-said',
+        }),
+    ],
+    [
+      'getSelectionSummary',
+      (h) =>
+        h['interlinearizer.getSelectionSummary']({
+          sessionId,
+          request: makeRequest(),
+          analysisIds: [],
+        }),
+    ],
+    [
+      'previewDeletion',
+      (h) => h['interlinearizer.previewDeletion']({ sessionId, analysisId: 'ta-said' }),
+    ],
+  ];
+
+  it.each(queries)('logs and rethrows %s', async (_name, query) => {
+    const { sessions } = await sessionOver(SAID);
     const logger = { error: jest.fn() };
     const handlers = sessionCatalogHandlers({
       sessions,
@@ -323,36 +513,8 @@ describe('a session not open', () => {
       getVerseBook: async () => BOOK,
       isFormInText: () => true,
     });
-    const sessionId = 'no-such-session';
 
-    await expect(
-      handlers['interlinearizer.getCatalogRows']({ sessionId, request: makeRequest() }),
-    ).rejects.toThrow();
-    await expect(
-      handlers['interlinearizer.countUsages']({ sessionId, analysisIds: [] }),
-    ).rejects.toThrow();
-    await expect(
-      handlers['interlinearizer.getCatalogRowsByIds']({
-        sessionId,
-        currentBook: 'GEN',
-        analysisIds: [],
-      }),
-    ).rejects.toThrow();
-    await expect(
-      handlers['interlinearizer.getHomographRows']({
-        sessionId,
-        currentBook: 'GEN',
-        analysisId: 'ta-god',
-      }),
-    ).rejects.toThrow();
-
-    await expect(
-      handlers['interlinearizer.getSelectionSummary']({ sessionId, analysisIds: [] }),
-    ).rejects.toThrow();
-    await expect(
-      handlers['interlinearizer.previewDeletion']({ sessionId, analysisId: 'ta-god' }),
-    ).rejects.toThrow();
-
-    expect(logger.error).toHaveBeenCalledTimes(6);
+    await expect(query(handlers)).rejects.toThrow(`no session ${sessionId} is open`);
+    expect(logger.error).toHaveBeenCalledTimes(1);
   });
 });

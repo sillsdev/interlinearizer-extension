@@ -37,13 +37,13 @@ describe('sessionEditHandlers', () => {
 
     await edits['interlinearizer.writeGloss']({
       sessionId,
-      tokenRef: ref('earth'),
-      surfaceText: 'earth',
-      value: 'land',
+      tokenRef: ref('well'),
+      surfaceText: 'well',
+      value: 'spring',
     });
 
     const draft = await sessions.run(sessionId, (session) => session.repository.getWholeDraft());
-    expect(draft.analysis.tokenAnalyses.map((ta) => ta.gloss)).toContainEqual({ en: 'land' });
+    expect(draft.analysis.tokenAnalyses.map((ta) => ta.gloss)).toContainEqual({ en: 'spring' });
   });
 
   it("refuses a phrase whose tokens span the segments of the host's book", async () => {
@@ -53,7 +53,7 @@ describe('sessionEditHandlers', () => {
       edits['interlinearizer.createPhrase']({
         sessionId,
         tokens: [
-          { tokenRef: ref('God'), surfaceText: 'God' },
+          { tokenRef: ref('Jacob'), surfaceText: 'Jacob' },
           { tokenRef: ref('And'), surfaceText: 'And' },
         ],
       }),
@@ -66,7 +66,7 @@ describe('sessionEditHandlers', () => {
     await expect(
       edits['interlinearizer.createPhrase']({
         sessionId,
-        tokens: [{ tokenRef: ref('God'), surfaceText: 'God' }],
+        tokens: [{ tokenRef: ref('Jacob'), surfaceText: 'Jacob' }],
       }),
     ).rejects.toThrow('project src has no text for book GEN');
   });
@@ -78,7 +78,7 @@ describe('sessionEditHandlers', () => {
       edits['interlinearizer.splitPhrase']({
         sessionId,
         phraseId: 'pl-1',
-        splitAfterTokenRef: ref('God'),
+        splitAfterTokenRef: ref('Jacob'),
       }),
     ).rejects.toThrow('project src has no text for book GEN');
   });
@@ -98,10 +98,10 @@ describe('sessionEditHandlers', () => {
       analysis: {
         ...makeStubProject().analysis,
         tokenAnalyses: [
-          { id: 'ta-land', ...FIXTURE_STAMPS, surfaceText: 'earth', gloss: { en: 'land' } },
+          { id: 'ta-spring', ...FIXTURE_STAMPS, surfaceText: 'well', gloss: { en: 'spring' } },
         ],
         tokenAnalysisLinks: [
-          makeTokenLink('ta-land', ref('earth'), { surfaceText: 'earth', id: 'tl-land' }),
+          makeTokenLink('ta-spring', ref('well'), { surfaceText: 'well', id: 'tl-spring' }),
         ],
       },
     };
@@ -113,7 +113,7 @@ describe('sessionEditHandlers', () => {
 
     expect(getProject).toHaveBeenCalledWith('proj-1');
     const draft = await sessions.run(sessionId, (session) => session.repository.getWholeDraft());
-    expect(draft.analysis.tokenAnalyses.map((ta) => ta.gloss)).toStrictEqual([{ en: 'land' }]);
+    expect(draft.analysis.tokenAnalyses.map((ta) => ta.gloss)).toStrictEqual([{ en: 'spring' }]);
   });
 
   it('refuses a discard when the project that the draft saves to is not stored', async () => {
@@ -160,7 +160,7 @@ describe('sessionEditHandlers', () => {
     expect(reply.glossRetag).toBeUndefined();
     const draft = await sessions.run(sessionId, (session) => session.repository.getWholeDraft());
     expect(draft.analysisLanguages).toStrictEqual(['es', 'en']);
-    expect(draft.analysis.tokenAnalyses.map((ta) => ta.gloss)).toStrictEqual([{ en: 'God' }]);
+    expect(draft.analysis.tokenAnalyses.map((ta) => ta.gloss)).toStrictEqual([{ en: 'Jacob' }]);
     expect(draft.dirty).toBe(true);
   });
 
@@ -194,7 +194,7 @@ describe('sessionEditHandlers', () => {
     });
     const draft = await sessions.run(sessionId, (session) => session.repository.getWholeDraft());
     expect(draft.analysisLanguages).toStrictEqual(['es']);
-    expect(draft.analysis.tokenAnalyses.map((ta) => ta.gloss)).toStrictEqual([{ es: 'God' }]);
+    expect(draft.analysis.tokenAnalyses.map((ta) => ta.gloss)).toStrictEqual([{ es: 'Jacob' }]);
     expect(draft.dirty).toBe(true);
   });
 
@@ -467,7 +467,7 @@ describe('sessionEditHandlers', () => {
 
       const preview = await edits['interlinearizer.previewBreakdownEdit']({
         sessionId,
-        tokenRef: ref('earth'),
+        tokenRef: ref('well'),
       });
 
       expect(JSON.parse(preview)).toStrictEqual({
@@ -483,7 +483,7 @@ describe('sessionEditHandlers', () => {
 
       const preview = await edits['interlinearizer.previewBreakdownEdit']({
         sessionId,
-        tokenRef: ref('God'),
+        tokenRef: ref('Jacob'),
       });
 
       expect(JSON.parse(preview)).toStrictEqual({ solelyOwned: true, resetLosesAnnotation: false });
@@ -493,7 +493,10 @@ describe('sessionEditHandlers', () => {
       const { edits, host } = await handlersOver();
 
       await expect(
-        edits['interlinearizer.previewBreakdownEdit']({ sessionId: 'gone', tokenRef: ref('God') }),
+        edits['interlinearizer.previewBreakdownEdit']({
+          sessionId: 'gone',
+          tokenRef: ref('Jacob'),
+        }),
       ).rejects.toThrow();
       expect(host.logger.error).toHaveBeenCalledWith(
         'Interlinearizer: failed to preview a breakdown edit in session gone',

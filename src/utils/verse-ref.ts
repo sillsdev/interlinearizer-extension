@@ -14,16 +14,17 @@ export function isSameVerse(ref: ScriptureRef, scrRef: SerializedVerseRef): bool
 }
 
 /**
- * Parses the leading verse range out of a verbatim USJ verse label: `"7"` yields `7`–`7` and a
- * hyphenated range `"3-4"` yields `3`–`4`. A label beginning with no digits (an empty or note-only
- * marker) yields `undefined`. The one place the label grammar is defined.
+ * Parses the leading verse range out of a verbatim USJ verse label. `"7"` yields `7`–`7`, a
+ * hyphenated range `"3-4"` yields `3`–`4`, and a range starting at a verse part, `"10b-12"`, yields
+ * `10`–`12`. A label beginning with no digits (an empty or note-only marker) yields `undefined`.
+ * The one place the label grammar is defined.
  */
 function parseVerseLabel(verseStartNumber: string): { first: number; last: number } | undefined {
   // Accept an ASCII hyphen or any common Unicode dash (U+2010–U+2015: hyphen, non-breaking hyphen,
   // figure/en/em dash, horizontal bar) as the range separator: while USFM ranges are conventionally
   // ASCII-hyphenated, a source rendered with a typographic dash must still resolve its later verses
   // for containment. `\uXXXX` escapes keep auto-formatters from rewriting the dash characters.
-  const match = /^(\d+)(?:[-\u2010-\u2015](\d+))?/.exec(verseStartNumber);
+  const match = /^(\d+)[a-z]?(?:[-\u2010-\u2015](\d+))?/.exec(verseStartNumber);
   if (!match) return undefined;
   const first = Number(match[1]);
   const last = match[2] === undefined ? first : Number(match[2]);

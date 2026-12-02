@@ -34,6 +34,21 @@ function makeSegment(covered: [number, number][]): Segment {
   };
 }
 
+/**
+ * Builds a token-less chapter-1 {@link Segment} over `first`–`last` with one verse start labeled
+ * `label`.
+ */
+function makeLabeledSegment(label: string, first: number, last: number): Segment {
+  return {
+    id: 'seg',
+    startRef: { book: 'GEN', chapter: 1, verse: first },
+    endRef: { book: 'GEN', chapter: 1, verse: last },
+    baselineText: '',
+    tokens: [],
+    verseStarts: [{ charStart: 0, number: label, chapter: 1 }],
+  };
+}
+
 /** Builds a `SerializedVerseRef`, defaulting `book` to the one the test segments use. */
 function makeRef(chapterNum: number, verseNum: number, book: string = 'GEN'): SerializedVerseRef {
   return { book, chapterNum, verseNum };
@@ -113,41 +128,27 @@ describe('segmentContainsVerse', () => {
   });
 
   it('contains a verse named by a verse-start range label', () => {
-    const seg: Segment = {
-      id: 'seg',
-      startRef: { book: 'GEN', chapter: 1, verse: 3 },
-      endRef: { book: 'GEN', chapter: 1, verse: 4 },
-      baselineText: '',
-      tokens: [],
-      verseStarts: [{ charStart: 0, number: '3-4', chapter: 1 }],
-    };
+    const seg = makeLabeledSegment('3-4', 3, 4);
     expect(segmentContainsVerse(seg, makeRef(1, 3))).toBe(true);
     expect(segmentContainsVerse(seg, makeRef(1, 4))).toBe(true);
     expect(segmentContainsVerse(seg, makeRef(1, 5))).toBe(false);
   });
 
   it('contains the later verse of a range label written with a non-ASCII (en-dash) separator', () => {
-    const seg: Segment = {
-      id: 'seg',
-      startRef: { book: 'GEN', chapter: 1, verse: 3 },
-      endRef: { book: 'GEN', chapter: 1, verse: 4 },
-      baselineText: '',
-      tokens: [],
-      verseStarts: [{ charStart: 0, number: '3–4', chapter: 1 }],
-    };
+    const seg = makeLabeledSegment('3–4', 3, 4);
     expect(segmentContainsVerse(seg, makeRef(1, 4))).toBe(true);
     expect(segmentContainsVerse(seg, makeRef(1, 5))).toBe(false);
   });
 
+  it('contains the verses of a range label that starts at a verse part, up to its end', () => {
+    const seg = makeLabeledSegment('10b-12', 10, 12);
+    expect(segmentContainsVerse(seg, makeRef(1, 11))).toBe(true);
+    expect(segmentContainsVerse(seg, makeRef(1, 12))).toBe(true);
+    expect(segmentContainsVerse(seg, makeRef(1, 13))).toBe(false);
+  });
+
   it('does not match a verse start whose label has no digits', () => {
-    const seg: Segment = {
-      id: 'seg',
-      startRef: { book: 'GEN', chapter: 1, verse: 1 },
-      endRef: { book: 'GEN', chapter: 1, verse: 1 },
-      baselineText: '',
-      tokens: [],
-      verseStarts: [{ charStart: 0, number: '', chapter: 1 }],
-    };
+    const seg = makeLabeledSegment('', 1, 1);
     expect(segmentContainsVerse(seg, makeRef(1, 1))).toBe(false);
   });
 
@@ -266,6 +267,10 @@ describe('tokensShareVerse', () => {
     ['an overlapping bridge', 'GEN 1:3-4:0'],
   ])('matches a token in a bridge with a token of %s', (_, other) => {
     expect(tokensShareVerse('GEN 1:2-3:0', other)).toBe(true);
+  });
+
+  it('matches a token in a bridge that starts at a verse part with a token of a later verse it covers', () => {
+    expect(tokensShareVerse('GEN 1:10b-12:0', 'GEN 1:11:0')).toBe(true);
   });
 
   it('rejects a token in a bridge and a token of a verse past its end', () => {

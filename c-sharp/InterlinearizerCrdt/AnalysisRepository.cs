@@ -701,16 +701,21 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         /// <summary>
         /// What the commit of this kind's changes changed in this kind, or null when it changed
         /// none. Each record in <paramref name="taken"/> is reported as deleted and as
-        /// taken. Each record in <see cref="AppliedRecords{T}.Puts"/> is read as stored.
+        /// taken. Each record in <see cref="AppliedRecords{T}.Puts"/> is read as stored. Each record in
+        /// <see cref="AppliedRecords{T}.Removed"/> is as loaded before the commit.
         /// </summary>
         public async Task<AppliedRecords<T>?> Applied(AnalysisRepository repository, IReadOnlyList<T> taken)
         {
             // A later-dated create may have brought back a record that this commit deleted.
             var revived = _deleteIds.Count == 0 ? [] : (await repository.StoredInAnyProject<T>(_deleteIds)).Select(r => r.Id).ToHashSet();
-            var deletes = _deleteIds.Where(id => !revived.Contains(id)).Concat(taken.Select(r => r.Id)).ToList();
-            if (_putIds.Count == 0 && deletes.Count == 0) return null;
+            var removed = _deleteIds.Where(id => !revived.Contains(id)).Select(id => _stored[id]).Concat(taken).ToList();
+            if (_putIds.Count == 0 && removed.Count == 0) return null;
             var puts = _putIds.Count == 0 ? [] : await repository.StoredInAnyProject<T>(_putIds);
-            return new AppliedRecords<T>(puts, deletes) { Taken = taken.Count == 0 ? null : taken };
+            return new AppliedRecords<T>(puts, removed.Select(r => r.Id).ToList())
+            {
+                Removed = removed.Count == 0 ? null : removed,
+                Taken = taken.Count == 0 ? null : taken,
+            };
         }
 
         private void AssertInProject(T record, Guid projectId)

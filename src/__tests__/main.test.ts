@@ -3377,8 +3377,16 @@ describe('main', () => {
         ),
       ).resolves.toStrictEqual({
         intent: 'discardStaleAnalysis',
-        tokenAnalyses: { puts: [], deletes: ['ta-then'] },
-        tokenAnalysisLinks: { puts: [], deletes: ['tl-stale'] },
+        tokenAnalyses: {
+          puts: [],
+          deletes: ['ta-then'],
+          removed: [expect.objectContaining({ id: 'ta-then' })],
+        },
+        tokenAnalysisLinks: {
+          puts: [],
+          deletes: ['tl-stale'],
+          removed: [expect.objectContaining({ id: 'tl-stale' })],
+        },
       });
     });
 
@@ -3445,8 +3453,16 @@ describe('main', () => {
         discardStaleFreeTranslation({ sessionId, analysisId: 'sa-1' }).then(changesOf),
       ).resolves.toStrictEqual({
         intent: 'discardStaleFreeTranslation',
-        segmentAnalyses: { puts: [], deletes: ['sa-1'] },
-        segmentAnalysisLinks: { puts: [], deletes: ['sl-stale'] },
+        segmentAnalyses: {
+          puts: [],
+          deletes: ['sa-1'],
+          removed: [expect.objectContaining({ id: 'sa-1' })],
+        },
+        segmentAnalysisLinks: {
+          puts: [],
+          deletes: ['sl-stale'],
+          removed: [expect.objectContaining({ id: 'sl-stale' })],
+        },
       });
     });
 
@@ -4325,8 +4341,16 @@ describe('main', () => {
         deleteAnalyses({ sessionId, analysisIds: ['ta-then'] }).then(changesOf),
       ).resolves.toStrictEqual({
         intent: 'deleteAnalyses',
-        tokenAnalyses: { puts: [], deletes: ['ta-then'] },
-        tokenAnalysisLinks: { puts: [], deletes: ['tl-then'] },
+        tokenAnalyses: {
+          puts: [],
+          deletes: ['ta-then'],
+          removed: [expect.objectContaining({ id: 'ta-then' })],
+        },
+        tokenAnalysisLinks: {
+          puts: [],
+          deletes: ['tl-then'],
+          removed: [expect.objectContaining({ id: 'tl-then' })],
+        },
       });
     });
 
@@ -4514,10 +4538,26 @@ describe('main', () => {
         changeId: 'change-1',
         changes: {
           intent: 'discardBook',
-          segmentAnalyses: { puts: [], deletes: ['sa-1'] },
-          segmentAnalysisLinks: { puts: [], deletes: ['sl-1'] },
-          tokenAnalyses: { puts: [], deletes: ['ta-then'] },
-          tokenAnalysisLinks: { puts: [], deletes: ['tl-then'] },
+          segmentAnalyses: {
+            puts: [],
+            deletes: ['sa-1'],
+            removed: [expect.objectContaining({ id: 'sa-1' })],
+          },
+          segmentAnalysisLinks: {
+            puts: [],
+            deletes: ['sl-1'],
+            removed: [expect.objectContaining({ id: 'sl-1' })],
+          },
+          tokenAnalyses: {
+            puts: [],
+            deletes: ['ta-then'],
+            removed: [expect.objectContaining({ id: 'ta-then' })],
+          },
+          tokenAnalysisLinks: {
+            puts: [],
+            deletes: ['tl-then'],
+            removed: [expect.objectContaining({ id: 'tl-then' })],
+          },
         },
         poolBuckets: { then: [] },
         poolAnalyses: [],

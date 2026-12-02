@@ -625,7 +625,9 @@ public class AnalysisRepositoryTests : CrdtTestBase
 
         await Assert.That(reply.Intent).IsEqualTo("deleteAnd");
         await Assert.That(reply.TokenAnalyses!.Deletes).IsEquivalentTo([TaAnd]);
+        await Assert.That(IdsOf(reply.TokenAnalyses.Removed!)).IsEquivalentTo([TaAnd]);
         await Assert.That(reply.TokenAnalysisLinks!.Deletes).IsEquivalentTo([TlGenAnd, TlExoAnd]);
+        await Assert.That(IdsOf(reply.TokenAnalysisLinks.Removed!)).IsEquivalentTo([TlGenAnd, TlExoAnd]);
         await Assert.That(reply.TokenAnalysisLinks.Puts).IsEmpty();
         var taken = reply.TokenAnalysisLinks.Taken!;
         await Assert.That(IdsOf(taken)).IsEquivalentTo([TlGenAnd, TlExoAnd]);

@@ -218,15 +218,17 @@ describe('CSharpRepository', () => {
     });
   });
 
-  it("exports every record the host holds with the scope's record, in a draft marked saved", async () => {
+  it("exports every record the host holds with the scope's record, read by one command, in a draft marked saved", async () => {
     const { send, repository } = createRepository();
     const analysis = { ...emptyAnalysis(), tokenAnalyses: [{ id: 'a' }] };
-    send.mockImplementation(async (command: string) =>
-      command.endsWith('readAll') ? analysis : HOST_SCOPE,
-    );
+    send.mockResolvedValue({ scope: HOST_SCOPE, analysis });
     const draft = { ...SCOPE, analysis, dirty: false };
 
     await expect(repository.exportAll()).resolves.toStrictEqual({ draft, unreadableBooks: [] });
+    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}exportAll`, {
+      sourceProjectId: SOURCE,
+      projectId: PROJECT,
+    });
     await expect(repository.getWholeDraft()).resolves.toStrictEqual(draft);
   });
 

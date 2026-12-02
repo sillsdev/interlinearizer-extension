@@ -10,7 +10,12 @@ import {
   type CommandSender,
 } from '../../services/csharpRepository';
 import { EditHistory } from '../../services/editHistory';
-import type { ApplyResult, ChangeSet, ScopeRecord } from '../../types/analysis-repository';
+import type {
+  ApplyResult,
+  ChangeSet,
+  DraftExport,
+  ScopeRecord,
+} from '../../types/analysis-repository';
 import { scopeRecordOf } from '../../utils/change-set';
 import {
   describeAnalysisRepositoryConformance,
@@ -46,7 +51,7 @@ afterEach(async () => {
 let storeCount = 0;
 
 /** `scope`, under the source project `to` when it names `from`. */
-function renamed(scope: ScopeRecord, from: string, to: string): ScopeRecord {
+function renamed<T extends ScopeRecord>(scope: T, from: string, to: string): T {
   return scope.sourceProjectId === from ? { ...scope, sourceProjectId: to } : scope;
 }
 
@@ -66,6 +71,11 @@ class RenamedSource extends CSharpRepository {
 
   override async getScope(): Promise<ScopeRecord> {
     return renamed(await super.getScope(), this.sourceOnHost, this.sourceInTest);
+  }
+
+  override async exportAll(): Promise<DraftExport> {
+    const { draft, ...rest } = await super.exportAll();
+    return { ...rest, draft: renamed(draft, this.sourceOnHost, this.sourceInTest) };
   }
 
   override async apply({ scope, ...records }: ChangeSet): Promise<ApplyResult> {

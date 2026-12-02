@@ -55,6 +55,10 @@ public record ChangeSet
 /// <param name="Deletes">The id of each record deleted.</param>
 public record AppliedRecords<T>(IReadOnlyList<T> Puts, IReadOnlyList<Guid> Deletes)
 {
+    /// <summary>The records that <see cref="Deletes"/> names, as stored before the apply; null when there are none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<T>? Removed { get; init; }
+
     /// <summary>
     /// The links among <see cref="Deletes"/> that a deleted analysis took with it, as stored before
     /// the apply; null when there are none.
@@ -97,6 +101,9 @@ public record ProjectScope(List<string> AnalysisLanguages, string? TargetProject
     public static ProjectScope Of(InterlinearProject project) =>
         new(project.AnalysisLanguages.ToList(), project.TargetProjectId, project.Description, project.Segmentation?.Copy());
 }
+
+/// <summary>A project's own fields and every record it stores, read together.</summary>
+public record ProjectExport(ProjectScope Scope, TextAnalysis Analysis);
 
 /// <summary>Every stored record, one list per kind, each in no set order.</summary>
 public record TextAnalysis(

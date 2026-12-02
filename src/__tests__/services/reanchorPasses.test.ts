@@ -235,6 +235,53 @@ describe('reanchorStoredBook', () => {
     ]);
   });
 
+  it('revives on an undo a kept free translation that a later pass staled', async () => {
+    const { repository, history, stored } = await storedDraft({
+      analysis: {
+        ...emptyAnalysis(),
+        segmentAnalyses: [{ ...FIXTURE_STAMPS, id: 'sa', surfaceText: 'alpha beta' }],
+        segmentAnalysisLinks: [makeSegmentLink('sa', 'GEN 1:1')],
+      },
+    });
+    await reanchorStoredBook(repository, history, verseBook('GEN 1:1', 'alpha gamma'));
+    const {
+      segmentAnalyses: [analysis],
+      segmentAnalysisLinks: [link],
+    } = (await stored()).analysis;
+    await history.apply({
+      intent: 'keep',
+      segmentAnalyses: updating({
+        before: analysis,
+        after: { ...analysis, surfaceText: 'alpha gamma' },
+      }),
+      segmentAnalysisLinks: updating({ before: link, after: { ...link, status: 'approved' } }),
+    });
+    await reanchorStoredBook(repository, history, verseBook('GEN 1:1', 'alpha beta'));
+
+    await history.undo();
+
+    expect((await stored()).analysis.segmentAnalysisLinks).toMatchObject([{ status: 'approved' }]);
+  });
+
+  it('removes on a redo the split that an undo restored and re-anchored', async () => {
+    const leviticus = verseBook('LEV 1:1', 'epsilon zeta');
+    const split = { tokenRef: tokenRefOf(leviticus, 'zeta'), surfaceText: 'zeta' };
+    const { repository, history, stored } = await storedDraft({
+      segmentation: { removedVerseStarts: [], addedStarts: [split] },
+    });
+    const scope = await repository.getScope();
+    await history.apply({
+      intent: 'merge',
+      scope: { before: scope, after: { ...scope, segmentation: undefined } },
+    });
+    await reanchorStoredBook(repository, history, verseBook('LEV 1:1', 'epsilon and zeta'));
+    await history.undo();
+
+    await history.redo();
+
+    expect((await stored()).segmentation).toBeUndefined();
+  });
+
   it('re-anchors links that a redo restores into a book the draft held nothing in', async () => {
     const { repository, history, stored } = await storedDraft();
     const link = linkNamed(await stored(), 'tl-gen');

@@ -1,6 +1,6 @@
 import papi, { logger } from '@papi/backend';
 import type { ExecutionToken } from '@papi/core';
-import { HOST_READY_LINE } from './csharpRepository';
+import { HOST_READY_LINE } from './csharpHostReady';
 
 /** The parts of a started process the host's supervision uses. */
 export interface HostProcess {

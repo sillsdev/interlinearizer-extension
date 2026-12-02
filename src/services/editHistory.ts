@@ -2,7 +2,7 @@ import type { ReadonlyBook } from 'interlinearizer';
 import type { AnalysisRepository, ApplyOptions, ChangeSet } from '../types/analysis-repository';
 import type { EditStep } from '../types/edit-step';
 import type { AppliedChange } from './analysisChanges';
-import { invertChangeSet, mergeChangeSets } from '../utils/change-set';
+import { invertChangeSet, mergeChangeSets, mergeOverStaleRead } from '../utils/change-set';
 import { REANCHOR_INTENT } from '../utils/reanchor-changes';
 
 /** How many of the most recent steps stay undoable; older ones are forgotten. */
@@ -55,7 +55,8 @@ type Step = {
  * {@link MAX_UNDO_STEPS}. Each edit is one step, and a new edit drops every step undone before it.
  *
  * A step holds the changes that undo what the apply reports applied. An undo writes only the fields
- * that its edit changed. A link that a deleted analysis took with it is not restored.
+ * that its edit changed, plus any that re-anchoring changes. A link that a deleted analysis took
+ * with it is not restored.
  *
  * A re-anchor pass is no step. A step holds records as they read when it was captured. So what an
  * undo or redo restores is re-anchored to the current text of each book that a pass has re-anchored
@@ -282,9 +283,12 @@ export class EditHistory {
       books.length > 0 && this.reanchorBooks
         ? await this.reanchorBooks(step.changes, books)
         : undefined;
-    const changes = reanchored ? mergeChangeSets(step.changes, reanchored) : step.changes;
+    const changes = reanchored ? mergeOverStaleRead(step.changes, reanchored) : step.changes;
     const { applied, wasDirty } = await this.repository.apply(changes);
-    const inverse = invertChangeSet(changes, applied);
+    const inverse = invertChangeSet(
+      reanchored ? mergeChangeSets(step.changes, reanchored) : step.changes,
+      applied,
+    );
     this.appliedCount += 1;
     this.noteMark(wasDirty);
     from.pop();

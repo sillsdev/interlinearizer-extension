@@ -9,6 +9,7 @@ import {
   invertChangeSet,
   isEmptyChangeSet,
   mergeChangeSets,
+  mergeOverStaleRead,
   patchRecord,
   scopeRecordOf,
   touched,
@@ -731,6 +732,20 @@ describe('mergeChangeSets', () => {
     );
   });
 
+  it('reads a keyed field key by key, writing the keys that either change set changes', () => {
+    const read = { ...payload('a'), gloss: { en: 'one', fr: 'un' } };
+    const draft = draftOf({ ...read, gloss: { en: 'teammate', fr: 'un' } });
+    const firstLeft = { ...read, gloss: { en: 'one', fr: 'deux' } };
+    const thenRead = { ...read, gloss: { en: 'teammate', fr: 'deux' } };
+
+    const merged = mergeChangeSets(
+      { intent: 'a', tokenAnalyses: updating({ before: read, after: firstLeft }) },
+      { intent: 'b', tokenAnalyses: updating({ before: thenRead, after: firstLeft }) },
+    );
+
+    expect(applyChangeSet(draft, merged).draft.analysis.tokenAnalyses).toStrictEqual([firstLeft]);
+  });
+
   it('merges an update then a delete into a delete of the record as first read', () => {
     const merged = mergeChangeSets(
       {
@@ -850,6 +865,19 @@ describe('mergeChangeSets', () => {
     ).toStrictEqual({ before: read, after: later });
   });
 
+  it('reads each scope field that the later change set changes as it read it', () => {
+    const read = scopeRecordOf(draftOf());
+    const earlier = { ...read, suggestedDescription: 'Earlier' };
+    const stored = { ...earlier, analysisLanguages: ['fr'] };
+
+    expect(
+      mergeChangeSets(
+        { intent: 'a', scope: { before: read, after: earlier } },
+        { intent: 'b', scope: { before: stored, after: earlier } },
+      ).scope,
+    ).toStrictEqual({ before: { ...read, analysisLanguages: ['fr'] }, after: earlier });
+  });
+
   it("keeps the first change set's scope update when only it has one", () => {
     const read = scopeRecordOf(draftOf());
     const scope = { before: read, after: { ...read, suggestedDescription: 'Earlier' } };
@@ -895,6 +923,52 @@ describe('mergeChangeSets', () => {
       tokenAnalyses: creating([payload('a')]),
       segmentAnalyses: deleting([{ id: 's', ...FIXTURE_STAMPS, surfaceText: 's' }]),
     });
+  });
+});
+
+describe('mergeOverStaleRead', () => {
+  it('reads each field that the later change set changes as it read it, and every other field as the first read it', () => {
+    const glossed = payload('a', 'one');
+    const thenRead = { ...glossed, surfaceText: 'stored' };
+    const thenLeft = { ...glossed, surfaceText: 'b' };
+
+    const merged = mergeOverStaleRead(
+      { intent: 'a', tokenAnalyses: updating({ before: payload('a'), after: glossed }) },
+      { intent: 'b', tokenAnalyses: updating({ before: thenRead, after: thenLeft }) },
+    );
+
+    expect(merged.tokenAnalyses).toStrictEqual(
+      updating({ before: { ...payload('a'), surfaceText: 'stored' }, after: thenLeft }),
+    );
+  });
+
+  it('writes a field that the later change set returns to its first read, when storage held it otherwise', () => {
+    const approved = makeSegmentLink('fa', 'GEN 1:1', { id: 'l' });
+    const stale = { ...approved, status: 'stale' as const };
+    const draft = draftWith({ segmentAnalysisLinks: [stale] });
+
+    const merged = mergeOverStaleRead(
+      { intent: 'a', segmentAnalysisLinks: updating({ before: approved, after: stale }) },
+      { intent: 'b', segmentAnalysisLinks: updating({ before: stale, after: approved }) },
+    );
+
+    expect(applyChangeSet(draft, merged).draft.analysis.segmentAnalysisLinks).toStrictEqual([
+      approved,
+    ]);
+  });
+
+  it('reads each scope field that the later change set changes as it read it, and every other field as the first read it', () => {
+    const read = scopeRecordOf(draftOf());
+    const earlier = { ...read, suggestedDescription: 'Earlier' };
+    const thenRead = { ...earlier, analysisLanguages: ['fr'] };
+    const later = { ...earlier, analysisLanguages: ['de'] };
+
+    expect(
+      mergeOverStaleRead(
+        { intent: 'a', scope: { before: read, after: earlier } },
+        { intent: 'b', scope: { before: thenRead, after: later } },
+      ).scope,
+    ).toStrictEqual({ before: { ...read, analysisLanguages: ['fr'] }, after: later });
   });
 });
 

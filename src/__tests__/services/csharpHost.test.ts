@@ -6,7 +6,7 @@ import {
   type HostLauncher,
   type HostProcess,
 } from '../../services/csharpHost';
-import { HOST_READY_LINE } from '../../services/csharpRepository';
+import { HOST_READY_LINE } from '../../services/csharpHostReady';
 import { createTestActivationContext } from '../test-helpers';
 
 const token = createTestActivationContext().executionToken;

@@ -53,7 +53,7 @@ const EXODUS = makeVerseBook([{ sid: 'EXO 10:23', text: 'had light' }]);
  */
 function textOf({
   books = [GENESIS, EXODUS],
-  status = { booksRead: 2, bookCount: 2, failedBookIds: [] },
+  status = { booksAttempted: 2, bookCount: 2, failedBookIds: [] },
 }: Partial<{ books: Book[]; status: TextReadStatus }> = {}): FakeText {
   return {
     status: () => status,
@@ -64,7 +64,7 @@ function textOf({
 
 /** A text the host is still reading. */
 const UNREAD: FakeText = {
-  status: () => ({ booksRead: 1, bookCount: 2, failedBookIds: [] }),
+  status: () => ({ booksAttempted: 1, bookCount: 2, failedBookIds: [] }),
   isFormInText: () => undefined,
 };
 
@@ -215,7 +215,7 @@ describe('ConcordancePanel', () => {
     await renderPanel({
       text: textOf({
         books: [GENESIS],
-        status: { booksRead: 3, bookCount: 3, failedBookIds: ['EXO', 'LEV'] },
+        status: { booksAttempted: 3, bookCount: 3, failedBookIds: ['EXO', 'LEV'] },
       }),
       localizedStrings: SUMMARY_STRINGS,
     });
@@ -231,7 +231,7 @@ describe('ConcordancePanel', () => {
       text: {
         ...textOf({
           books: [GENESIS],
-          status: { booksRead: 2, bookCount: 2, failedBookIds: ['EXO'] },
+          status: { booksAttempted: 2, bookCount: 2, failedBookIds: ['EXO'] },
         }),
         retry,
       },
@@ -250,7 +250,10 @@ describe('ConcordancePanel', () => {
 
   it('says the text could not be read, not that it has no words, when every book failed', async () => {
     await renderPanel({
-      text: textOf({ books: [], status: { booksRead: 1, bookCount: 1, failedBookIds: ['GEN'] } }),
+      text: textOf({
+        books: [],
+        status: { booksAttempted: 1, bookCount: 1, failedBookIds: ['GEN'] },
+      }),
     });
 
     expect(screen.getByTestId('text-reading-status')).toBeInTheDocument();

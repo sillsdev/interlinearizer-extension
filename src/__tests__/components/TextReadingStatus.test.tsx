@@ -22,7 +22,7 @@ describe('TextReadingStatus', () => {
     render(
       <TextReadingStatus
         idPrefix="panel"
-        status={{ failedBookIds: [], booksRead: 12, bookCount: 66 }}
+        status={{ failedBookIds: [], booksAttempted: 12, bookCount: 66 }}
         localizedStrings={localizedStrings}
       />,
     );
@@ -44,7 +44,7 @@ describe('TextReadingStatus', () => {
     render(
       <TextReadingStatus
         idPrefix="panel"
-        status={{ failedBookIds: ['MRK'], booksRead: 66, bookCount: 66 }}
+        status={{ failedBookIds: ['MRK'], booksAttempted: 66, bookCount: 66 }}
         localizedStrings={localizedStrings}
       />,
     );

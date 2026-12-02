@@ -59,7 +59,7 @@ export type FakeText = Readonly<{
 /** A text of one book whose whole-text read has not yet read it. */
 export function unreadText(): FakeText {
   return {
-    status: () => ({ booksRead: 0, bookCount: 1, failedBookIds: [] }),
+    status: () => ({ booksAttempted: 0, bookCount: 1, failedBookIds: [] }),
     isFormInText: () => undefined,
   };
 }
@@ -70,7 +70,7 @@ export function unreadText(): FakeText {
  */
 export function readText(forms: readonly string[], books: readonly Book[] = []): FakeText {
   return {
-    status: () => ({ booksRead: 1, bookCount: 1, failedBookIds: [] }),
+    status: () => ({ booksAttempted: 1, bookCount: 1, failedBookIds: [] }),
     isFormInText: (form) => forms.includes(form),
     concordanceBooks: () => books.map(indexBook),
   };

@@ -41,7 +41,7 @@ export default function TextReadingStatus({
     >
       <Spinner className="tw:size-4" />
       {formatReplacementString(localizedStrings['%interlinearizer_textReading_loading%'], {
-        read: status?.booksRead ?? 0,
+        read: status?.booksAttempted ?? 0,
         total: status?.bookCount ?? 0,
       })}
     </p>

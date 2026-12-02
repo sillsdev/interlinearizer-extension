@@ -20,6 +20,14 @@ describe('runDirectionsOf', () => {
     expect(spaceDirection('שלום עולם', 'ltr')).toBe('rtl');
   });
 
+  it('gives a space between an Adlam word and a Latin word the paragraph direction', () => {
+    expect(spaceDirection('𞤀𞤣 abc', 'rtl')).toBe('rtl');
+  });
+
+  it('gives a space between two Adlam words RTL in LTR text', () => {
+    expect(spaceDirection('𞤀𞤣 𞤤𞤢', 'ltr')).toBe('rtl');
+  });
+
   it('gives a space between words of opposite directions the paragraph direction', () => {
     expect(spaceDirection('abc עולם', 'rtl')).toBe('rtl');
     expect(spaceDirection('abc עולם', 'ltr')).toBe('ltr');

@@ -147,7 +147,7 @@ export type AppliedRecords<T> = {
 export type AppliedChangeSet = {
   /** The intent of the changes applied. */
   intent: string;
-  /** The scope's record as the apply left it; absent when the apply left it alone. */
+  /** The scope's record as the apply left it; absent when the changes carry no scope update. */
   scope?: ScopeRecord;
 } & {
   [Kind in keyof TextAnalysis]?: AppliedRecords<TextAnalysis[Kind][number]>;

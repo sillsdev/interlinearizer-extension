@@ -1416,7 +1416,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyReportsTheProjectsFieldsAsStoredWhenTheScopesUpdateWritesAny()
+    public async Task ApplyReportsTheProjectsFieldsAsStoredAfterAScopeUpdateThatWritesAField()
     {
         await Projects.Patch(ProjectId, new ProjectPatch { Description = "Notes" });
 
@@ -1431,15 +1431,32 @@ public class AnalysisRepositoryTests : CrdtTestBase
     {
         var commits = await DbContext.Commits.CountAsync();
 
-        var reply = await ApplyNext(new ChangeSet
+        await ApplyNext(new ChangeSet
         {
             Intent = "rescope",
             Scope = new(Unscoped() with { AnalysisLanguages = ["en"], Segmentation = Boundaries() },
                 Unscoped() with { AnalysisLanguages = ["en"], Segmentation = Boundaries() }),
         });
 
-        await Assert.That(reply).IsEqualTo(new AppliedChangeSet { Intent = "rescope" });
         await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
+    }
+
+    [Test]
+    public async Task ApplyReportsTheProjectsFieldsForAScopeUpdateThatWritesNothing()
+    {
+        await Projects.Patch(ProjectId, new ProjectPatch { Description = "Notes" });
+
+        var reply = await ApplyNext(new ChangeSet { Intent = "rescope", Scope = new(Unscoped(), Unscoped()) });
+
+        await Assert.That(reply.Scope!.Description).IsEqualTo("Notes");
+    }
+
+    [Test]
+    public async Task ApplyReportsNoScopeWhenTheChangesCarryNoScopeUpdate()
+    {
+        var reply = await ApplyNext(FullAnalysis());
+
+        await Assert.That(reply.Scope).IsNull();
     }
 
     [Test]

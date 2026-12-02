@@ -31,9 +31,9 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// </summary>
     /// <returns>
     /// What the commit changed, under the change set's intent: each record that it left stored, as
-    /// stored, and the id of each record that it deleted. When the scope's update wrote any field,
-    /// the reply also holds the project's own fields as stored. The deleted ids include the links that a
-    /// deleted analysis took with it. Those links are also reported whole, as stored before the
+    /// stored, and the id of each record that it deleted. When the change set carries a scope
+    /// update, the reply also holds the project's own fields as stored, even if the update wrote
+    /// none. The deleted ids include the links that a deleted analysis took with it. Those links are also reported whole, as stored before the
     /// commit. A skipped update or delete, and an update that wrote nothing, are left out. So is a
     /// delete that a later-dated create undid.
     /// </returns>
@@ -104,13 +104,13 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         // Links go before analyses, and every write before any delete, so that a delete cascades
         // only onto the links that the changes leave on the analysis.
         foreach (var kind in kinds.Reverse()) kind.AddDeletes(harmonyChanges, projectId);
-        if (harmonyChanges.Count == 0) return new AppliedChangeSet { Intent = changes.Intent };
+        if (harmonyChanges.Count == 0) return new AppliedChangeSet { Intent = changes.Intent, Scope = changes.Scope is null ? null : await ReadScope() };
 
         var deletedAnalyses = new IKindChanges[] { segmentAnalyses, tokenAnalyses, phraseAnalyses }.SelectMany(k => k.AppliedDeleteIds).ToList();
         if (deletedAnalyses.Count == 0)
         {
             await Commit(harmonyChanges, changes.Intent);
-            return await Report(changes.Intent, scopePatch is not null, segmentAnalyses, tokenAnalyses, phraseAnalyses, segmentLinks, tokenLinks, phraseLinks, [], [], []);
+            return await Report(changes.Intent, changes.Scope is not null, segmentAnalyses, tokenAnalyses, phraseAnalyses, segmentLinks, tokenLinks, phraseLinks, [], [], []);
         }
 
         // A delete takes the links that were on the analysis at its commit's date. When no commit
@@ -123,7 +123,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
             if (!await db.Commits.WhereAfter(commit).AnyAsync())
             {
                 await transaction.CommitAsync();
-                return await Report(changes.Intent, scopePatch is not null, segmentAnalyses, tokenAnalyses, phraseAnalyses, segmentLinks, tokenLinks, phraseLinks,
+                return await Report(changes.Intent, changes.Scope is not null, segmentAnalyses, tokenAnalyses, phraseAnalyses, segmentLinks, tokenLinks, phraseLinks,
                     on.SegmentAnalysisLinks, on.TokenAnalysisLinks, on.PhraseAnalysisLinks);
             }
             await transaction.RollbackAsync();
@@ -136,7 +136,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         var tokenLinksBefore = await Query<TokenAnalysisLink>(q => q);
         var phraseLinksBefore = await Query<PhraseAnalysisLink>(q => q);
         await Commit(harmonyChanges, changes.Intent);
-        return await Report(changes.Intent, scopePatch is not null, segmentAnalyses, tokenAnalyses, phraseAnalyses, segmentLinks, tokenLinks, phraseLinks,
+        return await Report(changes.Intent, changes.Scope is not null, segmentAnalyses, tokenAnalyses, phraseAnalyses, segmentLinks, tokenLinks, phraseLinks,
             segmentLinksBefore, tokenLinksBefore, phraseLinksBefore);
     }
 
@@ -147,7 +147,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// What the commit changed in each kind. Each candidate link that is no longer stored is reported
     /// deleted too, unless the changes deleted it themselves.
     /// </summary>
-    private async Task<AppliedChangeSet> Report(string intent, bool scopeChanged,
+    private async Task<AppliedChangeSet> Report(string intent, bool scopeCarried,
         KindChanges<SegmentAnalysis> segmentAnalyses, KindChanges<TokenAnalysis> tokenAnalyses, KindChanges<PhraseAnalysis> phraseAnalyses,
         KindChanges<SegmentAnalysisLink> segmentLinks, KindChanges<TokenAnalysisLink> tokenLinks, KindChanges<PhraseAnalysisLink> phraseLinks,
         List<SegmentAnalysisLink> segmentLinkCandidates, List<TokenAnalysisLink> tokenLinkCandidates, List<PhraseAnalysisLink> phraseLinkCandidates) =>
@@ -156,7 +156,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         new()
         {
             Intent = intent,
-            Scope = scopeChanged ? await ReadScope() : null,
+            Scope = scopeCarried ? await ReadScope() : null,
             SegmentAnalyses = await segmentAnalyses.Applied(this, []),
             SegmentAnalysisLinks = await segmentLinks.Applied(this, await Taken<SegmentAnalysisLink>(segmentLinkCandidates, segmentLinks.AppliedDeleteIds)),
             TokenAnalyses = await tokenAnalyses.Applied(this, []),

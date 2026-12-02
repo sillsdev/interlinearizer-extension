@@ -76,7 +76,7 @@ public record AppliedChangeSet
     /// <summary>The intent of the changes applied.</summary>
     public required string Intent { get; init; }
 
-    /// <summary>The project's own fields as stored; absent when the apply wrote none.</summary>
+    /// <summary>The project's own fields as stored; absent when the changes carry no scope update.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProjectScope? Scope { get; init; }
 

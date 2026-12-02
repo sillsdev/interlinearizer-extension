@@ -425,9 +425,9 @@ const originalRead: MergedRead = (first, then, keyed) =>
   patchRecord(then.before, { before: first.after, after: first.before }, keyed);
 
 /**
- * `first`'s read of a record, with each field that `then` changes read as `then` read it. Storage
- * after `first` need not hold what `first` wrote, so only `then`'s read shows what `then` must
- * write.
+ * `first`'s read of a record, with each field that `then` changes read as `then` read it. Only
+ * `then`'s read shows what `then` must write, because storage after `first` need not hold what
+ * `first` wrote.
  */
 const rebasedRead: MergedRead = (first, then, keyed) =>
   patchRecord(first.before, { before: then.after, after: then.before }, keyed);
@@ -590,9 +590,9 @@ export function mergeChangeSets(first: ChangeSet, then: ChangeSet): ChangeSet {
 }
 
 /**
- * As {@link mergeChangeSets}, but `first` may have read records that storage no longer holds. Where
- * both change a record, the merged change writes each field that `then` changes, even one that
- * `then` returns to `first`'s read.
+ * As {@link mergeChangeSets}, but `first` may have read records whose stored fields have since
+ * changed. Where both change a record, the merged change writes each field that `then` changes,
+ * even one that `then` returns to `first`'s read.
  *
  * The merged change's reads are not the records as they stood before both. To undo it, invert the
  * result of {@link mergeChangeSets} instead.

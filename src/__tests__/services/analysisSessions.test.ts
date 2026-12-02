@@ -1015,6 +1015,22 @@ describe('AnalysisSessions', () => {
       await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
     });
 
+    it('applies nothing when the block starts while the staged edit is checked', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      await sessions.run(sessionId, async ({ repository }) => {
+        const getScope = repository.getScope.bind(repository);
+        jest.spyOn(repository, 'getScope').mockImplementationOnce(async () => {
+          sessions.setSyncLockedSources([SOURCE]);
+          return getScope();
+        });
+      });
+
+      await expect(sessions.edit(sessionId, 'add', adding)).rejects.toThrow(ReadOnlyAnalysisError);
+      sessions.setSyncLockedSources([]);
+      await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
+    });
+
     it.each(['undo', 'redo'] as const)('refuses a %s', async (move) => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);

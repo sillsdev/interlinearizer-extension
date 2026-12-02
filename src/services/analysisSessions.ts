@@ -470,7 +470,9 @@ export class AnalysisSessions {
         id: crypto.randomUUID(),
         scope,
         repository,
-        history: new EditHistory(repository, reanchorRestored(repository)),
+        history: new EditHistory(repository, reanchorRestored(repository), () =>
+          this.refuseWhileSyncLocked(session),
+        ),
         analysisLanguage:
           (await repository.getScope()).analysisLanguages[0] ??
           ((await this.host.getInterfaceLanguages())[0] || UNDETERMINED_LANGUAGE),

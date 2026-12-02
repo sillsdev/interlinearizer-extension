@@ -6,6 +6,7 @@ import {
   firstVerseNumber,
   positionOf,
   segmentContainsVerse,
+  tokensShareVerse,
   verseOfId,
 } from '../../utils/verse-ref';
 import { makeVerseBook } from '../test-helpers';
@@ -237,5 +238,37 @@ describe('positionOf', () => {
 
   it('reads a token ref as its verse and offset', () => {
     expect(positionOf('GEN 1:2:14')).toStrictEqual({ verse: 'GEN 1:2', offset: 14 });
+  });
+});
+
+describe('tokensShareVerse', () => {
+  it('matches tokens in one verse', () => {
+    expect(tokensShareVerse('GEN 1:2:0', 'GEN 1:2:9')).toBe(true);
+  });
+
+  it('rejects tokens in different verses', () => {
+    expect(tokensShareVerse('GEN 1:2:0', 'GEN 1:3:0')).toBe(false);
+  });
+
+  it.each([
+    ['chapters', 'GEN 2:2:0'],
+    ['books', 'EXO 1:2:0'],
+  ])('rejects tokens in one verse number of different %s', (_, other) => {
+    expect(tokensShareVerse('GEN 1:2:0', other)).toBe(false);
+  });
+
+  it('matches a heading token with a token of the verse its heading is filed under', () => {
+    expect(tokensShareVerse('GEN 1:2/s1#2:0', 'GEN 1:2:9')).toBe(true);
+  });
+
+  it.each([
+    ['a verse the bridge covers', 'GEN 1:3:9'],
+    ['an overlapping bridge', 'GEN 1:3-4:0'],
+  ])('matches a token in a bridge with a token of %s', (_, other) => {
+    expect(tokensShareVerse('GEN 1:2-3:0', other)).toBe(true);
+  });
+
+  it('rejects a token in a bridge and a token of a verse past its end', () => {
+    expect(tokensShareVerse('GEN 1:2-3:0', 'GEN 1:4:0')).toBe(false);
   });
 });

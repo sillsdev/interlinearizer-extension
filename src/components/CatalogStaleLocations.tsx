@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useAnalysisReadOnly } from './AnalysisStore';
 import { usePublishedFocus } from './InterlinearNavContext';
 import type { CatalogUsage } from '../utils/analysis-query';
-import { verseOfTokenRef } from '../utils/reanchor-analysis';
+import { tokensShareVerse } from '../utils/verse-ref';
 
 /** Localized string keys the stale places render. */
 export const STALE_LOCATION_STRING_KEYS = [
@@ -15,8 +15,8 @@ export const STALE_LOCATION_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_showAllStale%',
 ] as const satisfies `%${string}%`[];
 
-/** The word a stale analysis would be re-applied to, with the verse it sits in. */
-type ReapplyTarget = Readonly<{ tokenRef: string; surfaceText: string; verse: string }>;
+/** The word a stale analysis would be re-applied to. */
+type ReapplyTarget = Readonly<{ tokenRef: string; surfaceText: string }>;
 
 /**
  * The word the reader focused in the view, or `undefined` when there is none or its text cannot be
@@ -28,9 +28,7 @@ function reapplyTargetOf(
 ): ReapplyTarget | undefined {
   if (focusedTokenRef === undefined) return undefined;
   const surfaceText = liveSurfaceText(focusedTokenRef);
-  return surfaceText === undefined
-    ? undefined
-    : { tokenRef: focusedTokenRef, surfaceText, verse: verseOfTokenRef(focusedTokenRef) };
+  return surfaceText === undefined ? undefined : { tokenRef: focusedTokenRef, surfaceText };
 }
 
 /** Props for {@link CatalogStaleLocations}. */
@@ -89,7 +87,7 @@ export default function CatalogStaleLocations({
       <ul className="tw:flex tw:flex-col tw:gap-1">
         {locations.map((location) => {
           const placeTarget =
-            target?.verse === verseOfTokenRef(location.tokenRef) ? target : undefined;
+            target && tokensShareVerse(target.tokenRef, location.tokenRef) ? target : undefined;
           return (
             <li
               className="tw:flex tw:flex-wrap tw:items-center tw:gap-1"

@@ -163,6 +163,18 @@ describe('CatalogStaleLocations', () => {
     ).toEqual(['GEN 1:5:0']);
   });
 
+  it('offers applying to a word in a heading’s verse at a place in that heading', () => {
+    renderPlaces({ focusedTokenRef: 'GEN 1:2:4', locations: [place('GEN 1:2/s1:0', 2)] });
+
+    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply')).toBeInTheDocument();
+  });
+
+  it('offers applying to a word in a bridge that covers the place’s verse', () => {
+    renderPlaces({ focusedTokenRef: 'GEN 1:1-2:4' });
+
+    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply')).toBeInTheDocument();
+  });
+
   // A focus left on a word that the changed text no longer holds has no text to name.
   it('withholds applying to a focused word whose text cannot be read', () => {
     renderPlaces({ focusedTokenRef: 'GEN 1:2:0', liveSurfaceText: () => undefined });

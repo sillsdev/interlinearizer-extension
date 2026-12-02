@@ -105,3 +105,25 @@ export function verseOfId(id: string): SerializedVerseRef {
     verseNum: firstVerseNumber(verse) ?? 0,
   };
 }
+
+/**
+ * Whether two token refs fall in a common verse: the same book and chapter, with verse labels that
+ * name at least one verse in common. A heading's token counts as being in the verse that its
+ * heading is filed under.
+ */
+export function tokensShareVerse(tokenRefA: string, tokenRefB: string): boolean {
+  const verseLabelsA = verseLabelsOf(tokenRefA);
+  const verseLabelsB = verseLabelsOf(tokenRefB);
+  if (verseLabelsA.bookAndChapter !== verseLabelsB.bookAndChapter) return false;
+  const rangeA = parseVerseLabel(verseLabelsA.label);
+  const rangeB = parseVerseLabel(verseLabelsB.label);
+  /* v8 ignore next -- every token ref the text yields names a verse number */
+  if (!rangeA || !rangeB) return false;
+  return rangeA.first <= rangeB.last && rangeB.first <= rangeA.last;
+}
+
+/** Splits a token ref into its book and chapter, and its verse label with any heading suffix cut. */
+function verseLabelsOf(tokenRef: string): { bookAndChapter: string; label: string } {
+  const [bookAndChapter, versePart] = tokenRef.split(':');
+  return { bookAndChapter, label: versePart.split('/')[0] };
+}

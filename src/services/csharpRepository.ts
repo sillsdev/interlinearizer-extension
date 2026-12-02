@@ -22,6 +22,7 @@ import type {
   ScopeRecord,
   TokenAnalysisSummary,
 } from '../types/analysis-repository';
+import { SUMMARY_PLACE_COUNT } from '../types/analysis-repository';
 import { emptyDraft } from '../types/empty-factories';
 import type { TextCountsByTag } from '../utils/text-counts';
 
@@ -154,7 +155,7 @@ export class CSharpRepository implements AnalysisRepository {
   }
 
   summarizeTokenAnalyses(): Promise<readonly TokenAnalysisSummary[]> {
-    return this.command('summarizeTokenAnalyses', {});
+    return this.command('summarizeTokenAnalyses', { placeCount: SUMMARY_PLACE_COUNT });
   }
 
   countTextByTag(): Promise<TextCountsByTag> {

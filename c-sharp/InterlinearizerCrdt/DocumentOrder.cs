@@ -17,17 +17,14 @@ namespace Interlinearizer.Crdt;
 /// </summary>
 public static partial class DocumentOrder
 {
-    /// <summary>The fewest refs <see cref="FirstVerses"/> lists, unless it is given fewer.</summary>
-    public const int SummaryPlaceCount = 12;
-
     /// <summary>
     /// The refs among <paramref name="tokenRefs"/> in their first verses, in document order: whole
-    /// verses, as few as hold <see cref="SummaryPlaceCount"/> refs, or all of them when fewer do.
+    /// verses, as few as hold <paramref name="count"/> refs, or all of them when fewer do.
     /// </summary>
-    public static List<string> FirstVerses(IEnumerable<string> tokenRefs)
+    public static List<string> FirstVerses(IEnumerable<string> tokenRefs, int count)
     {
         var places = tokenRefs.Select(Place.Of).Order().ToList();
-        var end = Math.Min(SummaryPlaceCount, places.Count);
+        var end = Math.Min(count, places.Count);
         while (end < places.Count && places[end - 1].SameVerse(places[end])) end++;
         return places.Take(end).Select(p => p.TokenRef).ToList();
     }

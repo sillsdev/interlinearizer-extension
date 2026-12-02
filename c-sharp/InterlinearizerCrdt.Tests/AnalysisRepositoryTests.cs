@@ -9,6 +9,8 @@ namespace Interlinearizer.Crdt.Tests;
 /// </summary>
 public class AnalysisRepositoryTests : CrdtTestBase
 {
+    private const int PlaceCount = 12;
+
     private static readonly Guid TaAnd = Guid.NewGuid();
     private static readonly Guid TaBeginning = Guid.NewGuid();
     private static readonly Guid TaUnlinked = Guid.NewGuid();
@@ -845,7 +847,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
                 TokenLink(Guid.NewGuid(), TaAnd, "GEN 1:1:0", "and")),
         });
 
-        var summaries = (await Repository.SummarizeTokenAnalyses()).ToDictionary(s => s.Analysis.Id);
+        var summaries = (await Repository.SummarizeTokenAnalyses(PlaceCount)).ToDictionary(s => s.Analysis.Id);
 
         await Assert.That(summaries.Keys).IsEquivalentTo([TaAnd, TaBeginning, TaUnlinked]);
         var and = summaries[TaAnd];
@@ -860,7 +862,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     {
         await ApplyNext(FullAnalysis());
 
-        var beginning = (await Repository.SummarizeTokenAnalyses()).Single(s => s.Analysis.Id == TaBeginning);
+        var beginning = (await Repository.SummarizeTokenAnalyses(PlaceCount)).Single(s => s.Analysis.Id == TaBeginning);
 
         await Assert.That(beginning.ApprovalsByBook).IsEmpty();
         await Assert.That(beginning.StaleByBook).IsEmpty();
@@ -869,7 +871,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     [Test]
     public async Task SummarizesNothingBeforeAnythingIsStored()
     {
-        await Assert.That(await Repository.SummarizeTokenAnalyses()).IsEmpty();
+        await Assert.That(await Repository.SummarizeTokenAnalyses(PlaceCount)).IsEmpty();
     }
 
     [Test]
@@ -904,13 +906,15 @@ public class AnalysisRepositoryTests : CrdtTestBase
             {
                 Id = TaAnd,
                 SurfaceText = "and",
-                Gloss = new MultiString { ["en"] = "and", ["fr"] = "  " },
+                // JavaScript's trim strips U+FEFF but keeps U+0085. So the French gloss is blank, and the German one is not.
+                Gloss = new MultiString { ["en"] = "and", ["fr"] = " \uFEFF ", ["de"] = "\u0085" },
             }),
         });
 
         var counts = await Repository.CountTextByTag();
 
         await Assert.That(counts.Keys).DoesNotContain("fr");
+        await Assert.That(counts["de"]).IsEqualTo(new LanguageTextCounts(1, 0));
     }
 
     [Test]

@@ -240,8 +240,11 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         return byForm;
     }
 
-    /// <summary>Every token analysis, with totals of the token links to it.</summary>
-    public async Task<List<TokenAnalysisSummary>> SummarizeTokenAnalyses()
+    /// <summary>
+    /// Every token analysis, with totals of the token links to it. For each status, a summary lists
+    /// at least <paramref name="placeCount"/> of its places, or all of them when it has fewer.
+    /// </summary>
+    public async Task<List<TokenAnalysisSummary>> SummarizeTokenAnalyses(int placeCount)
     {
         var analyses = await Query<TokenAnalysis>(q => q);
         var links = (await Query<TokenAnalysisLink, LinkedToken>(q => q
@@ -256,8 +259,8 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
                 analysis,
                 CountByBook(approved),
                 CountByBook(stale),
-                DocumentOrder.FirstVerses(approved),
-                DocumentOrder.FirstVerses(stale));
+                DocumentOrder.FirstVerses(approved, placeCount),
+                DocumentOrder.FirstVerses(stale, placeCount));
         }).ToList();
     }
 

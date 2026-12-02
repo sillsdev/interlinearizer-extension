@@ -1,5 +1,5 @@
 import { CSharpRepository, REPOSITORY_COMMAND_PREFIX } from '../../services/csharpRepository';
-import type { AnalysisRepository } from '../../types/analysis-repository';
+import { SUMMARY_PLACE_COUNT, type AnalysisRepository } from '../../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { scopeRecordOf } from '../../utils/change-set';
 
@@ -76,7 +76,11 @@ describe('CSharpRepository', () => {
         call: (r) => r.findApprovalsByForm(['and']),
         sent: { keys: ['and'] },
       },
-      { command: 'summarizeTokenAnalyses', call: (r) => r.summarizeTokenAnalyses(), sent: {} },
+      {
+        command: 'summarizeTokenAnalyses',
+        call: (r) => r.summarizeTokenAnalyses(),
+        sent: { placeCount: SUMMARY_PLACE_COUNT },
+      },
       { command: 'countTextByTag', call: (r) => r.countTextByTag(), sent: {} },
     ];
 

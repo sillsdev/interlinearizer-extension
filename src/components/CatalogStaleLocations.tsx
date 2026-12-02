@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useAnalysisReadOnly } from './AnalysisStore';
 import { usePublishedFocus } from './InterlinearNavContext';
 import type { CatalogUsage } from '../utils/analysis-query';
+import { verseOfTokenRef } from '../utils/reanchor-analysis';
 
 /** Localized string keys the stale places render. */
 export const STALE_LOCATION_STRING_KEYS = [
@@ -14,8 +15,8 @@ export const STALE_LOCATION_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_showAllStale%',
 ] as const satisfies `%${string}%`[];
 
-/** The word a stale analysis would be re-applied to. */
-type ReapplyTarget = Readonly<{ tokenRef: string; surfaceText: string }>;
+/** The word a stale analysis would be re-applied to, with the verse it sits in. */
+type ReapplyTarget = Readonly<{ tokenRef: string; surfaceText: string; verse: string }>;
 
 /**
  * The word the reader focused in the view, or `undefined` when there is none or its text cannot be
@@ -27,7 +28,9 @@ function reapplyTargetOf(
 ): ReapplyTarget | undefined {
   if (focusedTokenRef === undefined) return undefined;
   const surfaceText = liveSurfaceText(focusedTokenRef);
-  return surfaceText === undefined ? undefined : { tokenRef: focusedTokenRef, surfaceText };
+  return surfaceText === undefined
+    ? undefined
+    : { tokenRef: focusedTokenRef, surfaceText, verse: verseOfTokenRef(focusedTokenRef) };
 }
 
 /** Props for {@link CatalogStaleLocations}. */
@@ -57,7 +60,8 @@ type CatalogStaleLocationsProps = Readonly<{
 /**
  * The places an analysis was applied until the text there changed under it, each offered for
  * review: a jump to its verse, re-applying the analysis to the word the reader focused in the view,
- * or discarding it.
+ * or discarding it. Only a place in the focused word's verse offers re-applying, so that a place is
+ * never paired with a word elsewhere.
  *
  * The jump names the verse alone: the place's own offset may belong to a different word by now.
  */
@@ -83,58 +87,64 @@ export default function CatalogStaleLocations({
         {localizedStrings['%interlinearizer_analysisCatalog_staleHeading%']}
       </p>
       <ul className="tw:flex tw:flex-col tw:gap-1">
-        {locations.map((location) => (
-          <li
-            className="tw:flex tw:flex-wrap tw:items-center tw:gap-1"
-            data-testid="catalog-stale-location"
-            data-token-ref={location.tokenRef}
-            key={location.tokenRef}
-          >
-            <Button
-              className="tw:h-auto tw:px-1 tw:py-0 tw:text-xs tw:gloss-stale"
-              data-testid="catalog-stale-location-jump"
-              onClick={() => onSelect(location)}
-              size="sm"
-              variant="link"
+        {locations.map((location) => {
+          const placeTarget =
+            target?.verse === verseOfTokenRef(location.tokenRef) ? target : undefined;
+          return (
+            <li
+              className="tw:flex tw:flex-wrap tw:items-center tw:gap-1"
+              data-testid="catalog-stale-location"
+              data-token-ref={location.tokenRef}
+              key={location.tokenRef}
             >
-              {labelFor(location)}
-            </Button>
-            {!readOnly && (
-              <>
-                {target ? (
+              <Button
+                className="tw:h-auto tw:px-1 tw:py-0 tw:text-xs tw:gloss-stale"
+                data-testid="catalog-stale-location-jump"
+                onClick={() => onSelect(location)}
+                size="sm"
+                variant="link"
+              >
+                {labelFor(location)}
+              </Button>
+              {!readOnly && (
+                <>
+                  {placeTarget ? (
+                    <Button
+                      data-testid="catalog-stale-location-apply"
+                      onClick={() =>
+                        onReapply(location, placeTarget.tokenRef, placeTarget.surfaceText)
+                      }
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      {formatReplacementString(
+                        localizedStrings['%interlinearizer_analysisCatalog_staleApply%'],
+                        { word: placeTarget.surfaceText },
+                      )}
+                    </Button>
+                  ) : (
+                    <span
+                      className="tw:text-xs tw:text-muted-foreground"
+                      data-testid="catalog-stale-location-apply-hint"
+                    >
+                      {localizedStrings['%interlinearizer_analysisCatalog_staleApplyNoTarget%']}
+                    </span>
+                  )}
                   <Button
-                    data-testid="catalog-stale-location-apply"
-                    onClick={() => onReapply(location, target.tokenRef, target.surfaceText)}
+                    data-testid="catalog-stale-location-discard"
+                    onClick={() => onDiscard(location)}
                     size="sm"
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                   >
-                    {formatReplacementString(
-                      localizedStrings['%interlinearizer_analysisCatalog_staleApply%'],
-                      { word: target.surfaceText },
-                    )}
+                    {localizedStrings['%interlinearizer_analysisCatalog_staleDiscard%']}
                   </Button>
-                ) : (
-                  <span
-                    className="tw:text-xs tw:text-muted-foreground"
-                    data-testid="catalog-stale-location-apply-hint"
-                  >
-                    {localizedStrings['%interlinearizer_analysisCatalog_staleApplyNoTarget%']}
-                  </span>
-                )}
-                <Button
-                  data-testid="catalog-stale-location-discard"
-                  onClick={() => onDiscard(location)}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  {localizedStrings['%interlinearizer_analysisCatalog_staleDiscard%']}
-                </Button>
-              </>
-            )}
-          </li>
-        ))}
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {hiddenCount > 0 && (
         <Button

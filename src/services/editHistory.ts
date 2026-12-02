@@ -105,8 +105,9 @@ export class EditHistory {
    * @param repository - The repository whose edits the history applies and reverts.
    * @param reanchorBooks - Gives the changes that re-anchor what an undo or redo would restore;
    *   absent, nothing restored is re-anchored.
-   * @param assertWritable - Throws to refuse an edit, undo or redo. It runs after any re-anchoring,
-   *   just before the write. A re-anchor pass is never refused; absent, nothing is refused.
+   * @param assertWritable - Throws to refuse an edit, undo, redo or {@link markRestoredClean}, never
+   *   a re-anchor pass. It runs after any re-anchoring, just before the write. Absent, nothing is
+   *   refused.
    */
   constructor(
     repository: AnalysisRepository,
@@ -182,7 +183,7 @@ export class EditHistory {
     this.lastState += 1;
     this.state = this.lastState;
     if (keep && !wasDirty) this.addCleanState();
-    if (options?.unsavedMark === 'clear') await this.markRestoredClean();
+    if (options?.unsavedMark === 'clear') await this.markCleanWithoutSuperseding();
     return { changes: applied, inverse };
   }
 
@@ -202,11 +203,11 @@ export class EditHistory {
    * content does. Any later undo or redo that returns the draft to this content marks the draft
    * saved too.
    *
-   * @throws Whatever the repository's `markClean` throws.
+   * @throws Whatever the history's write check or the repository's `markClean` throws.
    */
   async markRestoredClean(): Promise<void> {
-    await this.repository.markClean();
-    this.addCleanState();
+    this.assertWritable?.();
+    await this.markCleanWithoutSuperseding();
   }
 
   /**
@@ -325,6 +326,12 @@ export class EditHistory {
   private noteMark(wasDirty: boolean): void {
     if (wasDirty || this.cleanStates.has(this.state)) return;
     this.cleanStates = new Set();
+    this.addCleanState();
+  }
+
+  /** Marks the draft saved without superseding any earlier save, skipping the write check. */
+  private async markCleanWithoutSuperseding(): Promise<void> {
+    await this.repository.markClean();
     this.addCleanState();
   }
 

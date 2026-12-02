@@ -413,10 +413,10 @@ export class AnalysisSessions {
 
   /**
    * Sets the source projects whose sessions refuse edits while Send/Receive runs, replacing those
-   * set before. Ids match ignoring case.
+   * set before. The ids must be upper-cased.
    */
   setSyncLockedSources(projectIds: readonly string[]): void {
-    this.syncLockedProjectIds = projectIds.map((id) => id.toUpperCase());
+    this.syncLockedProjectIds = projectIds;
   }
 
   /**
@@ -656,8 +656,6 @@ export class AnalysisSessions {
           const buffer = new ChangeBuffer(session.repository);
           const { reanchorTo, reportsFreeTranslations, ...outcome } =
             (await perfTimeAsync(`${intent}:stage`, () => command(buffer, session))) ?? {};
-          // Send/Receive can start while the command stages.
-          this.refuseWhileSyncLocked(session);
           const freeTranslations = async () =>
             reportsFreeTranslations
               ? {

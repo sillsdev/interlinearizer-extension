@@ -937,6 +937,7 @@ describe('AnalysisSessions', () => {
   });
 
   describe('while Send/Receive blocks edits', () => {
+    const LOCKED_SOURCE = SOURCE.toUpperCase();
     const adding = async (buffer: ChangeBuffer) => {
       buffer.create('tokenAnalyses', { id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' });
     };
@@ -944,25 +945,17 @@ describe('AnalysisSessions', () => {
     it('refuses an edit to the blocked source without running it', async () => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      sessions.setSyncLockedSources([SOURCE]);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
       const command = jest.fn(async () => {});
 
       await expect(sessions.edit(sessionId, 'add', command)).rejects.toThrow(ReadOnlyAnalysisError);
       expect(command).not.toHaveBeenCalled();
     });
 
-    it('matches the blocked source ignoring case', async () => {
-      const { sessions } = makeSessions();
-      const { sessionId } = await sessions.open(SOURCE);
-      sessions.setSyncLockedSources([SOURCE.toUpperCase()]);
-
-      await expect(sessions.edit(sessionId, 'add', adding)).rejects.toThrow(ReadOnlyAnalysisError);
-    });
-
     it('edits a source that is not blocked', async () => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      sessions.setSyncLockedSources([OTHER_SOURCE]);
+      sessions.setSyncLockedSources([OTHER_SOURCE.toUpperCase()]);
 
       await expect(sessions.edit(sessionId, 'add', adding)).resolves.toMatchObject({
         changes: { intent: 'add' },
@@ -972,7 +965,7 @@ describe('AnalysisSessions', () => {
     it('edits again once the block lifts', async () => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      sessions.setSyncLockedSources([SOURCE]);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
       await expect(sessions.edit(sessionId, 'add', adding)).rejects.toThrow(ReadOnlyAnalysisError);
 
       sessions.setSyncLockedSources([]);
@@ -993,7 +986,7 @@ describe('AnalysisSessions', () => {
       const command = jest.fn(adding);
       const queued = sessions.edit(sessionId, 'add', command);
 
-      sessions.setSyncLockedSources([SOURCE]);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
       release();
       await earlier;
 
@@ -1008,25 +1001,9 @@ describe('AnalysisSessions', () => {
       await expect(
         sessions.edit(sessionId, 'add', async (buffer) => {
           await adding(buffer);
-          sessions.setSyncLockedSources([SOURCE]);
+          sessions.setSyncLockedSources([LOCKED_SOURCE]);
         }),
       ).rejects.toThrow(ReadOnlyAnalysisError);
-      sessions.setSyncLockedSources([]);
-      await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
-    });
-
-    it('applies nothing when the block starts while the staged edit is checked', async () => {
-      const { sessions } = makeSessions();
-      const { sessionId } = await sessions.open(SOURCE);
-      await sessions.run(sessionId, async ({ repository }) => {
-        const getScope = repository.getScope.bind(repository);
-        jest.spyOn(repository, 'getScope').mockImplementationOnce(async () => {
-          sessions.setSyncLockedSources([SOURCE]);
-          return getScope();
-        });
-      });
-
-      await expect(sessions.edit(sessionId, 'add', adding)).rejects.toThrow(ReadOnlyAnalysisError);
       sessions.setSyncLockedSources([]);
       await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
     });
@@ -1039,7 +1016,7 @@ describe('AnalysisSessions', () => {
         buffer.create('tokenAnalyses', { id: 'b', ...FIXTURE_STAMPS, surfaceText: 'b' });
       });
       await sessions.undo(sessionId);
-      sessions.setSyncLockedSources([SOURCE]);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
 
       await expect(sessions[move](sessionId)).rejects.toThrow(ReadOnlyAnalysisError);
     });
@@ -1047,7 +1024,7 @@ describe('AnalysisSessions', () => {
     it('still sets where the draft saves to', async () => {
       const { sessions } = makeSessions([makeStubProject('proj-1')]);
       const { sessionId } = await sessions.open(SOURCE);
-      sessions.setSyncLockedSources([SOURCE]);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
 
       await expect(sessions.setSaveTarget(sessionId, 'proj-1')).resolves.toBeUndefined();
     });

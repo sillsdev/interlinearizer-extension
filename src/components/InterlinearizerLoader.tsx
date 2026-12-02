@@ -611,6 +611,9 @@ function InterlinearizerLoaderInner({
   /** Whether Send/Receive blocks edits on the source. The draft renders read-only meanwhile. */
   const isSyncLocked = useSyncWriteLock(projectId);
 
+  /** Whether the view refuses edits: an import is the view, or Send/Receive blocks edits. */
+  const editsBlocked = isImportView || isSyncLocked;
+
   /** Analysis languages of whichever analysis is the view: the import's or the draft's. */
   const viewLanguages =
     (isImportView ? activeProject?.analysisLanguages : draft?.analysisLanguages) ?? [];
@@ -799,9 +802,8 @@ function InterlinearizerLoaderInner({
   const segmentationDispatch = useMemo<SegmentationDispatch>(
     // An import is read-only, so a boundary edit reached from it has nowhere legitimate to land: the
     // controls are absent there, and this keeps any that slips through from reaching the draft.
-    () =>
-      isImportView || isSyncLocked || !session ? NO_OP_SEGMENTATION_DISPATCH : session.boundaries,
-    [isImportView, isSyncLocked, session],
+    () => (editsBlocked || !session ? NO_OP_SEGMENTATION_DISPATCH : session.boundaries),
+    [editsBlocked, session],
   );
 
   // The active reference handed to the interlinearizer. The host emits `verseNum: 0` both for a
@@ -921,8 +923,7 @@ function InterlinearizerLoaderInner({
   const moveThroughHistory = useCallback(
     (move: () => void) => {
       if (
-        isImportView ||
-        isSyncLocked ||
+        editsBlocked ||
         isDraftLoading ||
         document.querySelector(
           '[data-slot="dialog-content"]:not([data-allows-undo]), [data-blocks-undo]',
@@ -932,7 +933,7 @@ function InterlinearizerLoaderInner({
       move();
       return true;
     },
-    [isImportView, isSyncLocked, isDraftLoading],
+    [editsBlocked, isDraftLoading],
   );
 
   /**
@@ -1543,7 +1544,7 @@ function InterlinearizerLoaderInner({
       // While Send/Receive blocks edits, Discard does nothing too; the banner says why.
       if (
         draftCommandsInert ||
-        (isSyncLocked && item.command === 'interlinearizer.openDiscardChangesModal')
+        (editsBlocked && item.command === 'interlinearizer.openDiscardChangesModal')
       )
         return;
       // A save copies the draft as it stood when it began, so nothing may replace or save the draft
@@ -1600,7 +1601,7 @@ function InterlinearizerLoaderInner({
       handleRedo,
       isImportView,
       isSaving,
-      isSyncLocked,
+      editsBlocked,
       setSidePanel,
     ],
   );
@@ -1695,7 +1696,7 @@ function InterlinearizerLoaderInner({
             pages={pages}
             continuousScroll={continuousScroll}
             scrRef={activeScrRef}
-            phraseMode={isImportView || isSyncLocked ? VIEW_PHRASE_MODE : phraseMode}
+            phraseMode={editsBlocked ? VIEW_PHRASE_MODE : phraseMode}
             setPhraseMode={setPhraseMode}
             viewOptions={viewOptions}
             segmentationDispatch={segmentationDispatch}
@@ -1790,7 +1791,7 @@ function InterlinearizerLoaderInner({
         sessionId={session.sessionId}
         analysisLanguage={analysisLanguage}
         onPendingEditsChange={setPendingEdits}
-        readOnly={session.readOnly || isSyncLocked}
+        readOnly={session.readOnly || editsBlocked}
       >
         {pages && isLoaded && (
           <StaleAnalysesReporter bookRef={pages.bookRef} onReport={setStaleReport} />
@@ -1861,8 +1862,8 @@ function InterlinearizerLoaderInner({
                   className="tw:h-7 tw:w-7 tw:p-0"
                   onUndoClick={handleUndo}
                   onRedoClick={handleRedo}
-                  canUndo={canUndo && !isSyncLocked}
-                  canRedo={canRedo && !isSyncLocked}
+                  canUndo={canUndo && !editsBlocked}
+                  canRedo={canRedo && !editsBlocked}
                   localizedStrings={localizedStrings}
                 />
               )}

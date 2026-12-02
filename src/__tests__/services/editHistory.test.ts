@@ -279,6 +279,31 @@ describe("EditHistory's write check", () => {
     await history.redo();
     await expect(storedIds()).resolves.toStrictEqual(['a']);
   });
+
+  it('refuses to mark the draft saved as restored', async () => {
+    const { lock, assertWritable } = lockable();
+    const { history, storedDirty } = makeHistory(assertWritable);
+    await history.apply(putting('a'));
+    lock.locked = true;
+
+    await expect(history.markRestoredClean()).rejects.toThrow('locked');
+
+    await expect(storedDirty()).resolves.toBe(true);
+  });
+
+  it('still marks the draft saved when the lock arms during an edit that clears the mark', async () => {
+    const { lock, assertWritable } = lockable();
+    const { history, repository, storedDirty } = makeHistory(assertWritable);
+    const apply = repository.apply.bind(repository);
+    jest.spyOn(repository, 'apply').mockImplementationOnce(async (...args) => {
+      lock.locked = true;
+      return apply(...args);
+    });
+
+    await history.apply(putting('a'), { unsavedMark: 'clear' });
+
+    await expect(storedDirty()).resolves.toBe(false);
+  });
 });
 
 describe("EditHistory's count of applies", () => {

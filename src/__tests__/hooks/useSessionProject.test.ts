@@ -1112,7 +1112,7 @@ describe('useSessionProject whole-text read', () => {
       .mocked(papi.commands.sendCommand)
       .mock.calls.some(([command]) => command === 'interlinearizer.getTextReadStatus');
 
-  const READ = { booksRead: 2, bookCount: 2, failedBookIds: [] };
+  const READ = { booksAttempted: 2, bookCount: 2, failedBookIds: [] };
 
   it('starts no read when the session opens', async () => {
     const { result } = await renderUnrequested(READ);

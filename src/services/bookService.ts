@@ -624,9 +624,14 @@ async function readTextBook(
   return true;
 }
 
+/** Whether every book of `read`'s text has been read, none failing. */
+function isReadWhole(read: TextRead): boolean {
+  return read.isRead && read.failedBookIds.size === 0;
+}
+
 /** The books of `read`'s text that hold text, once every book is read and none failed. */
 function textBookIdsOf(read: TextRead): string[] | undefined {
-  if (!read.isRead || read.failedBookIds.size > 0) return undefined;
+  if (!isReadWhole(read)) return undefined;
   return [...read.textBookIds];
 }
 
@@ -749,7 +754,7 @@ export async function getTextReadStatus(sourceProjectId: string): Promise<string
   const { bookIds } = await read.listed;
   const { readBookIds, failedBookIds } = read;
   const status: TextReadStatus = {
-    booksRead: readBookIds.size,
+    booksAttempted: readBookIds.size,
     bookCount: bookIds.length,
     failedBookIds: bookIds.filter((bookId) => failedBookIds.has(bookId)),
   };
@@ -763,7 +768,7 @@ export async function getTextReadStatus(sourceProjectId: string): Promise<string
  */
 export function isFormInText(sourceProjectId: string, form: string): boolean | undefined {
   const read = textReads.get(sourceProjectId);
-  if (!read?.isRead || read.failedBookIds.size > 0) return undefined;
+  if (!read || !isReadWhole(read)) return undefined;
   return read.forms.has(normalizeSurfaceForm(form));
 }
 

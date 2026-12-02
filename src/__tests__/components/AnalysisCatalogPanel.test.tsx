@@ -2762,7 +2762,7 @@ describe('AnalysisCatalogPanel', () => {
       await renderPanel({
         analysis,
         text: {
-          status: () => ({ booksRead: 1, bookCount: 1, failedBookIds: ['GEN'] }),
+          status: () => ({ booksAttempted: 1, bookCount: 1, failedBookIds: ['GEN'] }),
           isFormInText: () => undefined,
         },
       });

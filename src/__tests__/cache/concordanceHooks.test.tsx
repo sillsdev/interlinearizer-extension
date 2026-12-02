@@ -299,7 +299,7 @@ describe('useTextReadStatus', () => {
     const { result } = renderHook(() => useTextReadStatus(true), { wrapper });
 
     await waitFor(() =>
-      expect(result.current).toStrictEqual({ booksRead: 1, bookCount: 1, failedBookIds: [] }),
+      expect(result.current).toStrictEqual({ booksAttempted: 1, bookCount: 1, failedBookIds: [] }),
     );
   });
 

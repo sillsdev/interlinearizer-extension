@@ -167,6 +167,8 @@ const ID = {
   plInThe: guid(24),
   plTheBeginning: guid(25),
   taAndCapitalized: guid(26),
+  tlGen1aAnd: guid(27),
+  tlGen1bAnd: guid(28),
 };
 
 /**
@@ -1288,6 +1290,30 @@ export function describeAnalysisRepositoryConformance(
           });
         });
 
+        it('counts suffixed verses apart, ordering first approvals that tie in document order by ref', async () => {
+          const repository = await overFullDraft();
+
+          await repository.apply({
+            intent: 'linkSuffixedVerses',
+            tokenAnalysisLinks: {
+              puts: [
+                makeTokenLink(ID.taAnd, 'GEN 1:1b:0', { id: ID.tlGen1bAnd, surfaceText: 'and' }),
+                makeTokenLink(ID.taAnd, 'GEN 1:1a:0', { id: ID.tlGen1aAnd, surfaceText: 'and' }),
+              ],
+              deletes: [],
+            },
+          });
+
+          const totals = summaryTotals(await repository.summarizeTokenAnalyses());
+
+          expect(totals[ID.taAnd]).toStrictEqual([
+            { GEN: 3, EXO: 1 },
+            {},
+            ['GEN 1:1:0', 'GEN 1:1a:0', 'GEN 1:1b:0', 'EXO 1:1:0'],
+            [],
+          ]);
+        });
+
         it('summarizes each token analysis from its stored record', async () => {
           const repository = await overFullDraft();
 
@@ -1326,13 +1352,19 @@ export function describeAnalysisRepositoryConformance(
 
           await repository.apply({
             intent: 'blankFrench',
-            tokenAnalyses: { puts: [{ ...and, gloss: { en: 'and', fr: '  ' } }], deletes: [] },
+            tokenAnalyses: {
+              // JavaScript's trim strips U+FEFF but keeps U+0085, so the French gloss is blank and the
+              // German one is not.
+              puts: [{ ...and, gloss: { en: 'and', fr: ' \uFEFF ', de: '\u0085' } }],
+              deletes: [],
+            },
           });
 
           // The English glosses: "and", the gloss and morpheme gloss of "beginning", "spare", and the
           // phrase's "in".
           await expect(repository.countTextByTag()).resolves.toStrictEqual({
             en: { glosses: 5, freeTranslations: 1 },
+            de: { glosses: 1, freeTranslations: 0 },
           });
         });
 

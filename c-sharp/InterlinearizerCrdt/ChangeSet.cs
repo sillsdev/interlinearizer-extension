@@ -66,3 +66,23 @@ public record AnalysisLinks(
 
 /// <summary>The links that attach to tokens, each list in no set order.</summary>
 public record TokenLinks(List<TokenAnalysisLink> TokenAnalysisLinks, List<PhraseAnalysisLink> PhraseAnalysisLinks);
+
+/// <summary>
+/// A token analysis with totals of the token links to it. A token counts once per status, however
+/// many links carry it to the analysis. A token approved to two analyses counts toward both.
+/// </summary>
+/// <param name="ApprovalsByBook">How many tokens hold an approved link to the analysis, by book code, leaving out books with none.</param>
+/// <param name="StaleByBook">How many tokens hold a stale link to the analysis, by book code, leaving out books with none.</param>
+/// <param name="FirstApprovals">The approving tokens' refs in the first verses holding them, in document order: whole verses, as few as hold the place count that <see cref="AnalysisRepository.SummarizeTokenAnalyses"/> is given, or all of them when fewer do.</param>
+/// <param name="FirstStale">As <paramref name="FirstApprovals"/>, for the tokens holding a stale link to the analysis.</param>
+public record TokenAnalysisSummary(
+    TokenAnalysis Analysis,
+    Dictionary<string, int> ApprovalsByBook,
+    Dictionary<string, int> StaleByBook,
+    List<string> FirstApprovals,
+    List<string> FirstStale);
+
+/// <summary>How much analysis text is written in one language.</summary>
+/// <param name="Glosses">Word, phrase and morpheme glosses.</param>
+/// <param name="FreeTranslations">Segment free translations.</param>
+public record LanguageTextCounts(int Glosses, int FreeTranslations);

@@ -36,6 +36,8 @@ public record IdsArgs(string SourceProjectId, string ProjectId, List<Guid> Ids) 
 
 public record KeysArgs(string SourceProjectId, string ProjectId, List<string> Keys) : IProjectArgs;
 
+public record SummaryArgs(string SourceProjectId, string ProjectId, int PlaceCount) : IProjectArgs;
+
 public record LinksInBooksArgs(string SourceProjectId, string ProjectId, List<string> BookCodes, List<AssignmentStatus>? Statuses) : IProjectArgs;
 
 /// <summary>
@@ -73,6 +75,8 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
             ("findPhraseAnalysesByForm", (Func<KeysArgs, Task<List<PhraseAnalysis>>>)FindPhraseAnalysesByForm),
             ("countApprovals", (Func<IdsArgs, Task<Dictionary<Guid, int>>>)CountApprovals),
             ("findApprovalsByForm", (Func<KeysArgs, Task<Dictionary<string, Dictionary<string, Guid>>>>)FindApprovalsByForm),
+            ("summarizeTokenAnalyses", (Func<SummaryArgs, Task<List<TokenAnalysisSummary>>>)SummarizeTokenAnalyses),
+            ("countTextByTag", (Func<ProjectArgs, Task<Dictionary<string, LanguageTextCounts>>>)CountTextByTag),
         };
         foreach (var (name, handler) in registrations)
         {
@@ -129,6 +133,11 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
 
     private Task<Dictionary<string, Dictionary<string, Guid>>> FindApprovalsByForm(KeysArgs args) =>
         OnRepository(args, r => r.FindApprovalsByForm(args.Keys));
+
+    private Task<List<TokenAnalysisSummary>> SummarizeTokenAnalyses(SummaryArgs args) =>
+        OnRepository(args, r => r.SummarizeTokenAnalyses(args.PlaceCount));
+
+    private Task<Dictionary<string, LanguageTextCounts>> CountTextByTag(ProjectArgs args) => OnRepository(args, r => r.CountTextByTag());
 
     private static Guid ParseProjectId(string projectId) =>
         Guid.TryParse(projectId, out var id) ? id : throw new ArgumentException($"Project ids are GUIDs, not {projectId}", nameof(projectId));

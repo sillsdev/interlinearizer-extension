@@ -250,6 +250,25 @@ describe('buildCatalogRows', () => {
     expect(buildCatalogRows(analysis, scope)[0].usages[0].verse).toBe(3);
   });
 
+  it.each(['LUK 3\u200F:4:0', 'LUK 3:\u200F4:0'])(
+    'orders a usage whose ref %j carries a right-to-left mark by its numbers',
+    (marked) => {
+      const analysis: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+        tokenAnalysisLinks: [
+          link('ta-1', 'LUK 3:5:0'),
+          link('ta-1', marked),
+          link('ta-1', 'LUK 3:3:0'),
+        ],
+      };
+
+      const { usages } = buildCatalogRows(analysis, scope)[0];
+      expect(usages.map((u) => u.tokenRef)).toEqual(['LUK 3:3:0', marked, 'LUK 3:5:0']);
+      expect(usages[1]).toMatchObject({ chapter: 3, verse: 4 });
+    },
+  );
+
   // EXO precedes ACT canonically but follows it alphabetically, so the order cannot come from the
   // ref strings.
   it('orders usages by document position across books', () => {
@@ -311,7 +330,7 @@ describe('buildCatalogRows', () => {
     ]);
   });
 
-  it('orders usages in several unplaced headings under one verse by offset alone', () => {
+  it('orders usages in several unplaced headings under one verse by offset', () => {
     const analysis: TextAnalysis = {
       ...emptyAnalysis(),
       tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
@@ -321,6 +340,24 @@ describe('buildCatalogRows', () => {
     expect(buildCatalogRows(analysis, scope)[0].usages.map((u) => u.tokenRef)).toEqual([
       'GEN 1:2/r:2',
       'GEN 1:2/s1:5',
+    ]);
+  });
+
+  it('orders usages at one offset of suffixed verses by ref', () => {
+    const analysis: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
+      tokenAnalysisLinks: [
+        link('ta-1', 'GEN 1:1b:0'),
+        link('ta-1', 'GEN 1:1c:0'),
+        link('ta-1', 'GEN 1:1a:0'),
+      ],
+    };
+
+    expect(buildCatalogRows(analysis, scope)[0].usages.map((u) => u.tokenRef)).toEqual([
+      'GEN 1:1a:0',
+      'GEN 1:1b:0',
+      'GEN 1:1c:0',
     ]);
   });
 

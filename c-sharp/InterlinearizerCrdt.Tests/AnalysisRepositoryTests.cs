@@ -9,6 +9,8 @@ namespace Interlinearizer.Crdt.Tests;
 /// </summary>
 public class AnalysisRepositoryTests : CrdtTestBase
 {
+    private const int PlaceCount = 12;
+
     private static readonly Guid TaAnd = Guid.NewGuid();
     private static readonly Guid TaBeginning = Guid.NewGuid();
     private static readonly Guid TaUnlinked = Guid.NewGuid();
@@ -897,6 +899,88 @@ public class AnalysisRepositoryTests : CrdtTestBase
         var counts = await Repository.CountApprovals([TaAnd]);
 
         await Assert.That(counts).IsEquivalentTo(new Dictionary<Guid, int> { [TaAnd] = 2 });
+    }
+
+    [Test]
+    public async Task SummarizesEveryTokenAnalysisCountingEachTokenOncePerStatus()
+    {
+        await ApplyNext(FullAnalysis());
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "staleAndDuplicate",
+            TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Put(
+                TokenLink(TlExoAnd, TaAnd, "EXO 1:1:0", "and", AssignmentStatus.Stale),
+                TokenLink(Guid.NewGuid(), TaAnd, "GEN 1:1:0", "and")),
+        });
+
+        var summaries = (await Repository.SummarizeTokenAnalyses(PlaceCount)).ToDictionary(s => s.Analysis.Id);
+
+        await Assert.That(summaries.Keys).IsEquivalentTo([TaAnd, TaBeginning, TaUnlinked]);
+        var and = summaries[TaAnd];
+        await Assert.That(and.ApprovalsByBook).IsEquivalentTo(new Dictionary<string, int> { ["GEN"] = 1 });
+        await Assert.That(and.StaleByBook).IsEquivalentTo(new Dictionary<string, int> { ["EXO"] = 1 });
+        await Assert.That(and.FirstApprovals).IsEquivalentTo(["GEN 1:1:0"]);
+        await Assert.That(and.FirstStale).IsEquivalentTo(["EXO 1:1:0"]);
+    }
+
+    [Test]
+    public async Task SummarizesSuggestedLinksAsNeitherApprovedNorStale()
+    {
+        await ApplyNext(FullAnalysis());
+
+        var beginning = (await Repository.SummarizeTokenAnalyses(PlaceCount)).Single(s => s.Analysis.Id == TaBeginning);
+
+        await Assert.That(beginning.ApprovalsByBook).IsEmpty();
+        await Assert.That(beginning.StaleByBook).IsEmpty();
+    }
+
+    [Test]
+    public async Task SummarizesNothingBeforeAnythingIsStored()
+    {
+        await Assert.That(await Repository.SummarizeTokenAnalyses(PlaceCount)).IsEmpty();
+    }
+
+    [Test]
+    public async Task CountsGlossesOfMorphemesToo()
+    {
+        await ApplyNext(FullAnalysis());
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "frenchMorpheme",
+            TokenAnalyses = RecordChanges<TokenAnalysis>.Put(new TokenAnalysis
+            {
+                Id = TaAnd,
+                SurfaceText = "and",
+                Gloss = new MultiString { ["en"] = "and" },
+                Morphemes = [new MorphemeAnalysis { Id = Guid.NewGuid(), Form = "and", WritingSystem = "x", Gloss = new MultiString { ["fr"] = "et" } }],
+            }),
+        });
+
+        var counts = await Repository.CountTextByTag();
+
+        await Assert.That(counts["fr"]).IsEqualTo(new LanguageTextCounts(1, 0));
+    }
+
+    [Test]
+    public async Task LeavesOutBlankText()
+    {
+        await ApplyNext(FullAnalysis());
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "blankFrench",
+            TokenAnalyses = RecordChanges<TokenAnalysis>.Put(new TokenAnalysis
+            {
+                Id = TaAnd,
+                SurfaceText = "and",
+                // JavaScript's trim strips U+FEFF but keeps U+0085. So the French gloss is blank, and the German one is not.
+                Gloss = new MultiString { ["en"] = "and", ["fr"] = " \uFEFF ", ["de"] = "\u0085" },
+            }),
+        });
+
+        var counts = await Repository.CountTextByTag();
+
+        await Assert.That(counts.Keys).DoesNotContain("fr");
+        await Assert.That(counts["de"]).IsEqualTo(new LanguageTextCounts(1, 0));
     }
 
     [Test]

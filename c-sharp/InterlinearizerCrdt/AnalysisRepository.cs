@@ -283,6 +283,72 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     }
 
     /// <summary>
+    /// Every token analysis, with totals of the token links to it. For each status, a summary lists
+    /// at least <paramref name="placeCount"/> of its places, or all of them when it has fewer.
+    /// </summary>
+    public async Task<List<TokenAnalysisSummary>> SummarizeTokenAnalyses(int placeCount)
+    {
+        var analyses = await Query<TokenAnalysis>(q => q);
+        var links = (await Query<TokenAnalysisLink, LinkedToken>(q => q
+                .Where(l => l.Status == AssignmentStatus.Approved || l.Status == AssignmentStatus.Stale)
+                .Select(l => new LinkedToken(l.AnalysisId, l.Status, l.TokenRef))))
+            .ToLookup(l => l.AnalysisId);
+        return analyses.Select(analysis =>
+        {
+            var approved = TokensWith(links[analysis.Id], AssignmentStatus.Approved);
+            var stale = TokensWith(links[analysis.Id], AssignmentStatus.Stale);
+            return new TokenAnalysisSummary(
+                analysis,
+                CountByBook(approved),
+                CountByBook(stale),
+                DocumentOrder.FirstVerses(approved, placeCount),
+                DocumentOrder.FirstVerses(stale, placeCount));
+        }).ToList();
+    }
+
+    /// <summary>
+    /// How much text the analysis holds in each language, leaving out languages with none. Blank
+    /// text counts as none.
+    /// </summary>
+    public async Task<Dictionary<string, LanguageTextCounts>> CountTextByTag()
+    {
+        var glosses = new Dictionary<string, int>();
+        var freeTranslations = new Dictionary<string, int>();
+        foreach (var analysis in await Query<TokenAnalysis>(q => q))
+        {
+            Tally(glosses, analysis.Gloss);
+            foreach (var morpheme in analysis.Morphemes ?? []) Tally(glosses, morpheme.Gloss);
+        }
+        foreach (var gloss in await Query<PhraseAnalysis, MultiString?>(q => q.Select(a => a.Gloss))) Tally(glosses, gloss);
+        foreach (var text in await Query<SegmentAnalysis, MultiString?>(q => q.Select(a => a.FreeTranslation))) Tally(freeTranslations, text);
+        return glosses.Keys.Union(freeTranslations.Keys).ToDictionary(
+            tag => tag,
+            tag => new LanguageTextCounts(glosses.GetValueOrDefault(tag), freeTranslations.GetValueOrDefault(tag)));
+    }
+
+    private sealed record LinkedToken(Guid AnalysisId, AssignmentStatus Status, string TokenRef);
+
+    private static HashSet<string> TokensWith(IEnumerable<LinkedToken> links, AssignmentStatus status) =>
+        links.Where(l => l.Status == status).Select(l => l.TokenRef).ToHashSet();
+
+    private static Dictionary<string, int> CountByBook(IEnumerable<string> tokenRefs) =>
+        tokenRefs.CountBy(Refs.BookOf).ToDictionary();
+
+    private static void Tally(Dictionary<string, int> counts, MultiString? text)
+    {
+        foreach (var (tag, value) in text ?? [])
+        {
+            if (!IsBlank(value)) counts[tag] = counts.GetValueOrDefault(tag) + 1;
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is blank as JavaScript's <c>trim</c> judges it. Unlike
+    /// <see cref="char.IsWhiteSpace(char)"/>, <c>trim</c> strips U+FEFF and keeps U+0085.
+    /// </summary>
+    private static bool IsBlank(string value) => value.All(c => c == '\uFEFF' || (c != '\u0085' && char.IsWhiteSpace(c)));
+
+    /// <summary>
     /// Whether <paramref name="link"/> beats <paramref name="rival"/> where one link must be
     /// picked from several, as an approval tie picks: the later update, then the smaller id, as
     /// the TypeScript pick rules compare them.

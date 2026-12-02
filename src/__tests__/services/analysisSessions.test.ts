@@ -942,6 +942,8 @@ describe('AnalysisSessions', () => {
       buffer.create('tokenAnalyses', payload('a'));
       buffer.create('tokenAnalysisLinks', makeTokenLink('a', tokenRef));
     };
+    // Placed off the linked token, so a step read from the changes would not match it.
+    const step = { location: 'GEN 1:2:0' };
 
     it('carries the pool buckets of the forms an edit touched', async () => {
       const { sessions } = makeSessions();
@@ -1137,28 +1139,13 @@ describe('AnalysisSessions', () => {
     it('hands back with an undo and its redo the step the edit was made as', async () => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      await sessions.edit(sessionId, 'link', async (buffer) => linking(buffer, 'GEN 1:1:0'), {
-        step: { location: 'GEN 1:1:0' },
+      await sessions.edit(sessionId, 'link', async (buffer) => {
+        linking(buffer, 'GEN 1:1:0');
+        return { step };
       });
 
-      await expect(sessions.undo(sessionId)).resolves.toMatchObject({
-        step: { location: 'GEN 1:1:0' },
-      });
-      await expect(sessions.redo(sessionId)).resolves.toMatchObject({
-        step: { location: 'GEN 1:1:0' },
-      });
-    });
-
-    it('reads the step from the changes the edit applies when told how', async () => {
-      const { sessions } = makeSessions();
-      const { sessionId } = await sessions.open(SOURCE);
-      await sessions.edit(sessionId, 'link', async (buffer) => linking(buffer, 'GEN 1:1:0'), {
-        step: (changes) => ({ location: changes.tokenAnalysisLinks?.puts[0].token.tokenRef }),
-      });
-
-      await expect(sessions.undo(sessionId)).resolves.toMatchObject({
-        step: { location: 'GEN 1:1:0' },
-      });
+      await expect(sessions.undo(sessionId)).resolves.toMatchObject({ step });
+      await expect(sessions.redo(sessionId)).resolves.toMatchObject({ step });
     });
 
     it('replies to an edit with the step it was made as', async () => {
@@ -1166,10 +1153,11 @@ describe('AnalysisSessions', () => {
       const { sessionId } = await sessions.open(SOURCE);
 
       await expect(
-        sessions.edit(sessionId, 'link', async (buffer) => linking(buffer, 'GEN 1:1:0'), {
-          step: (changes) => ({ location: changes.tokenAnalysisLinks?.puts[0].token.tokenRef }),
+        sessions.edit(sessionId, 'link', async (buffer) => {
+          linking(buffer, 'GEN 1:1:0');
+          return { step };
         }),
-      ).resolves.toMatchObject({ step: { location: 'GEN 1:1:0' } });
+      ).resolves.toMatchObject({ step });
     });
 
     it('tells with each reply whether there is an edit to undo and one to redo', async () => {

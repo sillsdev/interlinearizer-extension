@@ -273,8 +273,8 @@ export async function fakeHost(
           await sessions.edit(
             field(first, 'sessionId'),
             'writeGloss',
-            (buffer) =>
-              tokenCommands.writeGloss(buffer, {
+            async (buffer) => {
+              await tokenCommands.writeGloss(buffer, {
                 tokenRef: field(first, 'tokenRef'),
                 surfaceText: field(first, 'surfaceText'),
                 value: field(first, 'value'),
@@ -282,8 +282,10 @@ export async function fakeHost(
                 analysisId: `ta-${field(first, 'value')}`,
                 linkId: `tl-${field(first, 'value')}`,
                 now: NOW,
-              }),
-            { changeId: field(first, 'changeId'), step: { location: field(first, 'tokenRef') } },
+              });
+              return { step: { location: field(first, 'tokenRef') } };
+            },
+            { changeId: field(first, 'changeId') },
           ),
         );
       case 'interlinearizer.startDraftOver': {

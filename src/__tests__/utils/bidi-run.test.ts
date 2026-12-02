@@ -6,6 +6,12 @@ function spaceDirection(text: string, paragraph: 'ltr' | 'rtl') {
   return runDirectionOfSlice(text, start, start + 1, paragraph);
 }
 
+/** The direction of the `' '` just before `word` in `text`. */
+function spaceBeforeDirection(text: string, word: string, paragraph: 'ltr' | 'rtl') {
+  const end = text.indexOf(word);
+  return runDirectionOfSlice(text, end - 1, end, paragraph);
+}
+
 describe('runDirectionOfSlice', () => {
   it('gives a space between two Latin words LTR in RTL text', () => {
     expect(spaceDirection('abc def', 'rtl')).toBe('ltr');
@@ -63,5 +69,61 @@ describe('runDirectionOfSlice', () => {
 
   it('treats Arabic-Indic digits on both sides of the space as RTL in LTR text', () => {
     expect(spaceDirection('١٢ ١٢', 'ltr')).toBe('rtl');
+  });
+
+  it('treats Persian digits after a Latin letter as LTR', () => {
+    expect(spaceDirection('read۱۲ کتاب', 'ltr')).toBe('ltr');
+  });
+
+  it('treats Persian digits after a Persian letter as RTL', () => {
+    expect(spaceDirection('کتاب۱۲ read', 'rtl')).toBe('rtl');
+  });
+
+  it('does not let Arabic-Indic digits decide the direction of European digits after them', () => {
+    expect(spaceDirection('abc١٢12 def', 'rtl')).toBe('ltr');
+  });
+
+  it('treats Devanagari digits as LTR, even after a Hebrew letter', () => {
+    expect(spaceDirection('ש१२ abc', 'rtl')).toBe('ltr');
+  });
+
+  it.each(['؟', '؛', '׃'])('treats the punctuation mark %s as RTL', (mark) => {
+    expect(spaceDirection(`abc${mark} def`, 'rtl')).toBe('rtl');
+  });
+
+  it('gives brackets around opposite-direction text the paragraph direction after paragraph-direction text', () => {
+    expect(spaceBeforeDirection('שלום (abc) def', 'def', 'rtl')).toBe('rtl');
+    expect(spaceBeforeDirection('abc (שלום) עולם', 'עולם', 'ltr')).toBe('ltr');
+  });
+
+  it('gives brackets around opposite-direction text that direction when text of that direction precedes them', () => {
+    expect(spaceBeforeDirection('abc (def) ghi', 'ghi', 'rtl')).toBe('ltr');
+  });
+
+  it('gives brackets around opposite-direction text the paragraph direction with no text before them', () => {
+    expect(spaceBeforeDirection('(abc) def', 'def', 'rtl')).toBe('rtl');
+  });
+
+  it('gives brackets holding paragraph-direction text the paragraph direction', () => {
+    expect(spaceBeforeDirection('abc (שלום def) ghi', 'ghi', 'rtl')).toBe('rtl');
+  });
+
+  it('leaves brackets holding no strong text neutral', () => {
+    expect(spaceBeforeDirection('abc (,) def', 'def', 'rtl')).toBe('ltr');
+  });
+
+  it('leaves an unmatched closing bracket neutral', () => {
+    expect(spaceBeforeDirection('שלום abc) def', 'def', 'rtl')).toBe('ltr');
+  });
+
+  it("gives a slice holding a paired bracket the bracket's direction", () => {
+    const text = 'שלום (abc) def';
+    expect(runDirectionOfSlice(text, text.indexOf(')'), text.indexOf('def'), 'rtl')).toBe('rtl');
+  });
+
+  it('resolves an outer bracket pair before the pair nested in it', () => {
+    const text = 'abc ((def) שלום) ghi';
+    const close = text.indexOf(')');
+    expect(runDirectionOfSlice(text, close, close + 1, 'rtl')).toBe('rtl');
   });
 });

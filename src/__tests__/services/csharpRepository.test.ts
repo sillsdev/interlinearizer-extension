@@ -218,7 +218,7 @@ describe('CSharpRepository', () => {
     });
   });
 
-  it("exports every record the host holds with the scope's record, read by one command, in a draft marked saved", async () => {
+  it("exports every record and the scope's record through one command, in a draft marked saved, and reads the whole draft the same way", async () => {
     const { send, repository } = createRepository();
     const analysis = { ...emptyAnalysis(), tokenAnalyses: [{ id: 'a' }] };
     send.mockResolvedValue({ scope: HOST_SCOPE, analysis });

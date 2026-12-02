@@ -283,7 +283,7 @@ describe('describeChange', () => {
       expect(change.queries).toContain('getStaleSummary');
     });
 
-    it('flags a translation that the change deleted as stored, though its undo would restore it approved', async () => {
+    it('flags a stale translation that the change deleted, though its undo would restore it approved', async () => {
       const link = makeSegmentLink('sa', 'GEN 29:1', { id: 'sl' });
       const changes: AppliedChangeSet = {
         intent: 'x',

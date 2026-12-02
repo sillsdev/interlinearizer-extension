@@ -99,7 +99,7 @@ describe('startCSharpHost', () => {
   it('pings the host once it reports ready, and logs who answered', async () => {
     jest.mocked(papi.commands.sendCommand).mockResolvedValue({
       message: 'activation',
-      runtimeVersion: '8.0.1',
+      runtimeVersion: '11.0.1',
       processId: 42,
     });
     const host = new FakeHost();
@@ -116,13 +116,13 @@ describe('startCSharpHost', () => {
       'interlinearizer.csharpPing',
       'activation',
     );
-    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('.NET 8.0.1, process 42'));
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('.NET 11.0.1, process 42'));
   });
 
   it('pings the host once when its ready line arrives split across chunks', async () => {
     jest.mocked(papi.commands.sendCommand).mockResolvedValue({
       message: 'activation',
-      runtimeVersion: '10.0.12',
+      runtimeVersion: '11.0.0',
       processId: 7,
     });
     const host = new FakeHost();

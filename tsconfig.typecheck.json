@@ -4,6 +4,11 @@
     // jest.c-sharp-host.config.ts imports jest.config.ts by extension, as Jest loads it as ESM
     "allowImportingTsExtensions": true
   },
-  // Tailwind 4 publishes its types only through package exports, which moduleResolution Node can't read
-  "exclude": ["tailwind.config.ts"]
+  "exclude": [
+    // Tailwind 4 publishes its types only through package exports, which moduleResolution Node can't read
+    "tailwind.config.ts",
+    // Playwright's generated reports and results hold bundled JavaScript that breaks type inference
+    "e2e-tests/playwright-report",
+    "e2e-tests/test-results"
+  ]
 }

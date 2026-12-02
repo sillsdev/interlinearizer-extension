@@ -1,11 +1,34 @@
 import { CSharpRepository, REPOSITORY_COMMAND_PREFIX } from '../../services/csharpRepository';
-import { SUMMARY_PLACE_COUNT, type AnalysisRepository } from '../../types/analysis-repository';
+import {
+  SUMMARY_PLACE_COUNT,
+  type AnalysisRepository,
+  type ScopeRecord,
+} from '../../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
+import { CURRENT_MODEL_VERSION } from '../../types/model-version';
 import { scopeRecordOf } from '../../utils/change-set';
 import { deleting, FIXTURE_STAMPS } from '../test-helpers';
 
 const PROJECT = 'project-1';
 const SOURCE = 'source-project';
+
+/** The project's own fields as the host replies with them, every field set. */
+const HOST_SCOPE = {
+  analysisLanguages: ['en', 'fr'],
+  targetProjectId: 'target-project',
+  description: 'Notes',
+  segmentation: { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] },
+};
+
+/** {@link HOST_SCOPE} as the scope's record. */
+const SCOPE: ScopeRecord = {
+  sourceProjectId: SOURCE,
+  modelVersion: CURRENT_MODEL_VERSION,
+  analysisLanguages: ['en', 'fr'],
+  targetProjectId: 'target-project',
+  suggestedDescription: 'Notes',
+  segmentation: { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] },
+};
 
 function createRepository() {
   const send = jest.fn();
@@ -125,39 +148,86 @@ describe('CSharpRepository', () => {
     });
   });
 
-  it('refuses a change set carrying the scope record, sending nothing', async () => {
+  it("sends the scope's update as the project's fields", async () => {
     const { send, repository } = createRepository();
+    send.mockResolvedValue({ intent: 'rescope' });
+
+    await repository.apply({
+      intent: 'rescope',
+      scope: { before: scopeRecordOf(emptyDraft(SOURCE)), after: SCOPE },
+    });
+
+    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}apply`, {
+      sourceProjectId: SOURCE,
+      projectId: PROJECT,
+      changes: {
+        intent: 'rescope',
+        scope: {
+          before: { analysisLanguages: [] },
+          after: HOST_SCOPE,
+        },
+      },
+    });
+  });
+
+  it("reports the project's fields that the host applied as the scope's record", async () => {
+    const { send, repository } = createRepository();
+    send.mockResolvedValue({ intent: 'rescope', scope: HOST_SCOPE });
+
+    const { applied } = await repository.apply({
+      intent: 'rescope',
+      scope: { before: scopeRecordOf(emptyDraft(SOURCE)), after: SCOPE },
+    });
+
+    expect(applied).toStrictEqual({ intent: 'rescope', scope: SCOPE });
+  });
+
+  it("refuses a scope's record of another source project, sending nothing", async () => {
+    const { send, repository } = createRepository();
+    const read = scopeRecordOf(emptyDraft(SOURCE));
 
     await expect(
       repository.apply({
         intent: 'rescope',
-        scope: {
-          before: scopeRecordOf(emptyDraft(SOURCE)),
-          after: scopeRecordOf(emptyDraft(SOURCE)),
-        },
+        scope: { before: read, after: { ...read, sourceProjectId: 'other-project' } },
       }),
-    ).rejects.toThrow('stores no scope record');
+    ).rejects.toThrow('source project other-project');
 
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('exports every record the host holds in an otherwise empty draft', async () => {
+  it("reads the scope's record from the project's fields", async () => {
     const { send, repository } = createRepository();
-    const analysis = { ...emptyAnalysis(), tokenAnalyses: [{ id: 'a' }] };
-    send.mockResolvedValue(analysis);
+    send.mockResolvedValue(HOST_SCOPE);
 
-    await expect(repository.exportAll()).resolves.toStrictEqual({
-      draft: { ...emptyDraft(SOURCE), analysis },
-      unreadableBooks: [],
-    });
-    await expect(repository.getWholeDraft()).resolves.toStrictEqual({
-      ...emptyDraft(SOURCE),
-      analysis,
-    });
-    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}readAll`, {
+    await expect(repository.getScope()).resolves.toStrictEqual(SCOPE);
+    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getScope`, {
       sourceProjectId: SOURCE,
       projectId: PROJECT,
     });
+  });
+
+  it("leaves out of the scope's record each field the project lacks", async () => {
+    const { send, repository } = createRepository();
+    send.mockResolvedValue({ analysisLanguages: ['en'] });
+
+    await expect(repository.getScope()).resolves.toStrictEqual({
+      sourceProjectId: SOURCE,
+      modelVersion: CURRENT_MODEL_VERSION,
+      analysisLanguages: ['en'],
+    });
+  });
+
+  it("exports every record the host holds with the scope's record, in a draft marked saved", async () => {
+    const { send, repository } = createRepository();
+    const analysis = { ...emptyAnalysis(), tokenAnalyses: [{ id: 'a' }] };
+    send.mockImplementation(async (command: string) =>
+      command.endsWith('readAll') ? analysis : HOST_SCOPE,
+    );
+    const draft = { ...SCOPE, analysis, dirty: false };
+
+    await expect(repository.exportAll()).resolves.toStrictEqual({ draft, unreadableBooks: [] });
+    await expect(repository.getWholeDraft()).resolves.toStrictEqual(draft);
   });
 
   it('reports no index differences, keeping no index', async () => {
@@ -178,7 +248,6 @@ describe('CSharpRepository', () => {
 
   const unsupported: { method: string; call: (r: AnalysisRepository) => Promise<unknown> }[] = [
     { method: 'exportForCopy', call: (r) => r.exportForCopy() },
-    { method: 'getScope', call: (r) => r.getScope() },
     { method: 'getDraftState', call: (r) => r.getDraftState() },
     { method: 'findUnlinkedPayloads', call: (r) => r.findUnlinkedPayloads() },
   ];

@@ -36,6 +36,12 @@ public record ChangeSet
     /// <summary>Names the command that made the changes.</summary>
     public required string Intent { get; init; }
 
+    /// <summary>
+    /// An edit of the project's own fields; absent when the changes leave them alone. Like a
+    /// record's update, it writes only the fields that differ.
+    /// </summary>
+    public RecordUpdate<ProjectScope>? Scope { get; init; }
+
     public RecordChanges<SegmentAnalysis>? SegmentAnalyses { get; init; }
     public RecordChanges<SegmentAnalysisLink>? SegmentAnalysisLinks { get; init; }
     public RecordChanges<TokenAnalysis>? TokenAnalyses { get; init; }
@@ -66,6 +72,10 @@ public record AppliedChangeSet
     /// <summary>The intent of the changes applied.</summary>
     public required string Intent { get; init; }
 
+    /// <summary>The project's own fields as stored; absent when the apply wrote none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectScope? Scope { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppliedRecords<SegmentAnalysis>? SegmentAnalyses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -78,6 +88,14 @@ public record AppliedChangeSet
     public AppliedRecords<PhraseAnalysis>? PhraseAnalyses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppliedRecords<PhraseAnalysisLink>? PhraseAnalysisLinks { get; init; }
+}
+
+/// <summary>The fields of a project that a session edits beside its analysis.</summary>
+public record ProjectScope(List<string> AnalysisLanguages, string? TargetProjectId, string? Description, SegmentationDelta? Segmentation)
+{
+    /// <summary>The fields of <paramref name="project"/>, as a copy that shares nothing with it.</summary>
+    public static ProjectScope Of(InterlinearProject project) =>
+        new(project.AnalysisLanguages.ToList(), project.TargetProjectId, project.Description, project.Segmentation?.Copy());
 }
 
 /// <summary>Every stored record, one list per kind, each in no set order.</summary>

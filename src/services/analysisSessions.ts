@@ -69,17 +69,14 @@ export type SessionEditOptions = {
   /** As {@link EditOptions}; given as a function, it is read from the session in the edit's turn. */
   unsavedMark?: EditOptions['unsavedMark'] | ((session: Session) => EditOptions['unsavedMark']);
   changeId?: ChangeId;
-  /**
-   * The step to record the edit as, which an undo or redo of the edit hands back. A function reads
-   * the step from the changes that the edit hands to the repository, re-anchoring included.
-   */
-  step?: EditStep | ((changes: ChangeSet) => EditStep | undefined);
 };
 
 /** What an edit command returns besides what it stages. */
 export type EditOutcome = {
   /** The books to re-anchor the draft to, with the staged changes in place. */
   reanchorTo?: readonly ReadonlyBook[];
+  /** The step to record the edit as, which an undo or redo of the edit hands back. */
+  step?: EditStep;
   /**
    * Asks the reply to say whether any segment of the draft that the edit leaves has a free
    * translation.
@@ -302,7 +299,7 @@ async function applyStaged(
   buffer: ChangeBuffer,
   staged: ChangeSet,
   reanchorTo: void | readonly ReadonlyBook[],
-  options: Pick<EditOptions, 'unsavedMark'> & Pick<SessionEditOptions, 'step'>,
+  options: Pick<EditOptions, 'unsavedMark' | 'step'>,
 ): Promise<AppliedChange & { step?: EditStep }> {
   await buffer.assertLinkedAnalysesStored();
   await assertApprovalRule(buffer, session.repository);
@@ -319,8 +316,7 @@ async function applyStaged(
       ? await reanchorRestored(session.repository)(counted, reanchorTo)
       : undefined;
   const changes = reanchored ? mergeChangeSets(counted, reanchored) : counted;
-  const { unsavedMark } = options;
-  const step = typeof options.step === 'function' ? options.step(changes) : options.step;
+  const { unsavedMark, step } = options;
   const unanchored = reanchorTo?.map(({ bookRef }) => bookRef);
   const applied = await session.history.apply(changes, {
     unsavedMark,
@@ -610,7 +606,8 @@ export class AnalysisSessions {
    * applied gets that edit's reply, or its error, and applies nothing.
    *
    * @returns The changes applied, naming `intent`, with the pool buckets they touched, the step
-   *   they were recorded as, and what else `command` returns besides the books to re-anchor to.
+   *   they were recorded as, and the rest of what `command` returns besides the books to re-anchor
+   *   to and the free-translation request.
    * @throws {ReadOnlyAnalysisError} If the session is read-only.
    * @throws {ApprovalRuleError} If the changes would give a token or segment a second approved
    *   link, or put a token in a second approved phrase; nothing is applied.
@@ -629,18 +626,18 @@ export class AnalysisSessions {
     command: (buffer: ChangeBuffer, session: Session) => Promise<void | EditOutcome>,
     options?: SessionEditOptions,
   ): Promise<EditReply> {
-    const { changeId = crypto.randomUUID(), unsavedMark, step } = options ?? {};
+    const { changeId = crypto.randomUUID(), unsavedMark } = options ?? {};
     const entry = this.sessions.get(sessionId);
     const reply = await this.once(sessionId, changeId, (markApplied) =>
       this.runEdit(sessionId, (session) =>
         noticingApplies(session, markApplied, async (): Promise<EditReply> => {
+          const buffer = new ChangeBuffer(session.repository);
+          const { reanchorTo, step, reportsFreeTranslations, ...outcome } =
+            (await perfTimeAsync(`${intent}:stage`, () => command(buffer, session))) ?? {};
           const editOptions = {
             unsavedMark: typeof unsavedMark === 'function' ? unsavedMark(session) : unsavedMark,
             step,
           };
-          const buffer = new ChangeBuffer(session.repository);
-          const { reanchorTo, reportsFreeTranslations, ...outcome } =
-            (await perfTimeAsync(`${intent}:stage`, () => command(buffer, session))) ?? {};
           const freeTranslations = async () =>
             reportsFreeTranslations
               ? {

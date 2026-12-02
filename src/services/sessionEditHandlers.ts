@@ -6,7 +6,12 @@ import type {
   TokenSnapshot,
 } from 'interlinearizer';
 import type { CommandHandlers } from 'papi-shared-types';
-import type { AnalysisSessions, EditOutcome, Session } from './analysisSessions';
+import type {
+  AnalysisSessions,
+  EditOutcome,
+  Session,
+  SessionEditOptions,
+} from './analysisSessions';
 import type * as bookService from './bookService';
 import * as boundaryCommands from './commands/boundaryCommands';
 import * as catalogCommands from './commands/catalogCommands';
@@ -32,13 +37,11 @@ import { missingBook } from '../utils/reanchor-analysis';
 /** The one argument that the command `C` takes. */
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
 
-/**
- * The session an edit is sent to, the change id it is sent under, and the step to record it as. A
- * command may set the step while it stages, once it has read what the step names.
- */
+/** Where an edit is sent, and the step to record it as by default. */
 type EditTarget = {
   sessionId: string;
   changeId?: ChangeId;
+  /** The step to record the edit as, unless its command returns one. */
   step?: EditStep;
 };
 
@@ -71,19 +74,21 @@ export function sessionEditHandlers({
    *   logged before rethrowing.
    */
   async function runSessionEdit(
-    target: EditTarget,
+    { sessionId, changeId, step }: EditTarget,
     intent: string,
     command: (buffer: ChangeBuffer, session: Session) => Promise<void | EditOutcome>,
+    unsavedMark?: SessionEditOptions['unsavedMark'],
   ): Promise<string> {
-    const { sessionId, changeId } = target;
     try {
       return await perfTimeAsync(
         intent,
         async () => {
-          const reply = await sessions.edit(sessionId, intent, command, {
-            changeId,
-            step: () => target.step,
-          });
+          const reply = await sessions.edit(
+            sessionId,
+            intent,
+            async (buffer, session) => ({ step, ...(await command(buffer, session)) }),
+            { changeId, unsavedMark },
+          );
           return perfTime(`${intent}:serialize`, () => JSON.stringify(reply));
         },
         { startedAt: performance.timeOrigin + performance.now() },
@@ -146,8 +151,8 @@ export function sessionEditHandlers({
     return runSessionEdit(target, intent, async (buffer, session) => {
       const stepOf = await catalogStepOf(buffer, kind, analysisId);
       const survivor = await edit(buffer, session);
-      target.step = stepOf(survivor);
       return {
+        step: stepOf(survivor),
         outcome: await catalogOutcomeOf(buffer, analysisId, survivor, session.analysisLanguage),
       };
     });
@@ -369,12 +374,12 @@ export function sessionEditHandlers({
     tokenRef,
     changeId,
   }: ArgsOf<'interlinearizer.confirmAnalysisMorphemes'>): Promise<string> {
-    const target: EditTarget = { sessionId, changeId };
-    return runSessionEdit(target, 'confirmAnalysisMorphemes', async (buffer) => {
-      target.step = tokenRef
+    return runSessionEdit({ sessionId, changeId }, 'confirmAnalysisMorphemes', async (buffer) => {
+      const step = tokenRef
         ? { location: tokenRef }
         : (await catalogStepOf(buffer, 'catalogEdit', analysisId))(analysisId);
       await catalogCommands.confirmAnalysisMorphemes(buffer, { analysisId, now: editStamp().now });
+      return { step };
     });
   }
 
@@ -538,10 +543,10 @@ export function sessionEditHandlers({
     analysisIds,
     changeId,
   }: ArgsOf<'interlinearizer.deleteAnalyses'>): Promise<string> {
-    const target: EditTarget = { sessionId, changeId };
-    return runSessionEdit(target, 'deleteAnalyses', async (buffer, session) => {
-      target.step = await deletionStepOf(buffer, session.repository, analysisIds);
+    return runSessionEdit({ sessionId, changeId }, 'deleteAnalyses', async (buffer, session) => {
+      const step = await deletionStepOf(buffer, session.repository, analysisIds);
       await catalogCommands.deleteAnalyses(buffer, { analysisIds });
+      return { step };
     });
   }
 
@@ -642,14 +647,14 @@ export function sessionEditHandlers({
     tokens,
     changeId,
   }: ArgsOf<'interlinearizer.updatePhrase'>): Promise<string> {
-    const target: EditTarget = { sessionId, changeId };
-    return runSessionEdit(target, 'updatePhrase', async (buffer, session) => {
-      target.step =
+    return runSessionEdit({ sessionId, changeId }, 'updatePhrase', async (buffer, session) => {
+      const step =
         tokens.length > 0
           ? { location: tokens[0].tokenRef }
           : await phraseStartOf(buffer, phraseId);
       if (tokens.length > 0) await assertOneSegment(buffer, session, tokens);
       await phraseCommands.updatePhrase(buffer, { ...editStamp(), phraseId, tokens });
+      return { step };
     });
   }
 
@@ -658,10 +663,10 @@ export function sessionEditHandlers({
     phraseId,
     changeId,
   }: ArgsOf<'interlinearizer.deletePhrase'>): Promise<string> {
-    const target: EditTarget = { sessionId, changeId };
-    return runSessionEdit(target, 'deletePhrase', async (buffer) => {
-      target.step = await phraseStartOf(buffer, phraseId);
+    return runSessionEdit({ sessionId, changeId }, 'deletePhrase', async (buffer) => {
+      const step = await phraseStartOf(buffer, phraseId);
       await phraseCommands.deletePhrase(buffer, { phraseId });
+      return { step };
     });
   }
 
@@ -694,15 +699,15 @@ export function sessionEditHandlers({
     value,
     changeId,
   }: ArgsOf<'interlinearizer.writePhraseGloss'>): Promise<string> {
-    const target: EditTarget = { sessionId, changeId };
-    return runSessionEdit(target, 'writePhraseGloss', async (buffer, session) => {
-      target.step = await phraseStartOf(buffer, phraseId);
+    return runSessionEdit({ sessionId, changeId }, 'writePhraseGloss', async (buffer, session) => {
+      const step = await phraseStartOf(buffer, phraseId);
       await phraseCommands.writePhraseGloss(buffer, {
         ...editStamp(),
         phraseId,
         value,
         analysisLanguage: session.analysisLanguage,
       });
+      return { step };
     });
   }
 
@@ -711,12 +716,12 @@ export function sessionEditHandlers({
     phraseId,
     changeId,
   }: ArgsOf<'interlinearizer.approvePhrase'>): Promise<string> {
-    const target: EditTarget = { sessionId, changeId };
-    return runSessionEdit(target, 'approvePhrase', async (buffer, session) => {
-      target.step = await phraseStartOf(buffer, phraseId);
+    return runSessionEdit({ sessionId, changeId }, 'approvePhrase', async (buffer, session) => {
+      const step = await phraseStartOf(buffer, phraseId);
       const [link] = await buffer.getPhraseAnalysisLinks([phraseId]);
       if (link && link.status !== 'approved') await assertOneSegment(buffer, session, link.tokens);
       await phraseCommands.approvePhrase(buffer, { ...editStamp(), phraseId });
+      return { step };
     });
   }
 
@@ -736,9 +741,8 @@ export function sessionEditHandlers({
     splitAfterTokenRef,
     changeId,
   }: ArgsOf<'interlinearizer.splitPhrase'>): Promise<string> {
-    const target: EditTarget = { sessionId, changeId };
-    return runSessionEdit(target, 'splitPhrase', async (buffer, session) => {
-      target.step = await phraseStartOf(buffer, phraseId);
+    return runSessionEdit({ sessionId, changeId }, 'splitPhrase', async (buffer, session) => {
+      const step = await phraseStartOf(buffer, phraseId);
       const verseBook = await verseBookOf(session, splitAfterTokenRef);
       await phraseCommands.splitPhrase(buffer, {
         ...editStamp(),
@@ -746,6 +750,7 @@ export function sessionEditHandlers({
         splitAfterTokenRef,
         tokenDocOrder: bookIndexesOf(verseBook.segments).tokenDocOrder,
       });
+      return { step };
     });
   }
 
@@ -863,62 +868,52 @@ export function sessionEditHandlers({
     return { analysis, segmentation, analysisLanguages };
   }
 
-  async function changeAnalysisLanguages({
+  function changeAnalysisLanguages({
     sessionId,
     analysisLanguages,
     retag,
     deleteTextOf,
     changeId,
   }: ArgsOf<'interlinearizer.changeAnalysisLanguages'>): Promise<string> {
-    const intent = 'changeAnalysisLanguages';
-    try {
-      if (analysisLanguages.length === 0)
-        throw new Error('Interlinearizer: a draft needs an analysis language');
-      if (retag && retag.from === retag.to)
-        throw new Error(`Interlinearizer: glosses cannot move from ${retag.to} to itself`);
-      if (retag && deleteTextOf !== undefined)
-        throw new Error('Interlinearizer: a language change either moves text or deletes it');
-      const target: EditTarget = { sessionId, changeId };
-      const reply = await sessions.edit(
-        sessionId,
-        intent,
-        async (buffer, session) => {
-          const draft = await session.repository.getWholeDraft();
-          const { unreadableBooks } = await session.repository.getDraftState();
-          // A book that can't be read would keep the text this change moves or deletes.
-          if ((retag || deleteTextOf !== undefined) && unreadableBooks.length > 0)
-            throw new Error(
-              `Interlinearizer: cannot move or delete language text while ${unreadableBooks.join(', ')} cannot be read`,
-            );
-          const outcome = await languageCommands.changeAnalysisLanguages(buffer, draft.analysis, {
-            analysisLanguages,
-            retag,
-            deleteTextOf,
-            now: editStamp().now,
-          });
-          const { glossRetag, deletedText } = outcome;
-          let summary: StepSummary = { kind: 'changeAnalysisLanguages' };
-          if (retag && glossRetag)
-            summary = {
-              kind: 'retagGlosses',
-              from: retag.from,
-              to: retag.to,
-              words: glossRetag.words,
-              morphemes: glossRetag.morphemes,
-              freeTranslations: glossRetag.freeTranslations,
-            };
-          else if (deleteTextOf !== undefined && deletedText)
-            summary = { kind: 'deleteLanguageText', tag: deleteTextOf, ...deletedText };
-          target.step = { summary };
-          return glossRetag || deletedText ? outcome : undefined;
-        },
-        { changeId, step: () => target.step },
-      );
-      return JSON.stringify(reply);
-    } catch (e) {
-      logger.error(`Interlinearizer: failed to ${intent} in session ${sessionId}`, e);
-      throw e;
-    }
+    return runSessionEdit(
+      { sessionId, changeId },
+      'changeAnalysisLanguages',
+      async (buffer, session) => {
+        if (analysisLanguages.length === 0)
+          throw new Error('Interlinearizer: a draft needs an analysis language');
+        if (retag && retag.from === retag.to)
+          throw new Error(`Interlinearizer: glosses cannot move from ${retag.to} to itself`);
+        if (retag && deleteTextOf !== undefined)
+          throw new Error('Interlinearizer: a language change either moves text or deletes it');
+        const draft = await session.repository.getWholeDraft();
+        const { unreadableBooks } = await session.repository.getDraftState();
+        // A book that can't be read would keep the text that this change moves or deletes.
+        if ((retag || deleteTextOf !== undefined) && unreadableBooks.length > 0)
+          throw new Error(
+            `Interlinearizer: cannot move or delete language text while ${unreadableBooks.join(', ')} cannot be read`,
+          );
+        const outcome = await languageCommands.changeAnalysisLanguages(buffer, draft.analysis, {
+          analysisLanguages,
+          retag,
+          deleteTextOf,
+          now: editStamp().now,
+        });
+        const { glossRetag, deletedText } = outcome;
+        let summary: StepSummary = { kind: 'changeAnalysisLanguages' };
+        if (retag && glossRetag)
+          summary = {
+            kind: 'retagGlosses',
+            from: retag.from,
+            to: retag.to,
+            words: glossRetag.words,
+            morphemes: glossRetag.morphemes,
+            freeTranslations: glossRetag.freeTranslations,
+          };
+        else if (deleteTextOf !== undefined && deletedText)
+          summary = { kind: 'deleteLanguageText', tag: deleteTextOf, ...deletedText };
+        return { step: { summary }, ...outcome };
+      },
+    );
   }
 
   async function countLanguageText({
@@ -939,7 +934,7 @@ export function sessionEditHandlers({
    * Runs an unsaved-change discard as one edit of a session's analysis, re-anchoring each book it
    * rewrites to the book's current text. A book the text lacks has its links go stale.
    *
-   * @param target - The session whose draft the discard edits, and the change id it is sent under.
+   * @param target - Where the discard is sent, and the step to record it as.
    * @param intent - Names the discard.
    * @param stage - Stages the discard over the stored draft, given the saved project's content.
    * @param unsavedMark - How the discard leaves the draft's unsaved mark, given whether the draft
@@ -949,8 +944,8 @@ export function sessionEditHandlers({
    * @throws If the saved project cannot be read, the session is read-only or not open, or the edit
    *   is refused or fails. The error is logged before rethrowing.
    */
-  async function runDiscard(
-    { sessionId, changeId, step }: EditTarget,
+  function runDiscard(
+    target: EditTarget,
     intent: string,
     stage: (
       buffer: ChangeBuffer,
@@ -959,36 +954,23 @@ export function sessionEditHandlers({
     ) => Promise<discardCommands.DiscardOutcome>,
     unsavedMark: (savesToProject: boolean) => EditOptions['unsavedMark'],
   ): Promise<string> {
-    try {
-      const reply = await sessions.edit(
-        sessionId,
-        intent,
-        async (buffer, session) => {
-          const saved = await savedContentOf(session);
-          const outcome = await stage(buffer, session.repository, saved);
-          const { sourceProjectId } = session.scope;
-          const reanchorTo = await Promise.all(
-            outcome.changedBooks.map(
-              async (bookCode) =>
-                (await getVerseBook(sourceProjectId, bookCode)) ?? missingBook(bookCode),
-            ),
-          );
-          return { reanchorTo, reportsFreeTranslations: true };
-        },
-        {
-          unsavedMark: ({ scope }) => unsavedMark(scope.interlinearProjectId !== undefined),
-          changeId,
-          step,
-        },
-      );
-      /* v8 ignore next 2 -- defensive: only a discard reusing another command's change id gets no flag */
-      if (reply.hasFreeTranslations === undefined)
-        throw new Error(`Interlinearizer: change ${changeId} was not a discard`);
-      return JSON.stringify(reply);
-    } catch (e) {
-      logger.error(`Interlinearizer: failed to ${intent} in session ${sessionId}`, e);
-      throw e;
-    }
+    return runSessionEdit(
+      target,
+      intent,
+      async (buffer, session) => {
+        const saved = await savedContentOf(session);
+        const outcome = await stage(buffer, session.repository, saved);
+        const { sourceProjectId } = session.scope;
+        const reanchorTo = await Promise.all(
+          outcome.changedBooks.map(
+            async (bookCode) =>
+              (await getVerseBook(sourceProjectId, bookCode)) ?? missingBook(bookCode),
+          ),
+        );
+        return { reanchorTo, reportsFreeTranslations: true };
+      },
+      ({ scope }) => unsavedMark(scope.interlinearProjectId !== undefined),
+    );
   }
 
   function discardBook({

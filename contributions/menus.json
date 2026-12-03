@@ -160,7 +160,6 @@
           {
             "label": "%interlinearizer_openForProject%",
             "localizeNotes": "Scripture Editor top menu > Tools > Open Interlinearizer for this project",
-            "iconNameBefore": "notebook-tabs",
             "group": "interlinearizer.editor",
             "order": 1,
             "command": "interlinearizer.openForWebView",

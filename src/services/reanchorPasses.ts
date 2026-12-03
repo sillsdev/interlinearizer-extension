@@ -86,16 +86,19 @@ export async function reanchorStoredBook(
  */
 export function reanchorRestored(repository: AnalysisRepository): ReanchorBooks {
   return async (changes, books) => {
-    // A restored link may name a payload no stored link does, which only the step's puts reveal.
+    // A restored link may name a payload no stored link does, which only the step's changes reveal.
+    const linkChanges = changes.segmentAnalysisLinks;
     const stored = await readBooks(
       repository,
       books.map(({ bookRef }) => bookRef),
-      changes.segmentAnalysisLinks?.puts,
+      linkChanges && [...linkChanges.creates, ...linkChanges.updates.map(({ after }) => after)],
     );
     // The analyses that the changes delete take their links with them, as the apply would.
-    const tokenAnalyses = await repository.getTokenAnalyses(changes.tokenAnalyses?.deletes ?? []);
+    const tokenAnalyses = await repository.getTokenAnalyses(
+      (changes.tokenAnalyses?.deletes ?? []).map(({ id }) => id),
+    );
     const phraseAnalyses = await repository.getPhraseAnalyses(
-      changes.phraseAnalyses?.deletes ?? [],
+      (changes.phraseAnalyses?.deletes ?? []).map(({ id }) => id),
     );
     const restored = applyChangeSet(
       { ...stored, analysis: { ...stored.analysis, tokenAnalyses, phraseAnalyses } },

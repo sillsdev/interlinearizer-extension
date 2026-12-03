@@ -12,18 +12,21 @@ import {
   FIXTURE_STAMPS,
   makeTokenLink,
   makeVerseBook,
+  creating,
+  deleting,
   memoryStorage,
   seedRepository,
   silentLogger,
   tokenRefOf,
+  updating,
 } from '../test-helpers';
 
 function payload(id: string): TokenAnalysis {
   return { id, ...FIXTURE_STAMPS, surfaceText: id };
 }
 
-function putting(id: string): ChangeSet {
-  return { intent: `put ${id}`, tokenAnalyses: { puts: [payload(id)], deletes: [] } };
+function creatingPayload(id: string): ChangeSet {
+  return { intent: `put ${id}`, tokenAnalyses: creating([payload(id)]) };
 }
 
 /**
@@ -44,24 +47,46 @@ describe('EditHistory', () => {
   it('applies an edit through its repository', async () => {
     const { history, storedIds } = makeHistory();
 
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
 
     await expect(storedIds()).resolves.toStrictEqual(['a']);
+  });
+
+  it('undoes an edit by writing back only the fields it changed', async () => {
+    const { history, repository } = makeHistory();
+    await history.apply(creatingPayload('a'));
+    await history.apply({
+      intent: 'gloss',
+      tokenAnalyses: updating({
+        before: payload('a'),
+        after: { ...payload('a'), gloss: { en: 'one' } },
+      }),
+    });
+    await repository.apply({
+      intent: 'tag',
+      tokenAnalyses: updating({ before: payload('a'), after: { ...payload('a'), pos: 'noun' } }),
+    });
+
+    await history.undo();
+
+    await expect(repository.getTokenAnalyses(['a'])).resolves.toStrictEqual([
+      { ...payload('a'), pos: 'noun' },
+    ]);
   });
 
   it('returns what an edit it applies changed, and what reverts it', async () => {
     const { history } = makeHistory();
 
-    await expect(history.apply(putting('a'))).resolves.toStrictEqual({
-      changes: putting('a'),
-      inverse: { intent: 'put a', tokenAnalyses: { puts: [], deletes: ['a'] } },
+    await expect(history.apply(creatingPayload('a'))).resolves.toStrictEqual({
+      changes: { intent: 'put a', tokenAnalyses: { puts: [payload('a')], deletes: [] } },
+      inverse: { intent: 'put a', tokenAnalyses: deleting([payload('a')]) },
     });
   });
 
   it('marks the draft unsaved', async () => {
     const { history, storedDirty } = makeHistory();
 
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
 
     await expect(storedDirty()).resolves.toBe(true);
   });
@@ -69,7 +94,7 @@ describe('EditHistory', () => {
   it('leaves the draft saved when the edit keeps the mark', async () => {
     const { history, storedDirty } = makeHistory();
 
-    await history.apply(putting('a'), { unsavedMark: 'keep' });
+    await history.apply(creatingPayload('a'), { unsavedMark: 'keep' });
 
     await expect(storedDirty()).resolves.toBe(false);
   });
@@ -81,7 +106,7 @@ describe('EditHistory', () => {
       undefined,
     );
 
-    await history.apply(putting('a'), { unanchored: ['GEN'] });
+    await history.apply(creatingPayload('a'), { unanchored: ['GEN'] });
 
     expect((await repository.getDraftState()).anchoredVersions).toStrictEqual({});
   });
@@ -90,19 +115,19 @@ describe('EditHistory', () => {
     const { history, repository, storedDirty } = makeHistory();
     await seedRepository(repository, { ...emptyDraft('src'), dirty: true });
 
-    await history.apply(putting('a'), { unsavedMark: 'clear' });
+    await history.apply(creatingPayload('a'), { unsavedMark: 'clear' });
 
     await expect(storedDirty()).resolves.toBe(false);
   });
 
   it('undoes edits latest first, returning what reverted each and what reverts that', async () => {
     const { history, storedIds } = makeHistory();
-    await history.apply(putting('a'));
-    await history.apply(putting('b'));
+    await history.apply(creatingPayload('a'));
+    await history.apply(creatingPayload('b'));
 
     await expect(history.undo()).resolves.toStrictEqual({
       changes: { intent: 'put b', tokenAnalyses: { puts: [], deletes: ['b'] } },
-      inverse: putting('b'),
+      inverse: creatingPayload('b'),
       dirty: true,
     });
     await expect(storedIds()).resolves.toStrictEqual(['a']);
@@ -112,14 +137,14 @@ describe('EditHistory', () => {
 
   it('redoes undone edits latest undone first, returning what made each again and what reverts that', async () => {
     const { history, storedIds } = makeHistory();
-    await history.apply(putting('a'));
-    await history.apply(putting('b'));
+    await history.apply(creatingPayload('a'));
+    await history.apply(creatingPayload('b'));
     await history.undo();
     await history.undo();
 
     await expect(history.redo()).resolves.toStrictEqual({
       changes: { intent: 'put a', tokenAnalyses: { puts: [payload('a')], deletes: [] } },
-      inverse: { intent: 'put a', tokenAnalyses: { puts: [], deletes: ['a'] } },
+      inverse: { intent: 'put a', tokenAnalyses: deleting([payload('a')]) },
       dirty: true,
     });
     await expect(storedIds()).resolves.toStrictEqual(['a']);
@@ -130,8 +155,8 @@ describe('EditHistory', () => {
   it('returns with an undo and its redo the step the edit was applied as', async () => {
     const { history } = makeHistory();
     const step = { location: 'GEN 1:1:0' };
-    await history.apply(putting('a'), { step });
-    await history.apply(putting('b'));
+    await history.apply(creatingPayload('a'), { step });
+    await history.apply(creatingPayload('b'));
 
     await history.undo();
     await expect(history.undo()).resolves.toMatchObject({ step });
@@ -141,13 +166,10 @@ describe('EditHistory', () => {
 
   it('an undo returns the links that the repository deleted with an analysis', async () => {
     const { history, repository } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await repository.apply({
       intent: 'link',
-      tokenAnalysisLinks: {
-        puts: [makeTokenLink('a', 'GEN 1:1:0', { id: 'linked' })],
-        deletes: [],
-      },
+      tokenAnalysisLinks: creating([makeTokenLink('a', 'GEN 1:1:0', { id: 'linked' })]),
     });
 
     const undone = await history.undo();
@@ -161,7 +183,7 @@ describe('EditHistory', () => {
 
   it('has nothing to redo before any undo', async () => {
     const { history } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
 
     await expect(history.redo()).resolves.toBeUndefined();
   });
@@ -173,7 +195,7 @@ describe('EditHistory', () => {
         (previous, _, i) => previous.then(() => step(i)),
         Promise.resolve(),
       );
-    await times(MAX_UNDO_STEPS + 1, (i) => history.apply(putting(`p${i}`)));
+    await times(MAX_UNDO_STEPS + 1, (i) => history.apply(creatingPayload(`p${i}`)));
     await times(MAX_UNDO_STEPS, () => history.undo());
 
     await expect(history.undo()).resolves.toBeUndefined();
@@ -182,10 +204,10 @@ describe('EditHistory', () => {
 
   it('drops the undone edits when a new edit is applied', async () => {
     const { history, storedIds } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await history.undo();
 
-    await history.apply(putting('b'));
+    await history.apply(creatingPayload('b'));
 
     await expect(history.redo()).resolves.toBeUndefined();
     await expect(storedIds()).resolves.toStrictEqual(['b']);
@@ -195,14 +217,14 @@ describe('EditHistory', () => {
     const { history, repository } = makeHistory();
     jest.spyOn(repository, 'apply').mockRejectedValueOnce(new Error('disk full'));
 
-    await expect(history.apply(putting('a'))).rejects.toThrow('disk full');
+    await expect(history.apply(creatingPayload('a'))).rejects.toThrow('disk full');
 
     await expect(history.undo()).resolves.toBeUndefined();
   });
 
   it('keeps an edit to undo when undoing it fails', async () => {
     const { history, repository, storedIds } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     jest.spyOn(repository, 'apply').mockRejectedValueOnce(new Error('disk full'));
 
     await expect(history.undo()).rejects.toThrow('disk full');
@@ -213,7 +235,7 @@ describe('EditHistory', () => {
 
   it('keeps an undone edit to redo when redoing it fails', async () => {
     const { history, repository, storedIds } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await history.undo();
     jest.spyOn(repository, 'apply').mockRejectedValueOnce(new Error('disk full'));
 
@@ -228,7 +250,7 @@ describe("EditHistory's count of applies", () => {
   it('counts each edit, undo and redo it applies', async () => {
     const { history } = makeHistory();
 
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await history.undo();
     await history.redo();
 
@@ -239,7 +261,7 @@ describe("EditHistory's count of applies", () => {
     const { history, repository } = makeHistory();
     jest.spyOn(repository, 'markClean').mockRejectedValue(new Error('disk full'));
 
-    await expect(history.apply(putting('a'), { unsavedMark: 'clear' })).rejects.toThrow(
+    await expect(history.apply(creatingPayload('a'), { unsavedMark: 'clear' })).rejects.toThrow(
       'disk full',
     );
 
@@ -250,7 +272,7 @@ describe("EditHistory's count of applies", () => {
     const { history, repository } = makeHistory();
     jest.spyOn(repository, 'apply').mockRejectedValue(new Error('disk full'));
 
-    await expect(history.apply(putting('a'))).rejects.toThrow('disk full');
+    await expect(history.apply(creatingPayload('a'))).rejects.toThrow('disk full');
 
     expect(history.applied).toBe(0);
   });
@@ -267,7 +289,7 @@ describe("EditHistory's count of applies", () => {
 describe("EditHistory's unsaved mark", () => {
   it('marks the draft saved when an undo leads back to content it was saved with', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
 
     await history.undo();
 
@@ -277,7 +299,7 @@ describe("EditHistory's unsaved mark", () => {
   it('marks the draft unsaved when an undo leads away from content it was saved with', async () => {
     const { history, repository, storedDirty } = makeHistory();
     await seedRepository(repository, { ...emptyDraft('src'), dirty: true });
-    await history.apply(putting('a'), { unsavedMark: 'clear' });
+    await history.apply(creatingPayload('a'), { unsavedMark: 'clear' });
 
     await history.undo();
 
@@ -287,7 +309,7 @@ describe("EditHistory's unsaved mark", () => {
   it('marks the draft saved when a redo leads back to content an edit cleared the mark on', async () => {
     const { history, repository, storedDirty } = makeHistory();
     await seedRepository(repository, { ...emptyDraft('src'), dirty: true });
-    await history.apply(putting('a'), { unsavedMark: 'clear' });
+    await history.apply(creatingPayload('a'), { unsavedMark: 'clear' });
     await history.undo();
 
     await history.redo();
@@ -297,7 +319,7 @@ describe("EditHistory's unsaved mark", () => {
 
   it('marks the draft saved when an undo or redo crosses an edit that kept the saved mark', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'), { unsavedMark: 'keep' });
+    await history.apply(creatingPayload('a'), { unsavedMark: 'keep' });
 
     await history.undo();
     await expect(storedDirty()).resolves.toBe(false);
@@ -307,9 +329,9 @@ describe("EditHistory's unsaved mark", () => {
 
   it('marks the draft saved when an undo leads back to content that markClean marked saved', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await history.markClean();
-    await history.apply(putting('b'));
+    await history.apply(creatingPayload('b'));
 
     await history.undo();
 
@@ -318,9 +340,9 @@ describe("EditHistory's unsaved mark", () => {
 
   it('marks the draft unsaved when an undo leads back to content saved before a later save', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await history.markClean();
-    await history.apply(putting('b'));
+    await history.apply(creatingPayload('b'));
     await history.markClean();
 
     await history.undo();
@@ -330,10 +352,10 @@ describe("EditHistory's unsaved mark", () => {
 
   it('marks the draft saved when an undo leads back to content saved before an edit cleared the mark', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await history.markClean();
-    await history.apply(putting('b'));
-    await history.apply(putting('c'), { unsavedMark: 'clear' });
+    await history.apply(creatingPayload('b'));
+    await history.apply(creatingPayload('c'), { unsavedMark: 'clear' });
 
     await history.undo();
     await history.undo();
@@ -343,9 +365,9 @@ describe("EditHistory's unsaved mark", () => {
 
   it('marks the draft saved when an undo leads back to content saved before markRestoredClean', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await history.markClean();
-    await history.apply(putting('b'));
+    await history.apply(creatingPayload('b'));
     await history.markRestoredClean();
     await expect(storedDirty()).resolves.toBe(false);
 
@@ -356,7 +378,7 @@ describe("EditHistory's unsaved mark", () => {
 
   it('marks the draft saved when an undo crosses an edit that kept the saved mark before markClean', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'), { unsavedMark: 'keep' });
+    await history.apply(creatingPayload('a'), { unsavedMark: 'keep' });
     await history.markClean();
 
     await history.undo();
@@ -366,7 +388,7 @@ describe("EditHistory's unsaved mark", () => {
 
   it('takes a save made outside the history as the only saved content once it next applies', async () => {
     const { history, repository, storedDirty } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await repository.markClean();
 
     await history.undo();
@@ -377,7 +399,7 @@ describe("EditHistory's unsaved mark", () => {
 
   it('keeps an undo applied, and the draft unsaved, when marking the draft saved fails', async () => {
     const { history, repository, storedIds, storedDirty } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     jest.spyOn(repository, 'markClean').mockRejectedValueOnce(new Error('disk full'));
 
     await expect(history.undo()).rejects.toThrow('disk full');
@@ -391,7 +413,7 @@ describe("EditHistory's unsaved mark", () => {
 describe("EditHistory's forgetting saves", () => {
   it('marks the draft unsaved when an undo leads back to content saved before the saves were forgotten', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
 
     history.forgetSaves(false);
     await history.undo();
@@ -402,7 +424,7 @@ describe("EditHistory's forgetting saves", () => {
   it('marks the draft saved when an undo leads back to saved content noted as empty', async () => {
     const { history, storedDirty } = makeHistory();
     history.noteEmpty();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
 
     history.forgetSaves(false);
     await history.undo();
@@ -413,7 +435,7 @@ describe("EditHistory's forgetting saves", () => {
   it('marks the draft saved when an undo leads back to saved content noted as empty, though a later save superseded it', async () => {
     const { history, repository, storedDirty } = makeHistory();
     history.noteEmpty();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
     await history.markClean();
 
     history.forgetSaves(false);
@@ -425,9 +447,9 @@ describe("EditHistory's forgetting saves", () => {
 
   it('marks the draft saved when an undo leads back to content noted as empty after it was saved', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'), { unsavedMark: 'clear' });
+    await history.apply(creatingPayload('a'), { unsavedMark: 'clear' });
     history.noteEmpty();
-    await history.apply(putting('b'));
+    await history.apply(creatingPayload('b'));
 
     history.forgetSaves(false);
     await history.undo();
@@ -439,7 +461,7 @@ describe("EditHistory's forgetting saves", () => {
     const { history, repository, storedDirty } = makeHistory();
     await seedRepository(repository, { ...emptyDraft('src'), dirty: true });
     history.noteEmpty();
-    await history.apply(putting('a'));
+    await history.apply(creatingPayload('a'));
 
     history.forgetSaves(false);
     await history.undo();
@@ -449,7 +471,7 @@ describe("EditHistory's forgetting saves", () => {
 
   it('marks the draft saved when an undo and redo lead back to the content current when the saves were forgotten', async () => {
     const { history, storedDirty } = makeHistory();
-    await history.apply(putting('a'), { unsavedMark: 'clear' });
+    await history.apply(creatingPayload('a'), { unsavedMark: 'clear' });
 
     history.forgetSaves(true);
     await history.undo();
@@ -478,8 +500,15 @@ describe('EditHistory re-anchoring', () => {
     });
   }
 
+  function relinking(from: TokenAnalysisLink, to: TokenAnalysisLink): ChangeSet {
+    return {
+      intent: `link ${to.analysisId}`,
+      tokenAnalysisLinks: updating({ before: from, after: to }),
+    };
+  }
+
   function linking(link: TokenAnalysisLink): ChangeSet {
-    return { intent: `link ${link.analysisId}`, tokenAnalysisLinks: { puts: [link], deletes: [] } };
+    return { intent: `link ${link.analysisId}`, tokenAnalysisLinks: creating([link]) };
   }
 
   /**
@@ -523,7 +552,9 @@ describe('EditHistory re-anchoring', () => {
     expect(applied?.changes.tokenAnalysisLinks?.puts.map(({ token }) => token)).toStrictEqual([
       betaLink(after, 'ta-1').token,
     ]);
-    expect(applied?.inverse.tokenAnalysisLinks?.puts).toStrictEqual([betaLink(before, 'ta-1')]);
+    expect(
+      applied?.inverse.tokenAnalysisLinks?.updates.map(({ after: reverted }) => reverted),
+    ).toStrictEqual([betaLink(before, 'ta-1')]);
     expect(history.canUndo).toBe(false);
     expect(await storedLink()).toBeUndefined();
   });
@@ -546,7 +577,7 @@ describe('EditHistory re-anchoring', () => {
     const before = genesis('alpha beta');
     const after = genesis('new alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
-    await history.apply(linking(betaLink(after, 'ta-2')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(after, 'ta-2')));
 
     await expect(history.applyPass(after, undefined)).resolves.toBeUndefined();
     await history.undo();
@@ -579,7 +610,7 @@ describe('EditHistory re-anchoring', () => {
     const before = genesis('alpha beta');
     const after = genesis('new alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
-    await history.apply(linking(betaLink(after, 'ta-2')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(after, 'ta-2')));
 
     history.notePass(after);
     await history.undo();
@@ -608,7 +639,7 @@ describe('EditHistory re-anchoring', () => {
     const before = genesis('alpha beta');
     const after = genesis('new alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
-    await history.apply(linking(betaLink(before, 'ta-2')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(before, 'ta-2')));
     await pass(after);
 
     await history.undo();
@@ -623,7 +654,7 @@ describe('EditHistory re-anchoring', () => {
     const before = genesis('alpha beta');
     const after = genesis('new alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
-    await history.apply(linking(betaLink(before, 'ta-2')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(before, 'ta-2')));
     await history.undo();
     await pass(after);
 
@@ -634,12 +665,25 @@ describe('EditHistory re-anchoring', () => {
     expect(restored.token.tokenRef).toBe(tokenRefOf(after, 'beta'));
   });
 
+  it('redoes a link it undid after a pass re-anchored it, at the text the pass anchored to', async () => {
+    const { history, pass, storedLink } = makeReanchoringHistory();
+    const before = genesis('alpha beta');
+    const after = genesis('new alpha beta');
+    await history.apply(linking(betaLink(before, 'ta-1')));
+    await pass(after);
+    await history.undo();
+
+    await history.redo();
+
+    expect((await storedLink()).token.tokenRef).toBe(tokenRefOf(after, 'beta'));
+  });
+
   it('returns the changes that reverted the edit with those that re-anchored them', async () => {
     const { history, pass } = makeReanchoringHistory();
     const before = genesis('alpha beta');
     const after = genesis('new alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
-    await history.apply(linking(betaLink(before, 'ta-2')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(before, 'ta-2')));
     await pass(after);
 
     const undone = (await history.undo())?.changes;
@@ -659,7 +703,7 @@ describe('EditHistory re-anchoring', () => {
     const after = genesis('new alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
     await pass(after);
-    await history.apply(linking(betaLink(after, 'ta-2')));
+    await history.apply(relinking(betaLink(after, 'ta-1'), betaLink(after, 'ta-2')));
 
     await history.undo();
 
@@ -721,7 +765,7 @@ describe('EditHistory re-anchoring', () => {
     const before = genesis('alpha beta');
     const after = genesis('new alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
-    await history.apply(linking(betaLink(before, 'ta-2')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(before, 'ta-2')));
     await pass(after);
     reanchorBooks.mockRejectedValueOnce(new Error('busy'));
 
@@ -741,7 +785,7 @@ describe('EditHistory re-anchoring', () => {
     const { history, pass, repository } = makeReanchoringHistory();
     const before = genesis('alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
-    await history.apply(linking(betaLink(before, 'ta-2')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(before, 'ta-2')));
     await pass(genesis('new alpha beta'));
     const apply = jest.spyOn(repository, 'apply');
 
@@ -754,7 +798,7 @@ describe('EditHistory re-anchoring', () => {
     const { history, reanchorBooks, pass } = makeReanchoringHistory();
     const before = genesis('alpha beta');
     await history.apply(linking(betaLink(before, 'ta-1')));
-    await history.apply(linking(betaLink(before, 'ta-2')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(before, 'ta-2')));
     await pass(genesis('new alpha beta'));
 
     await history.undo();
@@ -762,7 +806,10 @@ describe('EditHistory re-anchoring', () => {
     expect(reanchorBooks).toHaveBeenCalledWith(
       {
         intent: 'link ta-2',
-        tokenAnalysisLinks: { puts: [betaLink(before, 'ta-1')], deletes: [] },
+        tokenAnalysisLinks: updating({
+          before: betaLink(before, 'ta-2'),
+          after: betaLink(before, 'ta-1'),
+        }),
       },
       [genesis('new alpha beta')],
     );

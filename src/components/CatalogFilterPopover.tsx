@@ -6,7 +6,9 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  SELECT_BOOKS_STRING_KEYS,
   Select,
+  SelectBooksPicker,
   SelectContent,
   SelectItem,
   SelectTrigger,
@@ -14,6 +16,7 @@ import {
   Switch,
 } from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
+import { getBooksPresentFromBookIds } from 'platform-bible-utils/experimental';
 import { useId, useState } from 'react';
 import type { Confidence } from 'interlinearizer';
 import {
@@ -54,6 +57,7 @@ export const FILTER_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_filter_stale%',
   '%interlinearizer_analysisCatalog_filter_notInText%',
   ...Object.values(CONFIDENCE_LABEL_KEYS),
+  ...SELECT_BOOKS_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
 
 /**
@@ -369,20 +373,14 @@ export default function CatalogFilterPopover({
           data-testid="catalog-filters-panel"
         >
           {facets.books !== undefined && (
-            <FacetFilter
-              choices={facets.books}
+            <SelectBooksPicker
+              availableBookInfo={getBooksPresentFromBookIds(facets.books)}
+              buttonVariant="outline"
               id="catalog-filter-books"
-              label={localizedStrings['%interlinearizer_analysisCatalog_filter_books%']}
-              // An analysis in no book is one nothing uses, which the unused-only filter keeps on
-              // its own terms, so the books facet never offers an untagged choice to narrow to.
-              onChange={(books) =>
-                onFiltersChange({
-                  ...filters,
-                  books: books.filter((book) => book !== undefined),
-                })
-              }
-              selected={filters.books}
               localizedStrings={localizedStrings}
+              onChangeSelectedBookIds={(books) => onFiltersChange({ ...filters, books })}
+              placeholder={localizedStrings['%interlinearizer_analysisCatalog_filter_books%']}
+              selectedBookIds={[...(filters.books ?? [])]}
             />
           )}
 

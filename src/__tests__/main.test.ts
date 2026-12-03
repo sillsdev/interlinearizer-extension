@@ -2789,11 +2789,11 @@ describe('main', () => {
 
     describe("a session's text", () => {
       it("reports how far the session source's text has been read", async () => {
-        jest.mocked(bookService.getTextReadStatus).mockResolvedValue('{"booksRead":1}');
+        jest.mocked(bookService.getTextReadStatus).mockResolvedValue('{"booksAttempted":1}');
         const { openSession, getTextReadStatus } = await activateSessionCommands();
         const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-        await expect(getTextReadStatus({ sessionId })).resolves.toBe('{"booksRead":1}');
+        await expect(getTextReadStatus({ sessionId })).resolves.toBe('{"booksAttempted":1}');
         expect(bookService.getTextReadStatus).toHaveBeenCalledWith('src-project');
       });
 
@@ -2877,7 +2877,7 @@ describe('main', () => {
           const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
           await expect(getTextReadStatus({ sessionId })).resolves.toBe(
-            JSON.stringify({ booksRead: 0, bookCount: 1, failedBookIds: [] }),
+            JSON.stringify({ booksAttempted: 0, bookCount: 1, failedBookIds: [] }),
           );
           expect(bookService.getTextReadStatus).not.toHaveBeenCalled();
         });

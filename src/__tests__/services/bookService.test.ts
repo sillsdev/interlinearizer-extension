@@ -1785,7 +1785,7 @@ describe('holdTextRead', () => {
     expect(project.subscriptions).toHaveLength(0);
     hold.resolve();
     await settle();
-    expect(await readStatus()).toEqual({ booksRead: 1, bookCount: 1, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 1, bookCount: 1, failedBookIds: [] });
   });
 
   it('files no book whose text arrives during a hold until the hold settles', async () => {
@@ -1799,10 +1799,10 @@ describe('holdTextRead', () => {
     project.subscriptions[0].deliver(usj('GEN'));
     await settle();
 
-    expect((await readStatus()).booksRead).toBe(0);
+    expect((await readStatus()).booksAttempted).toBe(0);
     hold.resolve();
     await settle();
-    expect((await readStatus()).booksRead).toBe(1);
+    expect((await readStatus()).booksAttempted).toBe(1);
   });
 
   it('fetches no book once the read ends during a hold', async () => {
@@ -1831,7 +1831,7 @@ describe('holdTextRead', () => {
     hold.reject(new Error('edit failed'));
     await settle();
 
-    expect((await readStatus()).booksRead).toBe(1);
+    expect((await readStatus()).booksAttempted).toBe(1);
   });
 
   it('stays held until every hold settles, one placed while waiting included', async () => {
@@ -1907,7 +1907,7 @@ describe('holdTextRead', () => {
     readStatus();
     await settle();
 
-    expect((await readStatus()).booksRead).toBe(1);
+    expect((await readStatus()).booksAttempted).toBe(1);
     hold.resolve();
   });
 });
@@ -1929,7 +1929,7 @@ describe('startTextRead and stopTextRead', () => {
     await settle();
 
     expect(listener).toHaveBeenCalledTimes(2);
-    expect(await readStatus()).toEqual({ booksRead: 2, bookCount: 2, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 2, bookCount: 2, failedBookIds: [] });
   });
 
   it('reads the text again when a read is already done, passing every book again', async () => {
@@ -2010,7 +2010,7 @@ describe('startTextRead and stopTextRead', () => {
     await settle();
 
     expect(listener).toHaveBeenCalledTimes(2);
-    expect(await readStatus()).toEqual({ booksRead: 1, bookCount: 1, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 1, bookCount: 1, failedBookIds: [] });
   });
 
   it('lets go of the kept books when the project closes during its read', async () => {
@@ -2058,7 +2058,7 @@ describe('getTextReadStatus', () => {
     const project = serveProject();
     project.booksPresent = '11';
 
-    expect(await readStatus()).toEqual({ booksRead: 0, bookCount: 2, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 0, bookCount: 2, failedBookIds: [] });
     await finishReading(project);
   });
 
@@ -2069,7 +2069,7 @@ describe('getTextReadStatus', () => {
     readStatus();
     await settle();
 
-    expect(await readStatus()).toEqual({ booksRead: 2, bookCount: 2, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 2, bookCount: 2, failedBookIds: [] });
     expect(project.subscriptions.map((s) => s.bookId)).toEqual(['GEN', 'LEV']);
     expect(extractBookFromUsj).toHaveBeenCalledWith(usj('LEV'), 'en');
   });
@@ -2085,7 +2085,7 @@ describe('getTextReadStatus', () => {
     await settle();
 
     expect(await readStatus()).toEqual({
-      booksRead: 2,
+      booksAttempted: 2,
       bookCount: 3,
       failedBookIds: [],
     });
@@ -2129,7 +2129,7 @@ describe('getTextReadStatus', () => {
     await settle();
 
     expect(await readStatus()).toEqual({
-      booksRead: 3,
+      booksAttempted: 3,
       bookCount: 3,
       failedBookIds: ['EXO'],
     });
@@ -2142,7 +2142,7 @@ describe('getTextReadStatus', () => {
     readStatus();
     await settle();
 
-    expect(await readStatus()).toEqual({ booksRead: 1, bookCount: 1, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 1, bookCount: 1, failedBookIds: [] });
   });
 
   it('rejects when the books cannot be listed', async () => {
@@ -2184,7 +2184,7 @@ describe('getTextReadStatus', () => {
     readStatus();
     await settle();
 
-    expect(await readStatus()).toEqual({ booksRead: 1, bookCount: 1, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 1, bookCount: 1, failedBookIds: [] });
   });
 
   it('clears a failed book once an edit lets it read', async () => {
@@ -2264,7 +2264,7 @@ describe('getTextReadStatus', () => {
     readStatus();
     await settle();
 
-    expect(await readStatus()).toEqual({ booksRead: 1, bookCount: 1, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 1, bookCount: 1, failedBookIds: [] });
     expect(project.subscriptions).toHaveLength(2);
   });
 
@@ -2417,7 +2417,7 @@ describe('retryFailedBooks', () => {
     const retried = retryFailedBooks('src');
     await retried;
 
-    expect(await readStatus()).toEqual({ booksRead: 2, bookCount: 2, failedBookIds: [] });
+    expect(await readStatus()).toEqual({ booksAttempted: 2, bookCount: 2, failedBookIds: [] });
     expect(subscriptionsTo(project, 'GEN')).toHaveLength(1);
     expect(getConcordanceBooks('src')?.map((b) => b.book)).toEqual(['GEN', 'EXO']);
   });

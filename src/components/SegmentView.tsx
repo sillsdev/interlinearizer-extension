@@ -29,13 +29,14 @@ import { resolvedOrEmpty, tooltipContentOrUndefined } from '../utils/localized-s
 import { resolveSplitAnchor } from '../utils/split-anchor';
 import { slotVerseLabel, verseStartToken } from '../utils/verse-superscripts';
 import { firstVerseNumber } from '../utils/verse-ref';
+import { runDirectionsOf } from '../utils/bidi-run';
 import { AltHoverTooltip } from './AltHoverTooltip';
 import type { FocusActions, SelectSegmentOptions } from './FocusStore';
 import { useAnalysisReadOnly, usePhraseLinkByIdMap, usePhraseLinkMap } from './AnalysisStore';
 import MemoizedArcOverlay from './ArcOverlay';
 import { LinkLabelProvider, PhraseStripProvider } from './PhraseStripContext';
 import { PhraseStrip, VerseSuperscript, type StripItem } from './PhraseStripParts';
-import { useTextDirection } from './TextDirectionContext';
+import { useTextDirection, type TextDirection } from './TextDirectionContext';
 import { useSegmentation } from './SegmentationStore';
 import SegmentFreeTranslationInput from './SegmentFreeTranslationInput';
 import type { StaleFreeTranslation } from '../utils/stale-free-translations';
@@ -89,6 +90,8 @@ type BaselinePiece =
       text: string;
       /** The split anchor ref an Alt+click here dispatches. */
       splitRef: string;
+      /** The direction of the bidi run that the gap renders in. */
+      direction: TextDirection;
     }
   | {
       kind: 'superscript';
@@ -109,11 +112,13 @@ type BaselinePiece =
  * @param verseStartLabelByOffset - Char offset → verse superscript label.
  * @param splitGapByOffset - Anchor char offset → split anchor ref; the gap slice ending at that
  *   offset becomes the splittable gap.
+ * @param paragraphDirection - The direction of the text as a whole.
  */
 function buildBaselinePieces(
   segment: Segment,
   verseStartLabelByOffset: ReadonlyMap<number, string>,
   splitGapByOffset: ReadonlyMap<number, string>,
+  paragraphDirection: TextDirection,
 ): BaselinePiece[] {
   const { baselineText, tokens } = segment;
   // Every offset at which the text must be cut into its own span: string ends, token edges, verse
@@ -126,6 +131,7 @@ function buildBaselinePieces(
   verseStartLabelByOffset.forEach((_label, offset) => cuts.add(offset));
   splitGapByOffset.forEach((_ref, offset) => cuts.add(offset));
   const sortedCuts = [...cuts].sort((a, b) => a - b);
+  const runDirectionOf = runDirectionsOf(baselineText, paragraphDirection);
 
   const pieces: BaselinePiece[] = [];
   for (let i = 0; i < sortedCuts.length; i += 1) {
@@ -137,8 +143,10 @@ function buildBaselinePieces(
     const text = baselineText.slice(start, end);
     const splitRef = splitGapByOffset.get(end);
     const key = `piece-${start}`;
-    if (splitRef !== undefined) pieces.push({ kind: 'gap', key, text, splitRef });
-    else pieces.push({ kind: 'text', key, text });
+    if (splitRef !== undefined) {
+      const direction = runDirectionOf(start, end);
+      pieces.push({ kind: 'gap', key, text, splitRef, direction });
+    } else pieces.push({ kind: 'text', key, text });
   }
   return pieces;
 }
@@ -345,6 +353,8 @@ type BaselineSplitGapProps = Readonly<{
   onSplit: (event: MouseEvent, splitRef: string) => void;
   /** Width of a space as rendered in the baseline font, in whole pixels. */
   gapSpaceWidth: number;
+  /** The direction of the bidi run that holds the gap; the gap's markers face that run's start edge. */
+  direction: TextDirection;
 }>;
 
 /**
@@ -359,12 +369,12 @@ function BaselineSplitGap({
   splitLabel,
   onSplit,
   gapSpaceWidth,
+  direction,
 }: BaselineSplitGapProps) {
-  const textDirection = useTextDirection();
   const isBlank = text.trim() === '';
-  // The caret sits half a space toward the start edge, which is leftward only in LTR text. The
-  // tooltip renders outside the segment list, so it cannot inherit the list's direction.
-  const halfSpaceShiftPx = Math.round(gapSpaceWidth / 2) * (textDirection === 'rtl' ? 1 : -1);
+  // The caret sits half a space toward the start edge of the gap's run, which is leftward only in
+  // an LTR run. The tooltip renders outside the segment list, so it cannot inherit a direction.
+  const halfSpaceShiftPx = Math.round(gapSpaceWidth / 2) * (direction === 'rtl' ? 1 : -1);
   return (
     <>
       {/* Enclosed in the marker, the space would be an unbreakable box a wrap strands on its own line. */}
@@ -386,6 +396,12 @@ function BaselineSplitGap({
               isBlank ? '' : 'tw:rounded tw:alt-held:bg-accent/30 tw:alt-held:hover:bg-accent/60'
             }`}
             data-testid="baseline-split-gap"
+            // `dir` points the logical insets and `translate-half-s` at the start edge of the gap's
+            // run. In an LTR run inside RTL text, that edge is opposite the list's. `unicode-bidi:
+            // normal` drops the isolate that `dir` brings, because an isolate would reorder a
+            // text-bearing gap among its neighbors.
+            dir={direction}
+            style={{ unicodeBidi: 'normal' }}
             onClick={(event) => onSplit(event, splitRef)}
             onMouseMove={onMouseMove}
           >
@@ -585,9 +601,10 @@ function SegmentBaselineView({
     [formerBoundaries, phraseMode, readOnly, segment, straddledBoundaryRefs],
   );
 
+  const textDirection = useTextDirection();
   const baselinePieces = useMemo<BaselinePiece[]>(
-    () => buildBaselinePieces(segment, verseStartLabelByOffset, splitGapByOffset),
-    [segment, verseStartLabelByOffset, splitGapByOffset],
+    () => buildBaselinePieces(segment, verseStartLabelByOffset, splitGapByOffset, textDirection),
+    [segment, verseStartLabelByOffset, splitGapByOffset, textDirection],
   );
 
   const [baselineTextEl, setBaselineTextEl] = useState<HTMLSpanElement | undefined>(undefined);
@@ -662,6 +679,7 @@ function SegmentBaselineView({
                   splitLabel={localizedStrings['%interlinearizer_boundaryControl_split%']}
                   onSplit={handleBaselineGapClick}
                   gapSpaceWidth={gapSpaceWidth}
+                  direction={piece.direction}
                 />
               );
             }

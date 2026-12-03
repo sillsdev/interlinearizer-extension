@@ -26,7 +26,9 @@ import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { toProjectSummary } from '../../types/interlinear-project-summary';
 import { CURRENT_MODEL_VERSION } from '../../types/model-version';
 import {
+  creating,
   FIXTURE_STAMPS,
+  updating,
   makeStubProject,
   makeTokenLink,
   makeVerseBook,
@@ -624,9 +626,9 @@ describe('AnalysisSessions', () => {
   });
 
   describe('undo and redo', () => {
-    const putting = (id: string) => ({
+    const creatingPayload = (id: string) => ({
       intent: `put ${id}`,
-      tokenAnalyses: { puts: [{ id, ...FIXTURE_STAMPS, surfaceText: id }], deletes: [] },
+      tokenAnalyses: creating([{ id, ...FIXTURE_STAMPS, surfaceText: id }]),
     });
 
     /** The ids of the token payloads the source project's stored draft holds. */
@@ -638,20 +640,27 @@ describe('AnalysisSessions', () => {
     it("undoes and redoes an edit applied through the session's history", async () => {
       const { sessions, storage } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      await sessions.runEdit(sessionId, (session) => session.history.apply(putting('a')));
+      await sessions.runEdit(sessionId, (session) => session.history.apply(creatingPayload('a')));
 
       await expect(sessions.undo(sessionId)).resolves.toMatchObject({
         changes: { intent: 'put a', tokenAnalyses: { puts: [], deletes: ['a'] } },
       });
       await expect(storedIds(storage)).resolves.toStrictEqual([]);
-      await expect(sessions.redo(sessionId)).resolves.toMatchObject({ changes: putting('a') });
+      await expect(sessions.redo(sessionId)).resolves.toMatchObject({
+        changes: {
+          intent: 'put a',
+          tokenAnalyses: { puts: [{ id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' }], deletes: [] },
+        },
+      });
       await expect(storedIds(storage)).resolves.toStrictEqual(['a']);
     });
 
     it('starts a reopened source with nothing to undo', async () => {
       const { sessions } = makeSessions();
       const earlier = await sessions.open(SOURCE);
-      await sessions.runEdit(earlier.sessionId, (session) => session.history.apply(putting('a')));
+      await sessions.runEdit(earlier.sessionId, (session) =>
+        session.history.apply(creatingPayload('a')),
+      );
 
       const { sessionId } = await sessions.open(SOURCE);
 
@@ -942,6 +951,8 @@ describe('AnalysisSessions', () => {
       buffer.create('tokenAnalyses', payload('a'));
       buffer.create('tokenAnalysisLinks', makeTokenLink('a', tokenRef));
     };
+    // Placed off the linked token, so a step read from the changes would not match it.
+    const step = { location: 'GEN 1:2:0' };
 
     it('carries the pool buckets of the forms an edit touched', async () => {
       const { sessions } = makeSessions();
@@ -1137,28 +1148,13 @@ describe('AnalysisSessions', () => {
     it('hands back with an undo and its redo the step the edit was made as', async () => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      await sessions.edit(sessionId, 'link', async (buffer) => linking(buffer, 'GEN 1:1:0'), {
-        step: { location: 'GEN 1:1:0' },
+      await sessions.edit(sessionId, 'link', async (buffer) => {
+        linking(buffer, 'GEN 1:1:0');
+        return { step };
       });
 
-      await expect(sessions.undo(sessionId)).resolves.toMatchObject({
-        step: { location: 'GEN 1:1:0' },
-      });
-      await expect(sessions.redo(sessionId)).resolves.toMatchObject({
-        step: { location: 'GEN 1:1:0' },
-      });
-    });
-
-    it('reads the step from the changes the edit applies when told how', async () => {
-      const { sessions } = makeSessions();
-      const { sessionId } = await sessions.open(SOURCE);
-      await sessions.edit(sessionId, 'link', async (buffer) => linking(buffer, 'GEN 1:1:0'), {
-        step: (changes) => ({ location: changes.tokenAnalysisLinks?.puts[0].token.tokenRef }),
-      });
-
-      await expect(sessions.undo(sessionId)).resolves.toMatchObject({
-        step: { location: 'GEN 1:1:0' },
-      });
+      await expect(sessions.undo(sessionId)).resolves.toMatchObject({ step });
+      await expect(sessions.redo(sessionId)).resolves.toMatchObject({ step });
     });
 
     it('replies to an edit with the step it was made as', async () => {
@@ -1166,10 +1162,11 @@ describe('AnalysisSessions', () => {
       const { sessionId } = await sessions.open(SOURCE);
 
       await expect(
-        sessions.edit(sessionId, 'link', async (buffer) => linking(buffer, 'GEN 1:1:0'), {
-          step: (changes) => ({ location: changes.tokenAnalysisLinks?.puts[0].token.tokenRef }),
+        sessions.edit(sessionId, 'link', async (buffer) => {
+          linking(buffer, 'GEN 1:1:0');
+          return { step };
         }),
-      ).resolves.toMatchObject({ step: { location: 'GEN 1:1:0' } });
+      ).resolves.toMatchObject({ step });
     });
 
     it('tells with each reply whether there is an edit to undo and one to redo', async () => {
@@ -1553,7 +1550,7 @@ describe('AnalysisSessions', () => {
 
       expect(changes).toStrictEqual({
         intent: 'add',
-        tokenAnalyses: { puts: [payload('a')], deletes: [] },
+        tokenAnalyses: creating([payload('a')]),
       });
       await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
       await expect(
@@ -1783,7 +1780,10 @@ describe('AnalysisSessions', () => {
       const { sessions, sessionId, storage } = await sessionGlossingBeta();
       const relinking = (analysisId: string) => ({
         intent: `link ${analysisId}`,
-        tokenAnalysisLinks: { puts: [betaLink(BEFORE, analysisId)], deletes: [] },
+        tokenAnalysisLinks: updating({
+          before: betaLink(BEFORE, 'ta-1'),
+          after: betaLink(BEFORE, analysisId),
+        }),
       });
       await sessions.runEdit(sessionId, (session) => session.history.apply(relinking('ta-2')));
       await sessions.reanchorBook(SOURCE, AFTER);
@@ -1803,7 +1803,7 @@ describe('AnalysisSessions', () => {
 
       const { changes } = await sessions.edit(sessionId, 'relink', async (buffer) => {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
-        buffer.put('tokenAnalysisLinks', betaLink(BEFORE, 'ta-2'));
+        buffer.update('tokenAnalysisLinks', betaLink(BEFORE, 'ta-1'), betaLink(BEFORE, 'ta-2'));
         return { reanchorTo: [AFTER] };
       });
 
@@ -1825,6 +1825,7 @@ describe('AnalysisSessions', () => {
 
       await sessions.edit(sessionId, 'relink', async (buffer) => {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
+        await buffer.findLinksInBooks(['GEN']);
         buffer.put('tokenAnalysisLinks', betaLink(BEFORE, 'ta-2'));
         return { reanchorTo: books };
       });
@@ -2183,6 +2184,7 @@ describe('AnalysisSessions', () => {
        */
       async function relinkingBeta(buffer: ChangeBuffer) {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
+        await buffer.findLinksInBooks(['GEN']);
         buffer.put('tokenAnalysisLinks', betaLink(AFTER, 'ta-2'));
         return { reanchorTo: [BEFORE] };
       }

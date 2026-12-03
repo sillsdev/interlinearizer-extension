@@ -1,9 +1,8 @@
-import type { TextAnalysis } from 'interlinearizer';
 import { CSharpRepository, REPOSITORY_COMMAND_PREFIX } from '../../services/csharpRepository';
-import type { AnalysisRepository } from '../../types/analysis-repository';
+import { SUMMARY_PLACE_COUNT, type AnalysisRepository } from '../../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { scopeRecordOf } from '../../utils/change-set';
-import { FIXTURE_STAMPS, makeTokenLink } from '../test-helpers';
+import { deleting, FIXTURE_STAMPS } from '../test-helpers';
 
 const PROJECT = 'project-1';
 const SOURCE = 'source-project';
@@ -78,6 +77,12 @@ describe('CSharpRepository', () => {
         call: (r) => r.findApprovalsByForm(['and']),
         sent: { keys: ['and'] },
       },
+      {
+        command: 'summarizeTokenAnalyses',
+        call: (r) => r.summarizeTokenAnalyses(),
+        sent: { placeCount: SUMMARY_PLACE_COUNT },
+      },
+      { command: 'countTextByTag', call: (r) => r.countTextByTag(), sent: {} },
     ];
 
     it.each(cases)('$command sends its command and answers with the reply', async (c) => {
@@ -102,10 +107,12 @@ describe('CSharpRepository', () => {
       tokenAnalysisLinks: { puts: [], deletes: ['l'] },
     };
     send.mockResolvedValue(applied);
-    const changes = { intent: 'edit', tokenAnalyses: { puts: [], deletes: ['a'] } };
+    const changes = {
+      intent: 'edit',
+      tokenAnalyses: deleting([{ id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' }]),
+    };
 
     await expect(repository.apply(changes)).resolves.toStrictEqual({
-      inverse: { intent: 'edit' },
       applied,
       wasDirty: false,
     });
@@ -121,46 +128,16 @@ describe('CSharpRepository', () => {
     const { send, repository } = createRepository();
 
     await expect(
-      repository.apply({ intent: 'rescope', scope: scopeRecordOf(emptyDraft(SOURCE)) }),
+      repository.apply({
+        intent: 'rescope',
+        scope: {
+          before: scopeRecordOf(emptyDraft(SOURCE)),
+          after: scopeRecordOf(emptyDraft(SOURCE)),
+        },
+      }),
     ).rejects.toThrow('stores no scope record');
 
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it('summarizes the token analyses from every record the host holds', async () => {
-    const { send, repository } = createRepository();
-    const analysis: TextAnalysis = {
-      ...emptyAnalysis(),
-      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'a', surfaceText: 'and' }],
-      tokenAnalysisLinks: [makeTokenLink('a', 'GEN 1:1:0', { surfaceText: 'and' })],
-    };
-    send.mockResolvedValue(analysis);
-
-    await expect(repository.summarizeTokenAnalyses()).resolves.toStrictEqual([
-      {
-        analysis: analysis.tokenAnalyses[0],
-        approvalsByBook: { GEN: 1 },
-        staleByBook: {},
-        firstApprovals: ['GEN 1:1:0'],
-        firstStale: [],
-      },
-    ]);
-    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}readAll`, {
-      sourceProjectId: SOURCE,
-      projectId: PROJECT,
-    });
-  });
-
-  it('counts the text in each language over every record the host holds', async () => {
-    const { send, repository } = createRepository();
-    send.mockResolvedValue({
-      ...emptyAnalysis(),
-      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'a', surfaceText: 'and', gloss: { en: 'and' } }],
-    });
-
-    await expect(repository.countTextByTag()).resolves.toStrictEqual({
-      en: { glosses: 1, freeTranslations: 0 },
-    });
   });
 
   it('exports every record the host holds in an otherwise empty draft', async () => {

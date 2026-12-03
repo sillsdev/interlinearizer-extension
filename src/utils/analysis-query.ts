@@ -199,6 +199,9 @@ export function placeHeadings(
   return placements;
 }
 
+/** A mark that a sid may carry beside its chapter or verse number, as the scripture library accepts. */
+const RIGHT_TO_LEFT_MARK = '\u200F';
+
 /**
  * Reads the location a token ref names. A ref is a segment id plus the token's character offset
  * (`"GEN 1:1:0"`, or `"GEN 1:1/s1:0"` in a heading), so all but a heading's place within its verse
@@ -212,7 +215,10 @@ export function parseUsage(
   tokenRef: string,
   headingPlacements: ReadonlyMap<string, HeadingPlacement> | undefined,
 ): CatalogUsage {
-  const [chapterPart, versePart, charPart] = tokenRef.slice(tokenRef.indexOf(' ') + 1).split(':');
+  const [chapterPart, versePart, charPart] = tokenRef
+    .slice(tokenRef.indexOf(' ') + 1)
+    .replaceAll(RIGHT_TO_LEFT_MARK, '')
+    .split(':');
   const inHeading = versePart.includes('/');
   const headingPlacement = inHeading
     ? headingPlacements?.get(tokenRef.slice(0, tokenRef.lastIndexOf(':')))
@@ -241,7 +247,8 @@ function offsetInVerse(usage: CatalogUsage): number {
  * Orders two usages by document position, taking books in canonical rather than alphabetical order.
  * A heading the scope places sits at its offset in its verse, ahead of the text starting there. An
  * unplaced heading's usages follow all of its verse's text, and those of several unplaced headings
- * under one verse are ordered by offset alone.
+ * under one verse are ordered by offset. Usages left tied, such as those at one offset of verses
+ * `1a` and `1b`, are ordered ordinally by ref.
  *
  * Total over the refs a tokenized book produces, whose parts are all present and whose book code is
  * canonical. A code outside the canon has no number to be placed by and would lead the list rather
@@ -255,7 +262,8 @@ export function compareDocumentOrder(a: CatalogUsage, b: CatalogUsage): number {
     offsetInVerse(a) - offsetInVerse(b) ||
     Number(!a.inHeading) - Number(!b.inHeading) ||
     (a.headingPlacement?.order ?? UNPLACED) - (b.headingPlacement?.order ?? UNPLACED) ||
-    a.charStart - b.charStart
+    a.charStart - b.charStart ||
+    (a.tokenRef < b.tokenRef ? -1 : Number(a.tokenRef > b.tokenRef))
   );
 }
 

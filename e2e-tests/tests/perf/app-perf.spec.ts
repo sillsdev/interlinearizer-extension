@@ -181,10 +181,10 @@ async function textReadStatus(page: Page, projectId: string): Promise<TextReadSt
   return typeof json === 'string' ? JSON.parse(json) : undefined;
 }
 
-/** Whether the view session's whole-text read has read every book. */
+/** Whether the view session's whole-text read has tried every book, failed ones included. */
 async function isTextRead(page: Page, projectId: string): Promise<boolean> {
   const status = await textReadStatus(page, projectId);
-  return status !== undefined && status.booksRead === status.bookCount;
+  return status !== undefined && status.booksAttempted === status.bookCount;
 }
 
 /**

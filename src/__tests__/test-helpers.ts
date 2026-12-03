@@ -7,6 +7,8 @@ import type {
   InterlinearProject,
   PhraseAnalysisLink,
   Segment,
+  SegmentAnalysisLink,
+  TextAnalysis,
   Token,
   TokenAnalysisLink,
 } from 'interlinearizer';
@@ -24,6 +26,7 @@ import { summarizeProject } from '../services/projectSummaries';
 import type {
   AnalysisRepository,
   KeyValueStorage,
+  RecordChanges,
   WarningLogger,
 } from '../types/analysis-repository';
 import { emptyAnalysis } from '../types/empty-factories';
@@ -535,6 +538,33 @@ export function makeTokenLink(
 }
 
 /**
+ * Builds a segment link fixture joining `segmentId` to the payload `analysisId`, approved unless
+ * `status` says otherwise.
+ */
+export function makeSegmentLink(
+  analysisId: string,
+  segmentId: string,
+  {
+    status = 'approved',
+    id = JSON.stringify([segmentId, analysisId, status]),
+  }: { status?: AssignmentStatus; id?: string } = {},
+): SegmentAnalysisLink {
+  return { ...FIXTURE_STAMPS, id, analysisId, status, segmentId };
+}
+
+/** `analysis`'s record of `kind` under `id`. */
+export function recordOf<Kind extends keyof TextAnalysis>(
+  analysis: TextAnalysis,
+  kind: Kind,
+  id: string,
+): TextAnalysis[Kind][number] {
+  const records: TextAnalysis[Kind][number][] = analysis[kind];
+  const record = records.find((candidate) => candidate.id === id);
+  if (!record) throw new Error(`No ${kind} record ${id}`);
+  return record;
+}
+
+/**
  * Reports the host as macOS to the user-agent check behind the platform's `isMacOs`, so a test can
  * assert the Mac wording of a keyboard hint.
  */
@@ -654,6 +684,21 @@ export function memoryStorage(initial: Record<string, string> = {}) {
   return { storage, records, writes };
 }
 
+/** One record kind's changes that create `records`. */
+export function creating<T>(records: T[]): RecordChanges<T> {
+  return { creates: records, updates: [], deletes: [] };
+}
+
+/** One record kind's changes that update each record from `before` to `after`. */
+export function updating<T>(...updates: { before: T; after: T }[]): RecordChanges<T> {
+  return { creates: [], updates, deletes: [] };
+}
+
+/** One record kind's changes that delete `records`. */
+export function deleting<T>(records: T[]): RecordChanges<T> {
+  return { creates: [], updates: [], deletes: records };
+}
+
 /** Stores `draft`, unsaved mark included, through `repository`, which must hold no draft yet. */
 export async function seedRepository(
   repository: AnalysisRepository,
@@ -662,13 +707,13 @@ export async function seedRepository(
   const { analysis } = draft;
   await repository.apply({
     intent: 'seed',
-    scope: scopeRecordOf(draft),
-    segmentAnalyses: { puts: analysis.segmentAnalyses, deletes: [] },
-    segmentAnalysisLinks: { puts: analysis.segmentAnalysisLinks, deletes: [] },
-    tokenAnalyses: { puts: analysis.tokenAnalyses, deletes: [] },
-    tokenAnalysisLinks: { puts: analysis.tokenAnalysisLinks, deletes: [] },
-    phraseAnalyses: { puts: analysis.phraseAnalyses, deletes: [] },
-    phraseAnalysisLinks: { puts: analysis.phraseAnalysisLinks, deletes: [] },
+    scope: { before: await repository.getScope(), after: scopeRecordOf(draft) },
+    segmentAnalyses: creating(analysis.segmentAnalyses),
+    segmentAnalysisLinks: creating(analysis.segmentAnalysisLinks),
+    tokenAnalyses: creating(analysis.tokenAnalyses),
+    tokenAnalysisLinks: creating(analysis.tokenAnalysisLinks),
+    phraseAnalyses: creating(analysis.phraseAnalyses),
+    phraseAnalysisLinks: creating(analysis.phraseAnalysisLinks),
   });
   if (!draft.dirty) await repository.markClean();
 }

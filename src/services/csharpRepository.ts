@@ -14,6 +14,7 @@ import type {
   ApprovalsByForm,
   AnalysisRepository,
   ApplyResult,
+  AppliedChangeSet,
   ChangeSet,
   DraftExport,
   DraftState,
@@ -22,9 +23,9 @@ import type {
   ScopeRecord,
   TokenAnalysisSummary,
 } from '../types/analysis-repository';
+import { SUMMARY_PLACE_COUNT } from '../types/analysis-repository';
 import { emptyDraft } from '../types/empty-factories';
-import { countTextOfEveryTag, type TextCountsByTag } from '../utils/text-counts';
-import { AnalysisIndex } from './analysisIndex';
+import type { TextCountsByTag } from '../utils/text-counts';
 
 /**
  * Sends one of the C# host's commands with its one object of named fields, and resolves with what
@@ -41,9 +42,9 @@ export const REPOSITORY_COMMAND_PREFIX = 'interlinearizer.repository.';
  * already store. Every record id must be a GUID string, as the host stores ids.
  *
  * The scope's record and the unsaved mark are not stored yet. An apply refuses a change set
- * carrying a scope. It reports an inverse that restores nothing, and the draft as clean. What it
- * reports as applied carries each put as the host stored it, timestamps included. The calls that
- * read the scope or clear the mark throw, as do those that copy or replace the draft whole.
+ * carrying a scope. It reports the draft as clean. What it reports as applied carries each record
+ * as the host stored it, timestamps included. The calls that read the scope or clear the mark
+ * throw, as do those that copy or replace the draft whole.
  */
 export class CSharpRepository implements AnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: false };
@@ -81,8 +82,8 @@ export class CSharpRepository implements AnalysisRepository {
         `The C# host stores no scope record for ${this.projectId}: the change set must not carry one`,
       );
     }
-    const applied = await this.command<ChangeSet>('apply', { changes });
-    return { inverse: { intent: changes.intent }, applied, wasDirty: false };
+    const applied = await this.command<AppliedChangeSet>('apply', { changes });
+    return { applied, wasDirty: false };
   }
 
   async getWholeDraft(): Promise<DraftProject> {
@@ -155,24 +156,12 @@ export class CSharpRepository implements AnalysisRepository {
     return this.command('findApprovalsByForm', { keys: normalizedForms });
   }
 
-  /**
-   * Every token analysis, with totals of the token links to it, derived from every record the host
-   * holds, since the host keeps no totals.
-   *
-   * @throws Whatever {@link exportAll} throws.
-   */
-  async summarizeTokenAnalyses(): Promise<readonly TokenAnalysisSummary[]> {
-    return new AnalysisIndex((await this.exportAll()).draft.analysis).summarizeTokenAnalyses();
+  summarizeTokenAnalyses(): Promise<readonly TokenAnalysisSummary[]> {
+    return this.command('summarizeTokenAnalyses', { placeCount: SUMMARY_PLACE_COUNT });
   }
 
-  /**
-   * How much text the analysis holds in each language, leaving out languages with none, counted
-   * over every record the host holds. Blank text counts as none.
-   *
-   * @throws Whatever {@link exportAll} throws.
-   */
-  async countTextByTag(): Promise<TextCountsByTag> {
-    return countTextOfEveryTag((await this.exportAll()).draft.analysis);
+  countTextByTag(): Promise<TextCountsByTag> {
+    return this.command('countTextByTag', {});
   }
 
   /** Nothing, since the host answers every lookup from its tables rather than a kept index. */

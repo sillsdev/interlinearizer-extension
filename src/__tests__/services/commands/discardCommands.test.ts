@@ -160,7 +160,9 @@ describe('discardAll', () => {
       analysisLanguages: [],
     });
 
-    expect(buffer.toChangeSet('discardAll').scope?.segmentation).toStrictEqual(merged('GEN 1:2:0'));
+    expect(buffer.toChangeSet('discardAll').scope?.after.segmentation).toStrictEqual(
+      merged('GEN 1:2:0'),
+    );
   });
 
   it("stages the scope with the saved project's analysis languages, keeping its boundaries", async () => {
@@ -174,8 +176,8 @@ describe('discardAll', () => {
     });
 
     const { scope } = buffer.toChangeSet('discardAll');
-    expect(scope?.analysisLanguages).toStrictEqual(['en']);
-    expect(scope?.segmentation).toStrictEqual(merged('GEN 1:2:0'));
+    expect(scope?.after.analysisLanguages).toStrictEqual(['en']);
+    expect(scope?.after.segmentation).toStrictEqual(merged('GEN 1:2:0'));
   });
 
   it('keeps the analysis languages when the draft saves to no project', async () => {
@@ -184,7 +186,7 @@ describe('discardAll', () => {
 
     await discardAll(buffer, stored, undefined);
 
-    expect(buffer.toChangeSet('discardAll').scope?.analysisLanguages).toStrictEqual(['fr']);
+    expect(buffer.toChangeSet('discardAll').scope?.after.analysisLanguages).toStrictEqual(['fr']);
   });
 
   it('stages a scope with no boundaries when the restore has none', async () => {

@@ -66,6 +66,7 @@ import {
   useHomographRows,
 } from '../cache/catalogHooks';
 import { useTextReadStatus } from '../cache/concordanceHooks';
+import { isTextReadWhole } from '../types/text-read-status';
 import {
   DELETION_ANNOUNCEMENT_STRING_KEYS,
   deletionAnnouncement,
@@ -331,10 +332,7 @@ export default function AnalysisCatalogPanel({
 
   /** Whether every book of the text has been read, none failing. */
   const isTextRead =
-    readStatus !== undefined &&
-    readStatus !== 'error' &&
-    readStatus.booksRead === readStatus.bookCount &&
-    readStatus.failedBookIds.length === 0;
+    readStatus !== undefined && readStatus !== 'error' && isTextReadWhole(readStatus);
 
   /** Whether the not-in-text filter is on before the whole text has been read. */
   const isAwaitingText = filters.notInText && !isTextRead;

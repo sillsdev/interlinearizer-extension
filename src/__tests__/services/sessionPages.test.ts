@@ -11,9 +11,11 @@ import {
   readStaleSummary,
   readTouchedPoolBuckets,
 } from '../../services/sessionPages';
-import type { ChangeSet } from '../../types/analysis-repository';
+import type { AppliedChangeSet, ChangeSet } from '../../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import {
+  creating,
+  deleting,
   FIXTURE_STAMPS,
   makePhraseLink,
   makeTokenLink,
@@ -628,15 +630,15 @@ describe('readTouchedPoolBuckets', () => {
       ],
     });
     const approved = makeTokenLink('ta-flocks', ref('flocks'));
-    const changes: ChangeSet = {
+    const changes: AppliedChangeSet = {
       intent: 'x',
       tokenAnalyses: { puts: [], deletes: ['ta-gone'] },
       tokenAnalysisLinks: { puts: [approved], deletes: [] },
     };
     const inverse: ChangeSet = {
       intent: 'x',
-      tokenAnalyses: { puts: [payload('ta-gone', 'Then')], deletes: [] },
-      tokenAnalysisLinks: { puts: [], deletes: [approved.id] },
+      tokenAnalyses: creating([payload('ta-gone', 'Then')]),
+      tokenAnalysisLinks: deleting([approved]),
     };
 
     const { poolBuckets, poolAnalyses } = await readTouchedPoolBuckets(repository, {

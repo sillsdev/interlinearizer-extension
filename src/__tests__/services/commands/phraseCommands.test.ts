@@ -47,7 +47,9 @@ describe('writePhraseGloss', () => {
       now: NOW,
     });
 
-    expect(buffer.toChangeSet('writePhraseGloss')).toStrictEqual({ intent: 'writePhraseGloss' });
+    expect(buffer.toChangeSet('writePhraseGloss')).toStrictEqual({
+      intent: 'writePhraseGloss',
+    });
   });
 });
 

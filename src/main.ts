@@ -568,7 +568,7 @@ async function getTextReadStatus({ sessionId }: SessionAddress): Promise<string>
     );
     if (sessionReadsAreSkipped()) {
       // Never finishes, so the session's view waits as for a read under way.
-      const unread: TextReadStatus = { booksRead: 0, bookCount: 1, failedBookIds: [] };
+      const unread: TextReadStatus = { booksAttempted: 0, bookCount: 1, failedBookIds: [] };
       return JSON.stringify(unread);
     }
     return await bookService.getTextReadStatus(sourceProjectId);

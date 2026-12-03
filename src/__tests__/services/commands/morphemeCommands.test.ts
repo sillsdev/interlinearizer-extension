@@ -9,7 +9,14 @@ import {
 } from '../../../services/commands/morphemeCommands';
 import { DraftRepository } from '../../../services/draftRepository';
 import { emptyAnalysis, emptyDraft } from '../../../types/empty-factories';
-import { FIXTURE_STAMPS, memoryStorage, seedRepository, silentLogger } from '../../test-helpers';
+import {
+  deleting,
+  FIXTURE_STAMPS,
+  memoryStorage,
+  seedRepository,
+  silentLogger,
+  updating,
+} from '../../test-helpers';
 
 const NOW = '2026-06-01T00:00:00.000Z';
 const STAMP = { analysisId: 'new-analysis', linkId: 'new-link', now: NOW };
@@ -64,10 +71,10 @@ describe('writeMorphemes', () => {
 
     expect(buffer.toChangeSet('writeMorphemes')).toStrictEqual({
       intent: 'writeMorphemes',
-      tokenAnalysisLinks: {
-        puts: [{ ...link('tl-1', 'GEN 1:1:0'), updatedAt: NOW }],
-        deletes: [],
-      },
+      tokenAnalysisLinks: updating({
+        before: link('tl-1', 'GEN 1:1:0'),
+        after: { ...link('tl-1', 'GEN 1:1:0'), updatedAt: NOW },
+      }),
     });
   });
 });
@@ -105,10 +112,10 @@ describe('writeMorphemeGloss', () => {
 
     expect(buffer.toChangeSet('writeMorphemeGloss')).toStrictEqual({
       intent: 'writeMorphemeGloss',
-      tokenAnalysisLinks: {
-        puts: [{ ...link('tl-1', 'GEN 1:1:0'), updatedAt: NOW }],
-        deletes: [],
-      },
+      tokenAnalysisLinks: updating({
+        before: link('tl-1', 'GEN 1:1:0'),
+        after: { ...link('tl-1', 'GEN 1:1:0'), updatedAt: NOW },
+      }),
     });
   });
 
@@ -143,7 +150,7 @@ describe('deleteMorphemes', () => {
 
     expect(buffer.toChangeSet('deleteMorphemes')).toStrictEqual({
       intent: 'deleteMorphemes',
-      tokenAnalysisLinks: { puts: [], deletes: ['tl-1'] },
+      tokenAnalysisLinks: deleting([link('tl-1', 'GEN 1:1:0')]),
     });
   });
 
@@ -155,6 +162,8 @@ describe('deleteMorphemes', () => {
 
     await deleteMorphemes(buffer, { ...STAMP, tokenRef: 'GEN 1:1:0' });
 
-    expect(buffer.toChangeSet('deleteMorphemes')).toStrictEqual({ intent: 'deleteMorphemes' });
+    expect(buffer.toChangeSet('deleteMorphemes')).toStrictEqual({
+      intent: 'deleteMorphemes',
+    });
   });
 });

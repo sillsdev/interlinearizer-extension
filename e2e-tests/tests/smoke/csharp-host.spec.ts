@@ -43,8 +43,8 @@ test.describe('C# host', () => {
     }>(PING_REQUEST_TYPE, [message]);
 
     expect(result.message).toBe(message);
-    // Harmony needs .NET 10, which the host bundles.
-    expect(result.runtimeVersion).toMatch(/^10\./);
+    // The host bundles its own .NET runtime.
+    expect(result.runtimeVersion).toMatch(/^11\./);
     expect(result.processId).toBeGreaterThan(0);
   });
 });

@@ -192,6 +192,54 @@ describe('useSessionPages', () => {
     );
   });
 
+  it("keeps serving the published segments while a boundary edit's pages load", async () => {
+    const made = await sessionOver();
+    serve(made);
+    const { result } = renderHook(() =>
+      useSessionPages({ sessionId: made.sessionId, bookId: 'GEN', scrRef: SCR_REF }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const before = result.current.pages;
+    const served = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+    let releasePages: () => void = () => {};
+    const pagesHeld = new Promise<void>((resolve) => {
+      releasePages = resolve;
+    });
+    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+      if (call[0] === 'interlinearizer.getSegments') await pagesHeld;
+      return served?.(...call);
+    });
+
+    await act(async () => {
+      await result.current.client?.send((changeId) =>
+        made.edit(
+          'mergeSegments',
+          async (buffer) => {
+            buffer.putScope({
+              ...(await buffer.getScope()),
+              segmentation: { removedVerseStarts: [ref('And')], addedStarts: [] },
+            });
+          },
+          changeId,
+        ),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(result.current.pages).toBe(before);
+    expect(before?.segmentAt(0)?.id).toBe(BOOK.segments[0].id);
+    await act(async () => {
+      releasePages();
+      await result.current.client?.settled();
+    });
+
+    expect(result.current.pages).not.toBe(before);
+    expect(result.current.pages?.outline).toHaveLength(2);
+    expect(result.current.pages?.segmentAt(0)).toBeDefined();
+  });
+
   it('serves the segments of a range a view asks for', async () => {
     const made = await sessionOver();
     serve(made);

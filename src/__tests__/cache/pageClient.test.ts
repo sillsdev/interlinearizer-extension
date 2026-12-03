@@ -13,8 +13,15 @@ import type { ChangeBuffer } from '../../services/commands/changeBuffer';
 import type { CommandReply } from '../../types/command-reply';
 import type { BookOutline, SegmentPage } from '../../types/segment-pages';
 import { emptyAnalysis } from '../../types/empty-factories';
-import { FIXTURE_STAMPS, makePhraseLink } from '../test-helpers';
+import { FIXTURE_STAMPS, makePhraseLink, makeVerseBook } from '../test-helpers';
 import { BOOK, comparable, glossing, ref, sessionOver } from './session-source';
+
+/** {@link BOOK} with the text of its second verse edited. */
+const EDITED_BOOK = makeVerseBook([
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+  { sid: 'GEN 29:2', text: 'And he looked, and saw a well' },
+  { sid: 'GEN 29:4', text: 'And Jacob said' },
+]);
 
 /**
  * A client over a session's pages, one segment to a page and retrying at once unless `options` say
@@ -504,6 +511,73 @@ describe('PageClient', () => {
     await client.settled();
 
     expect(client.holds(0)).toBe(true);
+  });
+
+  it("keeps the held segments shown while an edited text's pages load, then shows them in one step", async () => {
+    let text = BOOK;
+    const made = await sessionOver(undefined, undefined, () => text);
+    const pages = gate();
+    const getOutline = jest.fn(() => made.fetchOutline());
+    const client = new PageClient(
+      {
+        getOutline,
+        getSegments: async (start, end) => {
+          await pages.pass();
+          return made.fetchPage(start, end);
+        },
+      },
+      { pageSize: 1 },
+    );
+    await client.open();
+    client.load(0, 3, 'list');
+    await client.settled();
+    const before = client.outline;
+    const blankOutlines: (BookOutline | undefined)[] = [];
+    client.subscribe(() => {
+      if (!client.pageAt(0, 3)) blankOutlines.push(client.outline);
+    });
+    text = EDITED_BOOK;
+    pages.close();
+
+    client.hear({
+      changeId: 'edit',
+      books: [{ bookId: BOOK.bookRef }],
+      analysisIds: [],
+      forms: [],
+      queries: [],
+    });
+    await getOutline.mock.results[1]?.value;
+
+    expect(client.outline).toBe(before);
+    expect(comparable(client.pageAt(0, 3))).toStrictEqual(
+      comparable(await made.fetchPage(0, 3, BOOK)),
+    );
+    pages.open();
+    await client.settled();
+
+    expect(client.outline).not.toBe(before);
+    expect(comparable(client.pageAt(0, 3))).toStrictEqual(comparable(await made.fetchPage(0, 3)));
+    expect(blankOutlines).toStrictEqual([]);
+  });
+
+  it('shows a fresh outline once a page of a view range fails every retry, so that its failure shows', async () => {
+    const { client, getSegments } = await clientOver();
+    client.load(0, 3, 'list');
+    await client.settled();
+    const before = client.outline;
+    getSegments.mockRejectedValue(new Error('offline'));
+
+    client.hear({
+      changeId: 'a',
+      books: [{ bookId: BOOK.bookRef }],
+      analysisIds: [],
+      forms: [],
+      queries: [],
+    });
+    await client.settled();
+
+    expect(client.outline).not.toBe(before);
+    expect(client.failureAt(0)).toStrictEqual({ isRetrying: false });
   });
 
   it('serves what a refetch serves when a page lands ahead of the outline a boundary reply asks for', async () => {

@@ -209,7 +209,7 @@ export class PageClient {
     this.wait = options.wait ?? waitMs;
   }
 
-  /** The outline that the held pages were cut by; `undefined` until an outline has loaded. */
+  /** The outline that the shown pages were cut by; `undefined` until an outline has loaded. */
   get outline(): BookOutline | undefined {
     return this.cacheHeld?.outline;
   }
@@ -463,7 +463,7 @@ export class PageClient {
    */
   absorb(page: SegmentPage, fetch: PageFetch): boolean {
     if (fetch.outlineAt !== this.outlineCount) return false;
-    if (page.textVersion !== this.held.outline.textVersion) {
+    if (page.textVersion !== this.held.fillingOutline.textVersion) {
       this.readOutlineAgain('outline');
       return false;
     }
@@ -540,7 +540,7 @@ export class PageClient {
     // A page not held yet cannot be checked for the analyses the change names.
     if (change.analysisIds.length > 0 || change.forms.length > 0)
       this.pages.forEach((state, pageIndex) => {
-        if (state.kind === 'inFlight' && !cache.holds(pageIndex * this.pageSize))
+        if (state.kind === 'inFlight' && !cache.fills(pageIndex * this.pageSize))
           named.add(pageIndex);
       });
     named.forEach((pageIndex) => this.step(pageIndex, 'stale'));
@@ -549,7 +549,7 @@ export class PageClient {
   /**
    * Reads the outline, after any read in flight. A `'counts'` read takes the orphaned-card counts
    * and stale flags, or the whole outline when it differs from the held one in more than those. An
-   * `'outline'` read takes the whole outline, letting go of every held page.
+   * `'outline'` read takes the whole outline, as {@link PageClient.takeOutline} does.
    *
    * @returns Settles once no read is wanted. Never rejects; a failed read is noted for
    *   {@link PageClient.retryFailed}.
@@ -594,16 +594,31 @@ export class PageClient {
   }
 
   /**
-   * Takes `outline`, letting go of every held page, then loads the latest range each view asked
-   * for.
+   * Stages `outline` and loads the latest range each view asked for under it. The segments held
+   * under the previous outline stay shown until those ranges load, so that a view refetching its
+   * book keeps the text on screen rather than going blank.
    */
   private takeOutline(outline: BookOutline): void {
     this.outlineCount += 1;
     if (this.cacheHeld) this.cacheHeld.replaceOutline(outline);
     else this.cacheHeld = new RecordCache(outline);
     this.pages.clear();
-    this.changed();
     this.ranges.forEach(({ start, end }) => this.fetchMissing(start, end));
+    this.changed();
+  }
+
+  /**
+   * Whether every page of each view's range under the staged outline is held, or was given up so
+   * that its failure can be shown.
+   */
+  private isFilled(): boolean {
+    return [...this.ranges.values()].every(({ start, end }) =>
+      this.pagesCovering(start, end).every(
+        (pageIndex) =>
+          this.held.fills(pageIndex * this.pageSize) ||
+          this.pages.get(pageIndex)?.kind === 'failed',
+      ),
+    );
   }
 
   private refetch(refetch: Refetch): void {
@@ -620,12 +635,12 @@ export class PageClient {
     const cache = this.cacheHeld;
     if (!cache) return;
     this.pagesCovering(start, end)
-      .filter((pageIndex) => !cache.holds(pageIndex * this.pageSize))
+      .filter((pageIndex) => !cache.fills(pageIndex * this.pageSize))
       .forEach((pageIndex) => this.step(pageIndex, 'want'));
   }
 
   private pagesCovering(start: number, end: number): number[] {
-    return pagesCovering(start, end, this.held.outline.segments.length, this.pageSize);
+    return pagesCovering(start, end, this.held.fillingOutline.segments.length, this.pageSize);
   }
 
   /**
@@ -644,7 +659,7 @@ export class PageClient {
         break;
       case 'stale':
         if (state?.kind === 'inFlight') this.pages.set(pageIndex, { ...state, dirty: true });
-        else if (!state && this.held.holds(pageIndex * this.pageSize)) this.fetchPage(pageIndex, 0);
+        else if (!state && this.held.fills(pageIndex * this.pageSize)) this.fetchPage(pageIndex, 0);
         break;
       case 'retry':
         if (state?.kind === 'failed') this.fetchPage(pageIndex, 0, true);
@@ -719,6 +734,7 @@ export class PageClient {
   }
 
   private changed(): void {
+    if (this.cacheHeld?.isStaging && this.isFilled()) this.cacheHeld.showStaged();
     this.version += 1;
     this.listeners.forEach((listener) => listener());
   }

@@ -240,6 +240,7 @@ jest.mock('../../../components/modals/ProjectMetadataModal', () => ({
   ProjectMetadataModal: ({
     analysisLanguages,
     isSaveBlocked,
+    isSyncLocked,
     countLanguageText,
     onChangeLanguages,
     onClose,
@@ -247,12 +248,17 @@ jest.mock('../../../components/modals/ProjectMetadataModal', () => ({
   }: {
     analysisLanguages: string[];
     isSaveBlocked?: boolean;
+    isSyncLocked?: boolean;
     countLanguageText?: () => Promise<TextCountsByTag>;
     onChangeLanguages?: (change: AnalysisLanguagesChange) => Promise<void>;
     onClose: () => void;
     onProjectSaved?: (u: { name?: string; description?: string; updatedAt?: string }) => void;
   }) => (
-    <div data-testid="metadata-modal" data-languages={analysisLanguages.join(',')}>
+    <div
+      data-testid="metadata-modal"
+      data-languages={analysisLanguages.join(',')}
+      data-sync-locked={isSyncLocked}
+    >
       <button type="button" data-testid="metadata-close" onClick={onClose}>
         Close
       </button>
@@ -334,6 +340,7 @@ type ModalsOverrides = Partial<{
   subscribeToDraftEdits: jest.Mock;
   defaultAnalysisLanguage: string;
   isDraftLoading: boolean;
+  isSyncLocked: boolean;
   hasUnsavedWork: boolean;
   getDraftSnapshot: () => DraftProject | undefined;
   detachFromProject: jest.Mock;
@@ -369,6 +376,7 @@ function buildProps(overrides: ModalsOverrides = {}) {
     defaultAnalysisLanguage: overrides.defaultAnalysisLanguage,
     hasUnsavedWork: overrides.hasUnsavedWork ?? false,
     isDraftLoading: overrides.isDraftLoading ?? false,
+    isSyncLocked: overrides.isSyncLocked ?? false,
     getDraftSnapshot,
     detachFromProject: overrides.detachFromProject ?? jest.fn(),
     commitDraft:
@@ -1385,6 +1393,17 @@ describe('ProjectModals', () => {
 
         expect(screen.getByTestId('metadata-save')).toBeDisabled();
         expect(screen.getByTestId('metadata-change-languages')).toBeDisabled();
+      });
+
+      it('tells Project Info that Send/Receive blocks edits, without blocking Save', () => {
+        render(
+          <ProjectModals
+            {...buildProps({ modal: 'metadata', activeProject: MOCK_PROJECT, isSyncLocked: true })}
+          />,
+        );
+
+        expect(screen.getByTestId('metadata-modal')).toHaveAttribute('data-sync-locked', 'true');
+        expect(screen.getByTestId('metadata-save')).toBeEnabled();
       });
 
       it("doesn't let the languages of a project that isn't open change, even while the draft loads", async () => {

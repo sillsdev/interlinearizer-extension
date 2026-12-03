@@ -1351,3 +1351,55 @@ describe('TokenChip read-only', () => {
     expect(screen.queryByTestId('readonly-morphology-slot-spacer')).not.toBeInTheDocument();
   });
 });
+
+describe('TokenChip open breakdown editor', () => {
+  beforeEach(() => {
+    setMockAnalysisReadOnly(false);
+  });
+
+  const DEFINE_MORPHEMES = '%interlinearizer_tokenChip_defineMorphemes%';
+
+  /**
+   * A chip over the word `surfaceText`. Each call builds fresh props, so that the memoized chip
+   * re-renders and reads the read-only mock.
+   */
+  const chipTree = (surfaceText = 'hello') => (
+    <MockAnalysisProvider analysisLanguage="und">
+      <TokenChip
+        {...requiredProps()}
+        token={makeWordToken('GEN 1:1:0', surfaceText)}
+        showMorphology
+      />
+    </MockAnalysisProvider>
+  );
+
+  it('closes an open breakdown editor when the view turns read-only', async () => {
+    const { rerender } = render(chipTree());
+    await userEvent.click(screen.getByRole('button', { name: DEFINE_MORPHEMES }));
+
+    setMockAnalysisReadOnly(true);
+    rerender(chipTree());
+
+    expect(screen.queryByTestId('morpheme-popover')).not.toBeInTheDocument();
+  });
+
+  it('closes an open breakdown editor when new text replaces the word under its ref', async () => {
+    const { rerender } = render(chipTree());
+    await userEvent.click(screen.getByRole('button', { name: DEFINE_MORPHEMES }));
+
+    rerender(chipTree('jello'));
+
+    expect(screen.queryByTestId('morpheme-popover')).not.toBeInTheDocument();
+  });
+
+  it('keeps an open breakdown editor while the word under its ref is unchanged', async () => {
+    const { rerender } = render(chipTree());
+    await userEvent.click(screen.getByRole('button', { name: DEFINE_MORPHEMES }));
+    const editor = screen.getByTestId('morpheme-popover');
+
+    // A fresh token object with the same word, as a refreshed page delivers.
+    rerender(chipTree());
+
+    expect(screen.getByTestId('morpheme-popover')).toBe(editor);
+  });
+});

@@ -66,6 +66,8 @@ interface PapiBackendTestMock {
   __mockGetLocalizedString: jest.Mock;
   __mockGetLocalizedProjectTitle: jest.Mock;
   __mockCreateNetworkEventEmitterAsync: jest.Mock;
+  __mockGetNetworkEvent: jest.Mock;
+  __mockSendCommand: jest.Mock;
   __mockSettingsGet: jest.Mock;
   __mockReloadWebView: jest.Mock;
   __mockLogger: { debug: jest.Mock; error: jest.Mock; info: jest.Mock; warn: jest.Mock };
@@ -94,6 +96,8 @@ function isPapiBackendTestMock(m: unknown): m is PapiBackendTestMock {
     '__mockGetLocalizedString' in m &&
     '__mockGetLocalizedProjectTitle' in m &&
     '__mockCreateNetworkEventEmitterAsync' in m &&
+    '__mockGetNetworkEvent' in m &&
+    '__mockSendCommand' in m &&
     '__mockSettingsGet' in m &&
     '__mockReloadWebView' in m &&
     '__mockLogger' in m
@@ -115,6 +119,8 @@ const {
   __mockGetLocalizedString,
   __mockGetLocalizedProjectTitle,
   __mockCreateNetworkEventEmitterAsync,
+  __mockGetNetworkEvent,
+  __mockSendCommand,
   __mockSettingsGet,
   __mockReloadWebView,
   __mockLogger,
@@ -307,6 +313,7 @@ describe('main', () => {
     __mockOnDidCloseWebView.mockReturnValue(jest.fn());
     __mockNotificationsSend.mockResolvedValue('mock-notification-id');
     __mockCreateNetworkEventEmitterAsync.mockResolvedValue({ emit: jest.fn(), dispose: jest.fn() });
+    __mockGetNetworkEvent.mockReturnValue(() => jest.fn());
     jest.mocked(projectStorage.sweepPendingCleanup).mockResolvedValue(0);
     jest.mocked(projectStorage.getRememberedActiveProject).mockResolvedValue(undefined);
     jest.mocked(projectStorage.rememberActiveProject).mockResolvedValue();
@@ -457,6 +464,55 @@ describe('main', () => {
 
         expect(emitters.get('interlinearizer.onAnalysisChanged')?.dispose).toHaveBeenCalled();
         unsubscribers.forEach((unsubscribe) => expect(unsubscribe).toHaveBeenCalled());
+      });
+    });
+
+    describe('Send/Receive write lock', () => {
+      /** Captures the handler that activation subscribes to the write lock's event. */
+      function captureLockHandler(): { current?: (snapshot: unknown) => void } {
+        const captured: { current?: (snapshot: unknown) => void } = {};
+        __mockGetNetworkEvent.mockImplementation((eventType: string) => {
+          if (eventType !== 'paratextBibleSendReceive.onSyncWriteLockChanged')
+            return () => jest.fn();
+          return (handler: (snapshot: unknown) => void) => {
+            captured.current = handler;
+            return jest.fn();
+          };
+        });
+        return captured;
+      }
+
+      /**
+       * Activates the extension and opens a session on `src-project`, returning a call that undoes
+       * in it.
+       */
+      async function undoInSession(): Promise<() => Promise<string | undefined>> {
+        const [undoEdit, sessionId] = await activateInSession<
+          CommandHandlers['interlinearizer.undoEdit']
+        >('interlinearizer.undoEdit');
+        return () => undoEdit({ sessionId });
+      }
+
+      const REFUSAL = 'read-only while Send/Receive runs';
+
+      it('refuses an undo in a source that the event names', async () => {
+        const handler = captureLockHandler();
+        const undo = await undoInSession();
+
+        handler.current?.({ isBlocking: true, projectIds: ['SRC-PROJECT'] });
+
+        await expect(undo()).rejects.toThrow(REFUSAL);
+      });
+
+      it('starts from the snapshot that the platform reports', async () => {
+        __mockSendCommand.mockResolvedValue({ isBlocking: true, projectIds: ['src-project'] });
+        const undo = await undoInSession();
+        await new Promise(process.nextTick);
+
+        await expect(undo()).rejects.toThrow(REFUSAL);
+        expect(__mockSendCommand).toHaveBeenCalledWith(
+          'paratextBibleSendReceive.getAutoSyncBlocking',
+        );
       });
     });
 
@@ -681,6 +737,7 @@ describe('main', () => {
         __mockRegisterCommand.mock.calls.length +
         __mockRegisterValidator.mock.calls.length +
         __mockCreateNetworkEventEmitterAsync.mock.calls.length +
+        __mockGetNetworkEvent.mock.calls.length +
         __mockOnDidOpenWebView.mock.calls.length +
         __mockOnDidUpdateWebView.mock.calls.length +
         __mockOnDidCloseWebView.mock.calls.length;

@@ -188,11 +188,17 @@ export function TokenChip({
 
   // Clear popover-open state when the morpheme row unmounts (showMorphology off), since it lives on
   // the chip and would otherwise survive to silently reopen the popover when morphology returns.
-  // Also close it when the chip becomes disabled: the popover content renders on `popoverOpen`
-  // alone (not gated on `disabled`), so an open popover would otherwise stay editable.
+  // Also close it when the chip becomes disabled or read-only: the popover content renders on
+  // `popoverOpen` alone (not gated on either), so an open popover would otherwise stay editable.
   useEffect(() => {
-    if (!showMorphology || disabled) setPopoverOpen(false);
-  }, [showMorphology, disabled]);
+    if (!showMorphology || disabled || readOnly) setPopoverOpen(false);
+  }, [showMorphology, disabled, readOnly]);
+
+  // New text can put a different word under the same ref. A draft typed for the old word must not
+  // save on the new one.
+  useEffect(() => {
+    setPopoverOpen(false);
+  }, [token.surfaceText]);
 
   /**
    * Keeps a click on the gloss from scrolling the strip, leaving the React-controlled smooth

@@ -71,6 +71,8 @@ export class EditHistory {
 
   private readonly reanchorBooks: ReanchorBooks | undefined;
 
+  private readonly assertWritable: (() => void) | undefined;
+
   /** What reverts each edit not yet undone, latest last. */
   private readonly undoable: Step[] = [];
 
@@ -107,10 +109,18 @@ export class EditHistory {
    * @param repository - The repository whose edits the history applies and reverts.
    * @param reanchorBooks - Gives the changes that re-anchor what an undo or redo would restore;
    *   absent, nothing restored is re-anchored.
+   * @param assertWritable - Throws to refuse an edit, undo, redo or {@link markRestoredClean}, never
+   *   a re-anchor pass. It runs after any re-anchoring, just before the write. Absent, nothing is
+   *   refused.
    */
-  constructor(repository: AnalysisRepository, reanchorBooks?: ReanchorBooks) {
+  constructor(
+    repository: AnalysisRepository,
+    reanchorBooks?: ReanchorBooks,
+    assertWritable?: () => void,
+  ) {
     this.repository = repository;
     this.reanchorBooks = reanchorBooks;
+    this.assertWritable = assertWritable;
   }
 
   /** Whether there is an edit to undo. */
@@ -152,11 +162,13 @@ export class EditHistory {
    *
    * @returns What the repository reports that the apply changed, with the changes that restore what
    *   it replaced.
-   * @throws Whatever applying the changes throws; the history is left as it was.
+   * @throws Whatever the history's write check or applying the changes throws; the history is left
+   *   as it was.
    * @throws Whatever marking the draft saved throws; the changes stay applied as an undo step.
    */
   async apply(changes: ChangeSet, options?: EditOptions): Promise<AppliedChange> {
     const keep = options?.unsavedMark === 'keep';
+    this.assertWritable?.();
     const { applied, wasDirty } = await this.repository.apply(changes, {
       ...(keep && { keepDirty: true }),
       ...(options?.unanchored && { unanchored: options.unanchored }),
@@ -176,7 +188,7 @@ export class EditHistory {
     this.lastState += 1;
     this.state = this.lastState;
     if (keep && !wasDirty) this.addCleanState();
-    if (options?.unsavedMark === 'clear') await this.markRestoredClean();
+    if (options?.unsavedMark === 'clear') await this.markCleanWithoutSuperseding();
     return { changes: applied, inverse };
   }
 
@@ -196,11 +208,11 @@ export class EditHistory {
    * content does. Any later undo or redo that returns the draft to this content marks the draft
    * saved too.
    *
-   * @throws Whatever the repository's `markClean` throws.
+   * @throws Whatever the history's write check or the repository's `markClean` throws.
    */
   async markRestoredClean(): Promise<void> {
-    await this.repository.markClean();
-    this.addCleanState();
+    this.assertWritable?.();
+    await this.markCleanWithoutSuperseding();
   }
 
   /**
@@ -246,8 +258,8 @@ export class EditHistory {
    * @returns What the repository reports that the undo changed, re-anchoring included, with what
    *   restores what it replaced. The move also carries the step that the edit was recorded as, and
    *   whether it left the draft unsaved. `undefined` when there is none.
-   * @throws Whatever re-anchoring or applying those changes throws; nothing is applied, and the
-   *   edit stays the next to undo.
+   * @throws Whatever re-anchoring, the history's write check, or applying those changes throws;
+   *   nothing is applied, and the edit stays the next to undo.
    * @throws Whatever marking the draft saved throws; the undo stays applied.
    */
   undo(): Promise<HistoryMove | undefined> {
@@ -260,8 +272,8 @@ export class EditHistory {
    * @returns What the repository reports that the redo changed, re-anchoring included, with what
    *   restores what it replaced. The move also carries the step that the edit was recorded as, and
    *   whether it left the draft unsaved. `undefined` when there is none.
-   * @throws Whatever re-anchoring or applying those changes throws; nothing is applied, and the
-   *   edit stays the next to redo.
+   * @throws Whatever re-anchoring, the history's write check, or applying those changes throws;
+   *   nothing is applied, and the edit stays the next to redo.
    * @throws Whatever marking the draft saved throws; the redo stays applied.
    */
   redo(): Promise<HistoryMove | undefined> {
@@ -284,6 +296,7 @@ export class EditHistory {
         ? await this.reanchorBooks(step.changes, books)
         : undefined;
     const changes = reanchored ? mergeOverStaleRead(step.changes, reanchored) : step.changes;
+    this.assertWritable?.();
     const { applied, wasDirty } = await this.repository.apply(changes);
     const inverse = invertChangeSet(
       reanchored ? mergeChangeSets(step.changes, reanchored) : step.changes,
@@ -324,6 +337,12 @@ export class EditHistory {
   private noteMark(wasDirty: boolean): void {
     if (wasDirty || this.cleanStates.has(this.state)) return;
     this.cleanStates = new Set();
+    this.addCleanState();
+  }
+
+  /** Marks the draft saved without superseding any earlier save, skipping the write check. */
+  private async markCleanWithoutSuperseding(): Promise<void> {
+    await this.repository.markClean();
     this.addCleanState();
   }
 

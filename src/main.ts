@@ -48,6 +48,7 @@ import { BOOKLESS_PARTITION } from './utils/analysis-book';
 import { isEmptyDraft } from './utils/empty-draft';
 import type { InterlinearizerWebViewState } from './types/webview-state';
 import { perfTime, perfTimeAsync } from './utils/perf-marks';
+import { followSyncWriteLock } from './utils/sync-write-lock';
 
 // #region WebView provider
 
@@ -854,6 +855,14 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
   );
   const activeSessions = createSessions(emitter);
   sessions = activeSessions;
+  context.registrations.add(
+    followSyncWriteLock(
+      papi.network.getNetworkEvent('paratextBibleSendReceive.onSyncWriteLockChanged'),
+      () => papi.commands.sendCommand('paratextBibleSendReceive.getAutoSyncBlocking'),
+      (lockedProjectIds) => activeSessions.setSyncLockedSources(lockedProjectIds),
+      (message, e) => logger.warn(message, e),
+    ),
+  );
   const edits = sessionEditHandlers({
     sessions: activeSessions,
     logger,

@@ -35,6 +35,7 @@ import {
   useMorphemeDeleteDispatch,
   useMorphemes,
   useReportGlossEditing,
+  useAllSuggestions,
   useResolvedTokenAnalysis,
   useStaleMorphemesAnalysisId,
   useSuggestionAfterClearing,
@@ -164,6 +165,7 @@ export function TokenChip({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [inputFocused, setInputFocused] = useState(false);
+  useAllSuggestions(token.surfaceText, inputFocused && !readOnly);
   const [chipHovered, setChipHovered] = useState(false);
   // Tracks whether the X button itself is hovered, so only that button hover reddens the border.
   const [isRemoveHovered, setIsRemoveHovered] = useState(false);

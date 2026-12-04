@@ -9,9 +9,10 @@ import { AnalysisSessions, type EditOutcome, type Session } from '../../services
 import type { ChangeBuffer } from '../../services/commands/changeBuffer';
 import * as tokenCommands from '../../services/commands/tokenCommands';
 import { DraftRepository } from '../../services/draftRepository';
-import { readBookOutline, readSegmentPage } from '../../services/sessionPages';
-import type { SegmentPage } from '../../types/segment-pages';
+import { readBookOutline, readPoolBuckets, readSegmentPage } from '../../services/sessionPages';
+import type { PoolRead, SegmentPage } from '../../types/segment-pages';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
+import { decodeSegmentPage, encodeSegmentPage } from '../../utils/page-wire';
 import {
   FIXTURE_STAMPS,
   makeTokenLink,
@@ -84,17 +85,23 @@ export async function sessionOver(
     reportChange: (change) => listeners.forEach((listener) => listener(change)),
   });
   const { sessionId } = await sessions.open('src');
-  // Sent through JSON, as the host sends a page, so that the cache holds segments of its own.
+  // Sent through the wire format, as the host sends a page, so that the cache holds segments of its own.
   const fetchPage = async (
     start: number,
     end: number,
     read: Book = textOf(),
   ): Promise<SegmentPage> =>
+    decodeSegmentPage(
+      encodeSegmentPage(
+        await sessions.run(sessionId, (session) =>
+          readSegmentPage(session.repository, read, start, end, session.analysisLanguage),
+        ),
+      ),
+    );
+  const fetchPool = async (forms: readonly string[]): Promise<PoolRead> =>
     JSON.parse(
       JSON.stringify(
-        await sessions.run(sessionId, (session) =>
-          readSegmentPage(session.repository, read, start, end),
-        ),
+        await sessions.run(sessionId, (session) => readPoolBuckets(session.repository, forms)),
       ),
     );
   const fetchOutline = (read: Book = textOf()) =>
@@ -109,6 +116,7 @@ export async function sessionOver(
     sessions,
     sessionId,
     fetchPage,
+    fetchPool,
     fetchOutline,
     outline,
     edit,

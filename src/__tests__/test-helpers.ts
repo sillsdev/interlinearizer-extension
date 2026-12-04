@@ -538,6 +538,31 @@ export function makeTokenLink(
 }
 
 /**
+ * Payloads of `surfaceText`, one per key of `languages`, each glossed with its key in the language
+ * mapped to it. Each payload has one fewer approved Exodus link than the one before, so that the
+ * form's pool bucket ranks them in key order.
+ */
+export function rankedPool(
+  surfaceText: string,
+  languages: Readonly<Record<string, string>>,
+): Pick<TextAnalysis, 'tokenAnalyses' | 'tokenAnalysisLinks'> {
+  const ids = Object.keys(languages);
+  return {
+    tokenAnalyses: ids.map((id) => ({
+      id,
+      ...FIXTURE_STAMPS,
+      surfaceText,
+      gloss: { [languages[id]]: id },
+    })),
+    tokenAnalysisLinks: ids.flatMap((id, rank) =>
+      Array.from({ length: ids.length - rank }, (_unused, n) =>
+        makeTokenLink(id, `EXO 1:${rank + 1}:${n}`),
+      ),
+    ),
+  };
+}
+
+/**
  * Builds a segment link fixture joining `segmentId` to the payload `analysisId`, approved unless
  * `status` says otherwise.
  */

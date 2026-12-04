@@ -291,8 +291,8 @@ declare module 'papi-shared-types' {
      * stale gloss, phrase, or free translation. Before the session's first outline of a book, the
      * session re-anchors its draft to the book's text.
      *
-     * @returns The `BookOutline` as a JSON string, or `undefined` when the project has no text for
-     *   the book.
+     * @returns The `BookOutline` as `encodeBookOutline` writes it, or `undefined` when the project
+     *   has no text for the book.
      * @throws If the book cannot be read or segmented, the session is not open, or its analysis
      *   cannot be read (logged before rethrowing).
      */
@@ -318,8 +318,8 @@ declare module 'papi-shared-types' {
      * Serves the segments at indexes `[start, end)` of the book's outline, with the analysis the
      * session's draft holds for them; the range is clamped to the outline.
      *
-     * @returns The `SegmentPage` as a JSON string, or `undefined` when the project has no text for
-     *   the book.
+     * @returns The `SegmentPage` as `encodeSegmentPage` writes it, or `undefined` when the project
+     *   has no text for the book.
      * @throws If the book cannot be read or segmented, the session is not open, or its analysis
      *   cannot be read (logged before rethrowing).
      */
@@ -329,6 +329,19 @@ declare module 'papi-shared-types' {
       start: number,
       end: number,
     ) => Promise<string | undefined>;
+
+    /**
+     * Reads the pool bucket of each of the normalized surface `forms`, with every payload that the
+     * buckets name. A page sends only the payloads that its tokens offer before they are focused.
+     *
+     * @returns The `PoolRead` as a JSON string.
+     * @throws If the session is not open, or its analysis cannot be read (logged before
+     *   rethrowing).
+     */
+    'interlinearizer.getPoolAnalyses': (
+      address: { sessionId: string },
+      forms: string[],
+    ) => Promise<string>;
 
     /**
      * Reports how far reading the whole text of the session's source has got, starting the
@@ -417,7 +430,7 @@ declare module 'papi-shared-types' {
 
     /**
      * Sets the language a session's glosses are read and written in. A new language is reported as
-     * a change that names the catalog and the concordance.
+     * a change that names every query that reads the session's language.
      *
      * @throws If the session is not open (logged before rethrowing).
      */
@@ -2679,9 +2692,12 @@ declare module 'interlinearizer' {
     changeId?: ChangeId;
   };
 
-  /** A host query whose answer spans books, which a view keeps and refetches when a change names it. */
+  /**
+   * A host query whose answer a change can alter beyond the books, analyses and forms that the
+   * change names. A view refetches the query when a change names it.
+   */
   export type AnalysisQuery =
-    'getCatalogRows' | 'getConcordance' | 'getStaleSummary' | 'getTextReadStatus';
+    'getCatalogRows' | 'getConcordance' | 'getSegments' | 'getStaleSummary' | 'getTextReadStatus';
 
   /** Outline indexes `[start, end)` of a book's segments. */
   export type SegmentRange = { start: number; end: number };
@@ -2717,7 +2733,7 @@ declare module 'interlinearizer' {
      * changed.
      */
     forms: string[];
-    /** The cross-book queries whose answers the change may have changed. */
+    /** The queries whose answers the change may have changed. */
     queries: AnalysisQuery[];
   };
 

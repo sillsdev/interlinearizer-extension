@@ -128,6 +128,17 @@ export function usePagePoolSelector<T>(
 }
 
 /**
+ * Returns a function that reads the whole pool bucket of a normalized surface form into the page
+ * client.
+ *
+ * @throws When called outside a {@link PageClientProvider}.
+ */
+export function usePoolLoad(): (form: string) => Promise<void> {
+  const { client } = usePageContext();
+  return useCallback((form) => client.loadPool(form), [client]);
+}
+
+/**
  * Reads `select` over the records that the page client holds and the stale free translations that
  * its pages place. Re-renders the caller only when the answer changes, as `isEqual` judges it.
  *

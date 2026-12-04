@@ -3,13 +3,8 @@ import {
   BOOK_CHAPTER_CONTROL_STRING_KEYS,
   BookChapterControl,
   BookChapterControlProps,
-  ScrollGroupSelector,
-  ScrollGroupSelectorProps,
 } from 'platform-bible-react';
 import { useMemo } from 'react';
-
-/** Fixed set of scroll-group IDs offered in the selector; `undefined` means "unlinked". */
-const AVAILABLE_SCROLL_GROUPS = [undefined, 0, 1, 2, 3, 4];
 
 /**
  * Localized string keys for {@link BookChapterControl}, hoisted to module scope so the array
@@ -18,25 +13,18 @@ const AVAILABLE_SCROLL_GROUPS = [undefined, 0, 1, 2, 3, 4];
  */
 const STRING_KEYS = [...BOOK_CHAPTER_CONTROL_STRING_KEYS];
 
-/**
- * Props for {@link ScriptureNavControls}. Combines the scripture-reference fields from
- * `BookChapterControlProps` with the scroll-group fields from `ScrollGroupSelectorProps`.
- */
-type ScriptureNavControlsProps = Pick<BookChapterControlProps, 'scrRef' | 'handleSubmit'> &
-  Pick<ScrollGroupSelectorProps, 'scrollGroupId' | 'onChangeScrollGroupId'> & {
-    /** Books the picker offers; the whole canon when `undefined`. */
-    activeBookIds?: string[];
-  };
+type ScriptureNavControlsProps = Pick<BookChapterControlProps, 'scrRef' | 'handleSubmit'> & {
+  /** Books the picker offers; the whole canon when `undefined`. */
+  activeBookIds?: string[];
+};
 
 /**
- * Renders the scripture-navigation bar: a {@link BookChapterControl} for jumping to a reference and
- * a {@link ScrollGroupSelector} for linking the view to a scroll group.
+ * Renders a {@link BookChapterControl} for jumping to a reference, supplying the control's localized
+ * strings and recent references.
  */
 export default function ScriptureNavControls({
   scrRef,
   handleSubmit,
-  scrollGroupId,
-  onChangeScrollGroupId,
   activeBookIds,
 }: ScriptureNavControlsProps) {
   const [localizedStrings] = useLocalizedStrings(STRING_KEYS);
@@ -48,20 +36,13 @@ export default function ScriptureNavControls({
   );
 
   return (
-    <div className="tw:flex tw:flex-row tw:items-center tw:gap-2">
-      <BookChapterControl
-        getActiveBookIds={getActiveBookIds}
-        handleSubmit={handleSubmit}
-        localizedStrings={localizedStrings}
-        onAddRecentSearch={onAddRecentRef}
-        recentSearches={recentRefs}
-        scrRef={scrRef}
-      />
-      <ScrollGroupSelector
-        availableScrollGroupIds={AVAILABLE_SCROLL_GROUPS}
-        onChangeScrollGroupId={onChangeScrollGroupId}
-        scrollGroupId={scrollGroupId}
-      />
-    </div>
+    <BookChapterControl
+      getActiveBookIds={getActiveBookIds}
+      handleSubmit={handleSubmit}
+      localizedStrings={localizedStrings}
+      onAddRecentSearch={onAddRecentRef}
+      recentSearches={recentRefs}
+      scrRef={scrRef}
+    />
   );
 }

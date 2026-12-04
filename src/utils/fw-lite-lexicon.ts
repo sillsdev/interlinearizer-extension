@@ -202,10 +202,10 @@ function uniqueEntries(entries: readonly LexiconEntry[]): LexiconEntry[] {
 const AFFIX_MARKERS = /^[-=~*]+|[-=~*]+$/gu;
 
 /**
- * `form` without the affix markers at its ends. FieldWorks Lite matches a search on headwords that
- * carry markers, as do the morpheme forms an analysis records, while lexeme and citation forms
- * carry none. Comparing forms without markers keeps `un-` from missing the entry listed under
- * `un`.
+ * `form` without the affix markers at its ends. FieldWorks Lite matches a search against headwords,
+ * which carry markers. The morpheme forms that an analysis records carry them too. Lexeme and
+ * citation forms carry none. Comparing forms without markers keeps `un-` from missing the entry
+ * listed under `un`.
  *
  * The markers are FieldWorks' defaults. A lexicon that sets its own markers keeps them, so a form
  * written with those can still miss.

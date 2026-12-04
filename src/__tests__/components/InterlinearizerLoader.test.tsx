@@ -6681,6 +6681,41 @@ describe('jumping to the segments needing attention', () => {
     });
   });
 
+  it('drops the jump when the reader leaves the book before the lookup answers', async () => {
+    await seedDraft({ ...emptyDraft(testProjectId), analysis: APPROVING_VERSE_2 });
+    const setScrRef = jest.fn();
+    let scrRef: SerializedVerseRef = { book: 'GEN', chapterNum: 29, verseNum: 1 };
+    const rerenderNow = await renderRerenderable(() => [
+      scrRef,
+      setScrRef,
+      undefined,
+      () => {},
+      undefined,
+    ]);
+    const serve = mockSendCommand.getMockImplementation();
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    mockSendCommand.mockImplementation(async (...call) => {
+      if (call[0] === 'interlinearizer.getSegmentsNeedingAttention') await answered;
+      return serve?.(...call);
+    });
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+    expect(mockSendCommand).toHaveBeenCalledWith(
+      'interlinearizer.getSegmentsNeedingAttention',
+      expect.anything(),
+    );
+
+    scrRef = { book: 'EXO', chapterNum: 1, verseNum: 1 };
+    await rerenderNow();
+    answer();
+    await flushHost();
+
+    expect(setScrRef).not.toHaveBeenCalled();
+    expect(papi.notifications.send).not.toHaveBeenCalled();
+  });
+
   it('does nothing while the book is still loading', async () => {
     mockBookData({ book: undefined });
     await flushHost(async () => {

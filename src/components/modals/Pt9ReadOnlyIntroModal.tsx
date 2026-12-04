@@ -1,5 +1,5 @@
 import { useLocalizedStrings } from '@papi/frontend/react';
-import { LockOpen } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { Button } from 'platform-bible-react';
 import { ModalShell } from './ModalShell';
 
@@ -40,7 +40,7 @@ export function Pt9ReadOnlyIntroModal({
           {localizedStrings['%interlinearizer_pt9ReadOnlyIntro_view%']}
         </Button>
         <Button onClick={onCopy}>
-          <LockOpen className="tw:size-3.5" aria-hidden="true" />
+          <Pencil className="tw:size-3.5" aria-hidden="true" />
           {localizedStrings['%interlinearizer_pt9ReadOnlyIntro_copy%']}
         </Button>
       </div>

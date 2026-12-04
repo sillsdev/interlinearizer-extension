@@ -460,6 +460,7 @@ export const Button = forwardRef<
     'aria-haspopup'?: boolean | 'true' | 'false' | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog';
     'aria-controls'?: string;
     'aria-current'?: 'true' | 'false';
+    'aria-describedby'?: string;
     'aria-hidden'?: boolean;
     'data-testid'?: string;
     /**
@@ -489,6 +490,7 @@ export const Button = forwardRef<
     'aria-haspopup': ariaHaspopup,
     'aria-controls': ariaControls,
     'aria-current': ariaCurrent,
+    'aria-describedby': ariaDescribedBy,
     'aria-hidden': ariaHidden,
     'data-testid': testId,
     'data-token-ref': tokenRef,
@@ -513,6 +515,7 @@ export const Button = forwardRef<
       aria-haspopup={ariaHaspopup}
       aria-controls={ariaControls}
       aria-current={ariaCurrent}
+      aria-describedby={ariaDescribedBy}
       aria-hidden={ariaHidden}
       data-testid={testId}
       data-token-ref={tokenRef}

@@ -20,10 +20,10 @@ export function Lock(props: Readonly<{ className?: string }>): ReactElement {
 }
 
 /**
- * Stub for the LockOpen icon.
+ * Stub for the Pencil icon.
  */
-export function LockOpen(props: Readonly<{ className?: string }>): ReactElement {
-  return <svg data-testid="lock-open-icon" {...props} />;
+export function Pencil(props: Readonly<{ className?: string }>): ReactElement {
+  return <svg data-testid="pencil-icon" {...props} />;
 }
 
 /**

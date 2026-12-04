@@ -37,6 +37,7 @@ import useLostBoundaryDismissal from '../../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../../hooks/useOptimisticBooleanSetting';
 import useProjectBookIds from '../../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../../hooks/useStaleAnalysisDismissal';
+import useSyncWriteLock from '../../hooks/useSyncWriteLock';
 import type { StaleAnalysesReport } from '../../components/StaleAnalysesReporter';
 import type { DraftCopyResult } from '../../types/project-api';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
@@ -66,6 +67,7 @@ jest.mock('../../hooks/useLostBoundaryDismissal');
 jest.mock('../../hooks/useOptimisticBooleanSetting');
 jest.mock('../../hooks/useProjectBookIds');
 jest.mock('../../hooks/useStaleAnalysisDismissal');
+jest.mock('../../hooks/useSyncWriteLock');
 
 /** What the loader last handed the stale-analyses reporter, `undefined` until it mounts one. */
 let capturedReporterProps:
@@ -246,6 +248,8 @@ type CapturedStoreProps = {
   analysisLanguage: string;
   /** Called with whether any gloss input holds uncommitted text. */
   onPendingEditsChange?: (pending: boolean) => void;
+  /** Whether the subtree renders the analysis read-only. */
+  readOnly?: boolean;
   children: ReactNode;
 };
 /* eslint-enable react/no-unused-prop-types */
@@ -512,6 +516,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
     changeDraftAnalysisLanguages,
     defaultAnalysisLanguage,
     hasUnsavedWork,
+    isSyncLocked,
     onImportPt9,
     onOpenImport,
     openRequest,
@@ -525,6 +530,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
     changeDraftAnalysisLanguages: (change: AnalysisLanguagesChange) => Promise<unknown>;
     defaultAnalysisLanguage?: string;
     hasUnsavedWork: boolean;
+    isSyncLocked: boolean;
     getDraftSnapshot: () => DraftProject | undefined;
     commitDraft: (copy: (snapshot: DraftProject) => Promise<DraftCopyResult>) => Promise<boolean>;
     onImportPt9: () => void;
@@ -544,6 +550,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
         data-source-short-name={sourceShortName}
         data-default-lang={defaultAnalysisLanguage}
         data-has-unsaved-work={hasUnsavedWork}
+        data-sync-locked={isSyncLocked}
         data-active-project-name={activeProject?.name}
         data-active-project-updated={activeProject?.updatedAt}
         data-active-project-languages={activeProject?.analysisLanguages.join(',')}
@@ -712,6 +719,29 @@ function renderLoader(
     />,
   );
   return { ...result, updateWebViewDefinition };
+}
+
+/**
+ * Renders the loader over `scrollGroupHook`, returning a call that rerenders it with the same
+ * props.
+ */
+async function renderRerenderable(
+  scrollGroupHook = makeScrollGroupHook(),
+): Promise<() => Promise<void>> {
+  const webViewState = makeWebViewState();
+  const updateWebViewDefinition = jest.fn(() => true);
+  const buildUi = () => (
+    <InterlinearizerLoader
+      projectId={testProjectId}
+      webViewId={testWebViewId}
+      useWebViewScrollGroupScrRef={scrollGroupHook}
+      useWebViewState={webViewState}
+      updateWebViewDefinition={updateWebViewDefinition}
+    />
+  );
+  const view = await act(async () => render(buildUi()));
+  await flushHost();
+  return () => flushHost(() => view.rerender(buildUi()));
 }
 
 /**
@@ -1417,20 +1447,11 @@ describe('InterlinearizerLoader', () => {
         chapterNum: 1,
         verseNum: 1,
       });
-      const buildUi = () => (
-        <InterlinearizerLoader
-          projectId={testProjectId}
-          webViewId={testWebViewId}
-          useWebViewScrollGroupScrRef={scrollGroupHook}
-          useWebViewState={makeWebViewState()}
-          updateWebViewDefinition={jest.fn(() => true)}
-        />
-      );
-      const view = await act(async () => render(buildUi()));
+      const rerenderNow = await renderRerenderable(scrollGroupHook);
 
       mockBookData({ book: undefined, bookError: 'Book EXO not found' });
       setRef({ book: 'EXO', chapterNum: 1, verseNum: 1 });
-      await flushHost(() => view.rerender(buildUi()));
+      await rerenderNow();
 
       expect(screen.getByText('Book EXO not found')).toBeInTheDocument();
       expect(screen.queryByTestId('project-unavailable')).not.toBeInTheDocument();
@@ -3258,6 +3279,87 @@ describe('InterlinearizerLoader', () => {
           }),
         );
       });
+    });
+  });
+
+  describe('while Send/Receive blocks edits', () => {
+    beforeEach(() => {
+      jest.mocked(useSyncWriteLock).mockImplementation((projectId) => projectId === testProjectId);
+    });
+
+    it('says why the view is read-only', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(screen.getByTestId('sync-locked-banner')).toHaveTextContent(
+        '%interlinearizer_banner_syncLocked%',
+      );
+    });
+
+    it('renders the analysis read-only', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(capturedStoreProps?.readOnly).toBe(true);
+    });
+
+    it('tells the project dialogs that edits are blocked', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(screen.getByTestId('project-modals')).toHaveAttribute('data-sync-locked', 'true');
+    });
+
+    it('keeps boundary edits from the session', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      const dispatch = capturedInterlinearizerProps?.segmentationDispatch;
+      if (!dispatch) throw new Error('expected a captured segmentationDispatch');
+
+      await flushHost(() => dispatch.merge('GEN 1:2:0'));
+
+      expect(editsSent()).toEqual([]);
+    });
+
+    it('keeps the view in view mode however the phrase mode is set under it', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      await flushHost(() => {
+        capturedInterlinearizerProps?.setPhraseMode({
+          kind: 'edit',
+          phraseId: 'phrase-1',
+          originalTokens: [{ tokenRef: 'GEN 1:1:0', surfaceText: 'In' }],
+        });
+      });
+
+      expect(capturedInterlinearizerProps?.phraseMode).toEqual({ kind: 'view' });
+    });
+
+    it('opens no discard dialog', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      await userEvent.click(screen.getByTestId('tab-toolbar-discard-changes'));
+
+      expect(screen.queryByTestId('discard-changes-modal-panel')).not.toBeInTheDocument();
+    });
+
+    it('restores editing once the block lifts', async () => {
+      const rerenderNow = await renderRerenderable();
+
+      jest.mocked(useSyncWriteLock).mockReturnValue(false);
+      await rerenderNow();
+
+      expect(screen.queryByTestId('sync-locked-banner')).not.toBeInTheDocument();
+      expect(capturedStoreProps?.readOnly).toBe(false);
     });
   });
 
@@ -5364,6 +5466,17 @@ describe('undo and redo', () => {
     expect((await viewedAnalysis()).tokenAnalysisLinks).toHaveLength(1);
   });
 
+  it('leaves the draft alone on Ctrl+Z while Send/Receive blocks edits', async () => {
+    jest.mocked(useSyncWriteLock).mockReturnValue(true);
+    await renderAndGloss();
+
+    await flushHost(() => {
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    });
+
+    expect((await viewedAnalysis()).tokenAnalysisLinks).toHaveLength(1);
+  });
+
   it('leaves the draft alone on Ctrl+Z while an editor open over it blocks undo', async () => {
     await renderAndGloss();
     render(<div data-blocks-undo />);
@@ -6071,6 +6184,24 @@ describe('undo and redo', () => {
     await renderAndGloss();
 
     expect(screen.getByRole('button', { name: '%undoButton_tooltip%' })).toBeEnabled();
+  });
+
+  it('disables the toolbar undo and redo buttons while Send/Receive blocks edits', async () => {
+    jest.mocked(useSyncWriteLock).mockReturnValue(false);
+    const rerenderNow = await renderRerenderable();
+    await flushHost(() => probeWriteGloss?.('GEN 1:1:0', 'Alpha', 'alpha'));
+    await flushHost(() => probeWriteGloss?.('GEN 1:1:0', 'Alpha', 'first'));
+    await flushHost(() => {
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    });
+    expect(screen.getByRole('button', { name: '%undoButton_tooltip%' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '%redoButton_tooltip%' })).toBeEnabled();
+
+    jest.mocked(useSyncWriteLock).mockReturnValue(true);
+    await rerenderNow();
+
+    expect(screen.getByRole('button', { name: '%undoButton_tooltip%' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '%redoButton_tooltip%' })).toBeDisabled();
   });
 });
 

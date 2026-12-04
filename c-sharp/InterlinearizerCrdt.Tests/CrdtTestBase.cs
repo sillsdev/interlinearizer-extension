@@ -61,10 +61,39 @@ public abstract class CrdtTestBase : IAsyncDisposable
     protected InterlinearProjects Projects => new(DataModel, DbContext, new ClientIdentity(ClientId));
 
     /// <summary>Applies through the repository at the next commit time, returning what the apply reports.</summary>
-    protected Task<ChangeSet> ApplyNext(ChangeSet changes, PutMode putMode = PutMode.Replace)
+    protected Task<AppliedChangeSet> ApplyNext(ChangeSet changes) => ApplyAt(NextDate(), changes);
+
+    /// <summary>
+    /// Applies through the repository at <paramref name="dateTime"/>, which may be earlier than
+    /// commits already made, as a commit a sync delivers late would be.
+    /// </summary>
+    protected async Task<AppliedChangeSet> ApplyAt(DateTimeOffset dateTime, ChangeSet changes)
     {
-        _timeProvider.SetNextDateTime(NextDate());
-        return Repository.Apply(changes, putMode);
+        // An apply may roll back its commit and redo it; the redo keeps this date.
+        _timeProvider.HoldDateTime(dateTime);
+        return await ApplyWithHeldDate(changes);
+    }
+
+    /// <summary>
+    /// Applies through the repository at <paramref name="dateTime"/>, and dates a redo of a
+    /// rolled-back commit at <paramref name="redoAt"/>, as Harmony's clock would.
+    /// </summary>
+    protected async Task<AppliedChangeSet> ApplyAt(DateTimeOffset dateTime, DateTimeOffset redoAt, ChangeSet changes)
+    {
+        _timeProvider.HoldDateTime(dateTime, redoAt);
+        return await ApplyWithHeldDate(changes);
+    }
+
+    private async Task<AppliedChangeSet> ApplyWithHeldDate(ChangeSet changes)
+    {
+        try
+        {
+            return await Repository.Apply(changes);
+        }
+        finally
+        {
+            _timeProvider.ClearNextDateTime();
+        }
     }
 
     /// <summary>The time the next commit will be made at, one day after the last.</summary>
@@ -97,11 +126,34 @@ public abstract class CrdtTestBase : IAsyncDisposable
 
         public void SetNextDateTime(DateTimeOffset dateTime) => _next = new HybridDateTime(dateTime, 0);
 
+        private bool _holdNext;
+        private HybridDateTime? _thenHold;
+
+        /// <summary>
+        /// Dates the next commit at <paramref name="dateTime"/>, and every later one at
+        /// <paramref name="thenHold"/>, until <see cref="ClearNextDateTime"/>. Without
+        /// <paramref name="thenHold"/>, every later commit is dated at <paramref name="dateTime"/> too.
+        /// </summary>
+        public void HoldDateTime(DateTimeOffset dateTime, DateTimeOffset? thenHold = null)
+        {
+            _next = new HybridDateTime(dateTime, 0);
+            _thenHold = thenHold is { } then ? new HybridDateTime(then, 0) : null;
+            _holdNext = true;
+        }
+
+        public void ClearNextDateTime()
+        {
+            _next = null;
+            _thenHold = null;
+            _holdNext = false;
+        }
+
         public HybridDateTime GetDateTime()
         {
             if (_next is null) return new HybridDateTime(DateTimeOffset.UtcNow, 0);
             var result = _next;
-            _next = null;
+            if (!_holdNext) _next = null;
+            else if (_thenHold is not null) (_next, _thenHold) = (_thenHold, null);
             return result;
         }
 

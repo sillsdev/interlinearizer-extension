@@ -1036,9 +1036,16 @@ describe('SegmentView', () => {
       );
     });
 
-    it('shifts the blank gap tooltip the opposite way in RTL text', () => {
+    /** A segment of two Hebrew words, which form a right-to-left run. */
+    const RTL_SEGMENT: Segment = makeSegment('GEN 1:1', 'שלום עולם', [
+      makeWordToken('w0', 'שלום'),
+      makeWordToken('w1', 'עולם', 5),
+    ]);
+
+    it('shifts the blank gap tooltip the opposite way in an RTL run', () => {
       stubSpaceWidth(8);
       renderBaseline({
+        segment: RTL_SEGMENT,
         textDirection: 'rtl',
         localizedStrings: keyAsValueStrings({
           '%interlinearizer_boundaryControl_split%': 'Split segment here',
@@ -1049,6 +1056,36 @@ describe('SegmentView', () => {
         'data-tooltip-transform',
         'translateX(4px)',
       );
+    });
+
+    it('shifts the blank gap tooltip back over the space in an LTR run within RTL text', () => {
+      stubSpaceWidth(8);
+      renderBaseline({
+        textDirection: 'rtl',
+        localizedStrings: keyAsValueStrings({
+          '%interlinearizer_boundaryControl_split%': 'Split segment here',
+        }),
+      });
+      fireEvent.mouseMove(screen.getByTestId('baseline-split-gap'), { altKey: true });
+      expect(screen.getByTestId('baseline-split-gap')).toHaveAttribute(
+        'data-tooltip-transform',
+        'translateX(-4px)',
+      );
+    });
+
+    it('gives a gap within an LTR run in RTL text an LTR direction', () => {
+      renderBaseline({ textDirection: 'rtl' });
+      expect(screen.getByTestId('baseline-split-gap')).toHaveAttribute('dir', 'ltr');
+    });
+
+    it('gives a gap within an RTL run an RTL direction', () => {
+      renderBaseline({ segment: RTL_SEGMENT, textDirection: 'rtl' });
+      expect(screen.getByTestId('baseline-split-gap')).toHaveAttribute('dir', 'rtl');
+    });
+
+    it('renders the gap without bidi isolation', () => {
+      renderBaseline({ textDirection: 'rtl' });
+      expect(screen.getByTestId('baseline-split-gap')).toHaveStyle({ unicodeBidi: 'normal' });
     });
 
     it('reaches back over the space with logical insets, so RTL tints the correct side', () => {

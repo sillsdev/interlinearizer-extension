@@ -2,7 +2,7 @@ import type { ReadonlyBook } from 'interlinearizer';
 import type { AnalysisRepository, ApplyOptions, ChangeSet } from '../types/analysis-repository';
 import type { EditStep } from '../types/edit-step';
 import type { AppliedChange } from './analysisChanges';
-import { mergeChangeSets } from '../utils/change-set';
+import { invertChangeSet, mergeChangeSets, mergeOverStaleRead } from '../utils/change-set';
 import { REANCHOR_INTENT } from '../utils/reanchor-changes';
 
 /** How many of the most recent steps stay undoable; older ones are forgotten. */
@@ -44,7 +44,7 @@ type Step = {
   changes: ChangeSet;
   /** The step that the edit was recorded as. */
   step?: EditStep;
-  /** How many passes had been recorded when the step was captured, all of which it reflects. */
+  /** A lower bound on the passes that the step reflects: it reflects every pass up to this count. */
   passesSeen: number;
   /** The state that applying the step leads to. */
   state: number;
@@ -53,6 +53,10 @@ type Step = {
 /**
  * A linear undo history of the edits applied through it to one repository, keeping the latest
  * {@link MAX_UNDO_STEPS}. Each edit is one step, and a new edit drops every step undone before it.
+ *
+ * A step holds the changes that undo what the apply reports applied. An undo writes only the fields
+ * that its edit changed, plus any that re-anchoring changes. A link that a deleted analysis took
+ * with it is not restored.
  *
  * A re-anchor pass is no step. A step holds records as they read when it was captured. So what an
  * undo or redo restores is re-anchored to the current text of each book that a pass has re-anchored
@@ -66,6 +70,8 @@ export class EditHistory {
   private readonly repository: AnalysisRepository;
 
   private readonly reanchorBooks: ReanchorBooks | undefined;
+
+  private readonly assertWritable: (() => void) | undefined;
 
   /** What reverts each edit not yet undone, latest last. */
   private readonly undoable: Step[] = [];
@@ -103,10 +109,18 @@ export class EditHistory {
    * @param repository - The repository whose edits the history applies and reverts.
    * @param reanchorBooks - Gives the changes that re-anchor what an undo or redo would restore;
    *   absent, nothing restored is re-anchored.
+   * @param assertWritable - Throws to refuse an edit, undo, redo or {@link markRestoredClean}, never
+   *   a re-anchor pass. It runs after any re-anchoring, just before the write. Absent, nothing is
+   *   refused.
    */
-  constructor(repository: AnalysisRepository, reanchorBooks?: ReanchorBooks) {
+  constructor(
+    repository: AnalysisRepository,
+    reanchorBooks?: ReanchorBooks,
+    assertWritable?: () => void,
+  ) {
     this.repository = repository;
     this.reanchorBooks = reanchorBooks;
+    this.assertWritable = assertWritable;
   }
 
   /** Whether there is an edit to undo. */
@@ -148,15 +162,18 @@ export class EditHistory {
    *
    * @returns What the repository reports that the apply changed, with the changes that restore what
    *   it replaced.
-   * @throws Whatever applying the changes throws; the history is left as it was.
+   * @throws Whatever the history's write check or applying the changes throws; the history is left
+   *   as it was.
    * @throws Whatever marking the draft saved throws; the changes stay applied as an undo step.
    */
   async apply(changes: ChangeSet, options?: EditOptions): Promise<AppliedChange> {
     const keep = options?.unsavedMark === 'keep';
-    const { inverse, applied, wasDirty } = await this.repository.apply(changes, {
+    this.assertWritable?.();
+    const { applied, wasDirty } = await this.repository.apply(changes, {
       ...(keep && { keepDirty: true }),
       ...(options?.unanchored && { unanchored: options.unanchored }),
     });
+    const inverse = invertChangeSet(changes, applied);
     this.appliedCount += 1;
     this.noteMark(wasDirty);
     this.undoable.push({
@@ -171,7 +188,7 @@ export class EditHistory {
     this.lastState += 1;
     this.state = this.lastState;
     if (keep && !wasDirty) this.addCleanState();
-    if (options?.unsavedMark === 'clear') await this.markRestoredClean();
+    if (options?.unsavedMark === 'clear') await this.markCleanWithoutSuperseding();
     return { changes: applied, inverse };
   }
 
@@ -191,11 +208,11 @@ export class EditHistory {
    * content does. Any later undo or redo that returns the draft to this content marks the draft
    * saved too.
    *
-   * @throws Whatever the repository's `markClean` throws.
+   * @throws Whatever the history's write check or the repository's `markClean` throws.
    */
   async markRestoredClean(): Promise<void> {
-    await this.repository.markClean();
-    this.addCleanState();
+    this.assertWritable?.();
+    await this.markCleanWithoutSuperseding();
   }
 
   /**
@@ -219,12 +236,12 @@ export class EditHistory {
     book: ReadonlyBook,
     changes: ChangeSet | undefined,
   ): Promise<AppliedChange | undefined> {
-    const { inverse, applied } = await this.repository.apply(
-      changes ?? { intent: REANCHOR_INTENT },
-      { keepDirty: true, anchoredTo: { bookCode: book.bookRef, textVersion: book.textVersion } },
-    );
+    const { applied } = await this.repository.apply(changes ?? { intent: REANCHOR_INTENT }, {
+      keepDirty: true,
+      anchoredTo: { bookCode: book.bookRef, textVersion: book.textVersion },
+    });
     this.recordPass(book);
-    return changes && { changes: applied, inverse };
+    return changes && { changes: applied, inverse: invertChangeSet(changes, applied) };
   }
 
   /**
@@ -241,8 +258,8 @@ export class EditHistory {
    * @returns What the repository reports that the undo changed, re-anchoring included, with what
    *   restores what it replaced. The move also carries the step that the edit was recorded as, and
    *   whether it left the draft unsaved. `undefined` when there is none.
-   * @throws Whatever re-anchoring or applying those changes throws; nothing is applied, and the
-   *   edit stays the next to undo.
+   * @throws Whatever re-anchoring, the history's write check, or applying those changes throws;
+   *   nothing is applied, and the edit stays the next to undo.
    * @throws Whatever marking the draft saved throws; the undo stays applied.
    */
   undo(): Promise<HistoryMove | undefined> {
@@ -255,8 +272,8 @@ export class EditHistory {
    * @returns What the repository reports that the redo changed, re-anchoring included, with what
    *   restores what it replaced. The move also carries the step that the edit was recorded as, and
    *   whether it left the draft unsaved. `undefined` when there is none.
-   * @throws Whatever re-anchoring or applying those changes throws; nothing is applied, and the
-   *   edit stays the next to redo.
+   * @throws Whatever re-anchoring, the history's write check, or applying those changes throws;
+   *   nothing is applied, and the edit stays the next to redo.
    * @throws Whatever marking the draft saved throws; the redo stays applied.
    */
   redo(): Promise<HistoryMove | undefined> {
@@ -278,15 +295,22 @@ export class EditHistory {
       books.length > 0 && this.reanchorBooks
         ? await this.reanchorBooks(step.changes, books)
         : undefined;
-    const changes = reanchored ? mergeChangeSets(step.changes, reanchored) : step.changes;
-    const { inverse, applied, wasDirty } = await this.repository.apply(changes);
+    const changes = reanchored ? mergeOverStaleRead(step.changes, reanchored) : step.changes;
+    this.assertWritable?.();
+    const { applied, wasDirty } = await this.repository.apply(changes);
+    const inverse = invertChangeSet(
+      reanchored ? mergeChangeSets(step.changes, reanchored) : step.changes,
+      applied,
+    );
     this.appliedCount += 1;
     this.noteMark(wasDirty);
     from.pop();
     to.push({
       changes: inverse,
       ...(step.step && { step: step.step }),
-      passesSeen: this.passCount,
+      // The inverse recreates each deleted record as the step read it. No later pass has
+      // re-anchored that copy.
+      passesSeen: step.passesSeen,
       state: this.state,
     });
     this.state = step.state;
@@ -313,6 +337,12 @@ export class EditHistory {
   private noteMark(wasDirty: boolean): void {
     if (wasDirty || this.cleanStates.has(this.state)) return;
     this.cleanStates = new Set();
+    this.addCleanState();
+  }
+
+  /** Marks the draft saved without superseding any earlier save, skipping the write check. */
+  private async markCleanWithoutSuperseding(): Promise<void> {
+    await this.repository.markClean();
     this.addCleanState();
   }
 

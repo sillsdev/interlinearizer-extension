@@ -75,7 +75,7 @@ const sessionArgs = (...fields: ParamDoc[]) =>
 const appliedChangesResult = {
   name: 'return value',
   summary:
-    'JSON-stringified CommandReply: the ChangeSet the undo or redo applied and the pool buckets it touched; omitted when there was nothing to apply',
+    'JSON-stringified CommandReply: the changes the undo or redo applied and the pool buckets it touched; omitted when there was nothing to apply',
   schema: { type: 'string' },
 } as const;
 
@@ -98,7 +98,7 @@ const tokenParams = [
 const editResult = {
   name: 'return value',
   summary:
-    'JSON-stringified CommandReply: the ChangeSet the edit applied and the pool buckets it touched',
+    'JSON-stringified CommandReply: the changes the edit applied and the pool buckets it touched',
   schema: { type: 'string' },
 } as const;
 
@@ -184,7 +184,7 @@ const tokenSnapshotsSchema = {
 const discardResult = {
   name: 'return value',
   summary:
-    'JSON-stringified CommandReply with hasFreeTranslations: the ChangeSet the discard applied and the pool buckets it touched; whether any segment of the draft the discard leaves has a free translation',
+    'JSON-stringified CommandReply with hasFreeTranslations: the changes the discard applied and the pool buckets it touched; whether any segment of the draft the discard leaves has a free translation',
   schema: { type: 'string' },
 } as const;
 

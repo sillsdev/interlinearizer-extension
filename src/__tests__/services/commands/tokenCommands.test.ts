@@ -5,7 +5,13 @@ import { ChangeBuffer } from '../../../services/commands/changeBuffer';
 import { approveAnalysisForToken, writeGloss } from '../../../services/commands/tokenCommands';
 import { DraftRepository } from '../../../services/draftRepository';
 import { emptyAnalysis, emptyDraft } from '../../../types/empty-factories';
-import { FIXTURE_STAMPS, memoryStorage, seedRepository, silentLogger } from '../../test-helpers';
+import {
+  deleting,
+  FIXTURE_STAMPS,
+  memoryStorage,
+  seedRepository,
+  silentLogger,
+} from '../../test-helpers';
 
 const NOW = '2026-06-01T00:00:00.000Z';
 const STAMP = { analysisId: 'new-analysis', linkId: 'new-link', now: NOW };
@@ -54,7 +60,7 @@ describe('writeGloss', () => {
 
     expect(buffer.toChangeSet('writeGloss')).toStrictEqual({
       intent: 'writeGloss',
-      tokenAnalysisLinks: { puts: [], deletes: ['tl-1'] },
+      tokenAnalysisLinks: deleting([link('tl-1', 'GEN 1:1:0')]),
     });
   });
 
@@ -114,7 +120,7 @@ describe('approveAnalysisForToken', () => {
       analysisId: 'ta-in',
     });
 
-    expect(buffer.toChangeSet('approve').tokenAnalysisLinks?.puts).toStrictEqual([
+    expect(buffer.toChangeSet('approve').tokenAnalysisLinks?.creates).toStrictEqual([
       expect.objectContaining({
         analysisId: 'ta-in',
         token: { tokenRef: 'GEN 1:1:1', surfaceText: 'in' },

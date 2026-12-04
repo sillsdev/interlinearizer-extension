@@ -14,6 +14,7 @@ import type { EditStep } from '../types/edit-step';
 import { booksMissingFrom } from '../utils/analysis-book';
 import { isEmptyChangeSet, mergeChangeSets } from '../utils/change-set';
 import { perfTimeAsync } from '../utils/perf-marks';
+import { isSyncLocked } from '../utils/sync-write-lock';
 import { missingBook, withFormCounts } from '../utils/reanchor-analysis';
 import {
   booksResegmented,
@@ -303,9 +304,12 @@ async function applyStaged(
 ): Promise<AppliedChange & { step?: EditStep }> {
   await buffer.assertLinkedAnalysesStored();
   await assertApprovalRule(buffer, session.repository);
-  const scope = staged.scope ?? (await session.repository.getScope());
+  const scope = staged.scope?.after ?? (await session.repository.getScope());
   if (scope.analysisLanguages.length === 0) {
-    staged.scope = { ...scope, analysisLanguages: [session.analysisLanguage] };
+    staged.scope = {
+      before: staged.scope?.before ?? scope,
+      after: { ...scope, analysisLanguages: [session.analysisLanguage] },
+    };
   }
   const { sourceProjectId } = session.scope;
   const counted = withFormCounts(staged, (bookId) =>
@@ -399,8 +403,19 @@ export class AnalysisSessions {
    */
   private readonly lifecycles = new Map<string, Promise<unknown>>();
 
+  /** The upper-cased ids of the source projects that Send/Receive blocks edits on. */
+  private syncLockedProjectIds: readonly string[] = [];
+
   constructor(host: SessionHost) {
     this.host = host;
+  }
+
+  /**
+   * Sets the source projects whose sessions refuse edits while Send/Receive runs, replacing those
+   * set before. The ids must be upper-cased.
+   */
+  setSyncLockedSources(projectIds: readonly string[]): void {
+    this.syncLockedProjectIds = projectIds;
   }
 
   /**
@@ -454,7 +469,9 @@ export class AnalysisSessions {
         id: crypto.randomUUID(),
         scope,
         repository,
-        history: new EditHistory(repository, reanchorRestored(repository)),
+        history: new EditHistory(repository, reanchorRestored(repository), () =>
+          this.refuseWhileSyncLocked(session),
+        ),
         analysisLanguage:
           (await repository.getScope()).analysisLanguages[0] ??
           ((await this.host.getInterfaceLanguages())[0] || UNDETERMINED_LANGUAGE),
@@ -608,7 +625,8 @@ export class AnalysisSessions {
    * @returns The changes applied, naming `intent`, with the pool buckets they touched, the step
    *   they were recorded as, and the rest of what `command` returns besides the books to re-anchor
    *   to and the free-translation request.
-   * @throws {ReadOnlyAnalysisError} If the session is read-only.
+   * @throws {ReadOnlyAnalysisError} If the session is read-only, or Send/Receive blocks edits on
+   *   its source.
    * @throws {ApprovalRuleError} If the changes would give a token or segment a second approved
    *   link, or put a token in a second approved phrase; nothing is applied.
    * @throws {LinkedAnalysisDeleteError} If a link that the changes keep would name an analysis that
@@ -629,7 +647,7 @@ export class AnalysisSessions {
     const { changeId = crypto.randomUUID(), unsavedMark } = options ?? {};
     const entry = this.sessions.get(sessionId);
     const reply = await this.once(sessionId, changeId, (markApplied) =>
-      this.runEdit(sessionId, (session) =>
+      this.runAnalysisEdit(sessionId, (session) =>
         noticingApplies(session, markApplied, async (): Promise<EditReply> => {
           const buffer = new ChangeBuffer(session.repository);
           const { reanchorTo, step, reportsFreeTranslations, ...outcome } =
@@ -675,7 +693,7 @@ export class AnalysisSessions {
           const extra = { ...outcome, ...(await freeTranslations()) };
           return {
             changeId,
-            changes: staged,
+            changes: { intent },
             poolBuckets: {},
             poolAnalyses: [],
             resegmentedBooks: [],
@@ -724,7 +742,8 @@ export class AnalysisSessions {
    *
    * @returns What the repository reports that the undo changed, re-anchoring included, with the
    *   pool buckets that the undo touched, or `undefined` when there is none.
-   * @throws {ReadOnlyAnalysisError} If the session is read-only.
+   * @throws {ReadOnlyAnalysisError} If the session is read-only, or Send/Receive blocks edits on
+   *   its source.
    * @throws {Error} If the session is not open.
    * @throws Whatever re-anchoring or applying the changes throws; nothing is applied, and the edit
    *   stays the next to undo.
@@ -750,7 +769,8 @@ export class AnalysisSessions {
    *
    * @returns What the repository reports that the redo changed, re-anchoring included, with the
    *   pool buckets that the redo touched, or `undefined` when there is none.
-   * @throws {ReadOnlyAnalysisError} If the session is read-only.
+   * @throws {ReadOnlyAnalysisError} If the session is read-only, or Send/Receive blocks edits on
+   *   its source.
    * @throws {Error} If the session is not open.
    * @throws Whatever re-anchoring or applying the changes throws; nothing is applied, and the edit
    *   stays the next to redo.
@@ -969,7 +989,7 @@ export class AnalysisSessions {
     move: (history: EditHistory) => Promise<HistoryMove | undefined>,
   ): Promise<CommandReply | undefined> {
     return this.once(sessionId, changeId, (markApplied) =>
-      this.runEdit(sessionId, (session) =>
+      this.runAnalysisEdit(sessionId, (session) =>
         noticingApplies(session, markApplied, async () => {
           const moved = await move(session.history);
           if (!moved) return undefined;
@@ -1005,6 +1025,34 @@ export class AnalysisSessions {
       if (!applied && entry.replies.get(changeId) === reply) entry.replies.delete(changeId);
     });
     return reply;
+  }
+
+  /**
+   * Runs `edit` in the session's command queue. Refuses `edit` if, when `edit`'s turn comes,
+   * Send/Receive blocks edits on the session's source.
+   *
+   * @throws {ReadOnlyAnalysisError} If the session is read-only, or Send/Receive blocks edits on
+   *   its source.
+   * @throws {Error} If the session is not open.
+   * @throws Whatever `edit` throws; later commands still run.
+   */
+  private runAnalysisEdit<T>(
+    sessionId: string,
+    edit: (session: Session) => Promise<T>,
+  ): Promise<T> {
+    return this.runEdit(sessionId, async (session) => {
+      this.refuseWhileSyncLocked(session);
+      return edit(session);
+    });
+  }
+
+  /** @throws {ReadOnlyAnalysisError} If Send/Receive blocks edits on the session's source. */
+  private refuseWhileSyncLocked(session: Session): void {
+    if (isSyncLocked(this.syncLockedProjectIds, session.scope.sourceProjectId)) {
+      throw new ReadOnlyAnalysisError(
+        `Interlinearizer: session ${session.id} is read-only while Send/Receive runs`,
+      );
+    }
   }
 
   /** The source project's open session, unless it has none or only a read-only one. */

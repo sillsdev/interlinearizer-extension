@@ -7,14 +7,18 @@ import { reanchorRestored, reanchorStoredBook } from '../../services/reanchorPas
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { missingBook } from '../../utils/reanchor-analysis';
 import {
+  creating,
+  deleting,
   FIXTURE_STAMPS,
   makePhraseLink,
+  makeSegmentLink,
   makeTokenLink,
   makeVerseBook,
   memoryStorage,
   seedRepository,
   silentLogger,
   tokenRefOf,
+  updating,
 } from '../test-helpers';
 
 const SOURCE = 'src';
@@ -35,6 +39,9 @@ function glossing(book: Book, word: string, linkId: string): TextAnalysis {
   };
 }
 
+/** Exodus with "delta" glossed under link `tl-exo`, as {@link storedDraft} holds it by default. */
+const EXODUS = glossing(verseBook('EXO 1:1', 'gamma delta'), 'delta', 'tl-exo');
+
 /**
  * Genesis glossed on "beta" and Exodus on "delta", stored in memory, with a history over the draft
  * that re-anchors what it restores.
@@ -42,13 +49,12 @@ function glossing(book: Book, word: string, linkId: string): TextAnalysis {
 async function storedDraft(extra: Partial<DraftProject> = {}) {
   const { storage } = memoryStorage();
   const genesis = glossing(verseBook('GEN 1:1', 'alpha beta'), 'beta', 'tl-gen');
-  const exodus = glossing(verseBook('EXO 1:1', 'gamma delta'), 'delta', 'tl-exo');
   const draft: DraftProject = {
     ...emptyDraft(SOURCE),
     analysis: {
       ...emptyAnalysis(),
-      tokenAnalyses: [...genesis.tokenAnalyses, ...exodus.tokenAnalyses],
-      tokenAnalysisLinks: [...genesis.tokenAnalysisLinks, ...exodus.tokenAnalysisLinks],
+      tokenAnalyses: [...genesis.tokenAnalyses, ...EXODUS.tokenAnalyses],
+      tokenAnalysisLinks: [...genesis.tokenAnalysisLinks, ...EXODUS.tokenAnalysisLinks],
     },
     ...extra,
   };
@@ -113,7 +119,9 @@ describe('reanchorStoredBook', () => {
       verseBook('GEN 1:1', 'alpha and beta'),
     );
 
-    expect(applied?.inverse.tokenAnalysisLinks).toStrictEqual({ puts: [before], deletes: [] });
+    expect(applied?.inverse.tokenAnalysisLinks?.updates).toStrictEqual([
+      { before: linkNamed((await repository.exportAll()).draft, 'tl-gen'), after: before },
+    ]);
   });
 
   it.each([false, true])(
@@ -173,7 +181,7 @@ describe('reanchorStoredBook', () => {
     const link = linkNamed(await stored(), 'tl-gen');
     await history.apply({
       intent: 'suggest',
-      tokenAnalysisLinks: { puts: [{ ...link, status: 'suggested' }], deletes: [] },
+      tokenAnalysisLinks: updating({ before: link, after: { ...link, status: 'suggested' } }),
     });
     const edited = verseBook('GEN 1:1', 'alpha and beta');
 
@@ -191,7 +199,7 @@ describe('reanchorStoredBook', () => {
     const link = linkNamed(await stored(), 'tl-gen');
     await history.apply({
       intent: 'deleteLinks',
-      tokenAnalysisLinks: { puts: [], deletes: [link.id] },
+      tokenAnalysisLinks: deleting([link]),
     });
     const edited = verseBook('GEN 1:1', 'alpha and beta');
 
@@ -212,7 +220,10 @@ describe('reanchorStoredBook', () => {
     });
     await history.apply({
       intent: 'merge',
-      scope: { ...(await repository.getScope()), segmentation: undefined },
+      scope: {
+        before: await repository.getScope(),
+        after: { ...(await repository.getScope()), segmentation: undefined },
+      },
     });
     const edited = verseBook('LEV 1:1', 'epsilon and zeta');
 
@@ -224,16 +235,63 @@ describe('reanchorStoredBook', () => {
     ]);
   });
 
+  it('revives on an undo a kept free translation that a later pass staled', async () => {
+    const { repository, history, stored } = await storedDraft({
+      analysis: {
+        ...emptyAnalysis(),
+        segmentAnalyses: [{ ...FIXTURE_STAMPS, id: 'sa', surfaceText: 'alpha beta' }],
+        segmentAnalysisLinks: [makeSegmentLink('sa', 'GEN 1:1')],
+      },
+    });
+    await reanchorStoredBook(repository, history, verseBook('GEN 1:1', 'alpha gamma'));
+    const {
+      segmentAnalyses: [analysis],
+      segmentAnalysisLinks: [link],
+    } = (await stored()).analysis;
+    await history.apply({
+      intent: 'keep',
+      segmentAnalyses: updating({
+        before: analysis,
+        after: { ...analysis, surfaceText: 'alpha gamma' },
+      }),
+      segmentAnalysisLinks: updating({ before: link, after: { ...link, status: 'approved' } }),
+    });
+    await reanchorStoredBook(repository, history, verseBook('GEN 1:1', 'alpha beta'));
+
+    await history.undo();
+
+    expect((await stored()).analysis.segmentAnalysisLinks).toMatchObject([{ status: 'approved' }]);
+  });
+
+  it('removes on a redo the split that an undo restored and re-anchored', async () => {
+    const leviticus = verseBook('LEV 1:1', 'epsilon zeta');
+    const split = { tokenRef: tokenRefOf(leviticus, 'zeta'), surfaceText: 'zeta' };
+    const { repository, history, stored } = await storedDraft({
+      segmentation: { removedVerseStarts: [], addedStarts: [split] },
+    });
+    const scope = await repository.getScope();
+    await history.apply({
+      intent: 'merge',
+      scope: { before: scope, after: { ...scope, segmentation: undefined } },
+    });
+    await reanchorStoredBook(repository, history, verseBook('LEV 1:1', 'epsilon and zeta'));
+    await history.undo();
+
+    await history.redo();
+
+    expect((await stored()).segmentation).toBeUndefined();
+  });
+
   it('re-anchors links that a redo restores into a book the draft held nothing in', async () => {
     const { repository, history, stored } = await storedDraft();
     const link = linkNamed(await stored(), 'tl-gen');
     await history.apply({
       intent: 'deleteLinks',
-      tokenAnalysisLinks: { puts: [], deletes: [link.id] },
+      tokenAnalysisLinks: deleting([link]),
     });
     await history.apply({
       intent: 'restoreLinks',
-      tokenAnalysisLinks: { puts: [link], deletes: [] },
+      tokenAnalysisLinks: creating([link]),
     });
     await history.undo();
     const edited = verseBook('GEN 1:1', 'alpha and beta');
@@ -295,18 +353,15 @@ describe('reanchorRestored', () => {
     const edited = verseBook('GEN 1:1', 'alpha and beta');
     const restoring = {
       intent: 'undo',
-      tokenAnalysisLinks: {
-        puts: [
-          makeTokenLink('ta-beta', tokenRefOf(before, 'beta'), { surfaceText: 'beta', id: 'tl-2' }),
-        ],
-        deletes: [],
-      },
+      tokenAnalysisLinks: creating([
+        makeTokenLink('ta-beta', tokenRefOf(before, 'beta'), { surfaceText: 'beta', id: 'tl-2' }),
+      ]),
     };
     const apply = jest.spyOn(repository, 'apply');
 
     const changes = await reanchorRestored(repository)(restoring, [edited]);
 
-    const puts = changes?.tokenAnalysisLinks?.puts;
+    const puts = changes?.tokenAnalysisLinks?.updates.map(({ after }) => after);
     expect(puts).toHaveLength(2);
     expect(puts).toEqual(
       expect.arrayContaining([
@@ -331,16 +386,16 @@ describe('reanchorRestored', () => {
     });
     const restoring = {
       intent: 'undo',
-      tokenAnalysisLinks: { puts: [LATER_STALE], deletes: [] },
+      tokenAnalysisLinks: creating([LATER_STALE]),
     };
 
     const changes = await reanchorRestored(repository)(restoring, [
       verseBook('GEN 1:1', 'alpha beta'),
     ]);
 
-    expect(changes?.tokenAnalysisLinks?.puts.map(({ id, status }) => [id, status])).toEqual([
-      ['tl-later', 'approved'],
-    ]);
+    expect(
+      changes?.tokenAnalysisLinks?.updates.map(({ after: { id, status } }) => [id, status]),
+    ).toEqual([['tl-later', 'approved']]);
   });
 
   it('re-anchors to each book in turn', async () => {
@@ -351,7 +406,9 @@ describe('reanchorRestored', () => {
       missingBook('EXO'),
     ]);
 
-    expect(changes?.tokenAnalysisLinks?.puts.map(({ id, status }) => [id, status])).toEqual([
+    expect(
+      changes?.tokenAnalysisLinks?.updates.map(({ after: { id, status } }) => [id, status]),
+    ).toEqual([
       ['tl-gen', 'approved'],
       ['tl-exo', 'stale'],
     ]);
@@ -374,25 +431,16 @@ describe('reanchorRestored', () => {
     });
     const restoring = {
       intent: 'undo',
-      segmentAnalysisLinks: {
-        puts: [
-          {
-            ...FIXTURE_STAMPS,
-            id: 'sl-1',
-            analysisId: 'sa-1',
-            status: 'approved' as const,
-            segmentId: before.segments[0].id,
-          },
-        ],
-        deletes: [],
-      },
+      segmentAnalysisLinks: creating([
+        makeSegmentLink('sa-1', before.segments[0].id, { id: 'sl-1' }),
+      ]),
     };
 
     const changes = await reanchorRestored(repository)(restoring, [
       verseBook('GEN 1:1', 'alpha gamma'),
     ]);
 
-    expect(changes?.segmentAnalysisLinks?.puts).toEqual([
+    expect(changes?.segmentAnalysisLinks?.updates.map(({ after }) => after)).toEqual([
       expect.objectContaining({ id: 'sl-1', status: 'stale' }),
     ]);
   });
@@ -401,19 +449,25 @@ describe('reanchorRestored', () => {
     const { repository } = await storedDraft();
 
     const changes = await reanchorRestored(repository)(
-      { intent: 'undo', tokenAnalyses: { puts: [], deletes: ['ta-beta'] } },
-      [verseBook('GEN 1:1', 'alpha and beta')],
+      {
+        intent: 'undo',
+        tokenAnalyses: deleting([{ ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'beta' }]),
+      },
+      [verseBook('GEN 1:1', 'alpha and beta'), verseBook('EXO 1:1', 'gamma and delta')],
     );
 
-    expect(changes).toBeUndefined();
+    expect(changes?.tokenAnalysisLinks?.updates.map(({ after: { id } }) => id)).toEqual(['tl-exo']);
   });
 
   it('leaves out a link that a deleted phrase analysis takes with it', async () => {
     const before = verseBook('GEN 1:1', 'alpha beta');
+    const phrase = { ...FIXTURE_STAMPS, id: 'pa-1', surfaceText: 'alpha beta' };
     const { repository } = await storedDraft({
       analysis: {
         ...emptyAnalysis(),
-        phraseAnalyses: [{ ...FIXTURE_STAMPS, id: 'pa-1', surfaceText: 'alpha beta' }],
+        tokenAnalyses: EXODUS.tokenAnalyses,
+        tokenAnalysisLinks: EXODUS.tokenAnalysisLinks,
+        phraseAnalyses: [phrase],
         phraseAnalysisLinks: [
           makePhraseLink(
             'pa-1',
@@ -425,11 +479,15 @@ describe('reanchorRestored', () => {
     });
 
     const changes = await reanchorRestored(repository)(
-      { intent: 'undo', phraseAnalyses: { puts: [], deletes: ['pa-1'] } },
-      [verseBook('GEN 1:1', 'alpha and beta')],
+      {
+        intent: 'undo',
+        phraseAnalyses: deleting([phrase]),
+      },
+      [verseBook('GEN 1:1', 'alpha and beta'), verseBook('EXO 1:1', 'gamma and delta')],
     );
 
-    expect(changes).toBeUndefined();
+    expect(changes?.phraseAnalysisLinks).toBeUndefined();
+    expect(changes?.tokenAnalysisLinks?.updates.map(({ after: { id } }) => id)).toEqual(['tl-exo']);
   });
 
   it('gives nothing when what the changes would restore already reads as the books do', async () => {

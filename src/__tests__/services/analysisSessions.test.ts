@@ -26,7 +26,9 @@ import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { toProjectSummary } from '../../types/interlinear-project-summary';
 import { CURRENT_MODEL_VERSION } from '../../types/model-version';
 import {
+  creating,
   FIXTURE_STAMPS,
+  updating,
   makeStubProject,
   makeTokenLink,
   makeVerseBook,
@@ -624,9 +626,9 @@ describe('AnalysisSessions', () => {
   });
 
   describe('undo and redo', () => {
-    const putting = (id: string) => ({
+    const creatingPayload = (id: string) => ({
       intent: `put ${id}`,
-      tokenAnalyses: { puts: [{ id, ...FIXTURE_STAMPS, surfaceText: id }], deletes: [] },
+      tokenAnalyses: creating([{ id, ...FIXTURE_STAMPS, surfaceText: id }]),
     });
 
     /** The ids of the token payloads the source project's stored draft holds. */
@@ -638,20 +640,27 @@ describe('AnalysisSessions', () => {
     it("undoes and redoes an edit applied through the session's history", async () => {
       const { sessions, storage } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
-      await sessions.runEdit(sessionId, (session) => session.history.apply(putting('a')));
+      await sessions.runEdit(sessionId, (session) => session.history.apply(creatingPayload('a')));
 
       await expect(sessions.undo(sessionId)).resolves.toMatchObject({
         changes: { intent: 'put a', tokenAnalyses: { puts: [], deletes: ['a'] } },
       });
       await expect(storedIds(storage)).resolves.toStrictEqual([]);
-      await expect(sessions.redo(sessionId)).resolves.toMatchObject({ changes: putting('a') });
+      await expect(sessions.redo(sessionId)).resolves.toMatchObject({
+        changes: {
+          intent: 'put a',
+          tokenAnalyses: { puts: [{ id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' }], deletes: [] },
+        },
+      });
       await expect(storedIds(storage)).resolves.toStrictEqual(['a']);
     });
 
     it('starts a reopened source with nothing to undo', async () => {
       const { sessions } = makeSessions();
       const earlier = await sessions.open(SOURCE);
-      await sessions.runEdit(earlier.sessionId, (session) => session.history.apply(putting('a')));
+      await sessions.runEdit(earlier.sessionId, (session) =>
+        session.history.apply(creatingPayload('a')),
+      );
 
       const { sessionId } = await sessions.open(SOURCE);
 
@@ -933,6 +942,100 @@ describe('AnalysisSessions', () => {
       await expect(sessions.edit('not-a-session', 'nothing', async () => {})).rejects.toThrow(
         'no session not-a-session is open',
       );
+    });
+  });
+
+  describe('while Send/Receive blocks edits', () => {
+    const LOCKED_SOURCE = SOURCE.toUpperCase();
+    const adding = async (buffer: ChangeBuffer) => {
+      buffer.create('tokenAnalyses', { id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' });
+    };
+
+    it('refuses an edit to the blocked source without running it', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+      const command = jest.fn(async () => {});
+
+      await expect(sessions.edit(sessionId, 'add', command)).rejects.toThrow(ReadOnlyAnalysisError);
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it('edits a source that is not blocked', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([OTHER_SOURCE.toUpperCase()]);
+
+      await expect(sessions.edit(sessionId, 'add', adding)).resolves.toMatchObject({
+        changes: { intent: 'add' },
+      });
+    });
+
+    it('edits again once the block lifts', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+      await expect(sessions.edit(sessionId, 'add', adding)).rejects.toThrow(ReadOnlyAnalysisError);
+
+      sessions.setSyncLockedSources([]);
+
+      await expect(sessions.edit(sessionId, 'add', adding)).resolves.toMatchObject({
+        changes: { intent: 'add' },
+      });
+    });
+
+    it('refuses an edit sent before the block, once its turn comes during it', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const earlier = sessions.run(sessionId, () => held);
+      const command = jest.fn(adding);
+      const queued = sessions.edit(sessionId, 'add', command);
+
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+      release();
+      await earlier;
+
+      await expect(queued).rejects.toThrow(ReadOnlyAnalysisError);
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it('applies nothing when the block starts while the edit stages', async () => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+
+      await expect(
+        sessions.edit(sessionId, 'add', async (buffer) => {
+          await adding(buffer);
+          sessions.setSyncLockedSources([LOCKED_SOURCE]);
+        }),
+      ).rejects.toThrow(ReadOnlyAnalysisError);
+      sessions.setSyncLockedSources([]);
+      await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
+    });
+
+    it.each(['undo', 'redo'] as const)('refuses a %s', async (move) => {
+      const { sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      await sessions.edit(sessionId, 'add', adding);
+      await sessions.edit(sessionId, 'add', async (buffer) => {
+        buffer.create('tokenAnalyses', { id: 'b', ...FIXTURE_STAMPS, surfaceText: 'b' });
+      });
+      await sessions.undo(sessionId);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+
+      await expect(sessions[move](sessionId)).rejects.toThrow(ReadOnlyAnalysisError);
+    });
+
+    it('still sets where the draft saves to', async () => {
+      const { sessions } = makeSessions([makeStubProject('proj-1')]);
+      const { sessionId } = await sessions.open(SOURCE);
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+
+      await expect(sessions.setSaveTarget(sessionId, 'proj-1')).resolves.toBeUndefined();
     });
   });
 
@@ -1541,7 +1644,7 @@ describe('AnalysisSessions', () => {
 
       expect(changes).toStrictEqual({
         intent: 'add',
-        tokenAnalyses: { puts: [payload('a')], deletes: [] },
+        tokenAnalyses: creating([payload('a')]),
       });
       await expect(sessions.undo(sessionId)).resolves.toBeUndefined();
       await expect(
@@ -1771,7 +1874,10 @@ describe('AnalysisSessions', () => {
       const { sessions, sessionId, storage } = await sessionGlossingBeta();
       const relinking = (analysisId: string) => ({
         intent: `link ${analysisId}`,
-        tokenAnalysisLinks: { puts: [betaLink(BEFORE, analysisId)], deletes: [] },
+        tokenAnalysisLinks: updating({
+          before: betaLink(BEFORE, 'ta-1'),
+          after: betaLink(BEFORE, analysisId),
+        }),
       });
       await sessions.runEdit(sessionId, (session) => session.history.apply(relinking('ta-2')));
       await sessions.reanchorBook(SOURCE, AFTER);
@@ -1791,7 +1897,7 @@ describe('AnalysisSessions', () => {
 
       const { changes } = await sessions.edit(sessionId, 'relink', async (buffer) => {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
-        buffer.put('tokenAnalysisLinks', betaLink(BEFORE, 'ta-2'));
+        buffer.update('tokenAnalysisLinks', betaLink(BEFORE, 'ta-1'), betaLink(BEFORE, 'ta-2'));
         return { reanchorTo: [AFTER] };
       });
 
@@ -1813,6 +1919,7 @@ describe('AnalysisSessions', () => {
 
       await sessions.edit(sessionId, 'relink', async (buffer) => {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
+        await buffer.findLinksInBooks(['GEN']);
         buffer.put('tokenAnalysisLinks', betaLink(BEFORE, 'ta-2'));
         return { reanchorTo: books };
       });
@@ -2171,6 +2278,7 @@ describe('AnalysisSessions', () => {
        */
       async function relinkingBeta(buffer: ChangeBuffer) {
         buffer.create('tokenAnalyses', { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'beta' });
+        await buffer.findLinksInBooks(['GEN']);
         buffer.put('tokenAnalysisLinks', betaLink(AFTER, 'ta-2'));
         return { reanchorTo: [BEFORE] };
       }

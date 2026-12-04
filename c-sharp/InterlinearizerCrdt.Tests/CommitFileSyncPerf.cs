@@ -79,7 +79,7 @@ public class CommitFileSyncPerf
                 await ana.Repository.Apply(new ChangeSet
                 {
                     Intent = "perf",
-                    TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Put(new TokenAnalysisLink
+                    TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Create(new TokenAnalysisLink
                     {
                         Id = Guid.NewGuid(),
                         AnalysisId = analysisId,

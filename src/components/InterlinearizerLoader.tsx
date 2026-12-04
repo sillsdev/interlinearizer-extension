@@ -10,6 +10,7 @@ import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
+  ScrollGroupSelector,
   Spinner,
   TabToolbar,
   UNDO_REDO_BUTTONS_STRING_KEYS,
@@ -225,6 +226,9 @@ async function getBookName(book: string): Promise<string> {
     clearTimeout(timer);
   }
 }
+
+/** Scroll groups that {@link ScrollGroupSelector} offers; `undefined` means unlinked. */
+const AVAILABLE_SCROLL_GROUPS = [undefined, 0, 1, 2, 3, 4];
 
 /** Glyph appended to the tab title while the draft has unsaved changes. */
 const UNSAVED_TAB_MARKER = ' ●';
@@ -1832,47 +1836,56 @@ function InterlinearizerLoaderInner({
         className="tw:z-10"
         projectMenuData={projectMenuData}
         startAreaChildren={
-          interfaceMode === 'power' && !isProjectBookIdsLoading ? (
-            <ScriptureNavControls
-              activeBookIds={projectBookIds}
-              scrRef={scrRef}
-              handleSubmit={navigate}
-              scrollGroupId={scrollGroupId}
-              onChangeScrollGroupId={setScrollGroupId}
-            />
-          ) : undefined
+          <div className="tw:flex tw:items-center tw:gap-1">
+            {interfaceMode === 'power' && !isProjectBookIdsLoading && (
+              <ScriptureNavControls
+                activeBookIds={projectBookIds}
+                scrRef={scrRef}
+                handleSubmit={navigate}
+              />
+            )}
+            {isLoaded && !isImportLoading && !isImportView && (
+              <UndoRedoButtons
+                className="tw:h-8"
+                onUndoClick={handleUndo}
+                onRedoClick={handleRedo}
+                canUndo={canUndo && !editsBlocked}
+                canRedo={canRedo && !editsBlocked}
+                localizedStrings={localizedStrings}
+              />
+            )}
+          </div>
         }
         endAreaChildren={
-          // An import's free-translation default waits on its analysis, so the switches do too.
-          isLoaded && !isImportLoading ? (
-            // One child, since the toolbar lays its end area out in reverse.
-            <div className="tw:mt-1 tw:mr-1 tw:flex tw:items-center tw:gap-1">
-              {isSaving && (
-                <span
-                  className="tw:flex tw:items-center tw:gap-1 tw:px-1 tw:text-sm tw:text-muted-foreground"
-                  data-testid="saving-indicator"
-                  role="status"
-                >
-                  <Spinner className="tw:size-4" />
-                  {localizedStrings['%interlinearizer_status_saving%']}
-                </span>
-              )}
-              {!isImportView && (
-                <UndoRedoButtons
-                  className="tw:h-7 tw:w-7 tw:p-0"
-                  onUndoClick={handleUndo}
-                  onRedoClick={handleRedo}
-                  canUndo={canUndo && !editsBlocked}
-                  canRedo={canRedo && !editsBlocked}
-                  localizedStrings={localizedStrings}
-                />
-              )}
+          // One child, because the toolbar lays its end area out in reverse.
+          <div className="tw:mt-1 tw:mr-1 tw:flex tw:items-center tw:gap-1">
+            {isLoaded && isSaving && (
+              <span
+                className="tw:flex tw:items-center tw:gap-1 tw:px-1 tw:text-sm tw:text-muted-foreground"
+                data-testid="saving-indicator"
+                role="status"
+              >
+                <Spinner className="tw:size-4" />
+                {localizedStrings['%interlinearizer_status_saving%']}
+              </span>
+            )}
+            {isLoaded && !isImportLoading && (
               <AnalysisLanguageSelect
                 languages={viewLanguages}
                 value={analysisLanguage}
                 onValueChange={handleAnalysisLanguageChange}
                 locales={interfaceLocales}
               />
+            )}
+            {interfaceMode === 'power' && (
+              <ScrollGroupSelector
+                availableScrollGroupIds={AVAILABLE_SCROLL_GROUPS}
+                onChangeScrollGroupId={setScrollGroupId}
+                scrollGroupId={scrollGroupId}
+              />
+            )}
+            {/* Waits on an import's analysis, because its free-translation default comes from it. */}
+            {isLoaded && !isImportLoading && (
               <ViewOptionsDropdown
                 continuousScroll={continuousScroll}
                 onContinuousScrollChange={handleContinuousScrollChange}
@@ -1881,8 +1894,8 @@ function InterlinearizerLoaderInner({
                 showFreeTranslation={showFreeTranslation}
                 onShowFreeTranslationChange={handleShowFreeTranslationChange}
               />
-            </div>
-          ) : undefined
+            )}
+          </div>
         }
         onSelectProjectMenuItem={menuCommandHandler}
         /* v8 ignore next 3 -- stub required by TabToolbar API, no behavior to test */

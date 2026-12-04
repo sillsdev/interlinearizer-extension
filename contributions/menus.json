@@ -57,6 +57,10 @@
           "interlinearizer.viewActions": {
             "column": "interlinearizer.view",
             "order": 1
+          },
+          "interlinearizer.viewOptionToggles": {
+            "menuItem": "interlinearizer.viewOptions",
+            "order": 1
           }
         },
         "items": [
@@ -143,6 +147,38 @@
             "group": "interlinearizer.viewActions",
             "order": 2,
             "command": "interlinearizer.openConcordance"
+          },
+          {
+            "label": "%interlinearizer_menu_viewOptions%",
+            "localizeNotes": "Interlinearizer top menu > View > Submenu of on/off options for how the interlinear view displays the text",
+            "group": "interlinearizer.viewActions",
+            "order": 3,
+            "id": "interlinearizer.viewOptions",
+            "when": "interlinearizer.webView.{webViewId}.viewOptionsLoaded"
+          },
+          {
+            "label": "%interlinearizer_viewOption_continuousScroll%",
+            "localizeNotes": "Interlinearizer top menu > View > Options > Ticked while a horizontal strip of the book's words shows above the segment list",
+            "group": "interlinearizer.viewOptionToggles",
+            "order": 1,
+            "command": "interlinearizer.toggleContinuousScroll",
+            "checkedWhen": "interlinearizer.webView.{webViewId}.continuousScroll"
+          },
+          {
+            "label": "%interlinearizer_viewOption_showMorphology%",
+            "localizeNotes": "Interlinearizer top menu > View > Options > Ticked while morpheme rows and their glosses show beneath each word",
+            "group": "interlinearizer.viewOptionToggles",
+            "order": 2,
+            "command": "interlinearizer.toggleShowMorphology",
+            "checkedWhen": "interlinearizer.webView.{webViewId}.showMorphology"
+          },
+          {
+            "label": "%interlinearizer_viewOption_showFreeTranslation%",
+            "localizeNotes": "Interlinearizer top menu > View > Options > Ticked while a free-translation box shows beneath each segment",
+            "group": "interlinearizer.viewOptionToggles",
+            "order": 3,
+            "command": "interlinearizer.toggleShowFreeTranslation",
+            "checkedWhen": "interlinearizer.webView.{webViewId}.showFreeTranslation"
           }
         ]
       }

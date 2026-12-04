@@ -2,7 +2,13 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import papi, { logger } from '@papi/frontend';
-import { useData, useLocalizedStrings, useProjectSetting, useSetting } from '@papi/frontend/react';
+import {
+  useData,
+  useEvaluatedMenu,
+  useLocalizedStrings,
+  useProjectSetting,
+  useSetting,
+} from '@papi/frontend/react';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
 import { useEvent } from 'platform-bible-react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -99,49 +105,6 @@ jest.mock('../../components/BookNotInProjectView', () => ({
       data-web-view-id={webViewId}
       data-power-mode={String(isPowerMode)}
     />
-  ),
-}));
-
-jest.mock('../../components/controls/ViewOptionsDropdown', () => ({
-  __esModule: true,
-  default: ({
-    continuousScroll,
-    onContinuousScrollChange,
-    showMorphology,
-    onShowMorphologyChange,
-    showFreeTranslation,
-    onShowFreeTranslationChange,
-  }: {
-    continuousScroll: boolean;
-    onContinuousScrollChange: (v: boolean) => void;
-    showMorphology: boolean;
-    onShowMorphologyChange: (v: boolean) => void;
-    showFreeTranslation: boolean;
-    onShowFreeTranslationChange: (v: boolean) => void;
-  }) => (
-    <div data-testid="view-options-dropdown">
-      <button
-        aria-label="continuous scroll"
-        data-testid="continuous-scroll-toggle"
-        data-checked={String(continuousScroll)}
-        onClick={() => onContinuousScrollChange(!continuousScroll)}
-        type="button"
-      />
-      <button
-        aria-label="show morphology"
-        data-testid="show-morphology-toggle"
-        data-checked={String(showMorphology)}
-        onClick={() => onShowMorphologyChange(!showMorphology)}
-        type="button"
-      />
-      <button
-        aria-label="show free translation"
-        data-testid="show-free-translation-toggle"
-        data-checked={String(showFreeTranslation)}
-        onClick={() => onShowFreeTranslationChange(!showFreeTranslation)}
-        type="button"
-      />
-    </div>
   ),
 }));
 
@@ -403,6 +366,7 @@ async function viewedAnalysis(): Promise<TextAnalysis> {
 }
 
 beforeEach(async () => {
+  jest.mocked(useEvaluatedMenu).mockImplementation((menu) => menu);
   hostBook = GEN_1_1_BOOK;
   hostInterfaceLanguages = [];
   outlineAnswer = undefined;
@@ -480,6 +444,17 @@ async function seedDraft(draft: DraftProject): Promise<void> {
 
 const testProjectId = 'test-project-id';
 const testWebViewId = 'test-web-view-id';
+
+/** The context key that this WebView publishes the named view option under. */
+function viewOptionKey(name: string): string {
+  return `interlinearizer.webView.${testWebViewId}.${name}`;
+}
+
+/** The value this WebView last published under the named view-option context key. */
+function lastContextKeyValue(name: string): unknown {
+  const key = viewOptionKey(name);
+  return jest.mocked(papi.contextKeys.set).mock.calls.findLast(([setKey]) => setKey === key)?.[1];
+}
 
 const STUB_ACTIVE_PROJECT: MockProject = {
   id: 'proj-1',
@@ -797,6 +772,22 @@ function mockOptimisticSetting(
     const handler = onChange ?? onChangeByKey.get(key) ?? jest.fn();
     onChangeByKey.set(key, handler);
     return { value, onChange: handler, isLoading };
+  });
+  return onChangeByKey;
+}
+
+/**
+ * Mocks {@link useOptimisticBooleanSetting} as loaded, with each setting's value taken from `values`
+ * (false when absent), so a test can tell the settings apart.
+ *
+ * @returns Each setting's `onChange` mock, keyed by setting name.
+ */
+function mockOptimisticSettingsByKey(values: Record<string, boolean>): Map<string, jest.Mock> {
+  const onChangeByKey = new Map<string, jest.Mock>();
+  jest.mocked(useOptimisticBooleanSetting).mockImplementation((_projectId, key) => {
+    const handler = onChangeByKey.get(key) ?? jest.fn();
+    onChangeByKey.set(key, handler);
+    return { value: values[key] ?? false, onChange: handler, isLoading: false };
   });
   return onChangeByKey;
 }
@@ -1621,14 +1612,58 @@ describe('InterlinearizerLoader', () => {
     expect(setScrollGroupId).toHaveBeenCalledWith(2);
   });
 
-  it('passes the checked value from useOptimisticBooleanSetting to ViewOptionsDropdown', async () => {
-    mockOptimisticSetting(true);
+  it('publishes the view options, and that they have loaded, as context keys', async () => {
+    mockOptimisticSettingsByKey({ 'interlinearizer.showMorphology': true });
     await flushHost(async () => {
       renderLoader();
     });
 
-    const toggle = screen.getByTestId('continuous-scroll-toggle');
-    expect(toggle).toHaveAttribute('data-checked', 'true');
+    expect(lastContextKeyValue('continuousScroll')).toBe(false);
+    expect(lastContextKeyValue('showMorphology')).toBe(true);
+    expect(lastContextKeyValue('showFreeTranslation')).toBe(false);
+    expect(lastContextKeyValue('viewOptionsLoaded')).toBe(true);
+  });
+
+  it('removes its view-option context keys when it unmounts', async () => {
+    let unmount = () => {};
+    await flushHost(async () => {
+      ({ unmount } = renderLoader());
+    });
+
+    expect(papi.contextKeys.remove).not.toHaveBeenCalled();
+
+    unmount();
+
+    ['viewOptionsLoaded', 'continuousScroll', 'showMorphology', 'showFreeTranslation'].forEach(
+      (name) => expect(papi.contextKeys.remove).toHaveBeenCalledWith(viewOptionKey(name)),
+    );
+  });
+
+  it("hands the toolbar the menu as evaluated against this WebView's id", async () => {
+    jest.mocked(useEvaluatedMenu).mockReturnValue({
+      columns: {},
+      groups: {},
+      items: [
+        {
+          label: '%evaluated%',
+          localizeNotes: '',
+          group: 'interlinearizer.viewActions',
+          order: 1,
+          command: 'interlinearizer.evaluated',
+        },
+      ],
+    });
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+      'data-project-menu-commands',
+      'interlinearizer.evaluated',
+    );
+    expect(jest.mocked(useEvaluatedMenu).mock.lastCall?.[1]).toStrictEqual({
+      webViewId: testWebViewId,
+    });
   });
 
   it('gates rendering until the persisted display settings have loaded', async () => {
@@ -1640,17 +1675,28 @@ describe('InterlinearizerLoader', () => {
     // The saved settings must arrive before the view renders so the user's stored choices apply on
     // the first paint instead of flashing the hard-coded defaults.
     expect(screen.getByTestId('loading-indicator')).toBeInTheDocument();
-    expect(screen.queryByTestId('continuous-scroll-toggle')).not.toBeInTheDocument();
     expect(screen.queryByTestId('interlinearizer')).not.toBeInTheDocument();
   });
 
-  it('wires ViewOptionsDropdown continuous scroll to the onChange from useOptimisticBooleanSetting', async () => {
-    const onChangeByKey = mockOptimisticSetting();
+  it('publishes the view options as not loaded until the persisted display settings load', async () => {
+    mockOptimisticSetting(false, jest.fn(), true);
     await flushHost(async () => {
       renderLoader();
     });
 
-    await userEvent.click(screen.getByTestId('continuous-scroll-toggle'));
+    expect(lastContextKeyValue('viewOptionsLoaded')).toBe(false);
+  });
+
+  it('flips continuous scroll from the Options submenu', async () => {
+    const onChangeByKey = mockOptimisticSettingsByKey({
+      'interlinearizer.showMorphology': true,
+      'interlinearizer.showFreeTranslation': true,
+    });
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    await userEvent.click(screen.getByTestId('tab-toolbar-toggle-continuous-scroll'));
     expect(onChangeByKey.get('interlinearizer.continuousScroll')).toHaveBeenCalledWith(true);
   });
 
@@ -1732,21 +1778,24 @@ describe('InterlinearizerLoader', () => {
     expect(lastSettingDefault('interlinearizer.showFreeTranslation')).toBe(true);
   });
 
-  it('wires ViewOptionsDropdown show-morphology to onChange from useOptimisticBooleanSetting', async () => {
-    const onChangeByKey = mockOptimisticSetting();
+  it('flips morphology from the Options submenu', async () => {
+    const onChangeByKey = mockOptimisticSettingsByKey({
+      'interlinearizer.continuousScroll': true,
+      'interlinearizer.showFreeTranslation': true,
+    });
     await flushHost(async () => {
       renderLoader();
     });
 
-    await userEvent.click(screen.getByTestId('show-morphology-toggle'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-toggle-show-morphology'));
     expect(onChangeByKey.get('interlinearizer.showMorphology')).toHaveBeenCalledWith(true);
   });
 
   it('passes a morphology change through to the view', async () => {
-    // The view renders from its own copy of the setting rather than from the switch's, so a change
-    // that never reached that copy would leave the morpheme boxes off however the switch looked.
+    // The view renders from its own copy of the setting rather than from the menu item's, so a
+    // change that never reached that copy would leave the morpheme boxes off however it was ticked.
     jest.mocked(useOptimisticBooleanSetting).mockImplementation(() => {
-      // Mirrors the real hook's optimistic update; a fixed-value mock could never move the switch.
+      // Mirrors the real hook's optimistic update; a fixed-value mock could never flip the setting.
       // eslint-disable-next-line react-hooks/rules-of-hooks -- mock impl stands in for a hook
       const [value, setValue] = useReactState(false);
       return { value, onChange: setValue, isLoading: false };
@@ -1756,9 +1805,24 @@ describe('InterlinearizerLoader', () => {
     });
     expect(capturedInterlinearizerProps?.viewOptions.showMorphology).toBe(false);
 
-    await userEvent.click(screen.getByTestId('show-morphology-toggle'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-toggle-show-morphology'));
 
     expect(capturedInterlinearizerProps?.viewOptions.showMorphology).toBe(true);
+  });
+
+  it('republishes a view option for the menu tick once it changes', async () => {
+    jest.mocked(useOptimisticBooleanSetting).mockImplementation(() => {
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- mock impl stands in for a hook
+      const [value, setValue] = useReactState(false);
+      return { value, onChange: setValue, isLoading: false };
+    });
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    await userEvent.click(screen.getByTestId('tab-toolbar-toggle-show-morphology'));
+
+    expect(lastContextKeyValue('showMorphology')).toBe(true);
   });
 
   it('holds the view at full opacity once a morphology change has been applied', async () => {
@@ -1772,13 +1836,16 @@ describe('InterlinearizerLoader', () => {
     expect(screen.getByTestId('pending-view-wrapper')).toHaveStyle({ opacity: '1' });
   });
 
-  it('wires ViewOptionsDropdown show-free-translation to onChange from useOptimisticBooleanSetting', async () => {
-    const onChangeByKey = mockOptimisticSetting();
+  it('flips free translation from the Options submenu', async () => {
+    const onChangeByKey = mockOptimisticSettingsByKey({
+      'interlinearizer.continuousScroll': true,
+      'interlinearizer.showMorphology': true,
+    });
     await flushHost(async () => {
       renderLoader();
     });
 
-    await userEvent.click(screen.getByTestId('show-free-translation-toggle'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-toggle-show-free-translation'));
     expect(onChangeByKey.get('interlinearizer.showFreeTranslation')).toHaveBeenCalledWith(true);
   });
 
@@ -1948,14 +2015,14 @@ describe('InterlinearizerLoader', () => {
       mockSendCommand.mockImplementation(() => new Promise(() => {}));
       await renderImportView();
 
-      expect(screen.queryByTestId('view-options-dropdown')).not.toBeInTheDocument();
+      expect(lastContextKeyValue('viewOptionsLoaded')).toBe(false);
     });
 
     it('shows the view options once the import’s analysis arrives', async () => {
       mockImportCommands();
       await renderImportView();
 
-      expect(await screen.findByTestId('view-options-dropdown')).toBeInTheDocument();
+      await waitFor(() => expect(lastContextKeyValue('viewOptionsLoaded')).toBe(true));
     });
 
     it('renders the read-only banner with Sync and Copy for an import', async () => {

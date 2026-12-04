@@ -172,6 +172,27 @@ declare module 'papi-shared-types' {
     'interlinearizer.openConcordance': () => Promise<void>;
 
     /**
+     * Turns the project's continuous-scroll setting on or off in the Interlinearizer WebView.
+     * Registered in the backend only to make it visible to the platform menu system; all logic
+     * executes in the WebView.
+     */
+    'interlinearizer.toggleContinuousScroll': () => Promise<void>;
+
+    /**
+     * Shows or hides morphology in the Interlinearizer WebView, flipping the project's setting.
+     * Registered in the backend only to make it visible to the platform menu system; all logic
+     * executes in the WebView.
+     */
+    'interlinearizer.toggleShowMorphology': () => Promise<void>;
+
+    /**
+     * Shows or hides free translation in the Interlinearizer WebView, flipping the project's
+     * setting. Registered in the backend only to make it visible to the platform menu system; all
+     * logic executes in the WebView.
+     */
+    'interlinearizer.toggleShowFreeTranslation': () => Promise<void>;
+
+    /**
      * Undoes the latest edit to the draft in the Interlinearizer WebView. The backend registers
      * this command to make it visible to the platform menu system; all logic executes in the
      * WebView.

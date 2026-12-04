@@ -320,7 +320,7 @@
       "%interlinearizer_continuousView_previousToken%": "Previous word",
       "%interlinearizer_continuousView_nextToken%": "Next word",
       "%interlinearizer_continuousView_returnToFocus%": "Scroll to focused phrase",
-      "%interlinearizer_viewOptions_label%": "View options",
+      "%interlinearizer_menu_viewOptions%": "Options",
       "%interlinearizer_analysisLanguage_label%": "Analysis language",
       "%interlinearizer_loading%": "Loading…",
       "%interlinearizer_error_projectUnavailable%": "This project is not available. It may have been removed, or it could not be loaded.",

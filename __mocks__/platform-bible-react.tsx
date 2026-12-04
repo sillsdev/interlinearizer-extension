@@ -162,6 +162,33 @@ export const MOCK_OPEN_CONCORDANCE_MENU_ITEM: MenuItemContainingCommand = {
   localizeNotes: '',
 };
 
+/** Sentinel menu item passed by the mock toolbar when its continuous-scroll button is clicked. */
+export const MOCK_TOGGLE_CONTINUOUS_SCROLL_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_viewOption_continuousScroll%',
+  command: 'interlinearizer.toggleContinuousScroll',
+  group: 'interlinearizer.viewOptionToggles',
+  order: 1,
+  localizeNotes: '',
+};
+
+/** Sentinel menu item passed by the mock toolbar when its show-morphology button is clicked. */
+export const MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_viewOption_showMorphology%',
+  command: 'interlinearizer.toggleShowMorphology',
+  group: 'interlinearizer.viewOptionToggles',
+  order: 2,
+  localizeNotes: '',
+};
+
+/** Sentinel menu item passed by the mock toolbar when its show-free-translation button is clicked. */
+export const MOCK_TOGGLE_SHOW_FREE_TRANSLATION_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_viewOption_showFreeTranslation%',
+  command: 'interlinearizer.toggleShowFreeTranslation',
+  group: 'interlinearizer.viewOptionToggles',
+  order: 3,
+  localizeNotes: '',
+};
+
 /** Sentinel menu item passed by the mock toolbar when the lexicon-chooser button is clicked. */
 export const MOCK_OPEN_LEXICON_CHOOSER_MENU_ITEM: MenuItemContainingCommand = {
   label: '%interlinearizer_openLexiconChooser%',
@@ -318,6 +345,33 @@ export function TabToolbar({
           onClick={() => onSelectProjectMenuItem(MOCK_OPEN_CONCORDANCE_MENU_ITEM)}
         >
           Concordance
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-toggle-continuous-scroll"
+          onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_CONTINUOUS_SCROLL_MENU_ITEM)}
+        >
+          Continuous scroll
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-toggle-show-morphology"
+          onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM)}
+        >
+          Show morphology
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-toggle-show-free-translation"
+          onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_SHOW_FREE_TRANSLATION_MENU_ITEM)}
+        >
+          Show free translation
         </button>
       )}
       {onSelectProjectMenuItem && (

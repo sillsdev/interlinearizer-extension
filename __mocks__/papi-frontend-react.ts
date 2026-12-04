@@ -87,6 +87,9 @@ const useData = jest.fn(() =>
   ),
 );
 
+/** Mock for `useEvaluatedMenu`. Returns the menu as given, with no expression evaluated. */
+const useEvaluatedMenu = jest.fn((menu: unknown) => menu);
+
 module.exports = {
   __esModule: true,
   useProjectData,
@@ -95,6 +98,7 @@ module.exports = {
   useLocalizedStrings,
   useRecentScriptureRefs,
   useData,
+  useEvaluatedMenu,
 };
 
 /** Marks this file as a module so top-level const/let are module-scoped. */

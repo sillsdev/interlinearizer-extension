@@ -1430,6 +1430,21 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     params: [],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },
+  'interlinearizer.toggleContinuousScroll': {
+    summary: 'Turn continuous scroll on or off in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.toggleShowMorphology': {
+    summary: 'Show or hide morphology in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.toggleShowFreeTranslation': {
+    summary: 'Show or hide free translation in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
   'interlinearizer.undo': {
     summary: 'Undo the latest edit to the draft in the Interlinearizer WebView',
     params: [],

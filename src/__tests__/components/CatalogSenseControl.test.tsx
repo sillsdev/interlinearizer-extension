@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SenseRef } from 'interlinearizer';
 import type { ResolvedSense, SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
@@ -1008,6 +1008,21 @@ describe('CatalogSenseControl', () => {
         text: 'aguas',
       });
       expect(screen.queryByRole('dialog', { name: 'senseRefineTitle' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the dialog open when Enter confirms text an input method is composing', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+      const callsBefore = jest.mocked(searchSenses).mock.calls.length;
+
+      fireEvent.keyDown(within(dialog).getByLabelText('senseRefineText'), {
+        key: 'Enter',
+        isComposing: true,
+      });
+
+      expect(jest.mocked(searchSenses).mock.calls).toHaveLength(callsBefore);
+      expect(screen.getByRole('dialog', { name: 'senseRefineTitle' })).toBeInTheDocument();
     });
 
     it('cannot search for blank text', async () => {

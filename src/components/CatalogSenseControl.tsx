@@ -432,7 +432,8 @@ function SenseQueryDialog({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
+              // An input method's Enter confirms the text being composed; the query isn't done.
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
               // Closing the dialog returns focus to its opener; the keypress would reopen it.
               e.preventDefault();
               submit();

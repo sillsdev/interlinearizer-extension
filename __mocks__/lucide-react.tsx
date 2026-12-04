@@ -105,13 +105,6 @@ export function Unlink2(props: Readonly<{ size?: number; className?: string }>):
 }
 
 /**
- * Stub for the Settings gear icon.
- */
-export function Settings(props: Readonly<{ size?: number; className?: string }>): ReactElement {
-  return <svg data-testid="settings-icon" {...props} />;
-}
-
-/**
  * Stub for the Plus icon.
  */
 export function Plus(props: Readonly<{ size?: number; className?: string }>): ReactElement {

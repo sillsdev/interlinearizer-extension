@@ -14,6 +14,7 @@ import type {
   PhraseSpanToken,
   PlacedFreeTranslations,
   PoolEntryRef,
+  PoolRead,
   SegmentPage,
 } from '../types/segment-pages';
 import { isWordToken } from '../types/type-guards';
@@ -340,6 +341,26 @@ export class RecordCache {
   /** The segment shown at outline index `index`, if any. */
   segmentAt(index: number): Segment | undefined {
     return this.shown.segments.get(index);
+  }
+
+  /** Whether the pool bucket of `form` is held with every payload it names. */
+  holdsPool(form: string): boolean {
+    const bucket = this.poolBuckets.get(form);
+    return !!bucket && bucket.every(({ analysisId }) => this.tokenAnalyses.hasRecord(analysisId));
+  }
+
+  /**
+   * Takes in pool buckets read by `request`, with their payloads. Any payload or bucket that a
+   * reply has written or removed since the request was sent stays as that reply left it.
+   */
+  absorbPool({ poolBuckets, poolAnalyses }: PoolRead, request: PageRequest): void {
+    const isFresh = (key: string) => (this.writtenAt.get(key) ?? -1) <= request.sentAt;
+    poolAnalyses.forEach((analysis) => {
+      if (isFresh(`tokenAnalysis:${analysis.id}`)) this.tokenAnalyses.put(analysis);
+    });
+    Object.entries(poolBuckets).forEach(([form, bucket]) => {
+      if (isFresh(`bucket:${form}`)) this.poolBuckets.set(form, bucket);
+    });
   }
 
   /** The pool bucket held for each normalized form, ranked best-first as the host ranks them. */

@@ -13,6 +13,8 @@ import {
 } from '../../src/services/sessionPages';
 import type { KeyValueStorage } from '../../src/types/analysis-repository';
 import { indexBook } from '../../src/utils/concordance';
+import { encodeBookOutline } from '../../src/utils/outline-wire';
+import { decodeSegmentPage, encodeSegmentPage } from '../../src/utils/page-wire';
 import { AnalysisIndex } from '../../src/services/analysisIndex';
 import { loadBooks } from '../books';
 import { readDraftJson } from '../dataset/store';
@@ -183,11 +185,20 @@ async function benchTier(tier: TierSpec, books: readonly Book[]) {
   await repo.getDraftState();
   await time('stale summary', () => readStaleSummary(repo, viewBook));
   if (wants('outline'))
-    size('outline', JSON.stringify(await readBookOutline(repo, viewBook, viewBook)));
+    size('outline', encodeBookOutline(await readBookOutline(repo, viewBook, viewBook)));
   const mid = Math.floor(viewBook.segments.length / 2);
-  await time('segment page', () => readSegmentPage(repo, viewBook, mid, mid + PAGE_SIZE));
+  await time('segment page', () => readSegmentPage(repo, viewBook, mid, mid + PAGE_SIZE, 'en'));
+  const served = await readSegmentPage(repo, viewBook, mid, mid + PAGE_SIZE, 'en');
+  const encoded = encodeSegmentPage(served);
+  await time('segment page encode', async () => encodeSegmentPage(served));
+  await time('segment page decode', async () => decodeSegmentPage(encoded));
+  const plainJson = JSON.stringify(served);
+  await time('segment page plain stringify', async () => JSON.stringify(served));
+  await time('segment page plain parse', async () => JSON.parse(plainJson));
   if (wants('segment')) {
-    const page = JSON.stringify(await readSegmentPage(repo, viewBook, mid, mid + PAGE_SIZE));
+    const page = encodeSegmentPage(
+      await readSegmentPage(repo, viewBook, mid, mid + PAGE_SIZE, 'en'),
+    );
     size('segment page', page);
     const parsed = JSON.parse(page);
     Object.entries(parsed).forEach(([k, v]) => size(`page ${k}`, JSON.stringify(v)));

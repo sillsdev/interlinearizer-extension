@@ -33,6 +33,7 @@ import {
   useGlossDispatch,
   useGlossSenseRef,
   useMorphemeBreakdownDispatch,
+  useAllSuggestions,
   useResolvedTokenAnalysis,
   useSuggestionAfterClearing,
   useMorphemeDeleteDispatch,
@@ -45,7 +46,13 @@ import {
 } from '../../components/AnalysisStore';
 import * as tokenCommands from '../../services/commands/tokenCommands';
 import { sessionEditHandlers } from '../../services/sessionEditHandlers';
-import { FIXTURE_STAMPS, makePhraseLink, makeTokenLink, tokenRefOf } from '../test-helpers';
+import {
+  FIXTURE_STAMPS,
+  makePhraseLink,
+  makeTokenLink,
+  rankedPool,
+  tokenRefOf,
+} from '../test-helpers';
 import { BOOK, NOW, ref, sessionOver } from '../cache/session-source';
 
 const SENSE = { authority: 'fwlite', senseId: 's-jacob' };
@@ -102,7 +109,7 @@ async function sessionProviderOver(
 ) {
   const made = await sessionOver(analysis);
   const client = new PageClient(
-    { getOutline: () => made.fetchOutline(), getSegments: made.fetchPage },
+    { getOutline: () => made.fetchOutline(), getSegments: made.fetchPage, getPool: made.fetchPool },
     { pageSize: 1, retryDelaysMs: [0], wait: async () => {} },
   );
   made.onChange((change) => client.hear(change));
@@ -371,6 +378,43 @@ describe('AnalysisStore suggestions', () => {
     });
 
     expect(result.current).toMatchObject({ status: 'suggested', suggested: { id: 'ta-jacob' } });
+  });
+});
+
+describe('AnalysisStore whole suggestion buckets', () => {
+  const LOOKED = rankedPool('looked', { a: 'en', b: 'en', c: 'en' });
+
+  /** The ids that a token offers as candidates beside its suggested pick. */
+  const candidateIds = (resolved: ReturnType<typeof useResolvedTokenAnalysis>) =>
+    resolved?.status === 'suggested' ? resolved.candidates.map(({ id }) => id) : undefined;
+
+  it("offers every suggestion of a token's form once asked to", async () => {
+    const { wrapper } = await sessionProviderOver(LOOKED);
+
+    const { result } = renderHook(
+      () => {
+        useAllSuggestions('looked', true);
+        return useResolvedTokenAnalysis(ref('looked'), 'looked');
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(candidateIds(result.current)).toStrictEqual(['b', 'c']));
+  });
+
+  it('reads no more suggestions while not asked to', async () => {
+    const { wrapper, client } = await sessionProviderOver(LOOKED);
+
+    const { result } = renderHook(
+      () => {
+        useAllSuggestions('looked', false);
+        return useResolvedTokenAnalysis(ref('looked'), 'looked');
+      },
+      { wrapper },
+    );
+    await act(() => client.settled());
+
+    expect(candidateIds(result.current)).toStrictEqual(['b']);
   });
 });
 
@@ -671,6 +715,7 @@ const PROVIDER_HOOKS: [string, () => unknown][] = [
   ['useMorphemes', () => useMorphemes('t')],
   ['useAnalysisReadOnly', () => useAnalysisReadOnly()],
   ['useReportGlossEditing', () => useReportGlossEditing(false, () => {})],
+  ['useAllSuggestions', () => useAllSuggestions('t', false)],
 ];
 
 describe('AnalysisStore hooks outside a provider', () => {

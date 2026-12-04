@@ -34,7 +34,7 @@ const JACOB_WITH_SENSE: Partial<TextAnalysis> = {
 async function loadedClientOver(analysis: Partial<TextAnalysis>) {
   const made = await sessionOver(analysis);
   const client = new PageClient(
-    { getOutline: () => made.fetchOutline(), getSegments: made.fetchPage },
+    { getOutline: () => made.fetchOutline(), getSegments: made.fetchPage, getPool: made.fetchPool },
     { pageSize: 1, retryDelaysMs: [0], wait: async () => {} },
   );
   made.onChange((change) => client.hear(change));

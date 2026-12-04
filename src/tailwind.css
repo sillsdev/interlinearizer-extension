@@ -141,6 +141,10 @@
   @apply tw:inline-flex tw:flex-col tw:rounded tw:border tw:px-0.5 tw:py-0.5;
 }
 
+@utility active-word-underline {
+  @apply tw:underline tw:decoration-2 tw:underline-offset-4 tw:decoration-primary;
+}
+
 /*
  * Phrase interaction tiers — applied to phrase boxes, arc split buttons, and controls pills.
  * Each utility sets both Tailwind border/bg classes and the CSS custom properties
@@ -149,9 +153,10 @@
  */
 
 @utility phrase-focused {
-  --phrase-stroke: var(--foreground);
-  --phrase-stroke-opacity: 0.6;
-  @apply tw:border-foreground/60 tw:bg-muted/30;
+  /* A ring rather than a thicker border, because a thicker border would shift the layout. */
+  --phrase-stroke: var(--primary);
+  --phrase-stroke-opacity: 1;
+  @apply tw:border-primary tw:bg-muted/30 tw:ring-1 tw:ring-primary;
 }
 
 @utility phrase-hovered {

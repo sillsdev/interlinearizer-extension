@@ -545,7 +545,8 @@ describe('ArcOverlay', () => {
     expect(pathEl?.getAttribute('stroke-opacity')).toBe('0.3');
   });
 
-  it('restores the standard stroke after a non-freeing split hover leaves', async () => {
+  it('restores the focused stroke after a non-freeing split hover leaves', async () => {
+    const user = userEvent.setup();
     const phraseLink = makePhraseLink('p1', ['tok-a', 'tok-b', 'tok-c', 'tok-d']);
     renderOverlay({
       arcPaths: [makeArcPath('p1', 'tok-b')],
@@ -558,10 +559,11 @@ describe('ArcOverlay', () => {
         ['tok-d', 3],
       ]),
     });
-    await userEvent.hover(screen.getByTestId('split-arc-btn'));
-    await userEvent.unhover(screen.getByTestId('split-arc-btn'));
+    await user.hover(screen.getByTestId('split-arc-btn'));
+    await user.unhover(screen.getByTestId('split-arc-btn'));
     const pathEl = document.querySelector('path');
-    // Focused phrase falls back to the highlighted foreground stroke once the dim is cleared.
-    expect(pathEl?.getAttribute('style')).toContain('var(--foreground)');
+    // Focused phrase falls back to the primary stroke once the dim is cleared.
+    expect(pathEl?.getAttribute('style')).toContain('var(--primary)');
+    expect(pathEl?.getAttribute('stroke-opacity')).toBe('1');
   });
 });

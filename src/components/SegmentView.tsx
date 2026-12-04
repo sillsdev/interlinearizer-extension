@@ -81,17 +81,21 @@ type BaselinePiece =
       key: string;
       /** A verbatim slice of `baselineText`. */
       text: string;
+      /** Ref of the word token that spans exactly this slice; `undefined` when no word token does. */
+      wordRef: string | undefined;
     }
   | {
       kind: 'gap';
       /** Stable React key derived from this piece's char offset. */
       key: string;
-      /** The verbatim inter-token gap slice of `baselineText`. */
+      /** The verbatim slice of `baselineText` that ends at the split anchor. */
       text: string;
       /** The split anchor ref an Alt+click here dispatches. */
       splitRef: string;
       /** The direction of the bidi run that the gap renders in. */
       direction: TextDirection;
+      /** Ref of the word token that spans exactly this slice; `undefined` when no word token does. */
+      wordRef: string | undefined;
     }
   | {
       kind: 'superscript';
@@ -132,6 +136,7 @@ function buildBaselinePieces(
   splitGapByOffset.forEach((_ref, offset) => cuts.add(offset));
   const sortedCuts = [...cuts].sort((a, b) => a - b);
   const runDirectionOf = runDirectionsOf(baselineText, paragraphDirection);
+  const wordByStart = new Map(tokens.filter((t) => t.type === 'word').map((t) => [t.charStart, t]));
 
   const pieces: BaselinePiece[] = [];
   for (let i = 0; i < sortedCuts.length; i += 1) {
@@ -143,10 +148,14 @@ function buildBaselinePieces(
     const text = baselineText.slice(start, end);
     const splitRef = splitGapByOffset.get(end);
     const key = `piece-${start}`;
+    const word = wordByStart.get(start);
+    const wordRef = word?.charEnd === end ? word.ref : undefined;
     if (splitRef !== undefined) {
       const direction = runDirectionOf(start, end);
-      pieces.push({ kind: 'gap', key, text, splitRef, direction });
-    } else pieces.push({ kind: 'text', key, text });
+      pieces.push({ kind: 'gap', key, text, splitRef, direction, wordRef });
+    } else {
+      pieces.push({ kind: 'text', key, text, wordRef });
+    }
   }
   return pieces;
 }
@@ -343,7 +352,7 @@ function useGapSpaceWidth(host: HTMLElement | undefined): number {
 
 /** Props for {@link BaselineSplitGap}. */
 type BaselineSplitGapProps = Readonly<{
-  /** The verbatim inter-token gap slice, which in an unspaced script is a whole word. */
+  /** The verbatim slice that ends at the split anchor, which may be a whole word. */
   text: string;
   /** The split anchor ref an Alt+click here dispatches. */
   splitRef: string;
@@ -355,6 +364,8 @@ type BaselineSplitGapProps = Readonly<{
   gapSpaceWidth: number;
   /** The direction of the bidi run that holds the gap; the gap's markers face that run's start edge. */
   direction: TextDirection;
+  /** Whether the gap's text is the focused word. */
+  isFocusedWord: boolean;
 }>;
 
 /**
@@ -370,6 +381,7 @@ function BaselineSplitGap({
   onSplit,
   gapSpaceWidth,
   direction,
+  isFocusedWord,
 }: BaselineSplitGapProps) {
   const isBlank = text.trim() === '';
   // The caret sits half a space toward the start edge of the gap's run, which is leftward only in
@@ -405,7 +417,8 @@ function BaselineSplitGap({
             onClick={(event) => onSplit(event, splitRef)}
             onMouseMove={onMouseMove}
           >
-            {isBlank ? undefined : text}
+            {!isBlank &&
+              (isFocusedWord ? <span className="tw:active-word-underline">{text}</span> : text)}
             {/* Both layers sit back over the space this zero-width box follows. The tint stops at
                 the space so it never paints over a glyph; the target spills evenly past both edges,
                 since a line break consumes the space and would leave nothing to click. Keep this
@@ -461,8 +474,8 @@ type SegmentViewProps = Readonly<{
    */
   editPhraseSegmentId: string | undefined;
   /**
-   * Token ref of the word token that should appear focused; `undefined` clears focus. Only
-   * meaningful in `token-chip` mode.
+   * Token ref of the word token that should appear focused; `undefined` clears focus. In
+   * `baseline-text` mode the word is underlined.
    */
   focusedTokenRef: string | undefined;
   /** Word token ref → the verbatim baseline text separating it from the previous word. */
@@ -543,8 +556,10 @@ function SegmentBaselineView({
   viewOptions,
   localizedStrings,
   staleFreeTranslations,
+  focusedTokenRef,
 }: Pick<
   SegmentViewProps,
+  | 'focusedTokenRef'
   | 'placeholderHeightPx'
   | 'gutterLabel'
   | 'isActive'
@@ -680,7 +695,15 @@ function SegmentBaselineView({
                   onSplit={handleBaselineGapClick}
                   gapSpaceWidth={gapSpaceWidth}
                   direction={piece.direction}
+                  isFocusedWord={piece.wordRef !== undefined && piece.wordRef === focusedTokenRef}
                 />
+              );
+            }
+            if (piece.wordRef !== undefined && piece.wordRef === focusedTokenRef) {
+              return (
+                <span key={piece.key} className="tw:active-word-underline">
+                  {piece.text}
+                </span>
               );
             }
             return <Fragment key={piece.key}>{piece.text}</Fragment>;
@@ -718,6 +741,7 @@ export function SegmentView({ displayMode, ...rest }: SegmentViewProps) {
     viewOptions,
     localizedStrings,
     staleFreeTranslations,
+    focusedTokenRef,
   } = rest;
   if (displayMode === 'baseline-text') {
     return (
@@ -732,6 +756,7 @@ export function SegmentView({ displayMode, ...rest }: SegmentViewProps) {
         viewOptions={viewOptions}
         localizedStrings={localizedStrings}
         staleFreeTranslations={staleFreeTranslations}
+        focusedTokenRef={focusedTokenRef}
       />
     );
   }

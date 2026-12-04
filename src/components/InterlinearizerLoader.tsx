@@ -13,12 +13,13 @@ import {
   ScrollGroupSelector,
   Spinner,
   TabToolbar,
+  TooltipProvider,
   UNDO_REDO_BUTTONS_STRING_KEYS,
   UndoRedoButtons,
   useEvent,
 } from 'platform-bible-react';
 import type { SelectMenuItemHandler } from 'platform-bible-react';
-import { X } from 'lucide-react';
+import { Lock, Pencil, X } from 'lucide-react';
 import { Canon } from '@sillsdev/scripture';
 import {
   formatProjectTitle,
@@ -38,6 +39,8 @@ import {
 import type { ComponentProps, ReactNode, RefObject } from 'react';
 import type { Pt9InterlinearProjectManifest } from 'platform-scripture';
 import useLatestRef from '../hooks/useLatestRef';
+import LocalizedTooltip from './LocalizedTooltip';
+import { TOOLTIP_DELAY_MS } from './tooltip-delay';
 import useUndoRedoKeys from '../hooks/useUndoRedoKeys';
 import useSessionProject from '../hooks/useSessionProject';
 import { whenSettled } from '../utils/settles';
@@ -314,9 +317,11 @@ const STRING_KEYS = [
   '%interlinearizer_loading%',
   '%interlinearizer_error_projectUnavailable%',
   '%interlinearizer_sidePanel_resize%',
+  '%interlinearizer_readonly_chip%',
   '%interlinearizer_banner_pt9Import%',
   '%interlinearizer_banner_sync%',
   '%interlinearizer_banner_copy%',
+  '%interlinearizer_banner_copyTooltip%',
   '%interlinearizer_banner_syncLocked%',
   '%interlinearizer_segmentation_lostBoundaries%',
   '%interlinearizer_segmentation_lostBoundaries_one%',
@@ -1904,10 +1909,14 @@ function InterlinearizerLoaderInner({
         }}
       />
 
-      {/* The strip waits on localization whole: its button labels are localized too, so an
-          unresolved render would leave Sync and Copy with no label at all. */}
+      {/* The strip waits on localization whole: its labels are localized too, so an unresolved
+          render would leave them blank. */}
       {isImportView && activeProject?.pt9Import && !stringsLoading && (
         <div className={BANNER_STRIP_CLASS} data-testid="pt9-import-banner">
+          <span className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:font-semibold">
+            <Lock className="tw:size-3.5" aria-hidden="true" />
+            {localizedStrings['%interlinearizer_readonly_chip%']}
+          </span>
           <span className="tw:text-sm tw:text-muted-foreground">
             {formatReplacementString(localizedStrings['%interlinearizer_banner_pt9Import%'], {
               date: new Date(activeProject.pt9Import.importedAt).toLocaleString(),
@@ -1922,9 +1931,23 @@ function InterlinearizerLoaderInner({
             >
               {localizedStrings['%interlinearizer_banner_sync%']}
             </Button>
-            <Button data-testid="pt9-copy-button" size="sm" onClick={() => setCopyModalOpen(true)}>
-              {localizedStrings['%interlinearizer_banner_copy%']}
-            </Button>
+            <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
+              <LocalizedTooltip label={localizedStrings['%interlinearizer_banner_copyTooltip%']}>
+                <Button
+                  data-testid="pt9-copy-button"
+                  size="sm"
+                  aria-describedby="pt9-copy-button-description"
+                  onClick={() => setCopyModalOpen(true)}
+                >
+                  <Pencil className="tw:size-3.5" aria-hidden="true" />
+                  {localizedStrings['%interlinearizer_banner_copy%']}
+                </Button>
+              </LocalizedTooltip>
+            </TooltipProvider>
+            {/* The tooltip's text exists only while it is open, so the button's description lives here. */}
+            <span className="tw:sr-only" id="pt9-copy-button-description">
+              {localizedStrings['%interlinearizer_banner_copyTooltip%']}
+            </span>
           </span>
         </div>
       )}

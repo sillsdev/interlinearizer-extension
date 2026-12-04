@@ -25,7 +25,7 @@ describe('Pt9ReadOnlyIntroModal', () => {
     );
   });
 
-  it('copies on Copy to editable', async () => {
+  it('copies on Create copy', async () => {
     const onCopy = jest.fn();
     const onViewReadOnly = jest.fn();
     render(<Pt9ReadOnlyIntroModal onCopy={onCopy} onViewReadOnly={onViewReadOnly} />);

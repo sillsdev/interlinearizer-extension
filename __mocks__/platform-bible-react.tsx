@@ -1046,19 +1046,23 @@ export function SelectBooksPicker({
   selectedBookIds,
   onChangeSelectedBookIds,
   placeholder,
+  customSelectedText,
   id,
 }: Readonly<{
   availableBookInfo: string;
   selectedBookIds: string[];
   onChangeSelectedBookIds: (books: string[]) => void;
   placeholder?: string;
+  customSelectedText?: string;
+  buttonClassName?: string;
+  popoverContentClassName?: string;
   id?: string;
 }>): ReactElement {
   const bookIds = availableBookInfo ? availableBookInfo.split(',') : [];
   return (
     <div data-testid={id} id={id}>
       <button aria-expanded={false} role="combobox" type="button">
-        {selectedBookIds.length > 0 ? selectedBookIds.join(', ') : placeholder}
+        {selectedBookIds.length > 0 ? (customSelectedText ?? selectedBookIds.length) : placeholder}
       </button>
       <div role="listbox">
         {bookIds.map((bookId) => (

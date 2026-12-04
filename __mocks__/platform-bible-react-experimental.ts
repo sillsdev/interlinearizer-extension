@@ -14,3 +14,20 @@ export type Direction = 'rtl' | 'ltr';
 export function readDirection(): Direction {
   return document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr';
 }
+
+/**
+ * Book selection summary: the all-books text once every available book is chosen, otherwise the
+ * chosen ids as given. The real function also orders, localizes, and collapses long selections.
+ */
+export function summarizeSelectedBooks(
+  selectedBookIds: string[],
+  availableBookIds: string[],
+  allBooksText: string,
+): string | undefined {
+  if (selectedBookIds.length === 0) return undefined;
+  const isAll =
+    availableBookIds.length > 0 &&
+    availableBookIds.length === selectedBookIds.length &&
+    availableBookIds.every((bookId) => selectedBookIds.includes(bookId));
+  return isAll ? allBooksText : selectedBookIds.join(', ');
+}

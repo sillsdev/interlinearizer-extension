@@ -1205,6 +1205,23 @@ describe('AnalysisCatalogPanel', () => {
       tokenAnalysisLinks: [link('in-gen', 'GEN 1:1:0'), link('in-exo', 'EXO 1:1:0')],
     };
 
+    it('names the chosen books on the books trigger, and says all once every book is chosen', async () => {
+      mockKeyAsValueLocalizedStrings({
+        '%interlinearizer_analysisCatalog_filter_selection%': '{label}: {values}',
+        '%interlinearizer_analysisCatalog_filter_books%': 'Books',
+        '%interlinearizer_analysisCatalog_filter_allBooks%': 'All',
+      });
+      await renderPanelWithGlossEditing({ analysis: TWO_BOOKS, analysisLanguage: 'en' });
+      await openFilters();
+      const books = within(screen.getByTestId('catalog-filter-books'));
+
+      await userEvent.click(books.getByRole('option', { name: 'EXO' }));
+      expect(books.getByRole('combobox')).toHaveTextContent('Books: EXO');
+
+      await userEvent.click(books.getByRole('option', { name: 'GEN' }));
+      expect(books.getByRole('combobox')).toHaveTextContent('Books: All');
+    });
+
     // An edit beside the panel can remove the last row carrying a chosen value, which takes that
     // facet's control off screen. Holding the choice would narrow the list to nothing with no
     // control left to widen it back by.

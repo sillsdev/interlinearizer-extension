@@ -103,6 +103,7 @@
       "%interlinearizer_analysisCatalog_filter_empty%": "(empty)",
       "%interlinearizer_analysisCatalog_filter_recordedValue%": "{value} (recorded value)",
       "%interlinearizer_analysisCatalog_filter_books%": "Books",
+      "%interlinearizer_analysisCatalog_filter_allBooks%": "All",
       "%interlinearizer_analysisCatalog_filter_pos%": "Part of speech",
       "%interlinearizer_analysisCatalog_filter_confidence%": "Confidence",
       "%interlinearizer_analysisCatalog_filter_gloss%": "Glossed/Unglossed",

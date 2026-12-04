@@ -56,29 +56,6 @@ public static class InterlinearizerCrdtKernel
     public static void ConfigureHarmony(HarmonyConfig config)
     {
         config.ConfigureJsonOptions(PatchFieldJson.Configure);
-        config.ChangeTypeListBuilder
-            .Add<CreateInterlinearProjectChange>()
-            .Add<PatchInterlinearProjectChange>()
-            .Add<DeleteChange<InterlinearProject>>()
-            .Add<CreateSegmentAnalysisChange>()
-            .Add<PatchSegmentAnalysisChange>()
-            .Add<DeleteChange<SegmentAnalysis>>()
-            .Add<CreateSegmentAnalysisLinkChange>()
-            .Add<PatchSegmentAnalysisLinkChange>()
-            .Add<DeleteChange<SegmentAnalysisLink>>()
-            .Add<CreateTokenAnalysisChange>()
-            .Add<PatchTokenAnalysisChange>()
-            .Add<DeleteChange<TokenAnalysis>>()
-            .Add<CreateTokenAnalysisLinkChange>()
-            .Add<PatchTokenAnalysisLinkChange>()
-            .Add<DeleteChange<TokenAnalysisLink>>()
-            .Add<CreatePhraseAnalysisChange>()
-            .Add<PatchPhraseAnalysisChange>()
-            .Add<DeleteChange<PhraseAnalysis>>()
-            .Add<CreatePhraseAnalysisLinkChange>()
-            .Add<PatchPhraseAnalysisLinkChange>()
-            .Add<DeleteChange<PhraseAnalysisLink>>();
-
         // Add a version, never edit one. ChangeSerializationTests says when a type must be listed.
         config.ModelVersionBuilder
             .Add(0, "Analysis entities", v => v

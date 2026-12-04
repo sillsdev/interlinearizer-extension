@@ -30,17 +30,22 @@ function creatingPayload(id: string): ChangeSet {
 }
 
 /**
- * A history over an empty draft in memory, with ways to read back the stored payload ids and
- * whether the stored draft is marked unsaved.
+ * A history over an empty draft in memory, refusing writes as `assertWritable` does, with ways to
+ * read back the stored payload ids and whether the stored draft is marked unsaved.
  */
-function makeHistory() {
+function makeHistory(assertWritable?: () => void) {
   const { storage } = memoryStorage();
   const repository = new DraftRepository(storage, 'src', silentLogger());
   const stored = async () =>
     (await new DraftRepository(storage, 'src', silentLogger()).exportAll()).draft;
   const storedIds = async () => (await stored()).analysis.tokenAnalyses.map(({ id }) => id).sort();
   const storedDirty = async () => (await stored()).dirty;
-  return { history: new EditHistory(repository), repository, storedIds, storedDirty };
+  return {
+    history: new EditHistory(repository, undefined, assertWritable),
+    repository,
+    storedIds,
+    storedDirty,
+  };
 }
 
 describe('EditHistory', () => {
@@ -243,6 +248,83 @@ describe('EditHistory', () => {
 
     await history.redo();
     await expect(storedIds()).resolves.toStrictEqual(['a']);
+  });
+});
+
+describe("EditHistory's write check", () => {
+  /** A write check that refuses once `locked` is set. */
+  function lockable() {
+    const lock = { locked: false };
+    const assertWritable = () => {
+      if (lock.locked) throw new Error('locked');
+    };
+    return { lock, assertWritable };
+  }
+
+  it('applies nothing and records no step for a refused edit', async () => {
+    const { lock, assertWritable } = lockable();
+    const { history, storedIds } = makeHistory(assertWritable);
+    lock.locked = true;
+
+    await expect(history.apply(creatingPayload('a'))).rejects.toThrow('locked');
+
+    await expect(storedIds()).resolves.toStrictEqual([]);
+    lock.locked = false;
+    await expect(history.undo()).resolves.toBeUndefined();
+  });
+
+  it('keeps an edit to undo when the undo is refused', async () => {
+    const { lock, assertWritable } = lockable();
+    const { history, storedIds } = makeHistory(assertWritable);
+    await history.apply(creatingPayload('a'));
+    lock.locked = true;
+
+    await expect(history.undo()).rejects.toThrow('locked');
+
+    await expect(storedIds()).resolves.toStrictEqual(['a']);
+    lock.locked = false;
+    await history.undo();
+    await expect(storedIds()).resolves.toStrictEqual([]);
+  });
+
+  it('keeps an undone edit to redo when the redo is refused', async () => {
+    const { lock, assertWritable } = lockable();
+    const { history, storedIds } = makeHistory(assertWritable);
+    await history.apply(creatingPayload('a'));
+    await history.undo();
+    lock.locked = true;
+
+    await expect(history.redo()).rejects.toThrow('locked');
+
+    await expect(storedIds()).resolves.toStrictEqual([]);
+    lock.locked = false;
+    await history.redo();
+    await expect(storedIds()).resolves.toStrictEqual(['a']);
+  });
+
+  it('refuses to mark the draft saved as restored', async () => {
+    const { lock, assertWritable } = lockable();
+    const { history, storedDirty } = makeHistory(assertWritable);
+    await history.apply(creatingPayload('a'));
+    lock.locked = true;
+
+    await expect(history.markRestoredClean()).rejects.toThrow('locked');
+
+    await expect(storedDirty()).resolves.toBe(true);
+  });
+
+  it('still marks the draft saved when the lock arms during an edit that clears the mark', async () => {
+    const { lock, assertWritable } = lockable();
+    const { history, repository, storedDirty } = makeHistory(assertWritable);
+    const apply = repository.apply.bind(repository);
+    jest.spyOn(repository, 'apply').mockImplementationOnce(async (...args) => {
+      lock.locked = true;
+      return apply(...args);
+    });
+
+    await history.apply(creatingPayload('a'), { unsavedMark: 'clear' });
+
+    await expect(storedDirty()).resolves.toBe(false);
   });
 });
 
@@ -515,7 +597,7 @@ describe('EditHistory re-anchoring', () => {
    * A history over a draft in memory whose re-anchoring applies each book's pass in turn, with a
    * way to run a pass through the history, as the session does, and to read back the stored link.
    */
-  function makeReanchoringHistory() {
+  function makeReanchoringHistory(assertWritable?: () => void) {
     const { storage } = memoryStorage();
     const repository = new DraftRepository(storage, 'src', silentLogger());
     const reanchorBooks = jest.fn<ReturnType<ReanchorBooks>, Parameters<ReanchorBooks>>(
@@ -531,7 +613,7 @@ describe('EditHistory re-anchoring', () => {
         return reanchored;
       },
     );
-    const history = new EditHistory(repository, reanchorBooks);
+    const history = new EditHistory(repository, reanchorBooks, assertWritable);
     const pass = async (book: Book) =>
       history.applyPass(book, reanchorChangesForBook((await repository.exportAll()).draft, book));
     const storedLink = async () =>
@@ -632,6 +714,40 @@ describe('EditHistory re-anchoring', () => {
     await history.undo();
 
     expect(reanchorBooks).not.toHaveBeenCalled();
+  });
+
+  it('applies a pass while the write check refuses edits', async () => {
+    const { history, pass, storedLink } = makeReanchoringHistory(() => {
+      throw new Error('locked');
+    });
+    const before = genesis('alpha beta');
+    const after = genesis('new alpha beta');
+    await history.applyPass(before, linking(betaLink(before, 'ta-1')));
+
+    await pass(after);
+
+    expect((await storedLink()).token.tokenRef).toBe(tokenRefOf(after, 'beta'));
+  });
+
+  it('refuses an undo when the write check refuses after re-anchoring', async () => {
+    let locked = false;
+    const { history, reanchorBooks, pass, storedLink } = makeReanchoringHistory(() => {
+      if (locked) throw new Error('locked');
+    });
+    const before = genesis('alpha beta');
+    const after = genesis('new alpha beta');
+    await history.apply(linking(betaLink(before, 'ta-1')));
+    await history.apply(relinking(betaLink(before, 'ta-1'), betaLink(before, 'ta-2')));
+    await pass(after);
+    const reanchor = reanchorBooks.getMockImplementation();
+    reanchorBooks.mockImplementationOnce(async (changes, books) => {
+      locked = true;
+      return reanchor?.(changes, books);
+    });
+
+    await expect(history.undo()).rejects.toThrow('locked');
+
+    expect((await storedLink()).analysisId).toBe('ta-2');
   });
 
   it('undoes an edit to the text a pass re-anchored to since', async () => {

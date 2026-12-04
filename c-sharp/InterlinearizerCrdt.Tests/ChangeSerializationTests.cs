@@ -160,7 +160,7 @@ public class ChangeSerializationTests
     {
         var written = latest.SelectMany(node => node.AsObject().Select(property => property.Key)).ToHashSet();
         foreach (var property in Options.GetTypeInfo(changeType.Type).Properties)
-            if (property.Get is not null && !written.Contains(property.Name))
+            if (property.Get is not null && !property.IsExtensionData && !written.Contains(property.Name))
                 _problems.Add($"{FileName(changeType)}: no sample sets {property.Name}.");
     }
 

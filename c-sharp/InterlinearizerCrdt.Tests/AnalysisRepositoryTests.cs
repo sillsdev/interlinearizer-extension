@@ -893,26 +893,19 @@ public class AnalysisRepositoryTests : CrdtTestBase
             .IsEquivalentTo([PaInThe]);
     }
 
-    /// <summary>
-    /// Harmony's behavior, which the repository's refusals below guard against: a second create
-    /// under an id already created, of whatever kind, is dropped without error.
-    /// </summary>
     [Test]
-    public async Task HarmonyKeepsOneEntityPerIdWhateverItsKind()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task HarmonyRefusesAnAuthoredCreateUnderAnotherKindsId(bool deleteFirst)
     {
         var shared = Guid.NewGuid();
-        var createAnalysis = new CreatePhraseAnalysisChange(shared) { ProjectId = ProjectId, SurfaceText = "in" };
-        var createLink = new CreatePhraseAnalysisLinkChange(shared)
-        {
-            ProjectId = ProjectId,
-            AnalysisId = shared,
-            Tokens = [new TokenSnapshot("GEN 1:1:2", "in")],
-            Status = AssignmentStatus.Approved,
-        };
+        await WriteNextChange(Fixtures.CreatePhraseAnalysis(shared));
+        if (deleteFirst) await WriteNextChange(new DeleteChange<PhraseAnalysis>(shared));
+        var commits = await DbContext.Commits.CountAsync();
 
-        await WriteNextChange([createAnalysis, createLink]);
-
-        await Assert.That(await DbContext.PhraseAnalyses.CountAsync()).IsEqualTo(1);
+        await Assert.That(async () => await WriteNextChange(Fixtures.CreatePhraseAnalysisLink(shared, shared)))
+            .Throws<CommitValidationException>().WithMessageContaining("An entity id belongs to one type");
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
         await Assert.That(await DbContext.PhraseAnalysisLinks.CountAsync()).IsEqualTo(0);
     }
 

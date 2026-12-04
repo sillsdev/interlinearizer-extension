@@ -45,8 +45,8 @@ public class InterlinearProjects(DataModel dataModel, InterlinearizerCrdtDbConte
     /// <exception cref="ArgumentException">If the id has been used; nothing is written.</exception>
     public async Task Create(InterlinearProject project)
     {
-        // Harmony keeps every entity in one table. A create under a live record's id is dropped
-        // without error. A create under a deleted record's id brings that record back as a project.
+        // Harmony silently drops a create under a live project's id. A create under a deleted
+        // project's id revives that project.
         if (await HasBeenStored(project.Id)) throw new ArgumentException($"Project {project.Id} has already been stored", nameof(project));
         await Commit("createProject", new CreateInterlinearProjectChange(project));
     }

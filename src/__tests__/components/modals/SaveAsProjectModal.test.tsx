@@ -13,7 +13,7 @@ const mockSendCommand = jest.mocked(papi.commands.sendCommand);
 
 const LOCALIZED: Record<string, string> = {
   '%interlinearizer_modal_saveAs_title%': 'Save As',
-  '%interlinearizer_modal_saveAs_new_section%': 'Save as new project',
+  '%interlinearizer_modal_saveAs_new_section%': 'Save as a new interlinear',
   '%interlinearizer_modal_saveAs_defaultName%': 'Copy of {name}',
   '%interlinearizer_modal_saveAs_defaultNameNumbered%': 'Copy ({number}) of {name}',
   '%interlinearizer_modal_create_name_label%': 'Name',

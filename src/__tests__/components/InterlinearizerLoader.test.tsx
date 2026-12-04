@@ -3837,6 +3837,20 @@ describe('InterlinearizerLoader', () => {
       ],
     };
 
+    /** Genesis 29:2–3, verse 2 split ahead of `looked`. */
+    const SPLIT_WORDS_BOOK: Book = {
+      ...GEN_1_1_BOOK,
+      segments: [
+        makeSegment('GEN 29:2', 'And he ', [makeWordToken('GEN 29:2:0', 'And')]),
+        {
+          ...makeSegment('GEN 29:2', 'looked', [makeWordToken('GEN 29:2:7', 'looked')]),
+          id: 'GEN 29:2:7',
+          startRef: { book: 'GEN', chapter: 29, verse: 2, charIndex: 7 },
+        },
+        makeSegment('GEN 29:3', 'And', [makeWordToken('GEN 29:3:0', 'And')]),
+      ],
+    };
+
     /**
      * Renders the loader on `book` parked at `verseNum` of Genesis 29, the scroll group's reference
      * held in state so each step starts from where the last one took the reader.
@@ -3901,6 +3915,7 @@ describe('InterlinearizerLoader', () => {
 
     afterEach(() => {
       mountStoreProbe = false;
+      probePublishFocus = undefined;
     });
 
     /**
@@ -4165,16 +4180,28 @@ describe('InterlinearizerLoader', () => {
       expect(probeFocusRequest).toBeUndefined();
     });
 
+    it('starts from a word the reader focuses again after landing on a word of the same verse', async () => {
+      mockStaleAnalyses({
+        freeTranslationCount: 2,
+        freeTranslationSegmentIds: ['GEN 29:2:7', 'GEN 29:3'],
+      });
+      await renderWithHeldScrRef(SPLIT_WORDS_BOOK, 2);
+      await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
+      await userEvent.click(screen.getByTestId('stale-next-free-translation'));
+      await flushHost(() => probePublishFocus?.('GEN 29:2:7'));
+      await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
+
+      await userEvent.click(screen.getByTestId('stale-next-free-translation'));
+
+      expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:7');
+    });
+
     describe('from a segment with no word to focus', () => {
       beforeEach(() => {
         mockStaleAnalyses({
           freeTranslationCount: 3,
           freeTranslationSegmentIds: ['GEN 29:1', 'GEN 29:2:13', 'GEN 29:3'],
         });
-      });
-
-      afterEach(() => {
-        probePublishFocus = undefined;
       });
 
       /** Presses the notice's Next free translation button. */
@@ -6617,6 +6644,32 @@ describe('jumping to the segments needing attention', () => {
     });
   });
 
+  it('starts from a word the reader focuses again after landing on a word of the same verse', async () => {
+    mockBookData({
+      book: {
+        ...BOOK,
+        segments: [
+          makeSegment('GEN 29:2', 'Alpha ', [makeWordToken('GEN 29:2:0', 'Alpha')]),
+          {
+            ...makeSegment('GEN 29:2', 'gamma', [makeWordToken('GEN 29:2:6', 'gamma')]),
+            id: 'GEN 29:2:6',
+            startRef: { book: 'GEN', chapter: 29, verse: 2, charIndex: 6 },
+          },
+        ],
+      },
+    });
+    await renderAtVerse(2);
+    await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
+    await pressAlt('PageDown');
+    await flushHost(() => probePublishFocus?.('GEN 29:2:6'));
+    await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
+
+    await pressAlt('PageDown');
+
+    expect(papi.notifications.send).not.toHaveBeenCalled();
+    expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:6');
+  });
+
   describe('to a segment needing attention only for a stale analysis', () => {
     /** Genesis 29:1–3, verse 2 emptied of its words. */
     const STALE_BOOK: Book = {
@@ -6689,6 +6742,35 @@ describe('jumping to the segments needing attention', () => {
       await pressAlt('PageDown');
 
       expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
+    });
+
+    it('turns the free translation line on to show a segment needing attention only for its stale free translation', async () => {
+      const onChangeByKey = mockOptimisticSetting(false);
+      await renderHeld(1);
+
+      await pressAlt('PageDown');
+
+      expect(onChangeByKey.get('interlinearizer.showFreeTranslation')).toHaveBeenCalledWith(true);
+    });
+
+    it('leaves a free translation line already on alone', async () => {
+      const onChangeByKey = mockOptimisticSetting(true);
+      await renderHeld(1);
+
+      await pressAlt('PageDown');
+
+      expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2');
+      expect(onChangeByKey.get('interlinearizer.showFreeTranslation')).not.toHaveBeenCalled();
+    });
+
+    it('leaves the free translation line off for a segment needing attention for a stale gloss', async () => {
+      const onChangeByKey = mockOptimisticSetting(false);
+      await renderHeld(2);
+
+      await pressAlt('PageDown');
+
+      expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
+      expect(onChangeByKey.get('interlinearizer.showFreeTranslation')).not.toHaveBeenCalled();
     });
 
     it('asks to focus a segment whose words are all approved', async () => {

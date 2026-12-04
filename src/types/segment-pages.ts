@@ -47,6 +47,8 @@ export type AttentionSegment = Readonly<{
   segmentId: Segment['id'];
   /** Ref of the segment's first word token with no approved analysis; absent when it has none. */
   tokenRef?: Token['ref'];
+  /** `true` when the segment needs attention only for a stale free translation. Absent otherwise. */
+  staleFreeTranslationOnly?: true;
 }>;
 
 /** What a book's boundary controls need to know of the draft's boundaries in it. */

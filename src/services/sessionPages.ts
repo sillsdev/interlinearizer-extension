@@ -238,7 +238,8 @@ export async function readSegmentsNeedingAttention(
   return book.segments.flatMap(({ id, tokens }): AttentionSegment[] => {
     const unapproved = tokens.find((token) => isWordToken(token) && !approved.has(token.ref));
     if (unapproved) return [{ segmentId: id, tokenRef: unapproved.ref }];
-    if (glossSegments.has(id) || translationSegments.has(id)) return [{ segmentId: id }];
+    if (glossSegments.has(id)) return [{ segmentId: id }];
+    if (translationSegments.has(id)) return [{ segmentId: id, staleFreeTranslationOnly: true }];
     return [];
   });
 }

@@ -512,9 +512,25 @@ describe('readSegmentsNeedingAttention', () => {
     ]);
   });
 
-  it('lists an approved segment showing a stale free translation, naming no word', async () => {
+  it('lists an approved segment showing only a stale free translation, marking it as such', async () => {
     const repository = await repositoryOver({
       ...approving('Alpha', 'beta', 'Gamma', 'Delta'),
+      ...staleTranslation('GEN 29:3'),
+    });
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook)).toStrictEqual([
+      { segmentId: 'GEN 29:3', staleFreeTranslationOnly: true },
+    ]);
+  });
+
+  it('lists an approved segment showing both a stale gloss and a stale free translation as for the gloss', async () => {
+    const approved = approving('Alpha', 'beta', 'Gamma', 'Delta');
+    const repository = await repositoryOver({
+      ...approved,
+      tokenAnalysisLinks: [
+        ...approved.tokenAnalysisLinks,
+        makeTokenLink('ta-Alpha', at('Delta'), { status: 'stale' }),
+      ],
       ...staleTranslation('GEN 29:3'),
     });
 

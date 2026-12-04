@@ -1445,8 +1445,9 @@ function InterlinearizerLoaderInner({
   }, [pages, setSidePanel]);
 
   /**
-   * The segment the last jump to a stale free translation landed on and the focus published then,
-   * marking the reader's place where focus cannot, in a segment holding no words.
+   * The segment the last jump to a stale free translation landed on. When the segment holds no
+   * words, `focus` is the focus that the jump left in place. Otherwise `focus` is `undefined`,
+   * because the jump moved focus into the segment.
    */
   const lastStaleJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
     undefined,
@@ -1475,7 +1476,10 @@ function InterlinearizerLoaderInner({
     );
     /* v8 ignore next -- the notice offers this only while a segment of the book shows one */
     if (!target) return;
-    lastStaleJumpRef.current = { segment: target, focus };
+    lastStaleJumpRef.current = {
+      segment: target,
+      focus: target.wordTokenCount > 0 ? undefined : focus,
+    };
     if (!showFreeTranslation) handleShowFreeTranslationChange(true);
     if (target.wordTokenCount > 0) requestFocusToken(target.id);
     else cancelFocusRequest();
@@ -1497,8 +1501,9 @@ function InterlinearizerLoaderInner({
   ]);
 
   /**
-   * The segment the last jump to a segment needing attention landed on and the focus published
-   * then.
+   * The segment the last jump to a segment needing attention landed on. When the segment holds no
+   * words, `focus` is the focus that the jump left in place. Otherwise `focus` is `undefined`,
+   * because the jump moved focus into the segment.
    */
   const lastAttentionJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
     undefined,
@@ -1508,7 +1513,8 @@ function InterlinearizerLoaderInner({
    * Takes the reader to the nearest segment needing attention after or before their place in the
    * book, focusing its first word with no approved analysis when the segment has one. It stops at
    * the book's ends rather than wrapping around, announcing that nothing is left that way, so that
-   * the reader can tell when a book is done.
+   * the reader can tell when a book is done. Landing on a segment that needs attention only for a
+   * stale free translation turns the free translation line on.
    */
   const jumpToSegmentNeedingAttention = useCallback(
     async (direction: 'next' | 'previous') => {
@@ -1545,8 +1551,14 @@ function InterlinearizerLoaderInner({
         });
         return;
       }
-      const tokenRef = segments.find(({ segmentId }) => segmentId === target.id)?.tokenRef;
-      lastAttentionJumpRef.current = { segment: target, focus };
+      const { tokenRef, staleFreeTranslationOnly } =
+        /* v8 ignore next -- the target is picked from these segments */
+        segments.find(({ segmentId }) => segmentId === target.id) ?? {};
+      lastAttentionJumpRef.current = {
+        segment: target,
+        focus: target.wordTokenCount > 0 ? undefined : focus,
+      };
+      if (staleFreeTranslationOnly && !showFreeTranslation) handleShowFreeTranslationChange(true);
       if (tokenRef !== undefined) requestFocusToken(tokenRef);
       else if (target.wordTokenCount > 0) requestFocusToken(target.id);
       else cancelFocusRequest();
@@ -1561,6 +1573,8 @@ function InterlinearizerLoaderInner({
       publishedFocus,
       activeScrRef,
       webViewId,
+      showFreeTranslation,
+      handleShowFreeTranslationChange,
       requestFocusToken,
       cancelFocusRequest,
       requestRecenter,

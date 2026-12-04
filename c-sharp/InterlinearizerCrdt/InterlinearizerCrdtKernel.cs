@@ -79,7 +79,14 @@ public static class InterlinearizerCrdtKernel
             .Add(1, "Interlinear projects", v => v
                 .Change<CreateInterlinearProjectChange>()
                 .Change<PatchInterlinearProjectChange>()
-                .Change<DeleteChange<InterlinearProject>>());
+                .Change<DeleteChange<InterlinearProject>>())
+            .Add(2, "Undeletes", v => v
+                .Change<UndeleteChange<SegmentAnalysis>>()
+                .Change<UndeleteChange<SegmentAnalysisLink>>()
+                .Change<UndeleteChange<TokenAnalysis>>()
+                .Change<UndeleteChange<TokenAnalysisLink>>()
+                .Change<UndeleteChange<PhraseAnalysis>>()
+                .Change<UndeleteChange<PhraseAnalysisLink>>());
 
         // Every lookup starts from the project, so each index leads with it.
         config.ObjectTypeListBuilder.DefaultAdapter()

@@ -39,6 +39,9 @@ function glossing(book: Book, word: string, linkId: string): TextAnalysis {
   };
 }
 
+/** Genesis with "beta" glossed under link `tl-gen`, as {@link storedDraft} holds it by default. */
+const GENESIS = glossing(verseBook('GEN 1:1', 'alpha beta'), 'beta', 'tl-gen');
+
 /** Exodus with "delta" glossed under link `tl-exo`, as {@link storedDraft} holds it by default. */
 const EXODUS = glossing(verseBook('EXO 1:1', 'gamma delta'), 'delta', 'tl-exo');
 
@@ -48,13 +51,12 @@ const EXODUS = glossing(verseBook('EXO 1:1', 'gamma delta'), 'delta', 'tl-exo');
  */
 async function storedDraft(extra: Partial<DraftProject> = {}) {
   const { storage } = memoryStorage();
-  const genesis = glossing(verseBook('GEN 1:1', 'alpha beta'), 'beta', 'tl-gen');
   const draft: DraftProject = {
     ...emptyDraft(SOURCE),
     analysis: {
       ...emptyAnalysis(),
-      tokenAnalyses: [...genesis.tokenAnalyses, ...EXODUS.tokenAnalyses],
-      tokenAnalysisLinks: [...genesis.tokenAnalysisLinks, ...EXODUS.tokenAnalysisLinks],
+      tokenAnalyses: [...GENESIS.tokenAnalyses, ...EXODUS.tokenAnalyses],
+      tokenAnalysisLinks: [...GENESIS.tokenAnalysisLinks, ...EXODUS.tokenAnalysisLinks],
     },
     ...extra,
   };

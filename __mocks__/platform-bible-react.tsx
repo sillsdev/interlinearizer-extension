@@ -1037,8 +1037,8 @@ export const SELECT_BOOKS_STRING_KEYS = Object.freeze(['%webView_book_selector_s
 
 /**
  * Stub books picker. The matching `getBooksPresentFromBookIds` stub encodes the book ids as a
- * comma-joined list, which `availableBookInfo` is read back from here, so each offered book is an
- * option a test can click to toggle. The `id` is mirrored to `data-testid` as in
+ * comma-joined list, and this stub reads them back out of `availableBookInfo`, so each offered
+ * book is an option a test can click to toggle. The `id` is mirrored to `data-testid` as in
  * {@link MultiSelectComboBox}.
  */
 export function SelectBooksPicker({

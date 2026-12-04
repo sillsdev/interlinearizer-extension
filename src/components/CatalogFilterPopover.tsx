@@ -401,7 +401,7 @@ export default function CatalogFilterPopover({
               localizedStrings={localizedStrings}
               onChangeSelectedBookIds={(books) => onFiltersChange({ ...filters, books })}
               placeholder={booksLabel}
-              // The picker's 500px default dwarfs the filter panel it opens from.
+              // The picker's default width dwarfs the filter panel it opens from.
               popoverContentClassName="tw:w-80"
               selectedBookIds={[...(filters.books ?? [])]}
             />

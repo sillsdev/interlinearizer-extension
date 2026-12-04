@@ -1205,7 +1205,8 @@ describe('AnalysisCatalogPanel', () => {
       tokenAnalysisLinks: [link('in-gen', 'GEN 1:1:0'), link('in-exo', 'EXO 1:1:0')],
     };
 
-    it('names the chosen books on the books trigger, and says all once every book is chosen', async () => {
+    /** Renders {@link TWO_BOOKS} with the books trigger's strings and opens the filters. */
+    async function openBooksFilter(): Promise<ReturnType<typeof within>> {
       mockKeyAsValueLocalizedStrings({
         '%interlinearizer_analysisCatalog_filter_selection%': '{label}: {values}',
         '%interlinearizer_analysisCatalog_filter_books%': 'Books',
@@ -1213,12 +1214,23 @@ describe('AnalysisCatalogPanel', () => {
       });
       await renderPanelWithGlossEditing({ analysis: TWO_BOOKS, analysisLanguage: 'en' });
       await openFilters();
-      const books = within(screen.getByTestId('catalog-filter-books'));
+      return within(screen.getByTestId('catalog-filter-books'));
+    }
+
+    it('names the chosen books on the books trigger', async () => {
+      const books = await openBooksFilter();
 
       await userEvent.click(books.getByRole('option', { name: 'EXO' }));
-      expect(books.getByRole('combobox')).toHaveTextContent('Books: EXO');
 
+      expect(books.getByRole('combobox')).toHaveTextContent('Books: EXO');
+    });
+
+    it('says all on the books trigger once every book is chosen', async () => {
+      const books = await openBooksFilter();
+
+      await userEvent.click(books.getByRole('option', { name: 'EXO' }));
       await userEvent.click(books.getByRole('option', { name: 'GEN' }));
+
       expect(books.getByRole('combobox')).toHaveTextContent('Books: All');
     });
 

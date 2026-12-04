@@ -1508,6 +1508,7 @@ function InterlinearizerLoaderInner({
   const lastAttentionJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
     undefined,
   );
+  const scrRefBookRef = useLatestRef(scrRef.book);
 
   /**
    * Takes the reader to the nearest segment needing attention after or before their place in the
@@ -1523,6 +1524,8 @@ function InterlinearizerLoaderInner({
         sessionId: session.sessionId,
         bookId: pages.bookRef,
       });
+      // A jump into the book that the reader has since left would drag them back into it.
+      if (scrRefBookRef.current !== pages.bookRef) return;
       /* v8 ignore next -- defensive: the outline on screen shows the book has text */
       const segments: AttentionSegment[] = json === undefined ? [] : JSON.parse(json);
       const focus = publishedFocus.get();
@@ -1570,6 +1573,7 @@ function InterlinearizerLoaderInner({
     [
       pages,
       session,
+      scrRefBookRef,
       publishedFocus,
       activeScrRef,
       webViewId,

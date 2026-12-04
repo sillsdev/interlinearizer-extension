@@ -54,6 +54,8 @@ import {
   makePunctToken,
   makeScrollGroupHook,
   makeSegment,
+  makeSegmentLink,
+  makeTokenLink,
   makeVerseBook,
   makeWebViewState,
   makeWordToken,
@@ -390,6 +392,9 @@ let host: Awaited<ReturnType<typeof fakeHost>>;
  */
 let outlineAnswer: { error: string | undefined } | undefined;
 
+/** A command that the fake host fails with `host offline`, in place of serving it. */
+let failingCommand: string | undefined;
+
 /** The analysis of the draft that the view's latest session holds. */
 async function viewedAnalysis(): Promise<TextAnalysis> {
   const opened = mockSendCommand.mock.calls.findLastIndex(
@@ -406,6 +411,7 @@ beforeEach(async () => {
   hostBook = GEN_1_1_BOOK;
   hostInterfaceLanguages = [];
   outlineAnswer = undefined;
+  failingCommand = undefined;
   otherCommands.mockResolvedValue(undefined);
   host = await fakeHost(
     async (command, args) => {
@@ -413,6 +419,7 @@ beforeEach(async () => {
       return typeof answer === 'string' ? answer : undefined;
     },
     (command) => {
+      if (command === failingCommand) return Promise.reject(new Error('host offline'));
       if (command !== 'interlinearizer.getBookOutline' || !outlineAnswer) return undefined;
       const { error } = outlineAnswer;
       return error === undefined ? new Promise(() => {}) : Promise.reject(new Error(error));
@@ -6380,5 +6387,248 @@ describe('analysis language switch', () => {
     });
 
     expect(capturedStoreProps?.analysisLanguage).toBe('en');
+  });
+});
+
+describe('jumping to the segments needing attention', () => {
+  /** Genesis 29:1–3, each verse one word. */
+  const BOOK: Book = {
+    ...GEN_1_1_BOOK,
+    segments: [
+      makeSegment('GEN 29:1', 'Then', [makeWordToken('GEN 29:1:0', 'Then')]),
+      makeSegment('GEN 29:2', 'Alpha', [makeWordToken('GEN 29:2:0', 'Alpha')]),
+      makeSegment('GEN 29:3', 'Beta', [makeWordToken('GEN 29:3:0', 'Beta')]),
+    ],
+  };
+
+  /** Approves the word of verse 2. */
+  const APPROVING_VERSE_2: TextAnalysis = {
+    ...emptyAnalysis(),
+    tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-alpha', surfaceText: 'Alpha' }],
+    tokenAnalysisLinks: [makeTokenLink('ta-alpha', 'GEN 29:2:0', { surfaceText: 'Alpha' })],
+  };
+
+  beforeEach(() => {
+    prepareStoreProbeTest();
+    mockBookData({ book: BOOK });
+    jest.mocked(papi.notifications.send).mockResolvedValue('notification-id');
+  });
+
+  afterEach(() => {
+    mountStoreProbe = false;
+    probePublishFocus = undefined;
+  });
+
+  /**
+   * Renders the loader on {@link BOOK} parked at `verseNum` of Genesis 29.
+   *
+   * @returns The spy on the scroll group's reference setter.
+   */
+  async function renderAtVerse(verseNum: number): Promise<jest.Mock> {
+    await seedDraft({ ...emptyDraft(testProjectId), analysis: APPROVING_VERSE_2 });
+    const setScrRef = jest.fn();
+    await flushHost(async () => {
+      renderLoader({
+        useWebViewScrollGroupScrRef: makeScrollGroupHook(
+          { book: 'GEN', chapterNum: 29, verseNum },
+          setScrRef,
+        ),
+      });
+    });
+    return setScrRef;
+  }
+
+  /** Presses `key` with Alt, as the jump shortcuts are pressed, and lets the jump land. */
+  async function pressAlt(key: 'PageDown' | 'PageUp'): Promise<void> {
+    await userEvent.keyboard(`{Alt>}{${key}}{/Alt}`);
+    await flushHost();
+  }
+
+  it('takes the reader on Alt+Page Down to the next segment needing attention, past an approved one', async () => {
+    const setScrRef = await renderAtVerse(1);
+
+    await pressAlt('PageDown');
+
+    expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 3 });
+    expect(probeRecenterRequest).toEqual({
+      ref: { book: 'GEN', chapterNum: 29, verseNum: 3 },
+      segmentId: 'GEN 29:3',
+    });
+  });
+
+  it('asks to focus the word needing attention there', async () => {
+    await renderAtVerse(1);
+
+    await pressAlt('PageDown');
+
+    expect(probeFocusRequest).toBe('GEN 29:3:0');
+  });
+
+  it('takes the reader on Alt+Page Up to the previous segment needing attention', async () => {
+    const setScrRef = await renderAtVerse(3);
+
+    await pressAlt('PageUp');
+
+    expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 1 });
+  });
+
+  it('takes the reader to the next segment from the View menu', async () => {
+    const setScrRef = await renderAtVerse(1);
+
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+    await flushHost();
+
+    expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 3 });
+  });
+
+  it('takes the reader to the previous segment from the View menu', async () => {
+    const setScrRef = await renderAtVerse(3);
+
+    await userEvent.click(screen.getByTestId('tab-toolbar-previous-needing-attention'));
+    await flushHost();
+
+    expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 1 });
+  });
+
+  it('announces that nothing further needs attention past the last such segment, staying put', async () => {
+    const setScrRef = await renderAtVerse(3);
+
+    await pressAlt('PageDown');
+
+    expect(setScrRef).not.toHaveBeenCalled();
+    expect(papi.notifications.send).toHaveBeenCalledWith({
+      message: '%interlinearizer_info_noNextSegmentNeedingAttention%',
+      severity: 'info',
+      webViewId: testWebViewId,
+    });
+  });
+
+  it('announces that nothing earlier needs attention before the first such segment, staying put', async () => {
+    const setScrRef = await renderAtVerse(1);
+
+    await pressAlt('PageUp');
+
+    expect(setScrRef).not.toHaveBeenCalled();
+    expect(papi.notifications.send).toHaveBeenCalledWith({
+      message: '%interlinearizer_info_noPreviousSegmentNeedingAttention%',
+      severity: 'info',
+      webViewId: testWebViewId,
+    });
+  });
+
+  describe('to a segment needing attention only for a stale analysis', () => {
+    /** Genesis 29:1–3, verse 2 emptied of its words. */
+    const STALE_BOOK: Book = {
+      ...GEN_1_1_BOOK,
+      segments: [
+        makeSegment('GEN 29:1', 'Then', [makeWordToken('GEN 29:1:0', 'Then')]),
+        makeSegment('GEN 29:2', '', []),
+        makeSegment('GEN 29:3', 'Beta', [makeWordToken('GEN 29:3:0', 'Beta')]),
+      ],
+    };
+
+    /**
+     * Every word approved, verse 3's word also holding a stale gloss, verse 2 a stale free
+     * translation.
+     */
+    const STALE_ONLY: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-then', surfaceText: 'Then' },
+        { ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'Beta' },
+      ],
+      tokenAnalysisLinks: [
+        makeTokenLink('ta-then', 'GEN 29:1:0', { surfaceText: 'Then' }),
+        makeTokenLink('ta-beta', 'GEN 29:3:0', { surfaceText: 'Beta' }),
+        makeTokenLink('ta-then', 'GEN 29:3:0', { surfaceText: 'Formerly', status: 'stale' }),
+      ],
+      segmentAnalyses: [{ ...FIXTURE_STAMPS, id: 'sa-2', surfaceText: 'lost' }],
+      segmentAnalysisLinks: [makeSegmentLink('sa-2', 'GEN 29:2', { status: 'stale' })],
+    };
+
+    /**
+     * Renders the loader parked at `verseNum` of Genesis 29, the reference held in state so each
+     * jump moves it.
+     */
+    async function renderHeld(verseNum: number): Promise<void> {
+      mockBookData({ book: STALE_BOOK });
+      await seedDraft({ ...emptyDraft(testProjectId), analysis: STALE_ONLY });
+      const useScrollGroup = (): ScrollGroupTuple => {
+        // eslint-disable-next-line react-hooks/rules-of-hooks -- stands in for the host's hook
+        const [scrRef, setScrRef] = useReactState<SerializedVerseRef>({
+          book: 'GEN',
+          chapterNum: 29,
+          verseNum,
+        });
+        return [scrRef, setScrRef, undefined, () => {}, undefined];
+      };
+      await flushHost(async () => {
+        renderLoader({ useWebViewScrollGroupScrRef: useScrollGroup });
+      });
+    }
+
+    it('withdraws a pending focus request for a segment with no word to focus', async () => {
+      await renderHeld(1);
+      await pressAlt('PageDown');
+      await pressAlt('PageDown');
+      expect(probeFocusRequest).toBe('GEN 29:3');
+
+      await pressAlt('PageUp');
+
+      expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2');
+      expect(probeFocusRequest).toBeUndefined();
+    });
+
+    it('moves on from a segment with no word while the word focused before landing there stays focused', async () => {
+      await renderHeld(1);
+      await flushHost(() => probePublishFocus?.('GEN 29:1:0'));
+      await pressAlt('PageDown');
+      expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2');
+
+      await pressAlt('PageDown');
+
+      expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
+    });
+
+    it('asks to focus a segment whose words are all approved', async () => {
+      await renderHeld(2);
+
+      await pressAlt('PageDown');
+
+      expect(probeFocusRequest).toBe('GEN 29:3');
+    });
+  });
+
+  it('does nothing while the book is still loading', async () => {
+    mockBookData({ book: undefined });
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    await pressAlt('PageDown');
+
+    expect(mockSendCommand).not.toHaveBeenCalledWith(
+      'interlinearizer.getSegmentsNeedingAttention',
+      expect.anything(),
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(papi.notifications.send).not.toHaveBeenCalled();
+  });
+
+  it('logs and reports a failed lookup', async () => {
+    const setScrRef = await renderAtVerse(1);
+    failingCommand = 'interlinearizer.getSegmentsNeedingAttention';
+
+    await pressAlt('PageDown');
+
+    expect(setScrRef).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      'Interlinearizer: failed to jump to the next segment needing attention',
+      expect.any(Error),
+    );
+    expect(papi.notifications.send).toHaveBeenCalledWith({
+      message: '%interlinearizer_error_segmentsNeedingAttention%',
+      severity: 'error',
+    });
   });
 });

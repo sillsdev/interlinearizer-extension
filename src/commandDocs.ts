@@ -481,6 +481,22 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       schema: { type: 'string' },
     },
   },
+  'interlinearizer.getSegmentsNeedingAttention': {
+    summary:
+      "List the segments, under the draft's boundaries, of a book of a session's source that hold a word with no approved analysis or show a stale analysis, as a JSON string",
+    params: sessionArgs({
+      name: 'bookId',
+      required: true,
+      summary: 'Book code, such as GEN',
+      schema: { type: 'string' },
+    }),
+    result: {
+      name: 'return value',
+      summary:
+        'JSON-stringified AttentionSegment list in document order, or undefined when the project has no text for the book',
+      schema: { type: 'string' },
+    },
+  },
   'interlinearizer.openSession': {
     summary:
       "Open a session on a source project's draft, or read-only on its Paratext 9 import, closing the source's earlier session",
@@ -1427,6 +1443,18 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.openConcordance': {
     summary: 'Open the concordance panel in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.nextSegmentNeedingAttention': {
+    summary:
+      'Go to the next segment needing attention in the book open in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.previousSegmentNeedingAttention': {
+    summary:
+      'Go to the previous segment needing attention in the book open in the Interlinearizer WebView',
     params: [],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },

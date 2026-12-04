@@ -162,6 +162,24 @@ export const MOCK_OPEN_CONCORDANCE_MENU_ITEM: MenuItemContainingCommand = {
   localizeNotes: '',
 };
 
+/** Sentinel menu item passed by the mock toolbar when the next-needing-attention button is clicked. */
+export const MOCK_NEXT_NEEDING_ATTENTION_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_nextSegmentNeedingAttention%',
+  command: 'interlinearizer.nextSegmentNeedingAttention',
+  group: 'interlinearizer.navigateActions',
+  order: 1,
+  localizeNotes: '',
+};
+
+/** Sentinel menu item passed by the mock toolbar when the previous-needing-attention button is clicked. */
+export const MOCK_PREVIOUS_NEEDING_ATTENTION_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_previousSegmentNeedingAttention%',
+  command: 'interlinearizer.previousSegmentNeedingAttention',
+  group: 'interlinearizer.navigateActions',
+  order: 2,
+  localizeNotes: '',
+};
+
 /** Sentinel menu item passed by the mock toolbar when the lexicon-chooser button is clicked. */
 export const MOCK_OPEN_LEXICON_CHOOSER_MENU_ITEM: MenuItemContainingCommand = {
   label: '%interlinearizer_openLexiconChooser%',
@@ -318,6 +336,24 @@ export function TabToolbar({
           onClick={() => onSelectProjectMenuItem(MOCK_OPEN_CONCORDANCE_MENU_ITEM)}
         >
           Concordance
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-next-needing-attention"
+          onClick={() => onSelectProjectMenuItem(MOCK_NEXT_NEEDING_ATTENTION_MENU_ITEM)}
+        >
+          Next segment needing attention
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-previous-needing-attention"
+          onClick={() => onSelectProjectMenuItem(MOCK_PREVIOUS_NEEDING_ATTENTION_MENU_ITEM)}
+        >
+          Previous segment needing attention
         </button>
       )}
       {onSelectProjectMenuItem && (

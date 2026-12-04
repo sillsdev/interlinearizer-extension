@@ -1027,6 +1027,8 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     'interlinearizer.openDeleteProjectModal': handledInWebView,
     'interlinearizer.openAnalysisCatalog': handledInWebView,
     'interlinearizer.openConcordance': handledInWebView,
+    'interlinearizer.nextSegmentNeedingAttention': handledInWebView,
+    'interlinearizer.previousSegmentNeedingAttention': handledInWebView,
     'interlinearizer.undo': handledInWebView,
     'interlinearizer.redo': handledInWebView,
     'interlinearizer.undoFromNotification': async (notificationId) => {

@@ -192,6 +192,44 @@ describe('getStaleSummary', () => {
   });
 });
 
+describe('getSegmentsNeedingAttention', () => {
+  it("lists the segments needing attention of the book segmented by the draft's boundaries", async () => {
+    const { handlers, host, sessionId } = await handlersOver({ segmentation: SEGMENTATION });
+
+    const json = await handlers['interlinearizer.getSegmentsNeedingAttention']({
+      sessionId,
+      bookId: 'GEN',
+    });
+
+    expect(host.getOpenBook).toHaveBeenCalledWith('src', 'GEN', SEGMENTATION);
+    expect(JSON.parse(json ?? '')).toStrictEqual([
+      { segmentId: 'GEN 29:1', tokenRef: 'GEN 29:1:0' },
+      { segmentId: 'GEN 29:2', tokenRef: 'GEN 29:2:0' },
+    ]);
+  });
+
+  it('lists nothing for a book the source has no text for', async () => {
+    const { handlers, host, sessionId } = await handlersOver();
+    host.getOpenBook.mockResolvedValue(undefined);
+
+    await expect(
+      handlers['interlinearizer.getSegmentsNeedingAttention']({ sessionId, bookId: 'GEN' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('logs and rethrows a list asked of a session not open', async () => {
+    const { handlers, host } = await handlersOver();
+
+    await expect(
+      handlers['interlinearizer.getSegmentsNeedingAttention']({ sessionId: 'gone', bookId: 'GEN' }),
+    ).rejects.toThrow('no session gone is open');
+    expect(host.logger.error).toHaveBeenCalledWith(
+      'Interlinearizer: failed to find the segments needing attention in book GEN of session gone',
+      expect.any(Error),
+    );
+  });
+});
+
 describe('getSegments', () => {
   it("serves a run of a book's segments under the draft's boundaries, with its analysis", async () => {
     const { handlers, host, sessionId } = await handlersOver({

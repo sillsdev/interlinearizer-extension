@@ -172,6 +172,20 @@ declare module 'papi-shared-types' {
     'interlinearizer.openConcordance': () => Promise<void>;
 
     /**
+     * Takes the Interlinearizer WebView to the next segment needing attention in its book.
+     * Registered in the backend only to make it visible to the platform menu system; all logic
+     * executes in the WebView.
+     */
+    'interlinearizer.nextSegmentNeedingAttention': () => Promise<void>;
+
+    /**
+     * Takes the Interlinearizer WebView to the previous segment needing attention in its book.
+     * Registered in the backend only to make it visible to the platform menu system; all logic
+     * executes in the WebView.
+     */
+    'interlinearizer.previousSegmentNeedingAttention': () => Promise<void>;
+
+    /**
      * Undoes the latest edit to the draft in the Interlinearizer WebView. The backend registers
      * this command to make it visible to the platform menu system; all logic executes in the
      * WebView.
@@ -289,6 +303,20 @@ declare module 'papi-shared-types' {
      *   cannot be read (logged before rethrowing).
      */
     'interlinearizer.getStaleSummary': (args: {
+      sessionId: string;
+      bookId: string;
+    }) => Promise<string | undefined>;
+
+    /**
+     * Lists the segments of a book, segmented by the session's draft, that need the reader's
+     * attention: those holding a word with no approved analysis, or showing a stale analysis.
+     *
+     * @returns The `AttentionSegment` list, in document order, as a JSON string, or `undefined`
+     *   when the project has no text for the book.
+     * @throws If the book cannot be read or segmented, the session is not open, or its analysis
+     *   cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.getSegmentsNeedingAttention': (args: {
       sessionId: string;
       bookId: string;
     }) => Promise<string | undefined>;

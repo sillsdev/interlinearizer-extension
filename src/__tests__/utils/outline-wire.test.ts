@@ -89,11 +89,18 @@ describe('decodeBookOutline', () => {
       verseSegment(),
       verseSegment({ orphanedCardCount: 1, hasStaleGloss: true }),
       verseSegment({ hasStaleFreeTranslation: true }),
+      verseSegment({ hasStaleGloss: true, hasStaleFreeTranslation: true }),
       verseSegment({ id: 'PSA 9:11/1' }),
     );
 
     expect(JSON.stringify(decodeBookOutline(encodeBookOutline(outline)))).toBe(
       JSON.stringify(outline),
     );
+  });
+
+  it('reads back the zero counts of an empty verse', () => {
+    const outline = outlineOf(verseSegment({ tokenCount: 0, wordTokenCount: 0, textLength: 0 }));
+
+    expect(decodeBookOutline(encodeBookOutline(outline))).toStrictEqual(outline);
   });
 });

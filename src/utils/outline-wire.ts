@@ -4,7 +4,7 @@ import type { BookOutline, OutlineSegment } from '../types/segment-pages';
  * A segment that starts one verse at its first character and is keyed by that verse, as `[chapter,
  * verse, tokenCount, wordTokenCount, textLength, flags, orphanedCardCount]`. `flags` adds
  * {@link STALE_GLOSS} for `hasStaleGloss` and {@link STALE_FREE_TRANSLATION} for
- * `hasStaleFreeTranslation`. Trailing zeros are left off.
+ * `hasStaleFreeTranslation`. Trailing zeros after `textLength` are left off.
  */
 type VerseRow = readonly number[];
 
@@ -61,7 +61,7 @@ function verseRowOf(bookRef: string, segment: OutlineSegment): VerseRow | undefi
       (segment.hasStaleFreeTranslation ? STALE_FREE_TRANSLATION : 0),
     segment.orphanedCardCount ?? 0,
   ];
-  while (row[row.length - 1] === 0) row.pop();
+  while (row.length > 5 && row[row.length - 1] === 0) row.pop();
   return row;
 }
 

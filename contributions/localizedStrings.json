@@ -471,7 +471,7 @@
       "%interlinearizer_pt9ImportPrompt_checking%": "Checking for Paratext 9 interlinear data…",
       "%interlinearizer_pt9ReadOnlyIntro_title%": "Read-only interlinear",
       "%interlinearizer_pt9ReadOnlyIntro_origin%": "This interlinear was created in Paratext 9.",
-      "%interlinearizer_pt9ReadOnlyIntro_howToEdit%": "You can view it here but, to make changes, you need to save a copy in Paratext 10 format.",
+      "%interlinearizer_pt9ReadOnlyIntro_howToEdit%": "You can view it here but, to make changes, unlock it to save an editable copy in Paratext 10 format.",
       "%interlinearizer_pt9ReadOnlyIntro_copy%": "Unlock…",
       "%interlinearizer_pt9ReadOnlyIntro_view%": "View read-only",
       "%interlinearizer_pt9ImportModal_title%": "Import from Paratext 9: {projectName}",

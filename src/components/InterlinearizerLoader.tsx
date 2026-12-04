@@ -4,7 +4,13 @@ import type {
   WebViewProps,
 } from '@papi/core';
 import papi, { logger } from '@papi/frontend';
-import { useData, useLocalizedStrings, useProjectSetting, useSetting } from '@papi/frontend/react';
+import {
+  useData,
+  useEvaluatedMenu,
+  useLocalizedStrings,
+  useProjectSetting,
+  useSetting,
+} from '@papi/frontend/react';
 import {
   Button,
   ResizableHandle,
@@ -76,7 +82,6 @@ import AnalysisCatalogPanel, {
 import BookNotInProjectView from './BookNotInProjectView';
 import ConcordancePanel, { CONCORDANCE_PANEL_STRING_KEYS } from './ConcordancePanel';
 import type { SidePanelView } from './SidePanelTabs';
-import ViewOptionsDropdown from './controls/ViewOptionsDropdown';
 import AnalysisLanguageSelect from './controls/AnalysisLanguageSelect';
 import type { PhraseMode } from '../types/phrase-mode';
 import ProjectModals, { type ModalState } from './modals/ProjectModals';
@@ -229,6 +234,17 @@ async function getBookName(book: string): Promise<string> {
 
 /** Scroll groups that {@link ScrollGroupSelector} offers; `undefined` means unlinked. */
 const AVAILABLE_SCROLL_GROUPS = [undefined, 0, 1, 2, 3, 4];
+
+/**
+ * Names of the context keys that the View menu's Options items read, each published under the
+ * WebView's id.
+ */
+const VIEW_OPTION_CONTEXT_KEYS = [
+  'viewOptionsLoaded',
+  'continuousScroll',
+  'showMorphology',
+  'showFreeTranslation',
+] as const;
 
 /** Glyph appended to the tab title while the draft has unsaved changes. */
 const UNSAVED_TAB_MARKER = ' ●';
@@ -859,6 +875,30 @@ function InterlinearizerLoaderInner({
   const isCrossBookSwap = !!pages && scrRef.book !== pages.bookRef;
   const showLoading = isDraftLoading || isSettingLoading || isCrossBookSwap || isPagesLoading;
   const isLoaded = !hasError && !showLoading && !!pages;
+  // An import's free-translation default waits on its analysis, so the view options do too.
+  const viewOptionsLoaded = isLoaded && !isImportLoading;
+
+  // The Options submenu ticks each option from these keys. It shows only once the options have
+  // loaded.
+  useEffect(() => {
+    const keys: Record<(typeof VIEW_OPTION_CONTEXT_KEYS)[number], boolean> = {
+      viewOptionsLoaded,
+      continuousScroll,
+      showMorphology,
+      showFreeTranslation,
+    };
+    Object.entries(keys).forEach(([name, value]) =>
+      papi.contextKeys.set(`interlinearizer.webView.${webViewId}.${name}`, value),
+    );
+  }, [webViewId, viewOptionsLoaded, continuousScroll, showMorphology, showFreeTranslation]);
+  useEffect(
+    () => () => {
+      VIEW_OPTION_CONTEXT_KEYS.forEach((name) =>
+        papi.contextKeys.remove(`interlinearizer.webView.${webViewId}.${name}`),
+      );
+    },
+    [webViewId],
+  );
 
   // Abort any in-flight cross-book fade when the new book fails to load, so the error is revealed
   // rather than left hidden behind a curtain that will never receive a settle.
@@ -1531,10 +1571,7 @@ function InterlinearizerLoaderInner({
       .catch(() => {});
   }, [openLexiconChooser]);
 
-  /**
-   * Routes top-menu commands to the appropriate action. The project commands open their modals; the
-   * file commands save (or open Save As); the draft command opens the discard-changes dialog.
-   */
+  /** Routes top-menu commands to the appropriate action. */
   const menuCommandHandler = useCallback<SelectMenuItemHandler>(
     (item) => {
       // The platform's menu items cannot be disabled per state, so while a read-only import is
@@ -1589,6 +1626,12 @@ function InterlinearizerLoaderInner({
       } else if (item.command === 'interlinearizer.openConcordance') {
         if (catalogPanelRef.current) catalogPanelRef.current.requestShowConcordance();
         else setSidePanel('concordance');
+      } else if (item.command === 'interlinearizer.toggleContinuousScroll') {
+        handleContinuousScrollChange(!continuousScroll);
+      } else if (item.command === 'interlinearizer.toggleShowMorphology') {
+        handleShowMorphologyChange(!showMorphology);
+      } else if (item.command === 'interlinearizer.toggleShowFreeTranslation') {
+        handleShowFreeTranslationChange(!showFreeTranslation);
       } else if (item.command === 'interlinearizer.openLexiconChooser') {
         handleOpenLexiconChooser();
       } else if (item.command === 'interlinearizer.undo') {
@@ -1607,27 +1650,28 @@ function InterlinearizerLoaderInner({
       isSaving,
       editsBlocked,
       setSidePanel,
+      continuousScroll,
+      handleContinuousScrollChange,
+      showMorphology,
+      handleShowMorphologyChange,
+      showFreeTranslation,
+      handleShowFreeTranslationChange,
     ],
   );
 
-  /**
-   * Fetches the raw top-menu data for this WebView from the platform's menu data provider. This
-   * call performs no filtering; the active-project hiding of the "Interlinear info" and "Delete"
-   * items is applied separately in {@link projectMenuData}.
-   */
+  /** Fetches the raw top-menu data for this WebView from the platform's menu data provider. */
   const [webViewMenuPossiblyError] = useData(papi.menuData.dataProviderName).WebViewMenu(
     'interlinearizer.mainWebView',
     DEFAULT_WEB_VIEW_MENU,
   );
 
   /**
-   * Top-menu descriptor passed to {@link TabToolbar}. Identical to
-   * `webViewMenuPossiblyError.topMenu` except for the items whose command cannot act right now.
+   * The fetched top menu, without the items whose command cannot act right now.
    *
    * Filtered out rather than shown inert: a menu item's label is a localization key, so an item
    * cannot say why it would do nothing, and the platform's items cannot be disabled per state.
    */
-  const projectMenuData = useMemo(() => {
+  const filteredTopMenu = useMemo(() => {
     /* v8 ignore next 3 -- PlatformError from useData is not reachable through the mock */
     const menu =
       webViewMenuPossiblyError && !isPlatformError(webViewMenuPossiblyError)
@@ -1647,6 +1691,8 @@ function InterlinearizerLoaderInner({
       items: items.filter((item) => !('command' in item) || !inertCommands.has(item.command)),
     };
   }, [webViewMenuPossiblyError, activeProject, openLexiconChooser]);
+  const menuTemplateVars = useMemo(() => ({ webViewId }), [webViewId]);
+  const projectMenuData = useEvaluatedMenu(filteredTopMenu, menuTemplateVars);
 
   const loadingOrErrorPanel = isBookMissing ? (
     // Keyed so moving between two missing books re-announces the status message.
@@ -1869,7 +1915,7 @@ function InterlinearizerLoaderInner({
                 {localizedStrings['%interlinearizer_status_saving%']}
               </span>
             )}
-            {isLoaded && !isImportLoading && (
+            {viewOptionsLoaded && (
               <AnalysisLanguageSelect
                 languages={viewLanguages}
                 value={analysisLanguage}
@@ -1882,17 +1928,6 @@ function InterlinearizerLoaderInner({
                 availableScrollGroupIds={AVAILABLE_SCROLL_GROUPS}
                 onChangeScrollGroupId={setScrollGroupId}
                 scrollGroupId={scrollGroupId}
-              />
-            )}
-            {/* Waits on an import's analysis, because its free-translation default comes from it. */}
-            {isLoaded && !isImportLoading && (
-              <ViewOptionsDropdown
-                continuousScroll={continuousScroll}
-                onContinuousScrollChange={handleContinuousScrollChange}
-                showMorphology={showMorphology}
-                onShowMorphologyChange={handleShowMorphologyChange}
-                showFreeTranslation={showFreeTranslation}
-                onShowFreeTranslationChange={handleShowFreeTranslationChange}
               />
             )}
           </div>

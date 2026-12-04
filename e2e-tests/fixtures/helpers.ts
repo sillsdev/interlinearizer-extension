@@ -27,7 +27,7 @@ export const PROCESS_READY_TIMEOUT = process.env.CI ? 600_000 : 120_000;
 
 /**
  * Selects a project modal's dialog surface. The platform dialog marks its surface with this slot,
- * which distinguishes a modal from the view-options popover — both carry `role="dialog"`.
+ * which distinguishes a modal from a popover — both carry `role="dialog"`.
  */
 const MODAL_DIALOG_SELECTOR = '[data-slot="dialog-content"]';
 

@@ -152,7 +152,7 @@
       "%interlinearizer_analysisCatalog_senseCancel%": "Cancel",
       "%interlinearizer_analysisCatalog_staleHeading%": "Outdated: the text changed here after approval",
       "%interlinearizer_analysisCatalog_staleApply%": "Apply to “{word}”",
-      "%interlinearizer_analysisCatalog_staleApplyNoTarget%": "Click a word in this verse to apply this to",
+      "%interlinearizer_analysisCatalog_staleApplyNoTarget%": "Click a word in this verse to get an Apply button",
       "%interlinearizer_analysisCatalog_staleDiscard%": "Discard",
       "%interlinearizer_analysisCatalog_showAllStale%": "Show {count} more",
 

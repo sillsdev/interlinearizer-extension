@@ -715,9 +715,9 @@ function PopoverBody({
  * to a sense of another entry that a search turns up. Either way the link is replaced in one edit,
  * so the analysis never passes through its unlinked state.
  *
- * A search first looks for entries whose form contains `form`. The user can then change the text,
- * search glosses instead, or ask for an exact match. The search goes back to `form` when the
- * popover closes or returns to its menu.
+ * A search first looks for entries whose form is exactly `form`. The user can then change the text,
+ * search glosses instead, or search for forms that contain the text. The search goes back to `form`
+ * when the popover closes or returns to its menu.
  */
 export default function CatalogSenseControl({
   form,
@@ -758,10 +758,7 @@ export default function CatalogSenseControl({
   const [open, setOpen] = useState(false);
   const [editedQuery, setEditedQuery] = useState<SenseQuery>();
   const [refining, setRefining] = useState(false);
-  const formQuery = useMemo<SenseQuery>(
-    () => ({ text: form, field: 'form', exact: false }),
-    [form],
-  );
+  const formQuery = useMemo<SenseQuery>(() => ({ text: form, field: 'form', exact: true }), [form]);
   const query = editedQuery ?? formQuery;
   // eslint-disable-next-line no-null/no-null
   const menuRef = useRef<HTMLDivElement>(null);

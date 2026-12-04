@@ -34,7 +34,7 @@ const STRINGS: Record<string, string> = {
 };
 
 /** The search a popover opens on, for the control's default form. */
-const FORM_QUERY: SenseQuery = { text: 'agua', field: 'form', exact: false };
+const FORM_QUERY: SenseQuery = { text: 'agua', field: 'form', exact: true };
 
 const SENSES: Record<string, ResolvedSense> = {
   's-1': { gloss: { en: 'water' } },
@@ -631,7 +631,7 @@ describe('CatalogSenseControl', () => {
       await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
 
       expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
-        'en gloss contains agua',
+        'en gloss is agua',
       );
       expect(searchSenses).toHaveBeenLastCalledWith({
         ...FORM_QUERY,
@@ -657,14 +657,12 @@ describe('CatalogSenseControl', () => {
       const dialog = screen.getByRole('dialog', { name: 'senseRefineTitle' });
       await user.click(within(dialog).getByLabelText('senseRefineExact'));
       await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
-      await screen.findByText('form is agua');
+      await screen.findByText('form contains agua');
 
       await user.click(screen.getByRole('button', { name: 'senseBack' }));
       await user.click(screen.getByRole('button', { name: 'senseOtherEntryAction' }));
 
-      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
-        'form contains agua',
-      );
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent('form is agua');
       expect(searchSenses).toHaveBeenLastCalledWith(FORM_QUERY);
     });
 
@@ -864,8 +862,8 @@ describe('CatalogSenseControl', () => {
       return screen.getByRole('dialog', { name: 'senseRefineTitle' });
     }
 
-    /** Fills in the dialog to search for glosses matching `text` exactly. */
-    async function askForWholeGloss(
+    /** Fills in the dialog to search for glosses containing `text`. */
+    async function askForGlossContaining(
       user: ReturnType<typeof userEvent.setup>,
       dialog: HTMLElement,
       text: string,
@@ -877,13 +875,11 @@ describe('CatalogSenseControl', () => {
       await user.click(within(dialog).getByLabelText('senseRefineExact'));
     }
 
-    it('says the popover searches forms containing the form it sits beside', async () => {
+    it('says the popover searches for exactly the form it sits beside', async () => {
       const { user } = renderControl();
       await openPopover(user);
 
-      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
-        'form contains agua',
-      );
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent('form is agua');
     });
 
     it('is not offered on the list of the linked entry’s senses, which is no search', async () => {
@@ -908,7 +904,7 @@ describe('CatalogSenseControl', () => {
 
       expect(within(dialog).getByLabelText('senseRefineText')).toHaveValue('agua');
       expect(within(dialog).getByLabelText('senseRefineForm')).toBeChecked();
-      expect(within(dialog).getByLabelText('senseRefineExact')).not.toBeChecked();
+      expect(within(dialog).getByLabelText('senseRefineExact')).toBeChecked();
       expect(screen.getByTestId('catalog-sense-popover')).toBeInTheDocument();
     });
 
@@ -922,13 +918,13 @@ describe('CatalogSenseControl', () => {
       await screen.findByTestId('catalog-sense-candidate');
       const dialog = await openDialog(user);
 
-      await askForWholeGloss(user, dialog, ' water ');
+      await askForGlossContaining(user, dialog, ' water ');
       await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
 
       expect(searchSenses).toHaveBeenLastCalledWith({
         text: 'water',
         field: 'gloss',
-        exact: true,
+        exact: false,
         writingSystem: 'en',
       });
       expect(screen.queryByRole('dialog', { name: 'senseRefineTitle' })).not.toBeInTheDocument();
@@ -940,11 +936,13 @@ describe('CatalogSenseControl', () => {
       await openPopover(user);
       const dialog = await openDialog(user);
 
-      await askForWholeGloss(user, dialog, 'water');
+      await askForGlossContaining(user, dialog, 'water');
       await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
 
       await screen.findByTestId('catalog-sense-candidate');
-      expect(screen.getByTestId('catalog-sense-query')).toHaveTextContent('en gloss is water');
+      expect(screen.getByTestId('catalog-sense-query')).toHaveTextContent(
+        'en gloss contains water',
+      );
     });
 
     it('searches forms in every writing system rather than in the analysis language', async () => {
@@ -966,7 +964,7 @@ describe('CatalogSenseControl', () => {
       const { user } = renderControl();
       await openPopover(user);
       const first = await openDialog(user);
-      await askForWholeGloss(user, first, 'water');
+      await askForGlossContaining(user, first, 'water');
       await user.click(within(first).getByRole('button', { name: 'senseRefineSubmit' }));
       await screen.findByTestId('catalog-sense-candidate');
 
@@ -974,14 +972,14 @@ describe('CatalogSenseControl', () => {
 
       expect(within(second).getByLabelText('senseRefineText')).toHaveValue('water');
       expect(within(second).getByLabelText('en gloss')).toBeChecked();
-      expect(within(second).getByLabelText('senseRefineExact')).toBeChecked();
+      expect(within(second).getByLabelText('senseRefineExact')).not.toBeChecked();
     });
 
     it('goes back to searching forms when the dialog switches back to them', async () => {
       const { searchSenses, user } = renderControl();
       await openPopover(user);
       const first = await openDialog(user);
-      await askForWholeGloss(user, first, 'water');
+      await askForGlossContaining(user, first, 'water');
       await user.click(within(first).getByRole('button', { name: 'senseRefineSubmit' }));
       await screen.findByTestId('catalog-sense-candidate');
       const second = await openDialog(user);
@@ -993,7 +991,7 @@ describe('CatalogSenseControl', () => {
       expect(jest.mocked(searchSenses).mock.lastCall?.[0]).toStrictEqual({
         text: 'water',
         field: 'form',
-        exact: true,
+        exact: false,
       });
     });
 
@@ -1037,7 +1035,7 @@ describe('CatalogSenseControl', () => {
 
       expect(screen.queryByRole('dialog', { name: 'senseRefineTitle' })).not.toBeInTheDocument();
       expect(screen.getByTestId('catalog-sense-candidate')).toBeInTheDocument();
-      expect(screen.getByTestId('catalog-sense-query')).toHaveTextContent('form contains agua');
+      expect(screen.getByTestId('catalog-sense-query')).toHaveTextContent('form is agua');
       expect(searchSenses).toHaveBeenCalledTimes(1);
     });
 
@@ -1078,16 +1076,14 @@ describe('CatalogSenseControl', () => {
       const { searchSenses, user } = renderControl();
       await openPopover(user);
       const dialog = await openDialog(user);
-      await askForWholeGloss(user, dialog, 'water');
+      await askForGlossContaining(user, dialog, 'water');
       await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
       await screen.findByTestId('catalog-sense-candidate');
 
       await user.click(screen.getByTestId('catalog-sense-control'));
       await openPopover(user);
 
-      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
-        'form contains agua',
-      );
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent('form is agua');
       expect(searchSenses).toHaveBeenLastCalledWith(FORM_QUERY);
     });
   });

@@ -24,7 +24,8 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// keeps any value that another commit wrote after the read. An update writes nothing when none
     /// differs, and skips a record not stored. The timestamps a record carries are ignored, because
     /// the commit stamps them. A delete of a record not stored, or stored in another project, is
-    /// skipped. A change set that changes nothing writes no commit.
+    /// skipped. A change set that changes nothing writes no commit. A create under the id of a
+    /// deleted record of the same kind in this project brings that record back.
     /// </summary>
     /// <returns>
     /// What the commit changed, under the change set's intent: each record that it left stored, as
@@ -50,7 +51,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// <item>An update leaves a stored link on an analysis that the changes delete.</item>
     /// </list>
     /// Nothing is applied. Harmony keeps every entity in one table. So two records cannot share an
-    /// id across kinds or projects. A create under a deleted record's id brings that record back.
+    /// id across kinds or projects.
     /// </exception>
     public async Task<AppliedChangeSet> Apply(ChangeSet changes)
     {
@@ -425,8 +426,8 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
 
     /// <summary>
     /// Refuses a create under an id that an interlinear project holds, or that a deleted record of
-    /// another kind or project held. Harmony would bring a deleted record back as the create's kind
-    /// and project, history and all.
+    /// another kind or project held. Harmony would bring a deleted record of another project back
+    /// into this one, history and all. It throws on a create under another kind's id.
     /// </summary>
     private async Task AssertUnstoredIdsReusable(IKindChanges[] kinds, List<Guid> unstoredCreateIds)
     {

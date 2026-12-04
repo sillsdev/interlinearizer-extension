@@ -780,9 +780,11 @@ export default function SegmentListView({
                         displayMode={displayMode}
                         placeholderHeightPx={placeholderHeightPx}
                         editPhraseSegmentId={editPhraseSegmentId}
-                        // A read-only view draws no focused word because it offers nothing to edit.
+                        // A read-only view draws no focused word because it offers nothing to edit. Nor
+                        // does a segment waiting for its chips. In Continuous view, the text underlines
+                        // the word that the strip has focused.
                         focusedTokenRef={
-                          displayMode === 'baseline-text' || readOnly
+                          readOnly || (displayMode === 'baseline-text' && !displayContinuousScroll)
                             ? undefined
                             : displayFocusedTokenRef
                         }

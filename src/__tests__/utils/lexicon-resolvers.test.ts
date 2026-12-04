@@ -38,7 +38,7 @@ function stubResolver(
     capabilities,
     resolveSense: jest.fn(async () => SENSE),
     listEntrySenses: jest.fn(async () => ENTRY_SENSES),
-    searchByForm: jest.fn(async () => []),
+    searchSenses: jest.fn(async () => []),
     createEntry: jest.fn(async () => {
       throw new Error('unused');
     }),

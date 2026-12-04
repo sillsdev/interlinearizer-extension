@@ -1583,6 +1583,44 @@ describe('InterlinearizerLoader', () => {
     );
   });
 
+  it('puts the scroll-group selector in the toolbar end area, after the language select, in power mode', async () => {
+    mockSettings('power');
+    await flushHost(async () => renderLoader());
+
+    const selector = screen.getByTestId('scroll-group-selector');
+    expect(screen.getByTestId('tab-toolbar-end')).toContainElement(selector);
+    expect(screen.getByTestId('analysis-language-select').compareDocumentPosition(selector)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('hides the scroll-group selector in simple mode', async () => {
+    mockSettings('simple');
+    await flushHost(async () => renderLoader());
+
+    expect(screen.queryByTestId('scroll-group-selector')).not.toBeInTheDocument();
+  });
+
+  it('links the view to the scroll group the selector picks', async () => {
+    mockSettings('power');
+    const user = userEvent.setup();
+    const setScrollGroupId = jest.fn();
+    await flushHost(async () =>
+      renderLoader({
+        useWebViewScrollGroupScrRef: makeScrollGroupHook(
+          undefined,
+          undefined,
+          undefined,
+          setScrollGroupId,
+        ),
+      }),
+    );
+
+    await user.selectOptions(screen.getByTestId('scroll-group-selector'), '2');
+
+    expect(setScrollGroupId).toHaveBeenCalledWith(2);
+  });
+
   it('passes the checked value from useOptimisticBooleanSetting to ViewOptionsDropdown', async () => {
     mockOptimisticSetting(true);
     await flushHost(async () => {
@@ -6166,18 +6204,14 @@ describe('undo and redo', () => {
     expect(screen.getByRole('button', { name: '%redoButton_tooltip%' })).toBeDisabled();
   });
 
-  // The toolbar lays its end area out in reverse, so the pair must reach it as one child to keep
-  // its own order.
-  it('hands the toolbar the undo buttons and view options as one row, undo first', async () => {
+  it('puts the undo buttons in the toolbar start area, after the reference picker', async () => {
+    mockSettings('power');
     await flushHost(async () => renderLoader());
 
     const undoButton = screen.getByRole('button', { name: '%undoButton_tooltip%' });
-    const viewOptions = screen.getByTestId('view-options-dropdown');
-    const row = undoButton.parentElement;
-    expect(row).toBe(viewOptions.parentElement);
-    expect(row).not.toBe(screen.getByTestId('tab-toolbar-end'));
-    const order = [...(row?.children ?? [])];
-    expect(order.indexOf(undoButton)).toBeLessThan(order.indexOf(viewOptions));
+    const picker = screen.getByTestId('scripture-nav-controls');
+    expect(screen.getByTestId('tab-toolbar-start')).toContainElement(undoButton);
+    expect(picker.compareDocumentPosition(undoButton)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('enables the toolbar undo button once there is an edit to undo', async () => {

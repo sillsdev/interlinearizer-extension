@@ -1,7 +1,7 @@
 import { useLocalizedStrings } from '@papi/frontend/react';
 import { TooltipProvider } from 'platform-bible-react';
 import type { SenseRef } from 'interlinearizer';
-import type { ResolvedSense, SenseCandidate } from 'interlinearizer/lexicon';
+import type { ResolvedSense, SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { PageClient } from '../../cache/pageClient';
 import { SessionAnalysisProvider } from '../../components/AnalysisStore';
@@ -101,14 +101,14 @@ export function testSenseRef(senseId: string): SenseRef {
 
 /**
  * One connected lexicon holding `senses`, keyed by sense id. A ref naming any other authority is
- * foreign to it. The lexicon can search when `searchByForm` is given, and cannot otherwise. It
+ * foreign to it. The lexicon can search when `searchSenses` is given, and cannot otherwise. It
  * lists an entry's senses through `listEntrySenses`, and lists none when that is omitted.
  *
  * @returns The registry, and the lexicon's sense look-up so a test can see what was asked.
  */
 export function stubLexiconRegistry(
   senses?: Record<string, ResolvedSense>,
-  searchByForm?: (form: string) => Promise<SenseCandidate[]>,
+  searchSenses?: (query: SenseQuery) => Promise<SenseCandidate[]>,
   listEntrySenses?: (ref: SenseRef) => Promise<SenseCandidate[] | undefined>,
 ) {
   const resolveSense = jest.fn(async ({ senseId }: SenseRef) => senses?.[senseId]);
@@ -116,9 +116,9 @@ export function stubLexiconRegistry(
     {
       ...nullLexiconResolver,
       authorities: [TEST_LEXICON_AUTHORITY],
-      capabilities: { ...nullLexiconResolver.capabilities, search: searchByForm !== undefined },
+      capabilities: { ...nullLexiconResolver.capabilities, search: searchSenses !== undefined },
       resolveSense,
-      ...(searchByForm && { searchByForm }),
+      ...(searchSenses && { searchSenses }),
       ...(listEntrySenses && { listEntrySenses }),
     },
   ]);
@@ -134,10 +134,10 @@ export function stubLexiconRegistry(
 export function withLexicon(
   children: ReactNode,
   senses?: Record<string, ResolvedSense>,
-  searchByForm?: (form: string) => Promise<SenseCandidate[]>,
+  searchSenses?: (query: SenseQuery) => Promise<SenseCandidate[]>,
   listEntrySenses?: (ref: SenseRef) => Promise<SenseCandidate[] | undefined>,
 ) {
-  const { registry, resolveSense } = stubLexiconRegistry(senses, searchByForm, listEntrySenses);
+  const { registry, resolveSense } = stubLexiconRegistry(senses, searchSenses, listEntrySenses);
   return {
     ui: <LexiconSensesProvider registry={registry}>{children}</LexiconSensesProvider>,
     resolveSense,

@@ -502,12 +502,12 @@ public class AnalysisRepositoryTests : CrdtTestBase
 
         await Assert.That(await Repository.GetSegmentAnalyses([SaExo])).IsEmpty();
         await Assert.That(await Repository.FindLinksBySegment(["EXO 1:1"])).IsEmpty();
-        await Assert.That(IdsOf(await Repository.FindLinksToAnalyses([TaAnd]).ContinueWith(t => t.Result.TokenAnalysisLinks)))
+        await Assert.That(IdsOf((await Repository.FindLinksToAnalyses([TaAnd])).TokenAnalysisLinks))
             .IsEquivalentTo([TlGenAnd]);
     }
 
     [Test]
-    public async Task ApplyRecreatesADeletedRecordThatIsCreatedAgain()
+    public async Task ApplyBringsBackADeletedRecordThatIsCreatedAgainWithOnlyAnUndelete()
     {
         await ApplyNext(FullAnalysis());
         await ApplyNext(new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaUnlinked) });
@@ -516,6 +516,68 @@ public class AnalysisRepositoryTests : CrdtTestBase
 
         var stored = (await Repository.GetTokenAnalyses([TaUnlinked])).Single();
         await Assert.That(stored.DeletedAt).IsNull();
+        var commit = await LatestCommit();
+        var changes = await DbContext.ChangeEntities.Where(c => c.CommitId == commit.Id).ToListAsync();
+        await Assert.That(changes.Select(c => c.Change.GetType())).IsEquivalentTo([typeof(UndeleteChange<TokenAnalysis>)]);
+    }
+
+    [Test]
+    public async Task ApplyReportsADeletedRecordThatIsCreatedAgainAsPut()
+    {
+        await ApplyNext(FullAnalysis());
+        await ApplyNext(new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaUnlinked) });
+
+        var reply = await ApplyNext(new ChangeSet { Intent = "restore", TokenAnalyses = RecordChanges<TokenAnalysis>.Create(Token(TaUnlinked, "spare", "spare")) });
+
+        await Assert.That(IdsOf(reply.TokenAnalyses!.Puts)).IsEquivalentTo([TaUnlinked]);
+    }
+
+    [Test]
+    public async Task ApplyWritesTheFieldsThatDifferFromADeletedRecordThatIsCreatedAgain()
+    {
+        await ApplyNext(FullAnalysis());
+        await ApplyNext(new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaUnlinked) });
+
+        await ApplyNext(new ChangeSet { Intent = "restore", TokenAnalyses = RecordChanges<TokenAnalysis>.Create(Token(TaUnlinked, "spare", "extra")) });
+
+        var stored = (await Repository.GetTokenAnalyses([TaUnlinked])).Single();
+        await Assert.That(stored.Gloss).IsEquivalentTo(new MultiString { ["en"] = "extra" });
+        var commit = await LatestCommit();
+        var changes = await DbContext.ChangeEntities.Where(c => c.CommitId == commit.Id).ToListAsync();
+        var patch = changes.Select(c => c.Change).OfType<PatchTokenAnalysisChange>().Single();
+        await Assert.That(patch.Gloss).IsEquivalentTo(new Dictionary<string, string?> { ["en"] = "extra" });
+        await Assert.That(patch.SurfaceText.HasValue).IsFalse();
+    }
+
+    [Test]
+    public async Task ApplyKeepsAnEditThatArrivesLateDatedBetweenTheDeleteAndTheCreateThatBringsTheRecordBack()
+    {
+        await ApplyNext(FullAnalysis());
+        await ApplyNext(new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaUnlinked) });
+        var editAt = NextDate();
+        await ApplyNext(new ChangeSet { Intent = "restore", TokenAnalyses = RecordChanges<TokenAnalysis>.Create(Token(TaUnlinked, "spare", "spare")) });
+
+        await WriteChangeAt(editAt, [new PatchTokenAnalysisChange(TaUnlinked) { Pos = new("noun") }]);
+
+        var stored = (await Repository.GetTokenAnalyses([TaUnlinked])).Single();
+        await Assert.That(stored.Pos).IsEqualTo("noun");
+    }
+
+    [Test]
+    public async Task ApplyBringsBackTheLinksADeletedAnalysisTookWhenTheyAreCreatedAgain()
+    {
+        await ApplyNext(FullAnalysis());
+        var reply = await ApplyNext(new ChangeSet { Intent = "deleteAnd", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaAnd) });
+
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "restore",
+            TokenAnalyses = RecordChanges<TokenAnalysis>.Create(Token(TaAnd, "and", "and")),
+            TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Create([.. reply.TokenAnalysisLinks!.Taken!]),
+        });
+
+        await Assert.That(IdsOf((await Repository.FindLinksToAnalyses([TaAnd])).TokenAnalysisLinks))
+            .IsEquivalentTo([TlGenAnd, TlExoAnd]);
     }
 
     [Test]
@@ -555,7 +617,7 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
-    public async Task ApplyReportsTheLinksADeletedAnalysisTookWithIt()
+    public async Task ApplyReportsTheLinksADeletedAnalysisTookWithItWholeAsStoredBefore()
     {
         await ApplyNext(FullAnalysis());
 
@@ -565,6 +627,40 @@ public class AnalysisRepositoryTests : CrdtTestBase
         await Assert.That(reply.TokenAnalyses!.Deletes).IsEquivalentTo([TaAnd]);
         await Assert.That(reply.TokenAnalysisLinks!.Deletes).IsEquivalentTo([TlGenAnd, TlExoAnd]);
         await Assert.That(reply.TokenAnalysisLinks.Puts).IsEmpty();
+        var taken = reply.TokenAnalysisLinks.Taken!;
+        await Assert.That(IdsOf(taken)).IsEquivalentTo([TlGenAnd, TlExoAnd]);
+        await Assert.That(taken.Select(l => l.DeletedAt)).All().Satisfy(d => d.IsNull());
+        await Assert.That(taken.Select(l => l.Token.TokenRef)).IsEquivalentTo(["GEN 1:1:0", "EXO 1:1:0"]);
+    }
+
+    [Test]
+    public async Task ApplyBringsBackATakenLinkThatIsCreatedAgainOnAnotherAnalysis()
+    {
+        await ApplyNext(FullAnalysis());
+        await ApplyNext(new ChangeSet { Intent = "deleteAnd", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaAnd) });
+
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "relink",
+            TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Create(TokenLink(TlGenAnd, TaUnlinked, "GEN 1:1:0", "and")),
+        });
+
+        await Assert.That(IdsOf((await Repository.FindLinksToAnalyses([TaUnlinked])).TokenAnalysisLinks))
+            .IsEquivalentTo([TlGenAnd]);
+    }
+
+    [Test]
+    public async Task ApplyReportsNoTakenLinksForADeleteThatTakesNone()
+    {
+        await ApplyNext(FullAnalysis());
+
+        var reply = await ApplyNext(new ChangeSet
+        {
+            Intent = "deleteLink",
+            TokenAnalysisLinks = RecordChanges<TokenAnalysisLink>.Delete(TlExoAnd),
+        });
+
+        await Assert.That(reply.TokenAnalysisLinks!.Taken).IsNull();
     }
 
     [Test]
@@ -643,8 +739,9 @@ public class AnalysisRepositoryTests : CrdtTestBase
 
         var reply = await ApplyAt(earlier, new ChangeSet { Intent = "delete", TokenAnalyses = RecordChanges<TokenAnalysis>.Delete(TaBeginning) });
 
-        await Assert.That(await Repository.FindLinksToAnalyses([TaUnlinked]).ContinueWith(t => t.Result.TokenAnalysisLinks)).IsEmpty();
+        await Assert.That((await Repository.FindLinksToAnalyses([TaUnlinked])).TokenAnalysisLinks).IsEmpty();
         await Assert.That(reply.TokenAnalysisLinks!.Deletes).IsEquivalentTo([TlGenBeginning]);
+        await Assert.That(IdsOf(reply.TokenAnalysisLinks.Taken!)).IsEquivalentTo([TlGenBeginning]);
     }
 
     [Test]
@@ -893,26 +990,19 @@ public class AnalysisRepositoryTests : CrdtTestBase
             .IsEquivalentTo([PaInThe]);
     }
 
-    /// <summary>
-    /// Harmony's behavior, which the repository's refusals below guard against: a second create
-    /// under an id already created, of whatever kind, is dropped without error.
-    /// </summary>
     [Test]
-    public async Task HarmonyKeepsOneEntityPerIdWhateverItsKind()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task HarmonyRefusesAnAuthoredCreateUnderAnotherKindsId(bool deleteFirst)
     {
         var shared = Guid.NewGuid();
-        var createAnalysis = new CreatePhraseAnalysisChange(shared) { ProjectId = ProjectId, SurfaceText = "in" };
-        var createLink = new CreatePhraseAnalysisLinkChange(shared)
-        {
-            ProjectId = ProjectId,
-            AnalysisId = shared,
-            Tokens = [new TokenSnapshot("GEN 1:1:2", "in")],
-            Status = AssignmentStatus.Approved,
-        };
+        await WriteNextChange(Fixtures.CreatePhraseAnalysis(shared));
+        if (deleteFirst) await WriteNextChange(new DeleteChange<PhraseAnalysis>(shared));
+        var commits = await DbContext.Commits.CountAsync();
 
-        await WriteNextChange([createAnalysis, createLink]);
-
-        await Assert.That(await DbContext.PhraseAnalyses.CountAsync()).IsEqualTo(1);
+        await Assert.That(async () => await WriteNextChange(Fixtures.CreatePhraseAnalysisLink(shared, shared)))
+            .Throws<CommitValidationException>().WithMessageContaining("An entity id belongs to one type");
+        await Assert.That(await DbContext.Commits.CountAsync()).IsEqualTo(commits);
         await Assert.That(await DbContext.PhraseAnalysisLinks.CountAsync()).IsEqualTo(0);
     }
 

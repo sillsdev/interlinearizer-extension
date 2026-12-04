@@ -398,6 +398,25 @@ describe('SegmentView', () => {
     expect(screen.getByTestId('segment-container')).toHaveTextContent('In the beginning.');
   });
 
+  it('underlines the focused word in baseline-text mode', () => {
+    render(
+      <SegmentView {...requiredProps()} displayMode="baseline-text" focusedTokenRef="tok-1" />,
+      withEmptyAnalysis,
+    );
+
+    expect(screen.getByText('the')).toHaveClass('tw:active-word-underline');
+  });
+
+  it('underlines no word in baseline-text mode when the focus is elsewhere', () => {
+    render(
+      <SegmentView {...requiredProps()} displayMode="baseline-text" focusedTokenRef="tok-other" />,
+      withEmptyAnalysis,
+    );
+
+    // Unfocused words stay inside their segment's one run of text rather than in a span of their own.
+    expect(screen.queryByText('the')).not.toBeInTheDocument();
+  });
+
   it('renders baselineText in baseline-text mode', () => {
     render(<SegmentView {...requiredProps()} displayMode="baseline-text" />, withEmptyAnalysis);
 
@@ -790,6 +809,7 @@ describe('SegmentView', () => {
         formerBoundaries?: ReadonlyMap<string, string>;
         localizedStrings?: LanguageStrings;
         textDirection?: TextDirection;
+        focusedTokenRef?: string;
       } = {},
     ) {
       const segment = options.segment ?? WORD_SEGMENT;
@@ -813,6 +833,7 @@ describe('SegmentView', () => {
               phraseMode={options.phraseMode ?? { kind: 'view' }}
               onSelect={onSelect}
               localizedStrings={options.localizedStrings ?? keyAsValueStrings()}
+              focusedTokenRef={options.focusedTokenRef}
             />
           </SegmentationProvider>
         </TextDirectionProvider>,
@@ -975,6 +996,34 @@ describe('SegmentView', () => {
       const { dispatch } = renderBaseline({ segment: quoteSegment });
       fireEvent.click(screen.getByTestId('baseline-split-gap'), { altKey: true });
       expect(dispatch.split).toHaveBeenCalledWith('q');
+    });
+
+    describe('a word touching a punctuation split anchor', () => {
+      // The dash binds to "for", so it is the split anchor in `sky—for`.
+      // The gap that ends at the dash is the whole word "sky".
+      const dashSegment: Segment = makeSegment('GEN 2:1', 'sky—for', [
+        makeWordToken('w0', 'sky'),
+        makePunctToken('d', '—', 3),
+        makeWordToken('w1', 'for', 4),
+      ]);
+
+      it('underlines the word when it is focused', () => {
+        renderBaseline({ segment: dashSegment, focusedTokenRef: 'w0' });
+        expect(screen.getByText('sky')).toHaveClass('tw:active-word-underline');
+      });
+
+      it('leaves the word plain when the focus is elsewhere', () => {
+        renderBaseline({ segment: dashSegment, focusedTokenRef: 'w1' });
+        expect(screen.getByText('sky')).not.toHaveClass('tw:active-word-underline');
+      });
+
+      it('splits at the dash on an Alt+click of the focused word', async () => {
+        const user = userEvent.setup();
+        const { dispatch } = renderBaseline({ segment: dashSegment, focusedTokenRef: 'w0' });
+        await user.keyboard('{Alt>}');
+        await user.click(screen.getByText('sky'));
+        expect(dispatch.split).toHaveBeenCalledWith('d');
+      });
     });
 
     it('renders the baseline text byte-for-byte', () => {

@@ -56,29 +56,6 @@ public static class InterlinearizerCrdtKernel
     public static void ConfigureHarmony(HarmonyConfig config)
     {
         config.ConfigureJsonOptions(PatchFieldJson.Configure);
-        config.ChangeTypeListBuilder
-            .Add<CreateInterlinearProjectChange>()
-            .Add<PatchInterlinearProjectChange>()
-            .Add<DeleteChange<InterlinearProject>>()
-            .Add<CreateSegmentAnalysisChange>()
-            .Add<PatchSegmentAnalysisChange>()
-            .Add<DeleteChange<SegmentAnalysis>>()
-            .Add<CreateSegmentAnalysisLinkChange>()
-            .Add<PatchSegmentAnalysisLinkChange>()
-            .Add<DeleteChange<SegmentAnalysisLink>>()
-            .Add<CreateTokenAnalysisChange>()
-            .Add<PatchTokenAnalysisChange>()
-            .Add<DeleteChange<TokenAnalysis>>()
-            .Add<CreateTokenAnalysisLinkChange>()
-            .Add<PatchTokenAnalysisLinkChange>()
-            .Add<DeleteChange<TokenAnalysisLink>>()
-            .Add<CreatePhraseAnalysisChange>()
-            .Add<PatchPhraseAnalysisChange>()
-            .Add<DeleteChange<PhraseAnalysis>>()
-            .Add<CreatePhraseAnalysisLinkChange>()
-            .Add<PatchPhraseAnalysisLinkChange>()
-            .Add<DeleteChange<PhraseAnalysisLink>>();
-
         config.ModelVersionBuilder
             .Add(0, "Analysis entities", v => v
                 .Change<CreateSegmentAnalysisChange>()
@@ -102,7 +79,14 @@ public static class InterlinearizerCrdtKernel
             .Add(1, "Interlinear projects", v => v
                 .Change<CreateInterlinearProjectChange>()
                 .Change<PatchInterlinearProjectChange>()
-                .Change<DeleteChange<InterlinearProject>>());
+                .Change<DeleteChange<InterlinearProject>>())
+            .Add(2, "Undeletes", v => v
+                .Change<UndeleteChange<SegmentAnalysis>>()
+                .Change<UndeleteChange<SegmentAnalysisLink>>()
+                .Change<UndeleteChange<TokenAnalysis>>()
+                .Change<UndeleteChange<TokenAnalysisLink>>()
+                .Change<UndeleteChange<PhraseAnalysis>>()
+                .Change<UndeleteChange<PhraseAnalysisLink>>());
 
         // Every lookup starts from the project, so each index leads with it.
         config.ObjectTypeListBuilder.DefaultAdapter()

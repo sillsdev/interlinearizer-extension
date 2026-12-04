@@ -1838,7 +1838,7 @@ describe('withFormCounts', () => {
     ]);
   });
 
-  it('counts the form of each token of a phrase link it puts', () => {
+  it('counts the form of each token of a phrase link it creates', () => {
     const changes: ChangeSet = {
       intent: 'link',
       phraseAnalysisLinks: creating([

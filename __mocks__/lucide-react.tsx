@@ -13,6 +13,20 @@ export function LocateFixed(props: Readonly<{ className?: string }>): ReactEleme
 }
 
 /**
+ * Stub for the Lock icon.
+ */
+export function Lock(props: Readonly<{ className?: string }>): ReactElement {
+  return <svg data-testid="lock-icon" {...props} />;
+}
+
+/**
+ * Stub for the LockOpen icon.
+ */
+export function LockOpen(props: Readonly<{ className?: string }>): ReactElement {
+  return <svg data-testid="lock-open-icon" {...props} />;
+}
+
+/**
  * Stub for the BookOpen icon.
  */
 export function BookOpen(props: Readonly<{ className?: string }>): ReactElement {

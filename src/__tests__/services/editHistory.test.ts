@@ -400,7 +400,7 @@ describe("EditHistory's clear", () => {
     await expect(storedIds()).resolves.toStrictEqual(['a']);
   });
 
-  it('keeps the states the draft was saved with', async () => {
+  it('marks the draft saved when an undo returns to content saved before the clear', async () => {
     const { history, storedDirty } = makeHistory();
     await history.apply(creatingPayload('a'), { unsavedMark: 'clear' });
     history.clear();

@@ -430,8 +430,8 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     }
 
     /// <summary>
-    /// The deleted records that creates among <paramref name="unstoredCreateIds"/> bring back, as
-    /// deleted, by id.
+    /// Reads each deleted record that a create under one of <paramref name="unstoredCreateIds"/>
+    /// brings back. Gives each as it stood when deleted, keyed by id.
     /// </summary>
     /// <exception cref="ArgumentException">
     /// If an id is one that an interlinear project holds, or that a deleted record of another kind
@@ -649,7 +649,8 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
                 }
                 if (deleted.GetValueOrDefault(record.Id) is T asDeleted)
                 {
-                    // Patched first, so that the undelete checks the analysis that the link ends on.
+                    // Patched first: a patch that moves a link must land before the undelete checks
+                    // whether the link's analysis is deleted.
                     if (diff(asDeleted, record) is { } patch) into.Add(patch);
                     into.Add(undelete(record.Id));
                 }

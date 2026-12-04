@@ -5,7 +5,7 @@ using SIL.Harmony.Entities;
 namespace Interlinearizer.Crdt.Changes;
 
 /// <summary>
-/// Brings back a deleted record as it was when deleted. Unlike a create, it writes none of the
+/// Brings back a deleted record as stored. Unlike a create, it writes none of the
 /// record's fields, so an edit dated after the delete stands. It revives only the record it names,
 /// not the links that a deleted analysis took with it. It brings back no record whose project is
 /// deleted, and no link whose analysis is deleted.

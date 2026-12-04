@@ -570,7 +570,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
 
         /// <summary>
         /// Adds the changes of this kind to <paramref name="into"/>. A create under an id in
-        /// <paramref name="deleted"/> writes the fields that differ from the deleted record, then brings that record back.
+        /// <paramref name="deleted"/> writes the fields that differ from that record's stored state, then brings the record back.
         /// </summary>
         /// <exception cref="ArgumentException">
         /// If a create or update names another project, a create's id is stored, or an update's id

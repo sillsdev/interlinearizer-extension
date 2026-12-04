@@ -66,8 +66,8 @@ function layerOf(outline: BookOutline): Layer {
  *
  * A page fetched before a reply was applied never overwrites what that reply wrote.
  *
- * A fresh outline is staged: its pages fill in while the segments held under the previous outline
- * stay shown, until {@link RecordCache.showStaged}. Records are kept across outlines, because they
+ * A fresh outline is staged. Its pages fill in while the previous outline's segments stay shown,
+ * until {@link RecordCache.showStaged} swaps them. Records are kept across outlines, because they
  * are keyed by id rather than by where their segments sit.
  */
 export class RecordCache {
@@ -152,10 +152,11 @@ export class RecordCache {
   }
 
   /**
-   * Stages a fresh outline, holding none of its pages, in place of any outline already staged. The
-   * shown segments stay until {@link RecordCache.showStaged}, because their indexes may have moved.
+   * Stages a fresh outline with none of its pages held, in place of any outline already staged. The
+   * shown segments stay until {@link RecordCache.showStaged}, because their indexes may differ under
+   * the fresh outline.
    */
-  replaceOutline(outline: BookOutline): void {
+  stageOutline(outline: BookOutline): void {
     this.filling = layerOf(outline);
   }
 
@@ -188,8 +189,8 @@ export class RecordCache {
   }
 
   /**
-   * The filling outline's indexes of the segments held under it that read one of `analysisIds`, or
-   * that hold a word token of one of `forms`.
+   * The indexes, in the filling outline, of the segments held under it that read one of
+   * `analysisIds` or hold a word token of one of `forms`.
    */
   heldIndexesReading(analysisIds: readonly string[], forms: readonly string[]): number[] {
     const ids = new Set(analysisIds);
@@ -233,8 +234,9 @@ export class RecordCache {
   }
 
   /**
-   * Takes in a page fetched by `request` under the filling outline. Any record or pool bucket that
-   * a reply has written or removed since the request was sent stays as that reply left it.
+   * Takes in a page fetched by `request`, holding its segments under the filling outline. Any
+   * record or pool bucket that a reply has written or removed since the request was sent stays as
+   * that reply left it.
    */
   absorb(page: SegmentPage, request: PageRequest): void {
     const isFresh = (key: string) => (this.writtenAt.get(key) ?? -1) <= request.sentAt;

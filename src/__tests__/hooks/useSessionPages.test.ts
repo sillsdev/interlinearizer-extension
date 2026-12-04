@@ -39,6 +39,20 @@ function serve(made: Awaited<ReturnType<typeof sessionOver>>) {
   });
 }
 
+/** Merges the book's second verse into its first, through `made`'s session. */
+function mergeSecondVerse(made: Awaited<ReturnType<typeof sessionOver>>, changeId: string) {
+  return made.edit(
+    'mergeSegments',
+    async (buffer) => {
+      buffer.putScope({
+        ...(await buffer.getScope()),
+        segmentation: { removedVerseStarts: [ref('And')], addedStarts: [] },
+      });
+    },
+    changeId,
+  );
+}
+
 /** Relays `change` to the hook, as the platform does. */
 function relay(change: unknown): void {
   const handler = [...jest.mocked(useEvent).mock.calls]
@@ -170,18 +184,7 @@ describe('useSessionPages', () => {
     const before = result.current.pages;
 
     await act(async () => {
-      await result.current.client?.send((changeId) =>
-        made.edit(
-          'mergeSegments',
-          async (buffer) => {
-            buffer.putScope({
-              ...(await buffer.getScope()),
-              segmentation: { removedVerseStarts: [ref('And')], addedStarts: [] },
-            });
-          },
-          changeId,
-        ),
-      );
+      await result.current.client?.send((changeId) => mergeSecondVerse(made, changeId));
       await result.current.client?.settled();
     });
 
@@ -192,7 +195,7 @@ describe('useSessionPages', () => {
     );
   });
 
-  it("keeps serving the published segments while a boundary edit's pages load", async () => {
+  it("keeps serving the published segments while a boundary edit's pages load, then publishes the new list", async () => {
     const made = await sessionOver();
     serve(made);
     const { result } = renderHook(() =>
@@ -211,23 +214,17 @@ describe('useSessionPages', () => {
     });
 
     await act(async () => {
-      await result.current.client?.send((changeId) =>
-        made.edit(
-          'mergeSegments',
-          async (buffer) => {
-            buffer.putScope({
-              ...(await buffer.getScope()),
-              segmentation: { removedVerseStarts: [ref('And')], addedStarts: [] },
-            });
-          },
-          changeId,
-        ),
-      );
+      await result.current.client?.send((changeId) => mergeSecondVerse(made, changeId));
       await new Promise((resolve) => {
         setTimeout(resolve, 0);
       });
     });
 
+    expect(
+      jest
+        .mocked(papi.commands.sendCommand)
+        .mock.calls.filter(([command]) => command === 'interlinearizer.getBookOutline'),
+    ).toHaveLength(2);
     expect(result.current.pages).toBe(before);
     expect(before?.segmentAt(0)?.id).toBe(BOOK.segments[0].id);
     await act(async () => {
@@ -237,7 +234,7 @@ describe('useSessionPages', () => {
 
     expect(result.current.pages).not.toBe(before);
     expect(result.current.pages?.outline).toHaveLength(2);
-    expect(result.current.pages?.segmentAt(0)).toBeDefined();
+    expect(result.current.pages?.segmentAt(0)?.id).toBe(BOOK.segments[0].id);
   });
 
   it('serves the segments of a range a view asks for', async () => {

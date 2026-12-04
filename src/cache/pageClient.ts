@@ -549,7 +549,8 @@ export class PageClient {
   /**
    * Reads the outline, after any read in flight. A `'counts'` read takes the orphaned-card counts
    * and stale flags, or the whole outline when it differs from the held one in more than those. An
-   * `'outline'` read takes the whole outline, as {@link PageClient.takeOutline} does.
+   * `'outline'` read takes the whole outline, keeping the shown segments until each view's range
+   * loads under it.
    *
    * @returns Settles once no read is wanted. Never rejects; a failed read is noted for
    *   {@link PageClient.retryFailed}.
@@ -594,13 +595,13 @@ export class PageClient {
   }
 
   /**
-   * Stages `outline` and loads the latest range each view asked for under it. The segments held
-   * under the previous outline stay shown until those ranges load, so that a view refetching its
-   * book keeps the text on screen rather than going blank.
+   * Stages `outline` and loads the latest range each view asked for under it. The previous
+   * outline's segments stay shown until those ranges load or fail. So a view refetching its book
+   * keeps its text on screen.
    */
   private takeOutline(outline: BookOutline): void {
     this.outlineCount += 1;
-    if (this.cacheHeld) this.cacheHeld.replaceOutline(outline);
+    if (this.cacheHeld) this.cacheHeld.stageOutline(outline);
     else this.cacheHeld = new RecordCache(outline);
     this.pages.clear();
     this.ranges.forEach(({ start, end }) => this.fetchMissing(start, end));

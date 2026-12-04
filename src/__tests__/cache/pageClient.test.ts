@@ -77,6 +77,15 @@ const firstSegmentChange = (changeId: string) => ({
   queries: [],
 });
 
+/** A change naming the book whole, as a Scripture edit to it reports. */
+const wholeBookChange = (changeId: string) => ({
+  changeId,
+  books: [{ bookId: BOOK.bookRef }],
+  analysisIds: [],
+  forms: [],
+  queries: [],
+});
+
 /** Holds each caller back while closed, letting them all through once opened. */
 function gate() {
   let closed = false;
@@ -539,14 +548,9 @@ describe('PageClient', () => {
     text = EDITED_BOOK;
     pages.close();
 
-    client.hear({
-      changeId: 'edit',
-      books: [{ bookId: BOOK.bookRef }],
-      analysisIds: [],
-      forms: [],
-      queries: [],
-    });
-    await getOutline.mock.results[1]?.value;
+    client.hear(wholeBookChange('edit'));
+    expect(getOutline).toHaveBeenCalledTimes(2);
+    await getOutline.mock.results[1].value;
 
     expect(client.outline).toBe(before);
     expect(comparable(client.pageAt(0, 3))).toStrictEqual(
@@ -567,13 +571,7 @@ describe('PageClient', () => {
     const before = client.outline;
     getSegments.mockRejectedValue(new Error('offline'));
 
-    client.hear({
-      changeId: 'a',
-      books: [{ bookId: BOOK.bookRef }],
-      analysisIds: [],
-      forms: [],
-      queries: [],
-    });
+    client.hear(wholeBookChange('a'));
     await client.settled();
 
     expect(client.outline).not.toBe(before);
@@ -836,13 +834,7 @@ describe('PageClient', () => {
   it('reloads the outline for a change naming the book whole', async () => {
     const { client, getOutline } = await clientOver();
 
-    client.hear({
-      changeId: 'a',
-      books: [{ bookId: BOOK.bookRef }],
-      analysisIds: [],
-      forms: [],
-      queries: [],
-    });
+    client.hear(wholeBookChange('a'));
     await client.settled();
 
     expect(getOutline).toHaveBeenCalledTimes(2);

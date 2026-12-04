@@ -1086,6 +1086,61 @@ export function MultiSelectComboBox({
   );
 }
 
+/** Stub of the key list the real picker's strings are fetched by; the stub renders none of them. */
+export const SELECT_BOOKS_STRING_KEYS = Object.freeze(['%webView_book_selector_select_books%']);
+
+/**
+ * Stub books picker. The matching `getBooksPresentFromBookIds` stub encodes the book ids as a
+ * comma-joined list, and this stub reads them back out of `availableBookInfo`, so each offered
+ * book is an option a test can click to toggle. The `id` is mirrored to `data-testid` as in
+ * {@link MultiSelectComboBox}.
+ */
+export function SelectBooksPicker({
+  availableBookInfo,
+  selectedBookIds,
+  onChangeSelectedBookIds,
+  placeholder,
+  customSelectedText,
+  id,
+}: Readonly<{
+  availableBookInfo: string;
+  selectedBookIds: string[];
+  onChangeSelectedBookIds: (books: string[]) => void;
+  placeholder?: string;
+  customSelectedText?: string;
+  buttonClassName?: string;
+  popoverContentClassName?: string;
+  id?: string;
+}>): ReactElement {
+  const bookIds = availableBookInfo ? availableBookInfo.split(',') : [];
+  return (
+    <div data-testid={id} id={id}>
+      <button aria-expanded={false} role="combobox" type="button">
+        {selectedBookIds.length > 0 ? (customSelectedText ?? selectedBookIds.length) : placeholder}
+      </button>
+      <div role="listbox">
+        {bookIds.map((bookId) => (
+          <button
+            aria-selected={selectedBookIds.includes(bookId)}
+            key={bookId}
+            onClick={() =>
+              onChangeSelectedBookIds(
+                selectedBookIds.includes(bookId)
+                  ? selectedBookIds.filter((item) => item !== bookId)
+                  : [...selectedBookIds, bookId],
+              )
+            }
+            role="option"
+            type="button"
+          >
+            {bookId}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Context carrying the {@link Tabs} value and change handler down to each {@link TabsTrigger}. */
 const TabsContext = createContext<{ onValueChange?: (value: string) => void; value?: string }>({});
 

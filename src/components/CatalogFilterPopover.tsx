@@ -6,14 +6,18 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  SELECT_BOOKS_STRING_KEYS,
   Select,
+  SelectBooksPicker,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
   Switch,
 } from 'platform-bible-react';
+import { summarizeSelectedBooks } from 'platform-bible-react/experimental';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
+import { getBooksPresentFromBookIds } from 'platform-bible-utils/experimental';
 import { useId, useState } from 'react';
 import type { Confidence } from 'interlinearizer';
 import {
@@ -42,6 +46,7 @@ export const FILTER_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_filter_empty%',
   '%interlinearizer_analysisCatalog_filter_recordedValue%',
   '%interlinearizer_analysisCatalog_filter_books%',
+  '%interlinearizer_analysisCatalog_filter_allBooks%',
   '%interlinearizer_analysisCatalog_filter_pos%',
   '%interlinearizer_analysisCatalog_filter_confidence%',
   '%interlinearizer_analysisCatalog_filter_gloss%',
@@ -54,6 +59,7 @@ export const FILTER_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_filter_stale%',
   '%interlinearizer_analysisCatalog_filter_notInText%',
   ...Object.values(CONFIDENCE_LABEL_KEYS),
+  ...SELECT_BOOKS_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
 
 /**
@@ -324,6 +330,24 @@ export default function CatalogFilterPopover({
 
   const filtersLabel = localizedStrings['%interlinearizer_analysisCatalog_filters%'];
 
+  const booksLabel = localizedStrings['%interlinearizer_analysisCatalog_filter_books%'];
+  /**
+   * The chosen books as the other facets show theirs, but summarized rather than listed so a long
+   * selection still fits the trigger. Undefined while none is chosen, leaving the placeholder.
+   */
+  const booksSummary = summarizeSelectedBooks(
+    [...(filters.books ?? [])],
+    [...(facets.books ?? [])],
+    localizedStrings['%interlinearizer_analysisCatalog_filter_allBooks%'],
+  );
+  const booksSelectedText =
+    booksSummary === undefined
+      ? undefined
+      : formatReplacementString(
+          localizedStrings['%interlinearizer_analysisCatalog_filter_selection%'],
+          { label: booksLabel, values: booksSummary },
+        );
+
   /** Each feature to raise a control for with its choices, being those the rows offer. */
   const featureFacets = Object.entries(facets.features ?? {});
 
@@ -369,20 +393,17 @@ export default function CatalogFilterPopover({
           data-testid="catalog-filters-panel"
         >
           {facets.books !== undefined && (
-            <FacetFilter
-              choices={facets.books}
+            <SelectBooksPicker
+              availableBookInfo={getBooksPresentFromBookIds(facets.books)}
+              buttonClassName="tw:w-full tw:max-w-none"
+              customSelectedText={booksSelectedText}
               id="catalog-filter-books"
-              label={localizedStrings['%interlinearizer_analysisCatalog_filter_books%']}
-              // An analysis in no book is one nothing uses, which the unused-only filter keeps on
-              // its own terms, so the books facet never offers an untagged choice to narrow to.
-              onChange={(books) =>
-                onFiltersChange({
-                  ...filters,
-                  books: books.filter((book) => book !== undefined),
-                })
-              }
-              selected={filters.books}
               localizedStrings={localizedStrings}
+              onChangeSelectedBookIds={(books) => onFiltersChange({ ...filters, books })}
+              placeholder={booksLabel}
+              // The picker's default width dwarfs the filter panel it opens from.
+              popoverContentClassName="tw:w-80"
+              selectedBookIds={[...(filters.books ?? [])]}
             />
           )}
 

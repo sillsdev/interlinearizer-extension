@@ -19,7 +19,7 @@
         "columns": {
           "interlinearizer.project": {
             "label": "%interlinearizer_menu_column_project%",
-            "localizeNotes": "Interlinearizer top menu column for project actions",
+            "localizeNotes": "Interlinearizer top menu column for interlinear actions",
             "order": 1
           },
           "interlinearizer.edit": {
@@ -62,35 +62,35 @@
         "items": [
           {
             "label": "%interlinearizer_openSelectProjectModal%",
-            "localizeNotes": "Interlinearizer top menu > Open the project selector to switch to or manage existing interlinear projects",
+            "localizeNotes": "Interlinearizer top menu > Open the interlinear selector to switch to or manage existing interlinears",
             "group": "interlinearizer.projectActions",
             "order": 1,
             "command": "interlinearizer.openSelectProjectModal"
           },
           {
             "label": "%interlinearizer_openNewProjectModal%",
-            "localizeNotes": "Interlinearizer top menu > Create a brand-new interlinear project for the current source project",
+            "localizeNotes": "Interlinearizer top menu > Create a brand-new interlinear for the current source project",
             "group": "interlinearizer.projectActions",
             "order": 2,
             "command": "interlinearizer.openNewProjectModal"
           },
           {
             "label": "%interlinearizer_openProjectInfoModal%",
-            "localizeNotes": "Interlinearizer top menu > View and edit metadata for the active interlinearizer project",
+            "localizeNotes": "Interlinearizer top menu > View and edit metadata for the active interlinear",
             "group": "interlinearizer.projectActions",
             "order": 3,
             "command": "interlinearizer.openProjectInfoModal"
           },
           {
             "label": "%interlinearizer_save%",
-            "localizeNotes": "Interlinearizer top menu > Save the current draft to the active project",
+            "localizeNotes": "Interlinearizer top menu > Save the current draft to the active interlinear",
             "group": "interlinearizer.fileActions",
             "order": 1,
             "command": "interlinearizer.save"
           },
           {
             "label": "%interlinearizer_saveAs%",
-            "localizeNotes": "Interlinearizer top menu > Save the draft to a new project or overwrite an existing one",
+            "localizeNotes": "Interlinearizer top menu > Save the draft to a new interlinear or overwrite an existing one",
             "group": "interlinearizer.fileActions",
             "order": 2,
             "command": "interlinearizer.openSaveAsModal"
@@ -104,7 +104,7 @@
           },
           {
             "label": "%interlinearizer_openDeleteProjectModal%",
-            "localizeNotes": "Interlinearizer top menu > Ask to delete the active interlinear project. Hidden while no project is active",
+            "localizeNotes": "Interlinearizer top menu > Ask to delete the active interlinear. Hidden while no interlinear is active",
             "group": "interlinearizer.draftActions",
             "order": 2,
             "command": "interlinearizer.openDeleteProjectModal"

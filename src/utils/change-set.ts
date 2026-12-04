@@ -26,8 +26,8 @@ const KEYED_FIELDS: { [Kind in keyof TextAnalysis]: readonly string[] } = {
 };
 
 /**
- * Each record that a kind's applied changes left stored, and each that `inverse` would store again
- * as it was before them.
+ * Each record that a kind's applied changes left stored, each that they removed as stored before
+ * them, and each that `inverse` would update back to.
  */
 export function touched<T>(
   applied: AppliedRecords<T> | undefined,
@@ -35,7 +35,7 @@ export function touched<T>(
 ): T[] {
   return [
     ...(applied?.puts ?? []),
-    ...(inverse?.creates ?? []),
+    ...(applied?.removed ?? []),
     ...(inverse?.updates ?? []).map(({ after }) => after),
   ];
 }
@@ -165,7 +165,12 @@ function applyRecordChanges<T extends { id: string }>(
     const patched = patchRecord(prior, update, keyed);
     if (!deepEqual(patched, prior)) replaced.set(prior.id, patched);
   });
-  const deleted = new Set(changes.deletes.map(({ id }) => id).filter((id) => stored.has(id)));
+  const deleted = new Map(
+    changes.deletes.flatMap(({ id }) => {
+      const record = stored.get(id);
+      return record ? [[id, record] as const] : [];
+    }),
+  );
   // A replaced record keeps its place, so records nearby are left as they were.
   const next: T[] = [];
   records.forEach((record) => {
@@ -174,9 +179,11 @@ function applyRecordChanges<T extends { id: string }>(
   });
   changes.creates.forEach((record) => next.push(record));
 
+  const removed = [...deleted.values()];
   const applied: AppliedRecords<T> = {
     puts: [...replaced.values(), ...changes.creates],
-    deletes: [...deleted],
+    deletes: [...deleted.keys()],
+    ...(removed.length > 0 && { removed }),
     ...(taken.length > 0 && { taken }),
   };
   return {

@@ -2762,7 +2762,10 @@ declare module 'interlinearizer' {
      */
     targetProjectId?: string;
 
-    /** Description typed in the "New" dialog, retained only to prefill the Save As dialog. */
+    /**
+     * Description typed in the "New" dialog, retained to prefill the Save As dialog. The C# host
+     * stores it as the interlinear project's description.
+     */
     suggestedDescription?: string;
 
     /** The live analysis being edited. Empty for a fresh draft. */

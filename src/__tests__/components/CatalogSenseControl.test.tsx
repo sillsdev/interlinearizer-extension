@@ -1,10 +1,10 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SenseRef } from 'interlinearizer';
-import type { ResolvedSense, SenseCandidate } from 'interlinearizer/lexicon';
+import type { ResolvedSense, SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
 import { TooltipProvider } from 'platform-bible-react';
 import type { ComponentProps } from 'react';
 import CatalogSenseControl, {
@@ -26,7 +26,15 @@ const STRINGS: Record<string, string> = {
   '%interlinearizer_analysisCatalog_senseDiffers%': 'differs {gloss}',
   '%interlinearizer_analysisCatalog_senseKeepPrompt%': 'keep {gloss}?',
   '%interlinearizer_analysisCatalog_senseLexiconGloss%': 'lexicon says {gloss}',
+  '%interlinearizer_analysisCatalog_senseQueryFormContains%': 'form contains {text}',
+  '%interlinearizer_analysisCatalog_senseQueryFormExact%': 'form is {text}',
+  '%interlinearizer_analysisCatalog_senseQueryGlossContains%': '{language} gloss contains {text}',
+  '%interlinearizer_analysisCatalog_senseQueryGlossExact%': '{language} gloss is {text}',
+  '%interlinearizer_analysisCatalog_senseRefineGloss%': '{language} gloss',
 };
+
+/** The search a popover opens on, for the control's default form. */
+const FORM_QUERY: SenseQuery = { text: 'agua', field: 'form', exact: true };
 
 const SENSES: Record<string, ResolvedSense> = {
   's-1': { gloss: { en: 'water' } },
@@ -66,21 +74,21 @@ async function settle() {
 
 /**
  * Renders the control beside a lexicon holding {@link SENSES}. The lexicon can search unless
- * `lexicon` says otherwise, answers searches with `searchByForm`, and lists an entry's senses with
+ * `lexicon` says otherwise, answers searches with `searchSenses`, and lists an entry's senses with
  * `listEntrySenses`.
  */
 function renderControl(
   props: Partial<ComponentProps<typeof CatalogSenseControl>> = {},
   lexicon: {
     canSearch?: boolean;
-    searchByForm?: (form: string) => Promise<SenseCandidate[]>;
+    searchSenses?: (query: SenseQuery) => Promise<SenseCandidate[]>;
     listEntrySenses?: (ref: SenseRef) => Promise<SenseCandidate[] | undefined>;
     resolveSense?: (ref: SenseRef) => Promise<ResolvedSense | undefined>;
   } = {},
 ) {
   const {
     canSearch = true,
-    searchByForm = jest.fn(async () => [candidate('s-1')]),
+    searchSenses = jest.fn(async () => [candidate('s-1')]),
     listEntrySenses = jest.fn(async () => [candidate('s-1')]),
     resolveSense = jest.fn(async ({ senseId }: SenseRef) => SENSES[senseId]),
   } = lexicon;
@@ -90,7 +98,7 @@ function renderControl(
       authorities: [TEST_LEXICON_AUTHORITY],
       capabilities: { ...nullLexiconResolver.capabilities, search: canSearch },
       resolveSense,
-      searchByForm,
+      searchSenses,
       listEntrySenses,
     },
   ]);
@@ -114,7 +122,7 @@ function renderControl(
   const view = render(tree(props));
   const rerenderWith = (next: Partial<ComponentProps<typeof CatalogSenseControl>>) =>
     view.rerender(tree({ ...props, ...next }));
-  return { ...view, ...handlers, user, searchByForm, listEntrySenses, resolveSense, rerenderWith };
+  return { ...view, ...handlers, user, searchSenses, listEntrySenses, resolveSense, rerenderWith };
 }
 
 /** Opens the control's popover as `user`. */
@@ -411,7 +419,7 @@ describe('CatalogSenseControl', () => {
 
   describe('changing the sense', () => {
     it('lists the linked sense’s entry once, as the menu opens, rather than searching by form', async () => {
-      const { listEntrySenses, searchByForm, user } = renderControl(
+      const { listEntrySenses, searchSenses, user } = renderControl(
         { gloss: 'water', senseRef: testSenseRef('s-1') },
         { listEntrySenses: jest.fn(async () => [candidate('s-1'), candidate('s-2')]) },
       );
@@ -423,7 +431,7 @@ describe('CatalogSenseControl', () => {
       expect(screen.getAllByTestId('catalog-sense-candidate')).toHaveLength(2);
       expect(listEntrySenses).toHaveBeenCalledTimes(1);
       expect(listEntrySenses).toHaveBeenCalledWith(testSenseRef('s-1'));
-      expect(searchByForm).not.toHaveBeenCalled();
+      expect(searchSenses).not.toHaveBeenCalled();
     });
 
     it('says so when the entry’s senses cannot be listed', async () => {
@@ -515,24 +523,24 @@ describe('CatalogSenseControl', () => {
     });
 
     it('searches by form only once the action is chosen', async () => {
-      const { searchByForm, user } = renderControl(
+      const { searchSenses, user } = renderControl(
         { gloss: 'water', senseRef: testSenseRef('s-1') },
-        { searchByForm: jest.fn(async () => [elsewhere]) },
+        { searchSenses: jest.fn(async () => [elsewhere]) },
       );
       await openPopover(user);
       await settle();
-      expect(searchByForm).not.toHaveBeenCalled();
+      expect(searchSenses).not.toHaveBeenCalled();
 
       await user.click(screen.getByRole('button', { name: 'senseOtherEntryAction' }));
 
       expect(await screen.findByTestId('catalog-sense-candidate')).toHaveTextContent('s-9');
-      expect(searchByForm).toHaveBeenCalledWith('agua');
+      expect(searchSenses).toHaveBeenCalledWith(FORM_QUERY);
     });
 
     it('links the picked sense in place of the old one, without unlinking', async () => {
       const { onLink, onUnlink, user } = renderControl(
         { gloss: 'water', senseRef: testSenseRef('s-1') },
-        { searchByForm: async () => [elsewhere] },
+        { searchSenses: async () => [elsewhere] },
       );
       await openPopover(user);
       await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
@@ -547,7 +555,7 @@ describe('CatalogSenseControl', () => {
     it('leaves out the senses of the linked sense’s entry', async () => {
       const { user } = renderControl(
         { gloss: 'water', senseRef: testSenseRef('s-1') },
-        { searchByForm: async () => [candidate('s-2'), elsewhere] },
+        { searchSenses: async () => [candidate('s-2'), elsewhere] },
       );
       await openPopover(user);
       await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
@@ -560,7 +568,7 @@ describe('CatalogSenseControl', () => {
     it('says nothing matches when only the linked sense’s entry does', async () => {
       const { user } = renderControl(
         { gloss: 'water', senseRef: testSenseRef('s-1') },
-        { searchByForm: async () => [candidate('s-1'), candidate('s-2')] },
+        { searchSenses: async () => [candidate('s-1'), candidate('s-2')] },
       );
       await openPopover(user);
       await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
@@ -574,7 +582,7 @@ describe('CatalogSenseControl', () => {
         { gloss: 'water', senseRef: testSenseRef('s-1') },
         {
           listEntrySenses: jest.fn().mockRejectedValue(new Error('down')),
-          searchByForm: async () => [candidate('s-1'), elsewhere],
+          searchSenses: async () => [candidate('s-1'), elsewhere],
         },
       );
       await openPopover(user);
@@ -586,13 +594,13 @@ describe('CatalogSenseControl', () => {
     });
 
     it('searches again each time the list is opened', async () => {
-      const searchByForm = jest
-        .fn<Promise<SenseCandidate[]>, [string]>()
+      const searchSenses = jest
+        .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
         .mockRejectedValueOnce(new Error('down'))
         .mockResolvedValue([elsewhere]);
       const { user } = renderControl(
         { gloss: 'water', senseRef: testSenseRef('s-1') },
-        { searchByForm },
+        { searchSenses },
       );
       await openPopover(user);
       await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
@@ -602,7 +610,60 @@ describe('CatalogSenseControl', () => {
       await user.click(screen.getByRole('button', { name: 'senseOtherEntryAction' }));
 
       expect(await screen.findByTestId('catalog-sense-candidate')).toHaveTextContent('s-9');
-      expect(searchByForm).toHaveBeenCalledTimes(2);
+      expect(searchSenses).toHaveBeenCalledTimes(2);
+    });
+
+    it('searches with what the dialog asks for, still leaving out the linked sense’s entry', async () => {
+      const searchSenses = jest
+        .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
+        .mockResolvedValue([candidate('s-2'), elsewhere]);
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+      await screen.findByTestId('catalog-sense-candidate');
+      await user.click(screen.getByRole('button', { name: 'senseRefine' }));
+      const dialog = screen.getByRole('dialog', { name: 'senseRefineTitle' });
+
+      await user.click(within(dialog).getByLabelText('en gloss'));
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent(
+        'en gloss is agua',
+      );
+      expect(searchSenses).toHaveBeenLastCalledWith({
+        ...FORM_QUERY,
+        field: 'gloss',
+        writingSystem: 'en',
+      });
+      const candidates = await screen.findAllByTestId('catalog-sense-candidate');
+      expect(candidates.map((button) => button.textContent)).toEqual(['s-9']);
+    });
+
+    it('searches the form again after going back to the menu', async () => {
+      const searchSenses = jest
+        .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
+        .mockResolvedValue([elsewhere]);
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { searchSenses },
+      );
+      await openPopover(user);
+      await user.click(await screen.findByRole('button', { name: 'senseOtherEntryAction' }));
+      await screen.findByTestId('catalog-sense-candidate');
+      await user.click(screen.getByRole('button', { name: 'senseRefine' }));
+      const dialog = screen.getByRole('dialog', { name: 'senseRefineTitle' });
+      await user.click(within(dialog).getByLabelText('senseRefineExact'));
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+      await screen.findByText('form contains agua');
+
+      await user.click(screen.getByRole('button', { name: 'senseBack' }));
+      await user.click(screen.getByRole('button', { name: 'senseOtherEntryAction' }));
+
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent('form is agua');
+      expect(searchSenses).toHaveBeenLastCalledWith(FORM_QUERY);
     });
 
     it('is not offered when the lexicon cannot search', async () => {
@@ -621,18 +682,18 @@ describe('CatalogSenseControl', () => {
 
   describe('linking', () => {
     it('searches for the form as it stands, once', async () => {
-      const { searchByForm, user } = renderControl();
+      const { searchSenses, user } = renderControl();
       await openPopover(user);
 
       await screen.findByTestId('catalog-sense-candidate');
 
-      expect(searchByForm).toHaveBeenCalledTimes(1);
-      expect(searchByForm).toHaveBeenCalledWith('agua');
+      expect(searchSenses).toHaveBeenCalledTimes(1);
+      expect(searchSenses).toHaveBeenCalledWith(FORM_QUERY);
     });
 
     it('shows a spinner while the search is out', async () => {
       const pending = deferred<SenseCandidate[]>();
-      const { user } = renderControl({}, { searchByForm: () => pending.promise });
+      const { user } = renderControl({}, { searchSenses: () => pending.promise });
       await openPopover(user);
 
       expect(await screen.findByTestId('spinner')).toBeInTheDocument();
@@ -641,7 +702,7 @@ describe('CatalogSenseControl', () => {
     });
 
     it('says so when nothing matches', async () => {
-      const { user } = renderControl({}, { searchByForm: async () => [] });
+      const { user } = renderControl({}, { searchSenses: async () => [] });
       await openPopover(user);
 
       expect(await screen.findByTestId('catalog-sense-no-match')).toHaveTextContent('senseNoMatch');
@@ -650,7 +711,7 @@ describe('CatalogSenseControl', () => {
     it('says so when the search fails', async () => {
       const { user } = renderControl(
         {},
-        { searchByForm: jest.fn().mockRejectedValue(new Error('down')) },
+        { searchSenses: jest.fn().mockRejectedValue(new Error('down')) },
       );
       await openPopover(user);
 
@@ -661,10 +722,10 @@ describe('CatalogSenseControl', () => {
 
     it('drops the old candidates while the search for a changed form is out', async () => {
       const second = deferred<SenseCandidate[]>();
-      const { rerenderWith, searchByForm, user } = renderControl(
+      const { rerenderWith, searchSenses, user } = renderControl(
         {},
         {
-          searchByForm: jest
+          searchSenses: jest
             .fn()
             .mockResolvedValueOnce([candidate('s-1')])
             .mockReturnValue(second.promise),
@@ -677,7 +738,7 @@ describe('CatalogSenseControl', () => {
 
       expect(screen.queryByTestId('catalog-sense-candidate')).not.toBeInTheDocument();
       expect(screen.getByTestId('spinner')).toBeInTheDocument();
-      expect(searchByForm).toHaveBeenLastCalledWith('agu');
+      expect(searchSenses).toHaveBeenLastCalledWith({ ...FORM_QUERY, text: 'agu' });
       await act(async () => second.resolve([]));
     });
 
@@ -685,7 +746,7 @@ describe('CatalogSenseControl', () => {
       const { rerenderWith, user } = renderControl(
         {},
         {
-          searchByForm: jest
+          searchSenses: jest
             .fn()
             .mockResolvedValueOnce([candidate('s-1')])
             .mockResolvedValue([]),
@@ -703,10 +764,10 @@ describe('CatalogSenseControl', () => {
       const { user } = renderControl(
         {},
         {
-          searchByForm: async () => [
+          searchSenses: async () => [
             candidate('s-1', {
               gloss: { en: 'water', fr: 'eau' },
-              lexemeForm: { grc: 'ὕδωρ' },
+              headword: { grc: 'ὕδωρ' },
               senseLabel: '2',
               definition: { en: 'clear liquid' },
             }),
@@ -724,7 +785,7 @@ describe('CatalogSenseControl', () => {
     it('lists a candidate with no gloss in the analysis language by another one', async () => {
       const { user } = renderControl(
         {},
-        { searchByForm: async () => [candidate('s-fr', { gloss: { fr: 'eau' } })] },
+        { searchSenses: async () => [candidate('s-fr', { gloss: { fr: 'eau' } })] },
       );
       await openPopover(user);
 
@@ -734,7 +795,7 @@ describe('CatalogSenseControl', () => {
     it('lists a candidate with no gloss at all as having none', async () => {
       const { user } = renderControl(
         {},
-        { searchByForm: async () => [candidate('s-x', { gloss: {} })] },
+        { searchSenses: async () => [candidate('s-x', { gloss: {} })] },
       );
       await openPopover(user);
 
@@ -747,7 +808,7 @@ describe('CatalogSenseControl', () => {
       const picked = candidate('s-2');
       const { onLink, user } = renderControl(
         {},
-        { searchByForm: async () => [candidate('s-1'), picked] },
+        { searchSenses: async () => [candidate('s-1'), picked] },
       );
       await openPopover(user);
 
@@ -762,11 +823,11 @@ describe('CatalogSenseControl', () => {
     it('ignores a search that answers after the popover closed', async () => {
       const first = deferred<SenseCandidate[]>();
       const second = deferred<SenseCandidate[]>();
-      const searchByForm = jest
-        .fn<Promise<SenseCandidate[]>, [string]>()
+      const searchSenses = jest
+        .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
         .mockReturnValueOnce(first.promise)
         .mockReturnValueOnce(second.promise);
-      const { user } = renderControl({}, { searchByForm });
+      const { user } = renderControl({}, { searchSenses });
       await openPopover(user);
       await screen.findByTestId('spinner');
       await user.click(screen.getByTestId('catalog-sense-control'));
@@ -783,7 +844,7 @@ describe('CatalogSenseControl', () => {
 
     it('ignores a search that fails after the popover closed', async () => {
       const pending = deferred<SenseCandidate[]>();
-      const { user } = renderControl({}, { searchByForm: () => pending.promise });
+      const { user } = renderControl({}, { searchSenses: () => pending.promise });
       await openPopover(user);
       await screen.findByTestId('spinner');
       await user.click(screen.getByTestId('catalog-sense-control'));
@@ -791,6 +852,254 @@ describe('CatalogSenseControl', () => {
       await act(async () => pending.reject(new Error('down')));
 
       expect(screen.queryByTestId('catalog-sense-search-failed')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('changing the search', () => {
+    /** Opens the dialog that changes the search, from an unlinked form's popover. */
+    async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole('button', { name: 'senseRefine' }));
+      return screen.getByRole('dialog', { name: 'senseRefineTitle' });
+    }
+
+    /** Fills in the dialog to search for glosses containing `text`. */
+    async function askForGlossContaining(
+      user: ReturnType<typeof userEvent.setup>,
+      dialog: HTMLElement,
+      text: string,
+    ) {
+      const input = within(dialog).getByLabelText('senseRefineText');
+      await user.clear(input);
+      await user.type(input, text);
+      await user.click(within(dialog).getByLabelText('en gloss'));
+      await user.click(within(dialog).getByLabelText('senseRefineExact'));
+    }
+
+    it('says the popover searches for exactly the form it sits beside', async () => {
+      const { user } = renderControl();
+      await openPopover(user);
+
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent('form is agua');
+    });
+
+    it('is not offered on the list of the linked entry’s senses, which is no search', async () => {
+      const { user } = renderControl(
+        { gloss: 'water', senseRef: testSenseRef('s-1') },
+        { listEntrySenses: async () => [candidate('s-1'), candidate('s-2')] },
+      );
+      await openPopover(user);
+
+      await user.click(await screen.findByRole('button', { name: 'senseChangeAction' }));
+
+      await screen.findAllByTestId('catalog-sense-candidate');
+      expect(screen.queryByTestId('catalog-sense-query')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'senseRefine' })).not.toBeInTheDocument();
+    });
+
+    it('opens a dialog on the search the popover shows, leaving the popover open', async () => {
+      const { user } = renderControl();
+      await openPopover(user);
+
+      const dialog = await openDialog(user);
+
+      expect(within(dialog).getByLabelText('senseRefineText')).toHaveValue('agua');
+      expect(within(dialog).getByLabelText('senseRefineForm')).toBeChecked();
+      expect(within(dialog).getByLabelText('senseRefineExact')).toBeChecked();
+      expect(screen.getByTestId('catalog-sense-popover')).toBeInTheDocument();
+    });
+
+    it('searches again with what the dialog asks for, and lists what it finds in the popover', async () => {
+      const searchSenses = jest
+        .fn<Promise<SenseCandidate[]>, [SenseQuery]>()
+        .mockResolvedValueOnce([candidate('s-1')])
+        .mockResolvedValueOnce([candidate('s-2')]);
+      const { user } = renderControl({}, { searchSenses });
+      await openPopover(user);
+      await screen.findByTestId('catalog-sense-candidate');
+      const dialog = await openDialog(user);
+
+      await askForGlossContaining(user, dialog, ' water ');
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+
+      expect(searchSenses).toHaveBeenLastCalledWith({
+        text: 'water',
+        field: 'gloss',
+        exact: false,
+        writingSystem: 'en',
+      });
+      expect(screen.queryByRole('dialog', { name: 'senseRefineTitle' })).not.toBeInTheDocument();
+      expect(await screen.findByTestId('catalog-sense-candidate')).toHaveTextContent('s-2');
+    });
+
+    it('says what a changed search matches', async () => {
+      const { user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+
+      await askForGlossContaining(user, dialog, 'water');
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+
+      await screen.findByTestId('catalog-sense-candidate');
+      expect(screen.getByTestId('catalog-sense-query')).toHaveTextContent(
+        'en gloss contains water',
+      );
+    });
+
+    it('searches forms in every writing system rather than in the analysis language', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+
+      await user.type(within(dialog).getByLabelText('senseRefineText'), 's');
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+
+      await screen.findByTestId('catalog-sense-candidate');
+      expect(jest.mocked(searchSenses).mock.lastCall?.[0]).toStrictEqual({
+        ...FORM_QUERY,
+        text: 'aguas',
+      });
+    });
+
+    it('opens the dialog again on the search it last asked for', async () => {
+      const { user } = renderControl();
+      await openPopover(user);
+      const first = await openDialog(user);
+      await askForGlossContaining(user, first, 'water');
+      await user.click(within(first).getByRole('button', { name: 'senseRefineSubmit' }));
+      await screen.findByTestId('catalog-sense-candidate');
+
+      const second = await openDialog(user);
+
+      expect(within(second).getByLabelText('senseRefineText')).toHaveValue('water');
+      expect(within(second).getByLabelText('en gloss')).toBeChecked();
+      expect(within(second).getByLabelText('senseRefineExact')).not.toBeChecked();
+    });
+
+    it('goes back to searching forms when the dialog switches back to them', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const first = await openDialog(user);
+      await askForGlossContaining(user, first, 'water');
+      await user.click(within(first).getByRole('button', { name: 'senseRefineSubmit' }));
+      await screen.findByTestId('catalog-sense-candidate');
+      const second = await openDialog(user);
+
+      await user.click(within(second).getByLabelText('senseRefineForm'));
+      await user.click(within(second).getByRole('button', { name: 'senseRefineSubmit' }));
+
+      await screen.findByTestId('catalog-sense-candidate');
+      expect(jest.mocked(searchSenses).mock.lastCall?.[0]).toStrictEqual({
+        text: 'water',
+        field: 'form',
+        exact: false,
+      });
+    });
+
+    it('searches when Enter is pressed in the text', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+
+      await user.type(within(dialog).getByLabelText('senseRefineText'), 's{Enter}');
+
+      await screen.findByTestId('catalog-sense-candidate');
+      expect(jest.mocked(searchSenses).mock.lastCall?.[0]).toStrictEqual({
+        ...FORM_QUERY,
+        text: 'aguas',
+      });
+      expect(screen.queryByRole('dialog', { name: 'senseRefineTitle' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the dialog open when Enter confirms text an input method is composing', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+      const callsBefore = jest.mocked(searchSenses).mock.calls.length;
+
+      fireEvent.keyDown(within(dialog).getByLabelText('senseRefineText'), {
+        key: 'Enter',
+        isComposing: true,
+      });
+
+      expect(jest.mocked(searchSenses).mock.calls).toHaveLength(callsBefore);
+      expect(screen.getByRole('dialog', { name: 'senseRefineTitle' })).toBeInTheDocument();
+    });
+
+    it('cannot search for blank text', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+      const callsBefore = jest.mocked(searchSenses).mock.calls.length;
+
+      await user.clear(within(dialog).getByLabelText('senseRefineText'));
+      await user.type(within(dialog).getByLabelText('senseRefineText'), '  {Enter}');
+
+      expect(within(dialog).getByRole('button', { name: 'senseRefineSubmit' })).toBeDisabled();
+      expect(jest.mocked(searchSenses).mock.calls).toHaveLength(callsBefore);
+      expect(screen.getByRole('dialog', { name: 'senseRefineTitle' })).toBeInTheDocument();
+    });
+
+    it('keeps the search and the popover when the dialog is canceled', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      await screen.findByTestId('catalog-sense-candidate');
+      const dialog = await openDialog(user);
+
+      await user.type(within(dialog).getByLabelText('senseRefineText'), 's');
+      await user.click(within(dialog).getByRole('button', { name: 'senseCancel' }));
+
+      expect(screen.queryByRole('dialog', { name: 'senseRefineTitle' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('catalog-sense-candidate')).toBeInTheDocument();
+      expect(screen.getByTestId('catalog-sense-query')).toHaveTextContent('form is agua');
+      expect(searchSenses).toHaveBeenCalledTimes(1);
+    });
+
+    it('hides the popover while the dialog is open, so it cannot paint over the dialog', async () => {
+      const { user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+
+      expect(screen.getByTestId('catalog-sense-popover')).not.toBeVisible();
+
+      await user.click(within(dialog).getByRole('button', { name: 'senseCancel' }));
+
+      expect(screen.getByTestId('catalog-sense-popover')).toBeVisible();
+    });
+
+    it('keeps the popover open while focus is in the dialog', async () => {
+      const { user } = renderControl();
+      await openPopover(user);
+      await openDialog(user);
+
+      await user.click(screen.getByTestId('popover-focus-outside'));
+
+      expect(screen.getByTestId('catalog-sense-popover')).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'senseRefineTitle' })).toBeInTheDocument();
+    });
+
+    it('closes the popover when focus leaves it with no dialog open', async () => {
+      const { user } = renderControl();
+      await openPopover(user);
+      await screen.findByTestId('catalog-sense-candidate');
+
+      await user.click(screen.getByTestId('popover-focus-outside'));
+
+      expect(screen.queryByTestId('catalog-sense-popover')).not.toBeInTheDocument();
+    });
+
+    it('searches the form again once the popover closes and opens', async () => {
+      const { searchSenses, user } = renderControl();
+      await openPopover(user);
+      const dialog = await openDialog(user);
+      await askForGlossContaining(user, dialog, 'water');
+      await user.click(within(dialog).getByRole('button', { name: 'senseRefineSubmit' }));
+      await screen.findByTestId('catalog-sense-candidate');
+
+      await user.click(screen.getByTestId('catalog-sense-control'));
+      await openPopover(user);
+
+      expect(await screen.findByTestId('catalog-sense-query')).toHaveTextContent('form is agua');
+      expect(searchSenses).toHaveBeenLastCalledWith(FORM_QUERY);
     });
   });
 

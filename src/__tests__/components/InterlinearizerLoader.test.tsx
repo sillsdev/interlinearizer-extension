@@ -830,14 +830,15 @@ function analysisWithFreeTranslation(): TextAnalysis {
  * `platform.interfaceLanguage`.
  *
  * @param interfaceMode - Value for `platform.interfaceMode`; defaults to `'simple'`.
- * @param interfaceLanguage - Value for `platform.interfaceLanguage`; defaults to `[]`.
+ * @param interfaceLanguage - Value for `platform.interfaceLanguage`; defaults to `['en']`, the
+ *   language that the test host opens sessions in.
  * @param isInterfaceModeLoading - Whether `platform.interfaceMode` is still loading.
  * @throws {Error} When `useSetting` is called with any key other than `platform.interfaceMode` or
  *   `platform.interfaceLanguage` (message: `useSetting mock: unexpected key "<key>"`).
  */
 function mockSettings(
   interfaceMode: 'simple' | 'power' = 'simple',
-  interfaceLanguage: string[] = [],
+  interfaceLanguage: string[] = ['en'],
   isInterfaceModeLoading = false,
 ): void {
   hostInterfaceLanguages = interfaceLanguage;
@@ -1832,6 +1833,7 @@ describe('InterlinearizerLoader', () => {
 
   it('falls back to "und" as analysisLanguage when the draft has no language and interfaceLanguage is empty', async () => {
     await flushHost(async () => {
+      mockSettings('simple', []);
       renderLoader();
     });
 
@@ -1958,12 +1960,19 @@ describe('InterlinearizerLoader', () => {
       expect(await screen.findByTestId('view-options-dropdown')).toBeInTheDocument();
     });
 
-    it('renders the read-only banner with Sync and Copy for an import', async () => {
+    it('renders Sync and Unlock in an import’s banner', async () => {
       mockImportCommands();
       await renderImportView();
 
       expect(screen.getByTestId('pt9-sync-button')).toBeInTheDocument();
       expect(screen.getByTestId('pt9-copy-button')).toBeInTheDocument();
+    });
+
+    it('leads the banner with the read-only label', async () => {
+      mockImportCommands();
+      const banner = await renderImportView();
+
+      expect(banner).toHaveTextContent(/^%interlinearizer_readonly_chip%/);
     });
 
     it('holds the banner back until the localized strings resolve', async () => {

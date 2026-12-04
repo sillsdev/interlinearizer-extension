@@ -67,8 +67,8 @@ function layerOf(outline: BookOutline): Layer {
  * A page fetched before a reply was applied never overwrites what that reply wrote.
  *
  * A fresh outline is staged. Its pages fill in while the previous outline's segments stay shown,
- * until {@link RecordCache.showStaged} swaps them. Records are kept across outlines, because they
- * are keyed by id rather than by where their segments sit.
+ * until {@link RecordCache.showStaged} shows the staged pages in their place. Records are kept
+ * across outlines, because they are keyed by id rather than by where their segments sit.
  */
 export class RecordCache {
   /** How many replies have been applied. */

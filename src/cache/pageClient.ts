@@ -245,7 +245,7 @@ export class PageClient {
    * Where the loading of the segment at outline index `index` stands, when its page failed every
    * retry.
    *
-   * @returns `undefined` when the segment is held, is loading for the first time, or was never
+   * @returns `undefined` when the segment is shown, is loading for the first time, or was never
    *   asked for.
    */
   failureAt(index: number): PageFailure | undefined {
@@ -281,27 +281,27 @@ export class PageClient {
     return this.version;
   }
 
-  /** The segment held at outline index `index`; `undefined` until its page has loaded. */
+  /** The segment shown at outline index `index`; `undefined` until its page has loaded. */
   segmentAt(index: number): Segment | undefined {
     return this.cacheHeld?.segmentAt(index);
   }
 
-  /** Whether the segment at outline index `index` is held. */
+  /** Whether the segment at outline index `index` is shown. */
   holds(index: number): boolean {
     return this.cacheHeld?.holds(index) ?? false;
   }
 
   /**
    * Serves the segments at outline indexes `[start, end)` with their analysis, as the host would
-   * page them. Returns `undefined` unless every one of those segments is held.
+   * page them. Returns `undefined` unless every one of those segments is shown.
    */
   pageAt(start: number, end: number): SegmentPage | undefined {
     return this.cacheHeld?.pageAt(start, end);
   }
 
   /**
-   * Each run of the segments held; none before the outline loads. The same list until a page lands,
-   * the outline changes, or a reply changes a phrase link.
+   * Each run of the segments shown; none before the outline loads. The same list until a page
+   * lands, the outline changes, or a reply changes a phrase link.
    */
   heldRuns(): readonly HeldRun[] {
     const cache = this.cacheHeld;
@@ -316,7 +316,7 @@ export class PageClient {
         else {
           const start = index;
           while (index < total && cache.holds(index)) index += 1;
-          /* v8 ignore next -- a run of held segments always pages */
+          /* v8 ignore next -- a run of shown segments always pages */
           const page = cache.pageAt(start, index);
           if (page) runs.push(page);
         }
@@ -341,7 +341,7 @@ export class PageClient {
   }
 
   /**
-   * The stale free translations placed among the held pages, each named by its stale link's id;
+   * The stale free translations placed among the shown pages, each named by its stale link's id;
    * none before the outline loads. The same object until {@link PageClient.loadedVersion} changes.
    */
   heldPlacement(): PlacedFreeTranslations {
@@ -626,7 +626,7 @@ export class PageClient {
     if (refetch === 'outline') this.readOutlineAgain('outline');
     else if (refetch !== 'none') {
       if (refetch === 'placement') this.readOutlineAgain('counts');
-      this.pagesCovering(0, this.held.outline.segments.length).forEach((pageIndex) =>
+      this.pagesCovering(0, this.held.fillingOutline.segments.length).forEach((pageIndex) =>
         this.step(pageIndex, 'stale'),
       );
     }

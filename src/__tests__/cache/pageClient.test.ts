@@ -23,6 +23,14 @@ const EDITED_BOOK = makeVerseBook([
   { sid: 'GEN 29:4', text: 'And Jacob said' },
 ]);
 
+/** {@link BOOK} with a verse added at its end. */
+const LONGER_BOOK = makeVerseBook([
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+  { sid: 'GEN 29:2', text: 'And he looked, and behold a well' },
+  { sid: 'GEN 29:4', text: 'And Jacob said' },
+  { sid: 'GEN 29:5', text: 'And he said unto them' },
+]);
+
 /**
  * A client over a session's pages, one segment to a page and retrying at once unless `options` say
  * otherwise. The client hears each change that the session reports, ahead of the reply to the
@@ -576,6 +584,50 @@ describe('PageClient', () => {
 
     expect(client.outline).not.toBe(before);
     expect(client.failureAt(0)).toStrictEqual({ isRetrying: false });
+  });
+
+  it('fetches every page of a longer staged outline again for a change reaching stale translations', async () => {
+    let text = BOOK;
+    const made = await sessionOver(undefined, undefined, () => text);
+    const firstPage = gate();
+    const getOutline = jest.fn(() => made.fetchOutline());
+    const getSegments = jest.fn(async (start: number, end: number) => {
+      if (start === 0) await firstPage.pass();
+      return made.fetchPage(start, end);
+    });
+    const client = new PageClient({ getOutline, getSegments }, { pageSize: 1 });
+    await client.open();
+    client.load(0, 4, 'list');
+    await client.settled();
+    text = LONGER_BOOK;
+    firstPage.close();
+
+    client.hear(wholeBookChange('edit'));
+    await getOutline.mock.results[1].value;
+    await Promise.all(
+      getSegments.mock.calls.flatMap(([start], call) =>
+        start === 0 ? [] : [getSegments.mock.results[call].value],
+      ),
+    );
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(client.outline?.segments).toHaveLength(3);
+    expect(getSegments).toHaveBeenCalledWith(3, 4);
+    getSegments.mockClear();
+
+    client.hear({
+      changeId: 'stale',
+      books: [{ bookId: BOOK.bookRef, ranges: [{ start: 1, end: 2 }], staleTranslations: true }],
+      analysisIds: [],
+      forms: [],
+      queries: ['getStaleSummary'],
+    });
+    firstPage.open();
+    await client.settled();
+
+    expect(client.outline?.segments).toHaveLength(4);
+    expect(getSegments).toHaveBeenCalledWith(3, 4);
   });
 
   it('serves what a refetch serves when a page lands ahead of the outline a boundary reply asks for', async () => {

@@ -81,6 +81,8 @@ type BaselinePiece =
       key: string;
       /** A verbatim slice of `baselineText`. */
       text: string;
+      /** Ref of the word token that spans exactly this slice; `undefined` when no word token does. */
+      wordRef: string | undefined;
     }
   | {
       kind: 'gap';
@@ -132,6 +134,7 @@ function buildBaselinePieces(
   splitGapByOffset.forEach((_ref, offset) => cuts.add(offset));
   const sortedCuts = [...cuts].sort((a, b) => a - b);
   const runDirectionOf = runDirectionsOf(baselineText, paragraphDirection);
+  const wordByStart = new Map(tokens.filter((t) => t.type === 'word').map((t) => [t.charStart, t]));
 
   const pieces: BaselinePiece[] = [];
   for (let i = 0; i < sortedCuts.length; i += 1) {
@@ -146,7 +149,11 @@ function buildBaselinePieces(
     if (splitRef !== undefined) {
       const direction = runDirectionOf(start, end);
       pieces.push({ kind: 'gap', key, text, splitRef, direction });
-    } else pieces.push({ kind: 'text', key, text });
+    } else {
+      const word = wordByStart.get(start);
+      const wordRef = word?.charEnd === end ? word.ref : undefined;
+      pieces.push({ kind: 'text', key, text, wordRef });
+    }
   }
   return pieces;
 }
@@ -461,8 +468,8 @@ type SegmentViewProps = Readonly<{
    */
   editPhraseSegmentId: string | undefined;
   /**
-   * Token ref of the word token that should appear focused; `undefined` clears focus. Only
-   * meaningful in `token-chip` mode.
+   * Token ref of the word token that should appear focused; `undefined` clears focus. In
+   * `baseline-text` mode the word is underlined.
    */
   focusedTokenRef: string | undefined;
   /** Word token ref → the verbatim baseline text separating it from the previous word. */
@@ -543,8 +550,10 @@ function SegmentBaselineView({
   viewOptions,
   localizedStrings,
   staleFreeTranslations,
+  focusedTokenRef,
 }: Pick<
   SegmentViewProps,
+  | 'focusedTokenRef'
   | 'placeholderHeightPx'
   | 'gutterLabel'
   | 'isActive'
@@ -683,6 +692,13 @@ function SegmentBaselineView({
                 />
               );
             }
+            if (piece.wordRef !== undefined && piece.wordRef === focusedTokenRef) {
+              return (
+                <span key={piece.key} className="tw:active-word-underline">
+                  {piece.text}
+                </span>
+              );
+            }
             return <Fragment key={piece.key}>{piece.text}</Fragment>;
           })}
         </span>
@@ -718,6 +734,7 @@ export function SegmentView({ displayMode, ...rest }: SegmentViewProps) {
     viewOptions,
     localizedStrings,
     staleFreeTranslations,
+    focusedTokenRef,
   } = rest;
   if (displayMode === 'baseline-text') {
     return (
@@ -732,6 +749,7 @@ export function SegmentView({ displayMode, ...rest }: SegmentViewProps) {
         viewOptions={viewOptions}
         localizedStrings={localizedStrings}
         staleFreeTranslations={staleFreeTranslations}
+        focusedTokenRef={focusedTokenRef}
       />
     );
   }

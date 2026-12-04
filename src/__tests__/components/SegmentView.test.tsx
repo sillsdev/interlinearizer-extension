@@ -398,6 +398,25 @@ describe('SegmentView', () => {
     expect(screen.getByTestId('segment-container')).toHaveTextContent('In the beginning.');
   });
 
+  it('underlines the focused word in baseline-text mode', () => {
+    render(
+      <SegmentView {...requiredProps()} displayMode="baseline-text" focusedTokenRef="tok-1" />,
+      withEmptyAnalysis,
+    );
+
+    expect(screen.getByText('the')).toHaveClass('tw:active-word-underline');
+  });
+
+  it('underlines no word in baseline-text mode when the focus is elsewhere', () => {
+    render(
+      <SegmentView {...requiredProps()} displayMode="baseline-text" focusedTokenRef="tok-other" />,
+      withEmptyAnalysis,
+    );
+
+    // Unfocused words stay inside their segment's one run of text rather than in a span of their own.
+    expect(screen.queryByText('the')).not.toBeInTheDocument();
+  });
+
   it('renders baselineText in baseline-text mode', () => {
     render(<SegmentView {...requiredProps()} displayMode="baseline-text" />, withEmptyAnalysis);
 

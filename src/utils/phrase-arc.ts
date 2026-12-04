@@ -308,8 +308,15 @@ const HOVERED_ARC_STROKE: ArcStrokeProps = {
   strokeWidth: 2,
 };
 
-/** Matches `phrase-focused`: foreground at 60% opacity. */
-const HIGHLIGHTED_ARC_STROKE: ArcStrokeProps = {
+/** Matches `phrase-focused`. */
+const FOCUSED_ARC_STROKE: ArcStrokeProps = {
+  stroke: 'var(--primary)',
+  strokeOpacity: 1,
+  strokeWidth: 2,
+};
+
+/** Stroke for the phrase being edited, which no `phrase-*` utility mirrors. */
+const EDITED_ARC_STROKE: ArcStrokeProps = {
   stroke: 'var(--foreground)',
   strokeOpacity: 0.6,
   strokeWidth: 2,
@@ -320,8 +327,8 @@ const HIGHLIGHTED_ARC_STROKE: ArcStrokeProps = {
  * interaction modes:
  *
  * - `confirm-unlink`: target arc destructive, others dimmed.
- * - `edit`: edited arc foreground (matches its box ring), others dimmed, hover suppressed.
- * - `view`: focused arc full-foreground, hovered arc mid-foreground, others border-color.
+ * - `edit`: edited arc foreground, others dimmed, hover suppressed.
+ * - `view`: focused arc primary, hovered arc mid-foreground, others border-color.
  */
 export function getArcStrokeProps(
   phraseMode: PhraseMode,
@@ -333,9 +340,9 @@ export function getArcStrokeProps(
     return phraseId === phraseMode.phraseId ? DESTRUCTIVE_ARC_STROKE : DIMMED_ARC_STROKE;
   }
   if (phraseMode.kind === 'edit') {
-    return phraseId === phraseMode.phraseId ? HIGHLIGHTED_ARC_STROKE : DIMMED_ARC_STROKE;
+    return phraseId === phraseMode.phraseId ? EDITED_ARC_STROKE : DIMMED_ARC_STROKE;
   }
-  if (phraseId === focusedPhraseId) return HIGHLIGHTED_ARC_STROKE;
+  if (phraseId === focusedPhraseId) return FOCUSED_ARC_STROKE;
   if (phraseId === hoveredPhraseId) return HOVERED_ARC_STROKE;
   return DIMMED_ARC_STROKE;
 }

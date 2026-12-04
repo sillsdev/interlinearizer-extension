@@ -13,8 +13,23 @@ import type { ChangeBuffer } from '../../services/commands/changeBuffer';
 import type { CommandReply } from '../../types/command-reply';
 import type { BookOutline, SegmentPage } from '../../types/segment-pages';
 import { emptyAnalysis } from '../../types/empty-factories';
-import { FIXTURE_STAMPS, makePhraseLink } from '../test-helpers';
+import { FIXTURE_STAMPS, makePhraseLink, makeVerseBook } from '../test-helpers';
 import { BOOK, comparable, glossing, ref, sessionOver } from './session-source';
+
+/** {@link BOOK} with the text of its second verse edited. */
+const EDITED_BOOK = makeVerseBook([
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+  { sid: 'GEN 29:2', text: 'And he looked, and saw a well' },
+  { sid: 'GEN 29:4', text: 'And Jacob said' },
+]);
+
+/** {@link BOOK} with a verse added at its end. */
+const LONGER_BOOK = makeVerseBook([
+  { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+  { sid: 'GEN 29:2', text: 'And he looked, and behold a well' },
+  { sid: 'GEN 29:4', text: 'And Jacob said' },
+  { sid: 'GEN 29:5', text: 'And he said unto them' },
+]);
 
 /**
  * A client over a session's pages, one segment to a page and retrying at once unless `options` say
@@ -65,6 +80,15 @@ const emptyReply = (changeId: string): CommandReply => ({
 const firstSegmentChange = (changeId: string) => ({
   changeId,
   books: [{ bookId: BOOK.bookRef, ranges: [{ start: 0, end: 1 }] }],
+  analysisIds: [],
+  forms: [],
+  queries: [],
+});
+
+/** A change naming the book whole, as a Scripture edit to it reports. */
+const wholeBookChange = (changeId: string) => ({
+  changeId,
+  books: [{ bookId: BOOK.bookRef }],
   analysisIds: [],
   forms: [],
   queries: [],
@@ -506,6 +530,106 @@ describe('PageClient', () => {
     expect(client.holds(0)).toBe(true);
   });
 
+  it("keeps the held segments shown while an edited text's pages load, then shows them in one step", async () => {
+    let text = BOOK;
+    const made = await sessionOver(undefined, undefined, () => text);
+    const pages = gate();
+    const getOutline = jest.fn(() => made.fetchOutline());
+    const client = new PageClient(
+      {
+        getOutline,
+        getSegments: async (start, end) => {
+          await pages.pass();
+          return made.fetchPage(start, end);
+        },
+      },
+      { pageSize: 1 },
+    );
+    await client.open();
+    client.load(0, 3, 'list');
+    await client.settled();
+    const before = client.outline;
+    const blankOutlines: (BookOutline | undefined)[] = [];
+    client.subscribe(() => {
+      if (!client.pageAt(0, 3)) blankOutlines.push(client.outline);
+    });
+    text = EDITED_BOOK;
+    pages.close();
+
+    client.hear(wholeBookChange('edit'));
+    expect(getOutline).toHaveBeenCalledTimes(2);
+    await getOutline.mock.results[1].value;
+
+    expect(client.outline).toBe(before);
+    expect(comparable(client.pageAt(0, 3))).toStrictEqual(
+      comparable(await made.fetchPage(0, 3, BOOK)),
+    );
+    pages.open();
+    await client.settled();
+
+    expect(client.outline).not.toBe(before);
+    expect(comparable(client.pageAt(0, 3))).toStrictEqual(comparable(await made.fetchPage(0, 3)));
+    expect(blankOutlines).toStrictEqual([]);
+  });
+
+  it('shows a fresh outline once a page of a view range fails every retry, so that its failure shows', async () => {
+    const { client, getSegments } = await clientOver();
+    client.load(0, 3, 'list');
+    await client.settled();
+    const before = client.outline;
+    getSegments.mockRejectedValue(new Error('offline'));
+
+    client.hear(wholeBookChange('a'));
+    await client.settled();
+
+    expect(client.outline).not.toBe(before);
+    expect(client.failureAt(0)).toStrictEqual({ isRetrying: false });
+  });
+
+  it('fetches every page of a longer staged outline again for a change reaching stale translations', async () => {
+    let text = BOOK;
+    const made = await sessionOver(undefined, undefined, () => text);
+    const firstPage = gate();
+    const getOutline = jest.fn(() => made.fetchOutline());
+    const getSegments = jest.fn(async (start: number, end: number) => {
+      if (start === 0) await firstPage.pass();
+      return made.fetchPage(start, end);
+    });
+    const client = new PageClient({ getOutline, getSegments }, { pageSize: 1 });
+    await client.open();
+    client.load(0, 4, 'list');
+    await client.settled();
+    text = LONGER_BOOK;
+    firstPage.close();
+
+    client.hear(wholeBookChange('edit'));
+    await getOutline.mock.results[1].value;
+    await Promise.all(
+      getSegments.mock.calls.flatMap(([start], call) =>
+        start === 0 ? [] : [getSegments.mock.results[call].value],
+      ),
+    );
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(client.outline?.segments).toHaveLength(3);
+    expect(getSegments).toHaveBeenCalledWith(3, 4);
+    getSegments.mockClear();
+
+    client.hear({
+      changeId: 'stale',
+      books: [{ bookId: BOOK.bookRef, ranges: [{ start: 1, end: 2 }], staleTranslations: true }],
+      analysisIds: [],
+      forms: [],
+      queries: ['getStaleSummary'],
+    });
+    firstPage.open();
+    await client.settled();
+
+    expect(client.outline?.segments).toHaveLength(4);
+    expect(getSegments).toHaveBeenCalledWith(3, 4);
+  });
+
   it('serves what a refetch serves when a page lands ahead of the outline a boundary reply asks for', async () => {
     const pages = gate();
     const outlines = gate();
@@ -762,13 +886,7 @@ describe('PageClient', () => {
   it('reloads the outline for a change naming the book whole', async () => {
     const { client, getOutline } = await clientOver();
 
-    client.hear({
-      changeId: 'a',
-      books: [{ bookId: BOOK.bookRef }],
-      analysisIds: [],
-      forms: [],
-      queries: [],
-    });
+    client.hear(wholeBookChange('a'));
     await client.settled();
 
     expect(getOutline).toHaveBeenCalledTimes(2);

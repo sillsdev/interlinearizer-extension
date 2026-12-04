@@ -201,18 +201,41 @@ describe('RecordCache with phrases and stale translations', () => {
     expect(cache.apply(reply)).toBe('placement');
   });
 
-  it('lets go of its pages when it takes a new outline', async () => {
-    const { fetchPage, outline } = await sessionOver();
+  it('keeps its pages shown while a new outline is staged', async () => {
+    const { fetchPage, fetchOutline, outline } = await sessionOver();
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
+    const fresh = await fetchOutline();
 
-    cache.replaceOutline(outline);
+    cache.stageOutline(fresh);
 
-    expect(cache.holds(0)).toBe(false);
+    expect(cache.isStaging).toBe(true);
     expect(cache.outline).toBe(outline);
+    expect(cache.fillingOutline).toBe(fresh);
+    expect(cache.holds(0)).toBe(true);
+    expect(cache.fills(0)).toBe(false);
   });
 
-  it('spans a phrase over only the words the text still holds once it takes a new outline', async () => {
+  it('shows the pages taken under a staged outline only once it shows that outline', async () => {
+    const { fetchPage, fetchOutline, outline } = await sessionOver();
+    const cache = new RecordCache(outline);
+    cache.absorb(await fetchPage(0, 3), cache.beginFetch());
+    const fresh = await fetchOutline();
+    cache.stageOutline(fresh);
+
+    cache.absorb(await fetchPage(1, 2), cache.beginFetch());
+
+    expect(cache.fills(1)).toBe(true);
+    expect(cache.fills(0)).toBe(false);
+    expect(cache.holds(0)).toBe(true);
+    cache.showStaged();
+    expect(cache.isStaging).toBe(false);
+    expect(cache.outline).toBe(fresh);
+    expect(cache.holds(0)).toBe(false);
+    expect(cache.holds(1)).toBe(true);
+  });
+
+  it('spans a phrase over only the words the text still holds once it shows a new outline', async () => {
     const shortened = makeVerseBook([
       { sid: 'GEN 29:1', text: 'Then Jacob went on his' },
       { sid: 'GEN 29:2', text: 'And he looked, and behold a well' },
@@ -225,8 +248,9 @@ describe('RecordCache with phrases and stale translations', () => {
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 1), cache.beginFetch());
 
-    cache.replaceOutline(await fetchOutline(shortened));
+    cache.stageOutline(await fetchOutline(shortened));
     cache.absorb(await fetchPage(0, 1, shortened), cache.beginFetch());
+    cache.showStaged();
 
     expect(comparable(cache.pageAt(0, 1))).toStrictEqual(
       comparable(await fetchPage(0, 1, shortened)),

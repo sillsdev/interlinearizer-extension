@@ -126,10 +126,10 @@ export default function useSessionPages({
       version += 1;
       setPublished({ key, sessionId, client, pages: segmentPagesOf(client, outline, version) });
     };
-    const unsubscribe = client.subscribe(async () => {
-      if (!ready || client.outline === shown) return;
-      await client.settled();
-      publish();
+    // The published segment list reads the client's segments live. Publishing in the same tick
+    // that the client shows a new outline keeps the list from reading new segments by old indexes.
+    const unsubscribe = client.subscribe(() => {
+      if (ready) publish();
     });
     (async () => {
       try {

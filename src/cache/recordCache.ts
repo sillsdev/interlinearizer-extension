@@ -40,12 +40,35 @@ function firstWordsOf({ segments }: BookOutline): number[] {
   });
 }
 
+/** The segments held under one outline, with where their word tokens sit. */
+type Layer = {
+  outline: BookOutline;
+  /** Where each outline segment's word tokens start among the book's word tokens. */
+  readonly firstWordAt: readonly number[];
+  readonly segments: Map<number, Segment>;
+  /** Each word token held or spanned, with where it sits in the book. */
+  readonly spanTokens: Map<string, PhraseSpanToken>;
+};
+
+function layerOf(outline: BookOutline): Layer {
+  return {
+    outline,
+    firstWordAt: firstWordsOf(outline),
+    segments: new Map(),
+    spanTokens: new Map(),
+  };
+}
+
 /**
  * The records a view holds of one book's analysis: the segments of the pages it has fetched, the
  * links and payloads on them, their pool buckets and phrase spans. Fetched pages and command
  * replies both write into the cache. It serves each held range as the host would page that range.
  *
  * A page fetched before a reply was applied never overwrites what that reply wrote.
+ *
+ * A fresh outline is staged. Its pages fill in while the previous outline's segments stay shown,
+ * until {@link RecordCache.showStaged} shows the staged pages in their place. Records are kept
+ * across outlines, because they are keyed by id rather than by where their segments sit.
  */
 export class RecordCache {
   /** How many replies have been applied. */
@@ -53,9 +76,11 @@ export class RecordCache {
 
   private layout = 0;
 
-  private outlineHeld: BookOutline;
+  /** The segments that views read. */
+  private shown: Layer;
 
-  private readonly segments = new Map<number, Segment>();
+  /** The segments that pages are taken into: a staged outline's, or else the shown ones. */
+  private filling: Layer;
 
   private readonly tokenLinks = new RecordTable<TokenAnalysisLink, 'tokenRef'>(
     'tokenLink',
@@ -91,9 +116,6 @@ export class RecordCache {
 
   private readonly poolBuckets = new Map<string, readonly PoolEntryRef[]>();
 
-  /** Each word token held or spanned, with where it sits in the book. */
-  private readonly spanTokens = new Map<string, PhraseSpanToken>();
-
   /** The stale free translations placed at each held segment, and those ahead of the book. */
   private placement: {
     bySegment: Map<string, readonly string[]>;
@@ -104,12 +126,9 @@ export class RecordCache {
   /** The revision that last wrote or removed each record or pool bucket, keyed by kind and id. */
   private readonly writtenAt = new Map<string, number>();
 
-  /** Where each outline segment's word tokens start among the book's word tokens. */
-  private firstWordAt: number[];
-
   constructor(outline: BookOutline) {
-    this.outlineHeld = outline;
-    this.firstWordAt = firstWordsOf(outline);
+    this.shown = layerOf(outline);
+    this.filling = this.shown;
   }
 
   /** A number that changes whenever the segments held, or the phrase links over them, change. */
@@ -117,25 +136,41 @@ export class RecordCache {
     return this.layout;
   }
 
-  /** The outline that the held pages were cut by. */
+  /** The outline that the shown segments were cut by. */
   get outline(): BookOutline {
-    return this.outlineHeld;
+    return this.shown.outline;
   }
 
-  /** Takes a fresh outline and lets go of every held page, because their indexes may have moved. */
-  replaceOutline(outline: BookOutline): void {
-    this.outlineHeld = outline;
-    this.firstWordAt = firstWordsOf(outline);
+  /** The outline that pages are taken under: the staged outline, or else the shown one. */
+  get fillingOutline(): BookOutline {
+    return this.filling.outline;
+  }
+
+  /** Whether an outline is staged and not yet shown. */
+  get isStaging(): boolean {
+    return this.filling !== this.shown;
+  }
+
+  /**
+   * Stages a fresh outline with none of its pages held, in place of any outline already staged. The
+   * shown segments stay until {@link RecordCache.showStaged}, because their indexes may differ under
+   * the fresh outline.
+   */
+  stageOutline(outline: BookOutline): void {
+    this.filling = layerOf(outline);
+  }
+
+  /** Shows the staged outline with the pages taken under it, letting go of the shown segments. */
+  showStaged(): void {
+    this.shown = this.filling;
     this.layout += 1;
-    this.segments.clear();
-    this.spanTokens.clear();
   }
 
   /**
    * Takes the orphaned-card counts and stale flags of a fresh outline, keeping the held pages.
    *
    * @returns `true` when it took them. `false`, taking nothing, when `outline` differs from the
-   *   held outline in more than its orphaned-card counts and stale flags.
+   *   filling outline in more than its orphaned-card counts and stale flags.
    */
   takeCounts(outline: BookOutline): boolean {
     const cut = ({ segments, ...rest }: BookOutline) =>
@@ -148,21 +183,21 @@ export class RecordCache {
           hasStaleFreeTranslation: undefined,
         })),
       });
-    if (cut(outline) !== cut(this.outlineHeld)) return false;
-    this.outlineHeld = outline;
+    if (cut(outline) !== cut(this.filling.outline)) return false;
+    this.filling.outline = outline;
     return true;
   }
 
   /**
-   * The outline indexes of the held segments that read one of `analysisIds`, or that hold a word
-   * token of one of `forms`.
+   * The indexes, in the filling outline, of the segments held under it that read one of
+   * `analysisIds` or hold a word token of one of `forms`.
    */
   heldIndexesReading(analysisIds: readonly string[], forms: readonly string[]): number[] {
     const ids = new Set(analysisIds);
     const formSet = new Set(forms);
     const reads = (links: Iterable<{ analysisId: string }>) =>
       [...links].some(({ analysisId }) => ids.has(analysisId));
-    return [...this.segments]
+    return [...this.filling.segments]
       .filter(([index, segment]) => {
         const refs = segment.tokens.map(({ ref }) => ref);
         const placed = [
@@ -183,9 +218,14 @@ export class RecordCache {
       .map(([index]) => index);
   }
 
-  /** Whether the segment at outline index `index` is held. */
+  /** Whether the segment at outline index `index` is shown. */
   holds(index: number): boolean {
-    return this.segments.has(index);
+    return this.shown.segments.has(index);
+  }
+
+  /** Whether the segment at index `index` of the filling outline is held. */
+  fills(index: number): boolean {
+    return this.filling.segments.has(index);
   }
 
   /** Notes a page request as sent now, for {@link RecordCache.absorb} to judge its page against. */
@@ -194,8 +234,9 @@ export class RecordCache {
   }
 
   /**
-   * Takes in a page fetched by `request`. Any record or pool bucket that a reply has written or
-   * removed since the request was sent stays as that reply left it.
+   * Takes in a page fetched by `request`, holding its segments under the filling outline. Any
+   * record or pool bucket that a reply has written or removed since the request was sent stays as
+   * that reply left it.
    */
   absorb(page: SegmentPage, request: PageRequest): void {
     const isFresh = (key: string) => (this.writtenAt.get(key) ?? -1) <= request.sentAt;
@@ -253,7 +294,7 @@ export class RecordCache {
     });
     Object.values(analysis.phraseSpans)
       .flat()
-      .forEach((spanned) => this.spanTokens.set(spanned.token.ref, spanned));
+      .forEach((spanned) => this.filling.spanTokens.set(spanned.token.ref, spanned));
     this.place(segmentIds, analysis.staleFreeTranslations, page.start === 0);
   }
 
@@ -274,11 +315,12 @@ export class RecordCache {
     this.revision += 1;
     if (changes.phraseAnalysisLinks) this.layout += 1;
     const reachesUnheld = (changes.phraseAnalysisLinks?.puts ?? []).some(({ tokens }) =>
-      tokens.some(({ tokenRef }) => !this.spanTokens.has(tokenRef)),
+      tokens.some(({ tokenRef }) => !this.filling.spanTokens.has(tokenRef)),
     );
     let refetch: Refetch = 'none';
-    if (resegmentedBooks.includes(this.outlineHeld.bookRef)) refetch = 'outline';
-    else if (staleTranslationBooks.includes(this.outlineHeld.bookRef)) refetch = 'placement';
+    const { bookRef } = this.filling.outline;
+    if (resegmentedBooks.includes(bookRef)) refetch = 'outline';
+    else if (staleTranslationBooks.includes(bookRef)) refetch = 'placement';
     else if (reachesUnheld) refetch = 'pages';
 
     this.write('tokenLink', this.tokenLinks, changes.tokenAnalysisLinks);
@@ -295,9 +337,9 @@ export class RecordCache {
     return refetch;
   }
 
-  /** The segment held at outline index `index`, if any. */
+  /** The segment shown at outline index `index`, if any. */
   segmentAt(index: number): Segment | undefined {
-    return this.segments.get(index);
+    return this.shown.segments.get(index);
   }
 
   /** The pool bucket held for each normalized form, ranked best-first as the host ranks them. */
@@ -317,26 +359,27 @@ export class RecordCache {
     };
   }
 
-  /** The stale free translations placed among the held pages, each named by its stale link's id. */
+  /** The stale free translations placed among the shown pages, each named by its stale link's id. */
   heldPlacement(): PlacedFreeTranslations {
     return placedAmong(
       this.placement,
-      [...this.segments.values()].map(({ id }) => id),
-      this.segments.has(0),
+      [...this.shown.segments.values()].map(({ id }) => id),
+      this.shown.segments.has(0),
       (id) => id,
     );
   }
 
   /**
    * Serves the segments at outline indexes `[start, end)` with their analysis, as the host would
-   * page them. Returns `undefined` unless every one of those segments is held.
+   * page them. Returns `undefined` unless every one of those segments is shown.
    */
   pageAt(start: number, end: number): SegmentPage | undefined {
+    const { shown } = this;
     const from = Math.max(0, start);
-    const to = Math.min(this.outlineHeld.segments.length, end);
+    const to = Math.min(shown.outline.segments.length, end);
     const segments: Segment[] = [];
     for (let index = from; index < to; index += 1) {
-      const segment = this.segments.get(index);
+      const segment = shown.segments.get(index);
       if (!segment) return undefined;
       segments.push(segment);
     }
@@ -368,11 +411,11 @@ export class RecordCache {
     const phraseSpans = Object.fromEntries(
       phraseAnalysisLinks.map(({ id, tokens: members }) => [
         id,
-        members.flatMap(({ tokenRef }) => this.spanTokens.get(tokenRef) ?? []),
+        members.flatMap(({ tokenRef }) => shown.spanTokens.get(tokenRef) ?? []),
       ]),
     );
     return {
-      textVersion: this.outlineHeld.textVersion,
+      textVersion: shown.outline.textVersion,
       start: from,
       segments,
       analysis: {
@@ -398,9 +441,10 @@ export class RecordCache {
     };
   }
 
-  /** Holds `segment` at outline index `index`, noting where each of its word tokens sits. */
+  /** Holds `segment` at filling outline index `index`, noting where each of its word tokens sits. */
   private holdSegment(index: number, segment: Segment): void {
-    this.segments.set(index, segment);
+    const { filling } = this;
+    filling.segments.set(index, segment);
     const indexes: TokenIndexes = {
       tokenDocOrder: new Map(),
       fullTokenOrder: new Map(),
@@ -409,10 +453,10 @@ export class RecordCache {
       wordTokenByRef: new Map(),
     };
     // Numbers tokens from 0 because only word positions are kept.
-    indexSegmentTokens(segment, indexes, this.firstWordAt[index], 0);
+    indexSegmentTokens(segment, indexes, filling.firstWordAt[index], 0);
     indexes.wordTokenByRef.forEach((token, ref) => {
       const gapText = indexes.gapTextByWordRef.get(ref);
-      this.spanTokens.set(ref, {
+      filling.spanTokens.set(ref, {
         token,
         segmentId: segment.id,
         /* v8 ignore next -- the walk numbers every word token it files */

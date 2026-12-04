@@ -133,7 +133,7 @@ describe('CatalogStaleLocations', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('drops the hint once a word is focused', () => {
+  it('drops the hint once a word in the place’s verse is focused', () => {
     renderPlaces({ focusedTokenRef: 'GEN 1:2:0' });
 
     expect(
@@ -141,9 +141,43 @@ describe('CatalogStaleLocations', () => {
     ).not.toBeInTheDocument();
   });
 
-  // A focus the view left in a book no longer loaded has no text to name.
+  it('says where to choose a word at a place outside the focused word’s verse', () => {
+    renderPlaces({ focusedTokenRef: 'GEN 1:3:0' });
+
+    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply-hint')).toHaveTextContent(
+      '%interlinearizer_analysisCatalog_staleApplyNoTarget%',
+    );
+  });
+
+  it('offers applying only at the places in the focused word’s verse', () => {
+    renderPlaces({
+      focusedTokenRef: 'GEN 1:5:3',
+      locations: [place('GEN 1:2:7', 2), place('GEN 1:5:0', 5)],
+    });
+
+    expect(
+      screen
+        .getAllByTestId('catalog-stale-location')
+        .filter((li) => within(li).queryByTestId('catalog-stale-location-apply'))
+        .map((li) => li.dataset.tokenRef),
+    ).toEqual(['GEN 1:5:0']);
+  });
+
+  it('offers applying to a word in a heading’s verse at a place in that heading', () => {
+    renderPlaces({ focusedTokenRef: 'GEN 1:2:4', locations: [place('GEN 1:2/s1:0', 2)] });
+
+    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply')).toBeInTheDocument();
+  });
+
+  it('offers applying to a word in a bridge that covers the place’s verse', () => {
+    renderPlaces({ focusedTokenRef: 'GEN 1:1-2:4' });
+
+    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply')).toBeInTheDocument();
+  });
+
+  // A focus left on a word that the changed text no longer holds has no text to name.
   it('withholds applying to a focused word whose text cannot be read', () => {
-    renderPlaces({ focusedTokenRef: 'EXO 1:1:0', liveSurfaceText: () => undefined });
+    renderPlaces({ focusedTokenRef: 'GEN 1:2:0', liveSurfaceText: () => undefined });
 
     expect(
       within(onlyPlace()).queryByTestId('catalog-stale-location-apply'),

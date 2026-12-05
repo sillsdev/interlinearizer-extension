@@ -61,6 +61,10 @@
           "interlinearizer.viewOptionToggles": {
             "menuItem": "interlinearizer.viewOptions",
             "order": 1
+          },
+          "interlinearizer.navigateActions": {
+            "column": "interlinearizer.view",
+            "order": 2
           }
         },
         "items": [
@@ -179,6 +183,20 @@
             "order": 3,
             "command": "interlinearizer.toggleShowFreeTranslation",
             "checkedWhen": "interlinearizer.webView.{webViewId}.showFreeTranslation"
+          },
+          {
+            "label": "%interlinearizer_nextSegmentNeedingAttention%",
+            "localizeNotes": "Interlinearizer top menu > Go to the book's next segment that holds a word with no approved gloss or shows a stale analysis. Its shortcut is Alt+Page Down",
+            "group": "interlinearizer.navigateActions",
+            "order": 1,
+            "command": "interlinearizer.nextSegmentNeedingAttention"
+          },
+          {
+            "label": "%interlinearizer_previousSegmentNeedingAttention%",
+            "localizeNotes": "Interlinearizer top menu > Go to the book's previous segment that holds a word with no approved gloss or shows a stale analysis. Its shortcut is Alt+Page Up",
+            "group": "interlinearizer.navigateActions",
+            "order": 2,
+            "command": "interlinearizer.previousSegmentNeedingAttention"
           }
         ]
       }

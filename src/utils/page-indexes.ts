@@ -1,8 +1,9 @@
+import type { SerializedVerseRef } from '@sillsdev/scripture';
 import type { PhraseAnalysisLink, Segment, SegmentRange, Token } from 'interlinearizer';
 import type { HeldRun, OutlineSegment, SegmentPages } from '../types/segment-pages';
 import { indexSegmentTokens, type TokenIndexes } from './book-indexes';
 import { straddledRefs } from './phrase-arc';
-import { positionOf } from './verse-ref';
+import { positionOf, segmentContainsVerse } from './verse-ref';
 
 /**
  * The lookups a view reads tokens and segments through, built from the pages it holds and the
@@ -128,6 +129,46 @@ export function outlineRangeOf(
   const index = outline.findIndex((segment) => segment.id === ref);
   const found = index === -1 ? outline.findLastIndex(holds) : index;
   return found === -1 ? undefined : { start: found, end: found + 1 };
+}
+
+/**
+ * The outline index of the reader's place: the segment `landedSegmentId` names, else the segment
+ * holding `focusedTokenRef`, else the first holding `scrRef`'s verse, else -1, ahead of the whole
+ * book.
+ */
+export function readerIndexIn(
+  outline: readonly OutlineSegment[],
+  focusedTokenRef: string | undefined,
+  scrRef: SerializedVerseRef,
+  landedSegmentId?: string,
+): number {
+  let readerIndex = outline.findIndex((segment) => segment.id === landedSegmentId);
+  if (readerIndex === -1 && focusedTokenRef !== undefined)
+    readerIndex = outlineRangeOf(outline, focusedTokenRef)?.start ?? -1;
+  if (readerIndex === -1)
+    readerIndex = outline.findIndex((segment) => segmentContainsVerse(segment, scrRef));
+  return readerIndex;
+}
+
+/**
+ * Finds the nearest of `segmentIds` after or before the reader's place in `outline`, as `direction`
+ * says, without wrapping around; `undefined` when there is none that way. The reader is at the
+ * segment `landedSegmentId` names, else at the segment holding `focusedTokenRef`, else at the first
+ * holding `scrRef`'s verse, else ahead of the whole book.
+ */
+export function adjacentSegmentAmong(
+  outline: readonly OutlineSegment[],
+  segmentIds: readonly string[],
+  direction: 'next' | 'previous',
+  focusedTokenRef: string | undefined,
+  scrRef: SerializedVerseRef,
+  landedSegmentId?: string,
+): OutlineSegment | undefined {
+  const readerIndex = readerIndexIn(outline, focusedTokenRef, scrRef, landedSegmentId);
+  const wanted = new Set(segmentIds);
+  return direction === 'next'
+    ? outline.find((segment, index) => index > readerIndex && wanted.has(segment.id))
+    : outline.findLast((segment, index) => index < readerIndex && wanted.has(segment.id));
 }
 
 /** The text of the token `tokenRef` as `pages` hold it; `undefined` until its page has loaded. */

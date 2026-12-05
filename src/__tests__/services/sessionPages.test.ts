@@ -1,6 +1,11 @@
 /// <reference types="jest" />
 
-import type { SegmentationDelta, TextAnalysis, TokenAnalysis } from 'interlinearizer';
+import type {
+  SegmentationDelta,
+  TextAnalysis,
+  TokenAnalysis,
+  TokenAnalysisLink,
+} from 'interlinearizer';
 import { resegmentBook } from 'parsers/papi/resegmentBook';
 import { DraftRepository } from '../../services/draftRepository';
 import {
@@ -8,6 +13,7 @@ import {
   readDraftEnvelope,
   readPoolBuckets,
   readSegmentPage,
+  readSegmentsNeedingAttention,
   readStaleSummary,
   readTouchedPoolBuckets,
 } from '../../services/sessionPages';
@@ -429,6 +435,107 @@ describe('readStaleSummary', () => {
       { analysisId: 'sa GEN 29:2', segmentId: 'GEN 29:2' },
       { analysisId: `sa ${ref('he')}`, segmentId: 'GEN 29:2' },
       { analysisId: 'sa GEN 29:5', segmentId: 'GEN 29:3' },
+    ]);
+  });
+});
+
+describe('readSegmentsNeedingAttention', () => {
+  const shortBook = makeVerseBook([
+    { sid: 'GEN 29:1', text: 'Alpha beta.' },
+    { sid: 'GEN 29:2', text: 'Gamma.' },
+    { sid: 'GEN 29:3', text: 'Delta' },
+  ]);
+  const at = (surfaceText: string) => tokenRefOf(shortBook, surfaceText);
+  const approving = (
+    ...words: string[]
+  ): { tokenAnalyses: TokenAnalysis[]; tokenAnalysisLinks: TokenAnalysisLink[] } => ({
+    tokenAnalyses: words.map((word) => payload(`ta-${word}`, word)),
+    tokenAnalysisLinks: words.map((word) => makeTokenLink(`ta-${word}`, at(word))),
+  });
+
+  it('lists each segment holding a word with no approved analysis, naming its first such word', async () => {
+    const repository = await repositoryOver(approving('Alpha', 'Gamma'));
+
+    const segments = await readSegmentsNeedingAttention(repository, shortBook);
+
+    expect(segments).toStrictEqual([
+      { segmentId: 'GEN 29:1', tokenRef: at('beta') },
+      { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
+    ]);
+  });
+
+  it('lists none when every word is approved, punctuation needing no analysis', async () => {
+    const repository = await repositoryOver(approving('Alpha', 'beta', 'Gamma', 'Delta'));
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook)).toStrictEqual([]);
+  });
+
+  it('takes a word whose only link is not approved as needing attention', async () => {
+    const approved = approving('Alpha', 'beta', 'Gamma');
+    const repository = await repositoryOver({
+      tokenAnalyses: [...approved.tokenAnalyses, payload('ta-Delta', 'Delta')],
+      tokenAnalysisLinks: [
+        ...approved.tokenAnalysisLinks,
+        makeTokenLink('ta-Delta', at('Delta'), { status: 'suggested' }),
+      ],
+    });
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook)).toStrictEqual([
+      { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
+    ]);
+  });
+
+  it('takes a word whose approved payload is not stored as needing attention', async () => {
+    const approved = approving('Alpha', 'beta', 'Gamma');
+    const repository = await repositoryOver({
+      ...approved,
+      tokenAnalysisLinks: [...approved.tokenAnalysisLinks, makeTokenLink('ta-gone', at('Delta'))],
+    });
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook)).toStrictEqual([
+      { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
+    ]);
+  });
+
+  it('lists an approved segment showing a stale gloss, naming no word', async () => {
+    const approved = approving('Alpha', 'beta', 'Gamma', 'Delta');
+    const repository = await repositoryOver({
+      ...approved,
+      tokenAnalysisLinks: [
+        ...approved.tokenAnalysisLinks,
+        makeTokenLink('ta-Alpha', at('Gamma'), { status: 'stale' }),
+      ],
+    });
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook)).toStrictEqual([
+      { segmentId: 'GEN 29:2' },
+    ]);
+  });
+
+  it('lists an approved segment showing only a stale free translation, marking it as such', async () => {
+    const repository = await repositoryOver({
+      ...approving('Alpha', 'beta', 'Gamma', 'Delta'),
+      ...staleTranslation('GEN 29:3'),
+    });
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook)).toStrictEqual([
+      { segmentId: 'GEN 29:3', staleFreeTranslationOnly: true },
+    ]);
+  });
+
+  it('lists an approved segment showing both a stale gloss and a stale free translation as for the gloss', async () => {
+    const approved = approving('Alpha', 'beta', 'Gamma', 'Delta');
+    const repository = await repositoryOver({
+      ...approved,
+      tokenAnalysisLinks: [
+        ...approved.tokenAnalysisLinks,
+        makeTokenLink('ta-Alpha', at('Delta'), { status: 'stale' }),
+      ],
+      ...staleTranslation('GEN 29:3'),
+    });
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook)).toStrictEqual([
+      { segmentId: 'GEN 29:3' },
     ]);
   });
 });

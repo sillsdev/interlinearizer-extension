@@ -422,26 +422,14 @@ describe('resolvePlaced', () => {
 });
 
 describe('nextSegmentAmong', () => {
-  const [verse1, verse2, verse3] = verseBook.segments;
   const atVerse = (verseNum: number) => ({ book: 'GEN', chapterNum: 29, verseNum });
 
-  it('finds the first listed segment after the one holding the focused word', () => {
+  it("finds the first listed segment after the reader's place", () => {
     const next = nextSegmentAmong(
       outlineOf(verseBook.segments),
       ['GEN 29:1', 'GEN 29:3'],
-      verse1.tokens[0].ref,
+      undefined,
       atVerse(1),
-    );
-
-    expect(next?.id).toBe('GEN 29:3');
-  });
-
-  it('places the reader at the verse when the focused word lies in no verse of the outline', () => {
-    const next = nextSegmentAmong(
-      outlineOf(verseBook.segments),
-      ['GEN 29:1', 'GEN 29:3'],
-      'GEN 29:9:0',
-      atVerse(2),
     );
 
     expect(next?.id).toBe('GEN 29:3');
@@ -451,57 +439,8 @@ describe('nextSegmentAmong', () => {
     const next = nextSegmentAmong(
       outlineOf(verseBook.segments),
       ['GEN 29:1'],
-      verse3.tokens[0].ref,
+      undefined,
       atVerse(3),
-    );
-
-    expect(next?.id).toBe('GEN 29:1');
-  });
-
-  it('starts from the segment holding the active verse while no word is focused', () => {
-    const next = nextSegmentAmong(
-      outlineOf(verseBook.segments),
-      ['GEN 29:2', 'GEN 29:3'],
-      undefined,
-      atVerse(2),
-    );
-
-    expect(next?.id).toBe('GEN 29:3');
-  });
-
-  it('starts from the focused word rather than the active verse', () => {
-    const next = nextSegmentAmong(
-      outlineOf(verseBook.segments),
-      ['GEN 29:2', 'GEN 29:3'],
-      verse2.tokens[0].ref,
-      atVerse(1),
-    );
-
-    expect(next?.id).toBe('GEN 29:3');
-  });
-
-  it('starts from the segment the last jump landed on rather than the focused word', () => {
-    const next = nextSegmentAmong(
-      outlineOf(verseBook.segments),
-      ['GEN 29:2', 'GEN 29:3'],
-      verse1.tokens[0].ref,
-      atVerse(1),
-      'GEN 29:2',
-    );
-
-    expect(next?.id).toBe('GEN 29:3');
-  });
-
-  it('starts ahead of the whole book when neither the focus nor the verse is in it', () => {
-    const next = nextSegmentAmong(
-      outlineOf(verseBook.segments),
-      ['GEN 29:1', 'GEN 29:3'],
-      undefined,
-      {
-        book: 'EXO',
-        chapterNum: 1,
-        verseNum: 1,
-      },
     );
 
     expect(next?.id).toBe('GEN 29:1');

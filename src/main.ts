@@ -1030,6 +1030,8 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     'interlinearizer.toggleContinuousScroll': handledInWebView,
     'interlinearizer.toggleShowMorphology': handledInWebView,
     'interlinearizer.toggleShowFreeTranslation': handledInWebView,
+    'interlinearizer.nextSegmentNeedingAttention': handledInWebView,
+    'interlinearizer.previousSegmentNeedingAttention': handledInWebView,
     'interlinearizer.undo': handledInWebView,
     'interlinearizer.redo': handledInWebView,
     'interlinearizer.undoFromNotification': async (notificationId) => {

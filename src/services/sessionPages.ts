@@ -10,6 +10,7 @@ import type {
 import type { AnalysisRepository } from '../types/analysis-repository';
 import type { AppliedChange } from './analysisChanges';
 import type {
+  AttentionSegment,
   BookOutline,
   PhraseSpanToken,
   PoolRead,
@@ -187,6 +188,63 @@ function spansOf(
 }
 
 /**
+ * The ids of the segments of `book` where the view shows a stale gloss, and those where it shows a
+ * stale free translation.
+ */
+function staleSegmentsOf(
+  book: ReadonlyBook,
+  summary: StaleSummary,
+): { glossSegments: ReadonlySet<string | undefined>; translationSegments: ReadonlySet<string> } {
+  const { tokenSegmentMap, tokenDocOrder } = bookIndexesOf(book.segments);
+  return {
+    glossSegments: new Set(
+      [
+        ...summary.glosses,
+        ...summary.phrases.filter(({ tokenRef }) => tokenDocOrder.has(tokenRef)),
+      ].map(({ tokenRef }) => tokenSegmentMap.get(tokenRef)),
+    ),
+    translationSegments: new Set(summary.freeTranslations.map(({ segmentId }) => segmentId)),
+  };
+}
+
+/**
+ * Lists the segments of `book` that need the reader's attention, in document order. A segment needs
+ * it when one of its word tokens has no approved analysis, or when the view shows a stale analysis
+ * at it. A token's approval counts only where its payload is stored, as the view counts it.
+ *
+ * @throws Whatever the repository's lookups throw.
+ */
+export async function readSegmentsNeedingAttention(
+  repository: AnalysisRepository,
+  book: ReadonlyBook,
+): Promise<AttentionSegment[]> {
+  const { tokenAnalysisLinks } = await repository.findLinksInBooks([book.bookRef], ['approved']);
+  const stored = new Set(
+    (
+      await repository.getTokenAnalyses([
+        ...new Set(tokenAnalysisLinks.map(({ analysisId }) => analysisId)),
+      ])
+    ).map(({ id }) => id),
+  );
+  const approved = new Set(
+    tokenAnalysisLinks
+      .filter(({ analysisId }) => stored.has(analysisId))
+      .map(({ token: { tokenRef } }) => tokenRef),
+  );
+  const { glossSegments, translationSegments } = staleSegmentsOf(
+    book,
+    (await readStale(repository, book)).summary,
+  );
+  return book.segments.flatMap(({ id, tokens }): AttentionSegment[] => {
+    const unapproved = tokens.find((token) => isWordToken(token) && !approved.has(token.ref));
+    if (unapproved) return [{ segmentId: id, tokenRef: unapproved.ref }];
+    if (glossSegments.has(id)) return [{ segmentId: id }];
+    if (translationSegments.has(id)) return [{ segmentId: id, staleFreeTranslationOnly: true }];
+    return [];
+  });
+}
+
+/**
  * Outlines a book, counting the orphaned free-translation cards that the view shows beside each
  * segment and flagging the segments where it shows a stale analysis. Each count takes in the cards
  * after its segment; the first also takes in those ahead of it. The outline also says what the
@@ -203,14 +261,7 @@ export async function readBookOutline(
   verseBook: ReadonlyBook,
 ): Promise<BookOutline> {
   const { summary, placed } = await readStale(repository, book);
-  const { tokenSegmentMap, tokenDocOrder } = bookIndexesOf(book.segments);
-  const glossSegments = new Set(
-    [
-      ...summary.glosses,
-      ...summary.phrases.filter(({ tokenRef }) => tokenDocOrder.has(tokenRef)),
-    ].map(({ tokenRef }) => tokenSegmentMap.get(tokenRef)),
-  );
-  const translationSegments = new Set(summary.freeTranslations.map(({ segmentId }) => segmentId));
+  const { glossSegments, translationSegments } = staleSegmentsOf(book, summary);
   const outline = buildBookOutline(book, book.segments);
   return {
     ...outline,

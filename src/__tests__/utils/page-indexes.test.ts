@@ -5,9 +5,15 @@ import { resegmentBook } from 'parsers/papi/resegmentBook';
 import type { PageAnalysis, SegmentPage } from '../../types/segment-pages';
 import { buildBookIndexes } from '../../utils/book-indexes';
 import { buildBookOutline } from '../../utils/book-outline';
-import { buildPageIndexes, heldSurfaceText, outlineRangeOf } from '../../utils/page-indexes';
+import {
+  adjacentSegmentAmong,
+  buildPageIndexes,
+  heldSurfaceText,
+  outlineRangeOf,
+  readerIndexIn,
+} from '../../utils/page-indexes';
 import { emptyAnalysis } from '../../types/empty-factories';
-import { makePhraseLink, makeVerseBook, tokenRefOf } from '../test-helpers';
+import { makePhraseLink, makeVerseBook, outlineOf, tokenRefOf } from '../test-helpers';
 
 const BOOK = makeVerseBook([
   { sid: 'GEN 29:1', text: 'Then Jacob went on his journey.' },
@@ -16,6 +22,8 @@ const BOOK = makeVerseBook([
   { sid: 'GEN 29:5', text: 'And he said unto them.' },
 ]);
 const ref = (surfaceText: string, book: Book = BOOK) => tokenRefOf(book, surfaceText);
+const atVerse = (verseNum: number) => ({ book: 'GEN', chapterNum: 29, verseNum });
+const OUTSIDE_BOOK = { book: 'EXO', chapterNum: 1, verseNum: 1 };
 
 /** The page of `book` holding the segments at `[start, end)`, with the spans of `links`. */
 function pageOf(
@@ -200,6 +208,63 @@ describe('outlineRangeOf', () => {
 
   it('finds nothing for a heading the book lacks', () => {
     expect(outlineRangeOf(outline, 'GEN 29:2/s1:0')).toBeUndefined();
+  });
+});
+
+describe('readerIndexIn', () => {
+  const outline = outlineOf(BOOK.segments);
+
+  it('places the reader at the segment holding the focused word rather than the active verse', () => {
+    expect(readerIndexIn(outline, ref('looked'), atVerse(1))).toBe(1);
+  });
+
+  it('places the reader at the segment the last jump landed on rather than the focused word', () => {
+    expect(readerIndexIn(outline, ref('Jacob'), atVerse(1), 'GEN 29:4')).toBe(2);
+  });
+
+  it('places the reader at the active verse when the focused word lies in no verse of the outline', () => {
+    expect(readerIndexIn(outline, 'GEN 29:9:0', atVerse(2))).toBe(1);
+  });
+
+  it('places the reader at the active verse while no word is focused', () => {
+    expect(readerIndexIn(outline, undefined, atVerse(4))).toBe(2);
+  });
+
+  it('places the reader ahead of the whole book when neither the focus nor the verse is in it', () => {
+    expect(readerIndexIn(outline, undefined, OUTSIDE_BOOK)).toBe(-1);
+  });
+});
+
+describe('adjacentSegmentAmong', () => {
+  const outline = outlineOf(BOOK.segments);
+  const listed = ['GEN 29:1', 'GEN 29:2', 'GEN 29:5'];
+
+  it("finds the nearest listed segment after the reader's place", () => {
+    expect(adjacentSegmentAmong(outline, listed, 'next', undefined, atVerse(2))?.id).toBe(
+      'GEN 29:5',
+    );
+  });
+
+  it('finds nothing past the last listed segment rather than wrapping around', () => {
+    expect(adjacentSegmentAmong(outline, listed, 'next', undefined, atVerse(5))).toBeUndefined();
+  });
+
+  it("finds the nearest listed segment before the reader's place", () => {
+    expect(adjacentSegmentAmong(outline, listed, 'previous', undefined, atVerse(4))?.id).toBe(
+      'GEN 29:2',
+    );
+  });
+
+  it('finds nothing before the first listed segment rather than wrapping around', () => {
+    expect(
+      adjacentSegmentAmong(outline, listed, 'previous', undefined, atVerse(1)),
+    ).toBeUndefined();
+  });
+
+  it('finds the first listed segment from ahead of the whole book', () => {
+    expect(adjacentSegmentAmong(outline, listed, 'next', undefined, OUTSIDE_BOOK)?.id).toBe(
+      'GEN 29:1',
+    );
   });
 });
 

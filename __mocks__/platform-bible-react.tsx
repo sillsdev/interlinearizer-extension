@@ -171,11 +171,29 @@ export const MOCK_TOGGLE_CONTINUOUS_SCROLL_MENU_ITEM: MenuItemContainingCommand 
   localizeNotes: '',
 };
 
+/** Sentinel menu item passed by the mock toolbar when the next-needing-attention button is clicked. */
+export const MOCK_NEXT_NEEDING_ATTENTION_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_nextSegmentNeedingAttention%',
+  command: 'interlinearizer.nextSegmentNeedingAttention',
+  group: 'interlinearizer.navigateActions',
+  order: 1,
+  localizeNotes: '',
+};
+
 /** Sentinel menu item passed by the mock toolbar when its show-morphology button is clicked. */
 export const MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM: MenuItemContainingCommand = {
   label: '%interlinearizer_viewOption_showMorphology%',
   command: 'interlinearizer.toggleShowMorphology',
   group: 'interlinearizer.viewOptionToggles',
+  order: 2,
+  localizeNotes: '',
+};
+
+/** Sentinel menu item passed by the mock toolbar when the previous-needing-attention button is clicked. */
+export const MOCK_PREVIOUS_NEEDING_ATTENTION_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_previousSegmentNeedingAttention%',
+  command: 'interlinearizer.previousSegmentNeedingAttention',
+  group: 'interlinearizer.navigateActions',
   order: 2,
   localizeNotes: '',
 };
@@ -359,6 +377,15 @@ export function TabToolbar({
       {onSelectProjectMenuItem && (
         <button
           type="button"
+          data-testid="tab-toolbar-next-needing-attention"
+          onClick={() => onSelectProjectMenuItem(MOCK_NEXT_NEEDING_ATTENTION_MENU_ITEM)}
+        >
+          Next segment needing attention
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
           data-testid="tab-toolbar-toggle-show-morphology"
           onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM)}
         >
@@ -372,6 +399,15 @@ export function TabToolbar({
           onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_SHOW_FREE_TRANSLATION_MENU_ITEM)}
         >
           Show free translation
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-previous-needing-attention"
+          onClick={() => onSelectProjectMenuItem(MOCK_PREVIOUS_NEEDING_ATTENTION_MENU_ITEM)}
+        >
+          Previous segment needing attention
         </button>
       )}
       {onSelectProjectMenuItem && (

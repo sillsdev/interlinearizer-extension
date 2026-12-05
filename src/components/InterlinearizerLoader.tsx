@@ -45,6 +45,7 @@ import type { ComponentProps, ReactNode, RefObject } from 'react';
 import type { Pt9InterlinearProjectManifest } from 'platform-scripture';
 import useLatestRef from '../hooks/useLatestRef';
 import useUndoRedoKeys from '../hooks/useUndoRedoKeys';
+import useAttentionJumpKeys from '../hooks/useAttentionJumpKeys';
 import useSessionProject from '../hooks/useSessionProject';
 import { whenSettled } from '../utils/settles';
 import type { AnalysisLanguagesChange } from '../types/analysis-languages-change';
@@ -62,8 +63,8 @@ import useProjectBookIds from '../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../hooks/useStaleAnalysisDismissal';
 import useWritingSystem from '../hooks/useWritingSystem';
 import useProjectTextDirection from '../hooks/useProjectTextDirection';
-import type { OutlineSegment } from '../types/segment-pages';
-import { heldSurfaceText } from '../utils/page-indexes';
+import type { AttentionSegment, OutlineSegment } from '../types/segment-pages';
+import { adjacentSegmentAmong, heldSurfaceText } from '../utils/page-indexes';
 import { perfMark, perfTrack } from '../utils/perf-marks';
 import { isInterlinearProjectSummary } from '../types/type-guards';
 import { isPt9ImportReport, isPt9UnreadableFileList } from '../converters/pt9';
@@ -1496,6 +1497,98 @@ function InterlinearizerLoaderInner({
   ]);
 
   /**
+   * The segment the last jump to a segment needing attention landed on and the focus published
+   * then.
+   */
+  const lastAttentionJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
+    undefined,
+  );
+
+  /**
+   * Takes the reader to the nearest segment needing attention after or before their place in the
+   * book, focusing its first word with no approved analysis when the segment has one. It stops at
+   * the book's ends rather than wrapping around, announcing that nothing is left that way, so that
+   * the reader can tell when a book is done.
+   */
+  const jumpToSegmentNeedingAttention = useCallback(
+    async (direction: 'next' | 'previous') => {
+      if (!pages || !session) return;
+      const json = await papi.commands.sendCommand('interlinearizer.getSegmentsNeedingAttention', {
+        sessionId: session.sessionId,
+        bookId: pages.bookRef,
+      });
+      /* v8 ignore next -- defensive: the outline on screen shows the book has text */
+      const segments: AttentionSegment[] = json === undefined ? [] : JSON.parse(json);
+      const focus = publishedFocus.get();
+      const lastJump = lastAttentionJumpRef.current;
+      // A reseed on landing in another verse withdraws the published focus without the reader moving.
+      const stayedPut =
+        lastJump !== undefined &&
+        isSameVerse(lastJump.segment.startRef, activeScrRef) &&
+        (focus === undefined || focus === lastJump.focus);
+      const target = adjacentSegmentAmong(
+        pages.outline,
+        segments.map(({ segmentId }) => segmentId),
+        direction,
+        focus,
+        activeScrRef,
+        stayedPut ? lastJump.segment.id : undefined,
+      );
+      if (!target) {
+        await papi.notifications.send({
+          message:
+            direction === 'next'
+              ? '%interlinearizer_info_noNextSegmentNeedingAttention%'
+              : '%interlinearizer_info_noPreviousSegmentNeedingAttention%',
+          severity: 'info',
+          webViewId,
+        });
+        return;
+      }
+      const tokenRef = segments.find(({ segmentId }) => segmentId === target.id)?.tokenRef;
+      lastAttentionJumpRef.current = { segment: target, focus };
+      if (tokenRef !== undefined) requestFocusToken(tokenRef);
+      else if (target.wordTokenCount > 0) requestFocusToken(target.id);
+      else cancelFocusRequest();
+      const targetRef = toSerializedVerseRef(target.startRef);
+      // Navigating to the active verse moves nothing, so the list is asked to frame the target.
+      requestRecenter(targetRef, target.id);
+      navigate(targetRef);
+    },
+    [
+      pages,
+      session,
+      publishedFocus,
+      activeScrRef,
+      webViewId,
+      requestFocusToken,
+      cancelFocusRequest,
+      requestRecenter,
+      navigate,
+    ],
+  );
+  const handleJumpToNeedingAttention = useCallback(
+    async (direction: 'next' | 'previous') => {
+      try {
+        await jumpToSegmentNeedingAttention(direction);
+      } catch (e) {
+        logger.error(
+          `Interlinearizer: failed to jump to the ${direction} segment needing attention`,
+          e,
+        );
+        await papi.notifications
+          .send({ message: '%interlinearizer_error_segmentsNeedingAttention%', severity: 'error' })
+          .catch(() => {});
+      }
+    },
+    [jumpToSegmentNeedingAttention],
+  );
+  useAttentionJumpKeys({
+    next: () => handleJumpToNeedingAttention('next'),
+    previous: () => handleJumpToNeedingAttention('previous'),
+  });
+
+  /**
    * Records a layout the group reports, keeping the stored one naming both panels. A group reports
    * a layout over the panels mounted at the time, so a closed side panel is reported absent rather
    * than at the width it was left at, and storing that would lose the width for the reopening.
@@ -1632,6 +1725,10 @@ function InterlinearizerLoaderInner({
         handleShowMorphologyChange(!showMorphology);
       } else if (item.command === 'interlinearizer.toggleShowFreeTranslation') {
         handleShowFreeTranslationChange(!showFreeTranslation);
+      } else if (item.command === 'interlinearizer.nextSegmentNeedingAttention') {
+        handleJumpToNeedingAttention('next');
+      } else if (item.command === 'interlinearizer.previousSegmentNeedingAttention') {
+        handleJumpToNeedingAttention('previous');
       } else if (item.command === 'interlinearizer.openLexiconChooser') {
         handleOpenLexiconChooser();
       } else if (item.command === 'interlinearizer.undo') {
@@ -1646,6 +1743,7 @@ function InterlinearizerLoaderInner({
       handleOpenLexiconChooser,
       handleUndo,
       handleRedo,
+      handleJumpToNeedingAttention,
       isImportView,
       isSaving,
       editsBlocked,

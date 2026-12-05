@@ -6,6 +6,7 @@ import {
   readBookOutline,
   readDraftEnvelope,
   readSegmentPage,
+  readSegmentsNeedingAttention,
   readStaleSummary,
 } from './sessionPages';
 import { perfTime, perfTimeAsync } from '../utils/perf-marks';
@@ -33,8 +34,8 @@ async function sessionBoundaries(session: Session): Promise<SegmentationDelta | 
 }
 
 /**
- * The handlers of the commands that read a session's draft envelope, book outlines, segment pages
- * and stale summaries, keyed by command name.
+ * The handlers of the commands that read a session's draft envelope, book outlines, segment pages,
+ * stale summaries and the segments needing attention, keyed by command name.
  */
 export function sessionPageHandlers({
   sessions,
@@ -117,6 +118,28 @@ export function sessionPageHandlers({
     }
   }
 
+  async function getSegmentsNeedingAttention({
+    sessionId,
+    bookId,
+  }: ArgsOf<'interlinearizer.getSegmentsNeedingAttention'>): Promise<string | undefined> {
+    try {
+      return await sessions.run(sessionId, async (session) => {
+        const book = await getOpenBook(
+          session.scope.sourceProjectId,
+          bookId,
+          await sessionBoundaries(session),
+        );
+        return book && JSON.stringify(await readSegmentsNeedingAttention(session.repository, book));
+      });
+    } catch (e) {
+      logger.error(
+        `Interlinearizer: failed to find the segments needing attention in book ${bookId} of session ${sessionId}`,
+        e,
+      );
+      throw e;
+    }
+  }
+
   async function getSegments(
     { sessionId }: SessionAddress,
     bookId: string,
@@ -149,6 +172,7 @@ export function sessionPageHandlers({
     'interlinearizer.getDraftEnvelope': getDraftEnvelope,
     'interlinearizer.getBookOutline': getBookOutline,
     'interlinearizer.getStaleSummary': getStaleSummary,
+    'interlinearizer.getSegmentsNeedingAttention': getSegmentsNeedingAttention,
     'interlinearizer.getSegments': getSegments,
   } satisfies Partial<CommandHandlers>;
 }

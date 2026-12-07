@@ -1509,6 +1509,8 @@ function InterlinearizerLoaderInner({
     undefined,
   );
   const scrRefBookRef = useLatestRef(scrRef.book);
+  const activeScrRefRef = useLatestRef(activeScrRef);
+  const sessionIdRef = useLatestRef(session?.sessionId);
 
   /**
    * Takes the reader to the nearest segment needing attention after or before their place in the
@@ -1524,8 +1526,12 @@ function InterlinearizerLoaderInner({
         sessionId: session.sessionId,
         bookId: pages.bookRef,
       });
-      // A jump into the book that the reader has since left would drag them back into it.
-      if (scrRefBookRef.current !== pages.bookRef) return;
+      // A jump into a book that the reader has since left would drag them back into it.
+      // A lookup that the view's former session answered names segments of another analysis.
+      if (scrRefBookRef.current !== pages.bookRef || sessionIdRef.current !== session.sessionId)
+        return;
+      // Read after the lookup, so that a reader who moved meanwhile jumps from where they are now.
+      const place = activeScrRefRef.current;
       /* v8 ignore next -- defensive: the outline on screen shows the book has text */
       const segments: AttentionSegment[] = json === undefined ? [] : JSON.parse(json);
       const focus = publishedFocus.get();
@@ -1533,14 +1539,14 @@ function InterlinearizerLoaderInner({
       // A reseed on landing in another verse withdraws the published focus without the reader moving.
       const stayedPut =
         lastJump !== undefined &&
-        isSameVerse(lastJump.segment.startRef, activeScrRef) &&
+        isSameVerse(lastJump.segment.startRef, place) &&
         (focus === undefined || focus === lastJump.focus);
       const target = adjacentSegmentAmong(
         pages.outline,
         segments.map(({ segmentId }) => segmentId),
         direction,
         focus,
-        activeScrRef,
+        place,
         stayedPut ? lastJump.segment.id : undefined,
       );
       if (!target) {
@@ -1574,8 +1580,9 @@ function InterlinearizerLoaderInner({
       pages,
       session,
       scrRefBookRef,
+      sessionIdRef,
       publishedFocus,
-      activeScrRef,
+      activeScrRefRef,
       webViewId,
       showFreeTranslation,
       handleShowFreeTranslationChange,

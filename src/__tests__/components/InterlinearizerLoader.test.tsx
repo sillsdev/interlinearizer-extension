@@ -6572,6 +6572,24 @@ describe('jumping to the segments needing attention', () => {
     await flushHost();
   }
 
+  /**
+   * Holds back each reply to a lookup of the segments needing attention until the returned function
+   * is called. The host serves each lookup at once, so only its reply waits.
+   */
+  function holdLookups(): () => void {
+    const serve = mockSendCommand.getMockImplementation();
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    mockSendCommand.mockImplementation(async (...call) => {
+      const reply = await serve?.(...call);
+      if (call[0] === 'interlinearizer.getSegmentsNeedingAttention') await answered;
+      return reply;
+    });
+    return answer;
+  }
+
   it('takes the reader on Alt+Page Down to the next segment needing attention, past an approved one', async () => {
     const setScrRef = await renderAtVerse(1);
 
@@ -6793,15 +6811,7 @@ describe('jumping to the segments needing attention', () => {
       () => {},
       undefined,
     ]);
-    const serve = mockSendCommand.getMockImplementation();
-    let answer: () => void = () => {};
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    mockSendCommand.mockImplementation(async (...call) => {
-      if (call[0] === 'interlinearizer.getSegmentsNeedingAttention') await answered;
-      return serve?.(...call);
-    });
+    const answer = holdLookups();
     await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
     expect(mockSendCommand).toHaveBeenCalledWith(
       'interlinearizer.getSegmentsNeedingAttention',
@@ -6815,6 +6825,68 @@ describe('jumping to the segments needing attention', () => {
 
     expect(setScrRef).not.toHaveBeenCalled();
     expect(papi.notifications.send).not.toHaveBeenCalled();
+  });
+
+  it('looks for the next segment from where the reader moved within the book before the lookup answers', async () => {
+    await seedDraft({ ...emptyDraft(testProjectId), analysis: APPROVING_VERSE_2 });
+    const setScrRef = jest.fn();
+    let scrRef: SerializedVerseRef = { book: 'GEN', chapterNum: 29, verseNum: 1 };
+    const rerenderNow = await renderRerenderable(() => [
+      scrRef,
+      setScrRef,
+      undefined,
+      () => {},
+      undefined,
+    ]);
+    const answer = holdLookups();
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+
+    scrRef = { book: 'GEN', chapterNum: 29, verseNum: 3 };
+    await rerenderNow();
+    answer();
+    await flushHost();
+
+    expect(setScrRef).not.toHaveBeenCalled();
+    expect(papi.notifications.send).toHaveBeenCalledWith({
+      message: '%interlinearizer_info_noNextSegmentNeedingAttention%',
+      severity: 'info',
+      webViewId: testWebViewId,
+    });
+  });
+
+  it('drops the jump when the view switches session before the lookup answers', async () => {
+    await seedDraft({ ...emptyDraft(testProjectId), analysis: APPROVING_VERSE_2 });
+    const setScrRef = jest.fn();
+    const scrollGroupHook = makeScrollGroupHook(
+      { book: 'GEN', chapterNum: 29, verseNum: 1 },
+      setScrRef,
+    );
+    const webViewState = makeWebViewState();
+    const buildUi = (projectId: string) => (
+      <InterlinearizerLoader
+        projectId={projectId}
+        webViewId={testWebViewId}
+        useWebViewScrollGroupScrRef={scrollGroupHook}
+        useWebViewState={webViewState}
+        updateWebViewDefinition={jest.fn(() => true)}
+      />
+    );
+    const view = await act(async () => render(buildUi(testProjectId)));
+    await flushHost();
+    const answer = holdLookups();
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+    expect(mockSendCommand).toHaveBeenCalledWith(
+      'interlinearizer.getSegmentsNeedingAttention',
+      expect.anything(),
+    );
+
+    await flushHost(() => view.rerender(buildUi('other-source')));
+    answer();
+    await flushHost();
+
+    expect(setScrRef).not.toHaveBeenCalled();
+    expect(papi.notifications.send).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it('does nothing while the book is still loading', async () => {

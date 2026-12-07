@@ -1227,7 +1227,7 @@ export async function openInterlinearizerFromScriptureEditor(
   // resolves localized strings. With a project loaded, this opens the Interlinearizer directly (no
   // papi.dialogs.selectProject, so no picker dialog). The editor opens its menu in the main window's
   // overlay, not inside its own frame.
-  await page.getByRole('menuitem', { name: 'Interlinearizer', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Interlinear', exact: true }).first().click();
 
   // Wait for the Interlinearizer tab to appear and focus it.
   const interlinearizerTab = interlinearizerTabLocator(page);
@@ -1242,9 +1242,9 @@ export async function openInterlinearizerFromScriptureEditor(
 
 /**
  * Close every "Open Interlinearizer" project-picker dock tab currently mounted. The picker is the
- * floating dock tab that `papi.dialogs.selectProject` opens (title "Open Interlinearizer",
- * containing a `.select-project-dialog` panel); selecting a project from it opens the
- * Interlinearizer but does not dispose the picker itself.
+ * floating dock tab that `papi.dialogs.selectProject` opens (title "Open Interlinear", containing a
+ * `.select-project-dialog` panel); selecting a project from it opens the Interlinearizer but does
+ * not dispose the picker itself.
  *
  * On the shared CDP instance the DOM is never reset between tests, so leaked pickers persist and a
  * `.select-project-dialog` locator resolves to N elements — tripping strict mode on the next
@@ -1254,7 +1254,7 @@ export async function openInterlinearizerFromScriptureEditor(
  * Best-effort, non-throwing, and bounded: a picker that refuses to close must not fail the caller.
  */
 export async function closeSelectProjectPickers(page: Page): Promise<void> {
-  const pickerTab = page.locator('.dock-tab', { hasText: 'Open Interlinearizer' });
+  const pickerTab = page.locator('.dock-tab', { hasText: 'Open Interlinear' });
 
   // Bounded; the realistic worst case is a handful of leaked pickers from earlier crashed tests.
   for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -1285,20 +1285,20 @@ export async function closeSelectProjectPickers(page: Page): Promise<void> {
  * (toolbar, token strips, modals) renders.
  */
 export function getInterlinearizerFrame(page: Page): FrameLocator {
-  // Prefix match so this excludes the project-picker dialog ("Open Interlinearizer") while still
+  // Prefix match so this excludes the project-picker dialog ("Open Interlinear") while still
   // matching the WebView's own title with its optional unsaved-changes suffix.
-  return page.frameLocator('iframe[title^="Interlinearizer" i]');
+  return page.frameLocator('iframe[title^="Interlinear" i]');
 }
 
 /**
  * Locator for the Interlinearizer WebView's dock tab. Matches the tab whose title contains
- * "Interlinearizer" while excluding the project-picker dialog's own dock tab ("Open
- * Interlinearizer"), whose title also contains the word. Centralizes the exclusion so callers can't
- * forget it (the `getInterlinearizerFrame` iframe uses a prefix match for the same purpose).
+ * "Interlinear" while excluding the project-picker dialog's own dock tab ("Open Interlinear"),
+ * whose title also contains the word. Centralizes the exclusion so callers can't forget it (the
+ * `getInterlinearizerFrame` iframe uses a prefix match for the same purpose).
  */
 function interlinearizerTabLocator(page: Page): Locator {
   return page
-    .locator('.dock-tab', { hasText: 'Interlinearizer', hasNotText: 'Open Interlinearizer' })
+    .locator('.dock-tab', { hasText: 'Interlinear', hasNotText: 'Open Interlinear' })
     .first();
 }
 

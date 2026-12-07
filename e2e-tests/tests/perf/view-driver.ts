@@ -8,7 +8,7 @@ import { type HostHeap, readHostHeap } from './host-inspector';
 /** Storage key that asks the WebView for timing entries. */
 export const PERF_MARKS_KEY = 'interlinearizer.perfMarks';
 
-export const VIEW_TAB = /^Interlinearizer: /;
+export const VIEW_TAB = /^Interlinear: /;
 
 export type Measure = { name: string; duration: number; end: number; detail: unknown };
 

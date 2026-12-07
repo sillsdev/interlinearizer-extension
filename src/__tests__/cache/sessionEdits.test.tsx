@@ -32,6 +32,7 @@ async function sessionWrapper() {
   const client = new PageClient({
     getOutline: () => made.fetchOutline(),
     getSegments: made.fetchPage,
+    getPool: made.fetchPool,
   });
   await client.open();
   const wrapper = ({ children }: { children: ReactNode }) => (

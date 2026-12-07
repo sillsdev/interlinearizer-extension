@@ -3,6 +3,7 @@
 import * as discardCommands from '../../services/commands/discardCommands';
 import * as freeTranslationCommands from '../../services/commands/freeTranslationCommands';
 import { RecordCache } from '../../cache/recordCache';
+import type { CommandReply } from '../../types/command-reply';
 import { FIXTURE_STAMPS, makePhraseLink, makeVerseBook } from '../test-helpers';
 import { BOOK, comparable, GLOSSED, glossing, NOW, ref, sessionOver } from './session-source';
 
@@ -473,5 +474,128 @@ describe('RecordCache and discards', () => {
     });
 
     expect(cache.apply(reply)).toBe('outline');
+  });
+});
+
+describe('RecordCache and outdated payloads', () => {
+  const payload = (id: string, surfaceText: string) => ({ id, ...FIXTURE_STAMPS, surfaceText });
+  const wellPool = {
+    poolBuckets: {
+      well: [{ analysisId: 'p', frequency: 1 }],
+      journey: [{ analysisId: 'q', frequency: 1 }],
+    },
+    poolAnalyses: [payload('p', 'well'), payload('q', 'journey')],
+  };
+
+  /** A reply that changes nothing, carrying `reply`'s fields over its own. */
+  const replyWith = (reply: Partial<CommandReply>): CommandReply => ({
+    changeId: 'c',
+    changes: { intent: 'x' },
+    poolBuckets: {},
+    poolAnalyses: [],
+    resegmentedBooks: [],
+    staleTranslationBooks: [],
+    staleGlossBooks: [],
+    canUndo: false,
+    canRedo: false,
+    ...reply,
+  });
+
+  async function cacheHoldingWell() {
+    const { outline } = await sessionOver();
+    const cache = new RecordCache(outline);
+    cache.absorbPool(wellPool, cache.beginFetch());
+    return cache;
+  }
+
+  it('misses a bucket once a payload it names is outdated', async () => {
+    const cache = await cacheHoldingWell();
+
+    cache.outdate(['p'], false);
+
+    expect(cache.holdsPool('well')).toBe(false);
+  });
+
+  it('holds a bucket once a payload held in another bucket is outdated', async () => {
+    const cache = await cacheHoldingWell();
+
+    cache.outdate(['q'], false);
+
+    expect(cache.holdsPool('well')).toBe(true);
+  });
+
+  it('reports that it marked a held payload', async () => {
+    const cache = await cacheHoldingWell();
+
+    expect(cache.outdate(['p'], false)).toBe(true);
+  });
+
+  it('marks nothing when no payload it names is held and no pool read is under way', async () => {
+    const cache = await cacheHoldingWell();
+
+    expect(cache.outdate(['unheld'], false)).toBe(false);
+  });
+
+  it('misses a bucket when a read under way at the mark brings a payload not held before', async () => {
+    const { outline } = await sessionOver();
+    const cache = new RecordCache(outline);
+    const request = cache.beginFetch();
+    cache.outdate(['p'], true);
+
+    cache.absorbPool(wellPool, request);
+
+    expect(cache.holdsPool('well')).toBe(false);
+  });
+
+  it('holds a bucket again once a read sent after the mark brings the payload', async () => {
+    const cache = await cacheHoldingWell();
+    cache.outdate(['p'], false);
+
+    cache.absorbPool(wellPool, cache.beginFetch());
+
+    expect(cache.holdsPool('well')).toBe(true);
+  });
+
+  it('misses a bucket when a read sent before the mark brings the payload', async () => {
+    const cache = await cacheHoldingWell();
+    const request = cache.beginFetch();
+    cache.outdate(['p'], false);
+
+    cache.absorbPool(wellPool, request);
+
+    expect(cache.holdsPool('well')).toBe(false);
+  });
+
+  it('holds a bucket again once a page sent after the mark brings the payload', async () => {
+    const { fetchPage, outline } = await sessionOver();
+    const cache = new RecordCache(outline);
+    cache.absorb(await fetchPage(0, 3), cache.beginFetch());
+    cache.outdate(['ta-jacob'], false);
+
+    cache.absorb(await fetchPage(0, 3), cache.beginFetch());
+
+    expect(cache.holdsPool('jacob')).toBe(true);
+  });
+
+  it("holds a bucket again once a reply's pool payloads bring the payload", async () => {
+    const cache = await cacheHoldingWell();
+    cache.outdate(['p'], false);
+
+    cache.apply(replyWith({ poolAnalyses: [payload('p', 'well')] }));
+
+    expect(cache.holdsPool('well')).toBe(true);
+  });
+
+  it("holds a bucket again once a reply's changes write the payload", async () => {
+    const cache = await cacheHoldingWell();
+    cache.outdate(['p'], false);
+
+    cache.apply(
+      replyWith({
+        changes: { intent: 'x', tokenAnalyses: { puts: [payload('p', 'well')], deletes: [] } },
+      }),
+    );
+
+    expect(cache.holdsPool('well')).toBe(true);
   });
 });

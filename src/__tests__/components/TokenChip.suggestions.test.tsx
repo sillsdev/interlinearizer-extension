@@ -2,7 +2,7 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   SenseRef,
@@ -13,7 +13,7 @@ import type {
 } from 'interlinearizer';
 import { TokenChip } from '../../components/TokenChip';
 import { emptyAnalysis } from '../../types/empty-factories';
-import { FIXTURE_STAMPS, makeVerseBook, makeWordToken } from '../test-helpers';
+import { FIXTURE_STAMPS, makeVerseBook, makeWordToken, rankedPool } from '../test-helpers';
 import { renderWithAnalysis } from './analysis-provider';
 import { mockKeyAsValueLocalizedStrings, testSenseRef } from './test-helpers';
 
@@ -494,6 +494,24 @@ describe('TokenChip suggestion dropdown', () => {
     const link = linkAt(saved, 'tok-new', 'bank');
     expect(link?.analysisId).toBe('ta-fin');
     expect(link?.status).toBe('approved');
+  });
+
+  it('lists every suggestion of the form once the gloss is focused', async () => {
+    // A page sends a bucket only up to its second glossed payload, so `tilt` arrives on focus.
+    await renderChip(chipToken('tok-new', 'bank'), {
+      initialAnalysis: {
+        ...emptyAnalysis(),
+        ...rankedPool('bank', { riverbank: 'en', finance: 'en', tilt: 'en' }),
+      },
+    });
+
+    await focusGloss();
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId('suggestion-candidate').map((row) => row.textContent),
+      ).toStrictEqual(['finance', 'tilt']),
+    );
   });
 
   it('shows each breakdown when two suggestions share one gloss', async () => {

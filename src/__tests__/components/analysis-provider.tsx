@@ -62,7 +62,7 @@ export async function prepareAnalysis(
   const readDraft = () =>
     host.sessions.run(host.sessionId, (session) => session.repository.getWholeDraft());
   const client = new PageClient(
-    { getOutline: () => host.fetchOutline(), getSegments: host.fetchPage },
+    { getOutline: () => host.fetchOutline(), getSegments: host.fetchPage, getPool: host.fetchPool },
     { retryDelaysMs: [0], wait: async () => {} },
   );
   let saves = 0;

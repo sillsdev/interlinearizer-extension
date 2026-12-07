@@ -5,10 +5,13 @@ import type * as bookService from './bookService';
 import {
   readBookOutline,
   readDraftEnvelope,
+  readPoolBuckets,
   readSegmentPage,
   readStaleSummary,
 } from './sessionPages';
 import { perfTime, perfTimeAsync } from '../utils/perf-marks';
+import { encodeBookOutline } from '../utils/outline-wire';
+import { encodeSegmentPage } from '../utils/page-wire';
 
 /** What the page handlers reach beyond the sessions' analysis. */
 export type SessionPageHost = Readonly<{
@@ -86,7 +89,7 @@ export function sessionPageHandlers({
           const verseBook = await getOpenVerseBook(session.scope.sourceProjectId, bookId);
           if (!book || !verseBook) return undefined;
           const outline = await readBookOutline(session.repository, book, verseBook);
-          return perfTime('getBookOutline:serialize', () => JSON.stringify(outline));
+          return perfTime('getBookOutline:serialize', () => encodeBookOutline(outline));
         });
       });
     } catch (e) {
@@ -132,8 +135,14 @@ export function sessionPageHandlers({
             await sessionBoundaries(session),
           );
           if (!book) return undefined;
-          const page = await readSegmentPage(session.repository, book, start, end);
-          return perfTime('getSegments:serialize', () => JSON.stringify(page));
+          const page = await readSegmentPage(
+            session.repository,
+            book,
+            start,
+            end,
+            session.analysisLanguage,
+          );
+          return perfTime('getSegments:serialize', () => encodeSegmentPage(page));
         }),
       );
     } catch (e) {
@@ -145,10 +154,25 @@ export function sessionPageHandlers({
     }
   }
 
+  async function getPoolAnalyses({ sessionId }: SessionAddress, forms: string[]): Promise<string> {
+    try {
+      return await sessions.run(sessionId, async (session) =>
+        JSON.stringify(await readPoolBuckets(session.repository, forms)),
+      );
+    } catch (e) {
+      logger.error(
+        `Interlinearizer: failed to read the pool buckets of ${forms.join(', ')} for session ${sessionId}`,
+        e,
+      );
+      throw e;
+    }
+  }
+
   return {
     'interlinearizer.getDraftEnvelope': getDraftEnvelope,
     'interlinearizer.getBookOutline': getBookOutline,
     'interlinearizer.getStaleSummary': getStaleSummary,
     'interlinearizer.getSegments': getSegments,
+    'interlinearizer.getPoolAnalyses': getPoolAnalyses,
   } satisfies Partial<CommandHandlers>;
 }

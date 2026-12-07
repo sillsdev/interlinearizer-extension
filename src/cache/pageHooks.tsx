@@ -1,3 +1,4 @@
+import { logger } from '@papi/frontend';
 import type { SessionEditArgs, TextAnalysis } from 'interlinearizer';
 import {
   createContext,
@@ -125,6 +126,28 @@ export function usePagePoolSelector<T>(
 ): T {
   const { client } = usePageContext();
   return usePageSelector((state) => select(state, client.poolIndex()), isEqual);
+}
+
+/**
+ * Keeps the whole pool bucket of the normalized surface `form` read into the page client, reading
+ * it anew once a payload that it names is reported changed elsewhere. A failed read is logged.
+ *
+ * @param form - `undefined` to read nothing.
+ * @throws When called outside a {@link PageClientProvider}.
+ */
+export function useWholePool(form: string | undefined): void {
+  const { client } = usePageContext();
+  useEffect(() => {
+    if (form === undefined) return undefined;
+    const load = () => {
+      client.loadPool(form).catch(
+        /* v8 ignore next -- logging only */
+        (e) => logger.warn(`Interlinearizer: could not read the suggestions for ${form}`, e),
+      );
+    };
+    load();
+    return client.subscribe(load);
+  }, [client, form]);
 }
 
 /**

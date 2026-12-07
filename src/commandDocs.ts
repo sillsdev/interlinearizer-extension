@@ -394,7 +394,25 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified BookOutline, or undefined when the project has no text for the book',
+        'BookOutline as encodeBookOutline writes it, or undefined when the project has no text for the book',
+      schema: { type: 'string' },
+    },
+  },
+  'interlinearizer.getPoolAnalyses': {
+    summary:
+      "Return the pool bucket of each of the given normalized surface forms in a session's draft, with the payloads that the buckets name, as a JSON string",
+    params: [
+      sessionAddressParam,
+      {
+        name: 'forms',
+        required: true,
+        summary: 'Normalized surface forms whose buckets to read',
+        schema: { type: 'array', items: { type: 'string' } },
+      },
+    ],
+    result: {
+      name: 'return value',
+      summary: 'JSON-stringified PoolRead',
       schema: { type: 'string' },
     },
   },
@@ -419,7 +437,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified SegmentPage, or undefined when the project has no text for the book',
+        'SegmentPage as encodeSegmentPage writes it, or undefined when the project has no text for the book',
       schema: { type: 'string' },
     },
   },

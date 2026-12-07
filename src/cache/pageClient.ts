@@ -299,10 +299,10 @@ export class PageClient {
     const loading = (async () => {
       try {
         cache.absorbPool(await this.source.getPool([form]), request);
-        this.changed();
       } finally {
         this.poolReads.delete(form);
       }
+      this.changed();
     })();
     this.track(loading.catch(() => {}));
     return loading;

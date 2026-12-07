@@ -16,7 +16,7 @@ import {
 } from 'platform-bible-utils';
 import interlinearizerReact from './interlinearizer.web-view?inline';
 import interlinearizerStyles from './interlinearizer.web-view.scss?inline';
-import { AnalysisSessions, type OpenedSession } from './services/analysisSessions';
+import { AnalysisSessions, assertOnDraft, type OpenedSession } from './services/analysisSessions';
 import * as bookService from './services/bookService';
 import { sendRepositoryCommand, startCSharpHost } from './services/csharpHost';
 import { openHostProject } from './services/csharpRepository';
@@ -315,6 +315,10 @@ async function createInterlinearProject(
 
 async function deleteInterlinearProject(interlinearProjectId: string): Promise<void> {
   try {
+    if (sessions.editsOnCSharpStore(interlinearProjectId))
+      throw new Error(
+        `Interlinearizer: cannot delete ${interlinearProjectId} while a session edits it on the C# store`,
+      );
     await projectStorage.deleteProject(executionToken, interlinearProjectId);
   } catch (e) {
     await reportFailure(e, 'delete project', '%interlinearizer_error_delete_project_failed%');
@@ -445,14 +449,16 @@ async function reportUnreadableBooks(
  *
  * A failed mark is only logged, because the project holds the saved content either way.
  *
- * @throws If the session is not open, or whatever `save` throws.
+ * @throws If the session is not open or edits a project on the C# store, or whatever `save` throws.
  */
 async function savingInSession<T>(
   sessionId: string,
   save: () => Promise<T>,
   savedWhole: (result: T) => InterlinearProject | undefined,
 ): Promise<T> {
-  return sessions.run(sessionId, async ({ history }) => {
+  return sessions.run(sessionId, async (session) => {
+    assertOnDraft(session, 'save');
+    const { history } = session;
     const result = await save();
     const project = savedWhole(result);
     if (project) {

@@ -244,6 +244,8 @@ async function replyTo(
     staleGlossBooks: books.filter(({ staleGlosses }) => staleGlosses).map(({ bookId }) => bookId),
     canUndo: session.history.canUndo,
     canRedo: session.history.canRedo,
+    // The C# store commits each edit, so nothing is left unsaved.
+    ...(session.scope.kind === 'csharp' && { dirty: false }),
   };
 }
 
@@ -340,12 +342,11 @@ async function applyStaged(
 }
 
 /**
- * Refuses a draft-only action, named by `act` in the error, on a session that edits a project on
- * the C# store.
+ * Refuses a draft-only action, named by `act` in the error.
  *
  * @throws {Error} If the session edits a project on the C# store.
  */
-function assertOnDraft({ id, scope }: Session, act: string): void {
+export function assertOnDraft({ id, scope }: Session, act: string): void {
   if (scope.kind === 'csharp')
     throw new Error(
       `Interlinearizer: session ${id} edits ${scope.interlinearProjectId} on the C# store, which keeps no draft to ${act}`,
@@ -876,6 +877,14 @@ export class AnalysisSessions {
     const entry = this.writableEntry(sourceProjectId);
     if (!entry) return Promise.resolve();
     return this.run(entry.session.id, async () => entry.session.history.clear());
+  }
+
+  /** Whether an open session edits the interlinear project `interlinearProjectId` on the C# store. */
+  editsOnCSharpStore(interlinearProjectId: string): boolean {
+    return [...this.sessions.values()].some(
+      ({ session: { scope } }) =>
+        scope.kind === 'csharp' && scope.interlinearProjectId === interlinearProjectId,
+    );
   }
 
   /** The id of the session open on the source project, or `undefined` when the source has none open. */

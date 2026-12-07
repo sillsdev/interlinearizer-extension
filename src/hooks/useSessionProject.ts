@@ -28,6 +28,8 @@ type OpenedSession = Readonly<{
   readOnly: boolean;
   hasFreeTranslations: boolean;
   projectMissing: boolean;
+  onCSharpStore: boolean;
+  projectsOpenOnCSharpStore: boolean;
   envelope: DraftEnvelopeStore;
 }>;
 
@@ -154,9 +156,16 @@ export default function useSessionProject(
   const envelope = opened?.envelope ?? NO_ENVELOPE;
 
   // A draft's session follows the project that the draft saves to, keeping what there is to undo.
+  // While projects open on the C# store, a session edits its project itself, so another project
+  // needs a fresh session.
   useEffect(() => {
     if (!opened || opened.readOnly || targetRef.current === saveTargetId) return;
     targetRef.current = saveTargetId;
+    if (opened.projectsOpenOnCSharpStore) {
+      setOpened(undefined);
+      setOpenCount((count) => count + 1);
+      return;
+    }
     papi.commands
       .sendCommand('interlinearizer.setSaveTarget', {
         sessionId: opened.sessionId,
@@ -338,13 +347,14 @@ export default function useSessionProject(
       setIsSaving(true);
       try {
         const copied = await copy(snapshot, sessionId);
-        await envelope.refresh();
+        // A copy from the C# store leaves the session's project as it was.
+        if (!opened?.onCSharpStore) await envelope.refresh();
         return copied !== false;
       } finally {
         setIsSaving(false);
       }
     },
-    [envelope, isSaving, sessionId],
+    [envelope, isSaving, sessionId, opened],
   );
 
   /**
@@ -461,6 +471,8 @@ export default function useSessionProject(
     draft,
     draftVersion,
     dirty: draft?.dirty ?? false,
+    onCSharpStore: opened?.onCSharpStore ?? false,
+    projectsOpenOnCSharpStore: opened?.projectsOpenOnCSharpStore ?? false,
     getDraftSnapshot,
     isSaving,
     commitDraft,

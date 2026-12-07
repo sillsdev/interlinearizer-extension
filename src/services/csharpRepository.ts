@@ -258,9 +258,11 @@ export class CSharpRepository implements AnalysisRepository {
 
 /**
  * A repository over the interlinear project that the summary describes, on the C# host. When the
- * host does not store that project, the summary's fields first create it there.
+ * host does not store that project, the summary's fields first create it there. When the host
+ * stores it with another target project, the summary's target replaces the host's, because a
+ * metadata update never changes the target on the host.
  *
- * @throws If the host cannot list or store the source's projects.
+ * @throws If the host cannot list, store or update the source's projects.
  */
 export async function openHostProject(
   send: CommandSender,
@@ -273,10 +275,22 @@ export async function openHostProject(
     analysisLanguages,
   }: InterlinearProjectSummary,
 ): Promise<CSharpRepository> {
-  const stored = await send<{ id: string }[]>(`${REPOSITORY_COMMAND_PREFIX}listProjects`, {
-    sourceProjectId,
-  });
-  if (!stored.some((project) => project.id === id)) {
+  const stored = await send<{ id: string; targetProjectId?: string }[]>(
+    `${REPOSITORY_COMMAND_PREFIX}listProjects`,
+    { sourceProjectId },
+  );
+  const hosted = stored.find((project) => project.id === id);
+  if (hosted) {
+    if (hosted.targetProjectId !== targetProjectId) {
+      await send(`${REPOSITORY_COMMAND_PREFIX}updateProject`, {
+        sourceProjectId,
+        projectId: id,
+        // A null clears the host's target; an absent field would leave it alone.
+        // eslint-disable-next-line no-null/no-null
+        targetProjectId: targetProjectId ?? null,
+      });
+    }
+  } else {
     await send(`${REPOSITORY_COMMAND_PREFIX}createProject`, {
       sourceProjectId,
       projectId: id,

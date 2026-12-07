@@ -311,19 +311,43 @@ describe('openHostProject', () => {
     });
   });
 
-  it('stores nothing when the host stores the project already', async () => {
-    const send = jest.fn().mockResolvedValue([{ id: PROJECT }]);
+  it('stores nothing when the host stores the project already with its target', async () => {
+    const send = jest.fn().mockResolvedValue([{ id: PROJECT, targetProjectId: 'target-project' }]);
 
     await openHostProject(send, summary);
 
-    expect(send).not.toHaveBeenCalledWith(
-      `${REPOSITORY_COMMAND_PREFIX}createProject`,
-      expect.anything(),
-    );
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces the host's target with the summary's when they differ", async () => {
+    const send = jest.fn().mockResolvedValue([{ id: PROJECT, targetProjectId: 'old-target' }]);
+
+    await openHostProject(send, summary);
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith(`${REPOSITORY_COMMAND_PREFIX}updateProject`, {
+      sourceProjectId: SOURCE,
+      projectId: PROJECT,
+      targetProjectId: 'target-project',
+    });
+  });
+
+  it("clears the host's target when the summary has none", async () => {
+    const send = jest.fn().mockResolvedValue([{ id: PROJECT, targetProjectId: 'old-target' }]);
+
+    await openHostProject(send, makeProjectSummary({ id: PROJECT, sourceProjectId: SOURCE }));
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith(`${REPOSITORY_COMMAND_PREFIX}updateProject`, {
+      sourceProjectId: SOURCE,
+      projectId: PROJECT,
+      // eslint-disable-next-line no-null/no-null
+      targetProjectId: null,
+    });
   });
 
   it('opens a repository over the project in its source', async () => {
-    const send = jest.fn().mockResolvedValue([{ id: PROJECT }]);
+    const send = jest.fn().mockResolvedValue([{ id: PROJECT, targetProjectId: 'target-project' }]);
     const repository = await openHostProject(send, summary);
     send.mockResolvedValue({ analysisLanguages: ['fr'] });
 

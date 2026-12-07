@@ -347,3 +347,22 @@ export function replyProjectMissing(
     return JSON.stringify({ ...JSON.parse(String(reply)), projectMissing: true });
   });
 }
+
+/**
+ * Makes the {@link fakeHost} answer each open as if projects open on the C# store. An open that
+ * names a project edits that project there.
+ */
+export function replyOnCSharpStore(): void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    const [command, args] = call;
+    const reply = await serve?.(...call);
+    if (command !== 'interlinearizer.openSession') return reply;
+    const named = args && typeof args === 'object' && 'interlinearProjectId' in args;
+    return JSON.stringify({
+      ...JSON.parse(String(reply)),
+      onCSharpStore: named,
+      projectsOpenOnCSharpStore: true,
+    });
+  });
+}

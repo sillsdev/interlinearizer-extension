@@ -144,7 +144,7 @@ export default function ConcordanceDetail({
 
   return (
     <div className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0" data-testid="concordance-detail">
-      <div className="tw:flex tw:flex-col tw:gap-1 tw:border-b tw:border-border tw:bg-muted/30 tw:px-3 tw:py-2">
+      <div className="tw:border-b tw:border-border tw:bg-muted/30 tw:px-3 tw:py-2">
         <div className="tw:flex tw:items-baseline tw:gap-2">
           <ConcordanceStatusIcon localizedStrings={localizedStrings} status={row.status} />
           <h2
@@ -169,7 +169,12 @@ export default function ConcordanceDetail({
             )}
           </span>
         </div>
-        <p className="tw:flex tw:flex-wrap tw:gap-x-3 tw:text-xs">
+      </div>
+
+      {/* The tallies scroll with the occurrences, because a form with many analyses can wrap its
+          tallies onto enough lines to fill a pane at its minimum size. */}
+      <div className="tw:flex-1 tw:min-h-0 tw:overflow-y-auto" ref={scrollRef}>
+        <p className="tw:flex tw:flex-wrap tw:gap-x-3 tw:border-b tw:border-border tw:px-3 tw:py-1 tw:text-xs">
           {tallies.map((tally) => (
             <span data-testid="concordance-tally" key={tally.analysisId}>
               <TallyGloss analysisLanguage={analysisLanguage} noGloss={noGloss} tally={tally} />{' '}
@@ -183,52 +188,49 @@ export default function ConcordanceDetail({
             </span>
           )}
         </p>
-      </div>
 
-      <ul
-        className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:overflow-y-auto tw:px-2 tw:py-1"
-        ref={scrollRef}
-      >
-        {visibleOccurrences.map((occurrence) => {
-          const { analysisId } = occurrence;
-          const tally = analysisId === undefined ? undefined : tallyByAnalysisId.get(analysisId);
-          return (
-            <li key={occurrence.tokenRef}>
-              <Button
-                className="tw:flex tw:h-auto tw:w-full tw:items-baseline tw:justify-start tw:gap-2 tw:px-1 tw:py-0.5 tw:text-xs tw:font-normal"
-                data-testid="concordance-occurrence"
-                data-token-ref={occurrence.tokenRef}
-                onClick={() => onOccurrenceSelect(occurrence)}
-                variant="ghost"
-              >
-                <span className="tw:shrink-0 tw:text-muted-foreground">
-                  {occurrenceLabel(occurrence)}
-                </span>
-                <ContextLineView occurrence={occurrence} sourceLanguageTag={sourceLanguageTag} />
-                <span
-                  // End padding keeps an italic label's overhanging last letter clear of the clip.
-                  className={`tw:shrink-0 tw:max-w-[40%] tw:truncate tw:pe-1 ${
-                    tally === undefined ? 'tw:italic tw:text-muted-foreground' : ''
-                  }`}
-                  data-testid="concordance-occurrence-gloss"
+        <ul className="tw:flex tw:flex-col tw:px-2 tw:py-1">
+          {visibleOccurrences.map((occurrence) => {
+            const { analysisId } = occurrence;
+            const tally = analysisId === undefined ? undefined : tallyByAnalysisId.get(analysisId);
+            return (
+              <li key={occurrence.tokenRef}>
+                <Button
+                  className="tw:flex tw:h-auto tw:w-full tw:items-baseline tw:justify-start tw:gap-2 tw:px-1 tw:py-0.5 tw:text-xs tw:font-normal"
+                  data-testid="concordance-occurrence"
+                  data-token-ref={occurrence.tokenRef}
+                  onClick={() => onOccurrenceSelect(occurrence)}
+                  variant="ghost"
                 >
-                  {tally === undefined ? (
-                    unanalyzedLabel
-                  ) : (
-                    <TallyGloss
-                      analysisLanguage={analysisLanguage}
-                      noGloss={noGloss}
-                      tally={tally}
-                    />
-                  )}
-                </span>
-              </Button>
-            </li>
-          );
-        })}
-        {/* A list item rather than a bare div, since a `ul` may hold nothing else. */}
-        <li aria-hidden data-testid="concordance-occurrences-sentinel" ref={sentinelRef} />
-      </ul>
+                  <span className="tw:shrink-0 tw:text-muted-foreground">
+                    {occurrenceLabel(occurrence)}
+                  </span>
+                  <ContextLineView occurrence={occurrence} sourceLanguageTag={sourceLanguageTag} />
+                  <span
+                    // End padding keeps an italic label's overhanging last letter clear of the clip.
+                    className={`tw:shrink-0 tw:max-w-[40%] tw:truncate tw:pe-1 ${
+                      tally === undefined ? 'tw:italic tw:text-muted-foreground' : ''
+                    }`}
+                    data-testid="concordance-occurrence-gloss"
+                  >
+                    {tally === undefined ? (
+                      unanalyzedLabel
+                    ) : (
+                      <TallyGloss
+                        analysisLanguage={analysisLanguage}
+                        noGloss={noGloss}
+                        tally={tally}
+                      />
+                    )}
+                  </span>
+                </Button>
+              </li>
+            );
+          })}
+          {/* A list item rather than a bare div, because a `ul` may hold nothing else. */}
+          <li aria-hidden data-testid="concordance-occurrences-sentinel" ref={sentinelRef} />
+        </ul>
+      </div>
     </div>
   );
 }

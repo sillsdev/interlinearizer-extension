@@ -485,9 +485,13 @@ export default function AnalysisCatalogPanel({
    *
    * The navigation is external — the default — because a usage may name any verse in the draft, so
    * the view has to recenter on it rather than track it in place.
+   *
+   * The jump also picks the analysis, so its detail stays open even when the jump re-ranks the
+   * listing.
    */
   const handleUsageSelect = useCallback(
-    (_analysisId: string, usage: CatalogUsage) => {
+    (analysisId: string, usage: CatalogUsage) => {
+      setSelectedAnalysisId(analysisId);
       requestFocusToken(usage.tokenRef);
       navigate({ book: usage.book, chapterNum: usage.chapter, verseNum: usage.verse });
     },
@@ -495,12 +499,13 @@ export default function AnalysisCatalogPanel({
   );
 
   /**
-   * Moves the interlinear view to the verse of a place an analysis went stale at, focusing no token
-   * — the place's own offset may belong to a different word by now — and withdrawing any request an
-   * earlier jump left pending.
+   * Moves the interlinear view to the verse of a place where an analysis went stale, and picks that
+   * analysis. It focuses no token, because the place's offset may belong to a different word by
+   * now, and it withdraws any request that an earlier jump left pending.
    */
   const handleStaleSelect = useCallback(
-    (_analysisId: string, location: CatalogUsage) => {
+    (analysisId: string, location: CatalogUsage) => {
+      setSelectedAnalysisId(analysisId);
       cancelFocusRequest();
       navigate({ book: location.book, chapterNum: location.chapter, verseNum: location.verse });
     },

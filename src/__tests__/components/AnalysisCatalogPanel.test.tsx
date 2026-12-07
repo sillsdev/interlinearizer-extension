@@ -2305,6 +2305,46 @@ describe('AnalysisCatalogPanel', () => {
 
       expect(rowFor('ta-2')).toHaveAttribute('data-selected', 'false');
     });
+
+    it('keeps the default detail open when the jump re-ranks the listing', async () => {
+      // Under the per-book sort, EXO ranks ta-2 first, so an unpicked detail would switch to ta-2.
+      const analysis: TextAnalysis = {
+        ...TWO_BOOKS,
+        tokenAnalyses: [
+          ...TWO_BOOKS.tokenAnalyses,
+          { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'ἀρχῇ' },
+        ],
+        tokenAnalysisLinks: [
+          ...TWO_BOOKS.tokenAnalysisLinks,
+          link('ta-2', 'EXO 1:1:0'),
+          link('ta-2', 'EXO 1:2:0'),
+        ],
+      };
+      const { rerender } = await renderPanel({ analysis, currentBook: 'GEN' });
+      await userEvent.click(screen.getByTestId('catalog-sort-usageCountInBook'));
+      const usage = within(detailFor('ta-1'))
+        .getAllByTestId('catalog-usage')
+        .find((candidate) => candidate.dataset.tokenRef === 'EXO 3:14:8');
+      if (!usage) throw new Error('no EXO usage');
+
+      await userEvent.click(usage);
+      rerender(
+        <PanelProviders overrides={{}}>
+          <CatalogPanel
+            currentBook="EXO"
+            liveSurfaceText={undriftedText}
+            onClose={() => {}}
+            onShowConcordance={() => {}}
+            showMorphology
+            sourceLanguageTag="el"
+          />
+        </PanelProviders>,
+      );
+      await settle();
+
+      expect(listedAnalysisIds()).toEqual(['ta-2', 'ta-1']);
+      expect(detailFor('ta-1')).toBeInTheDocument();
+    });
   });
 
   describe('stale places', () => {
@@ -2419,6 +2459,42 @@ describe('AnalysisCatalogPanel', () => {
       );
 
       expect(claimedFocusRequest).toBeUndefined();
+    });
+
+    it('keeps the default detail open when the jump re-ranks the listing', async () => {
+      // Under the per-book sort, EXO ranks ta-2 first, so an unpicked detail would switch to ta-2.
+      const analysis: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' },
+          { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'ἀρχῇ' },
+        ],
+        tokenAnalysisLinks: [
+          link('ta-1', 'GEN 1:1:0'),
+          link('ta-1', 'EXO 2:3:0', 'stale'),
+          link('ta-2', 'EXO 1:1:0'),
+        ],
+      };
+      const { rerender } = await renderPanel({ analysis, currentBook: 'GEN' });
+      await userEvent.click(screen.getByTestId('catalog-sort-usageCountInBook'));
+
+      await userEvent.click(within(stalePlace()).getByTestId('catalog-stale-location-jump'));
+      rerender(
+        <PanelProviders overrides={{}}>
+          <CatalogPanel
+            currentBook="EXO"
+            liveSurfaceText={undriftedText}
+            onClose={() => {}}
+            onShowConcordance={() => {}}
+            showMorphology
+            sourceLanguageTag="el"
+          />
+        </PanelProviders>,
+      );
+      await settle();
+
+      expect(listedAnalysisIds()).toEqual(['ta-2', 'ta-1']);
+      expect(detailFor('ta-1')).toBeInTheDocument();
     });
 
     it('drops a discarded stale place from what is saved', async () => {

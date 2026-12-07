@@ -777,10 +777,10 @@ describe('main', () => {
     const myProjectOptions: InterlinearizerOpenOptions = { projectId: 'my-project' };
 
     beforeEach(() => {
-      __mockGetLocalizedProjectTitle.mockResolvedValue('Interlinearizer: WEB');
+      __mockGetLocalizedProjectTitle.mockResolvedValue('Interlinear: WEB');
     });
 
-    it('returns WebView definition when webViewType matches', async () => {
+    it('titles the WebView with the base title when there is no project', async () => {
       const context = createTestActivationContext();
 
       await activate(context);
@@ -795,7 +795,7 @@ describe('main', () => {
 
       expect(result).toMatchObject({
         ...savedWebView,
-        title: 'Interlinearizer',
+        title: 'Interlinear',
         content: expect.any(Function),
         styles: '',
       });
@@ -999,7 +999,7 @@ describe('main', () => {
         localizeKey: '%interlinearizer_tabTitle%',
         projectId: 'my-project',
       });
-      expect(result?.title).toBe('Interlinearizer: WEB');
+      expect(result?.title).toBe('Interlinear: WEB');
     });
 
     it('throws when webViewType does not match', async () => {

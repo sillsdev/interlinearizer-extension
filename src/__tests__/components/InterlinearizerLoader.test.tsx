@@ -983,7 +983,7 @@ describe('InterlinearizerLoader', () => {
         new Proxy({}, { get: () => jest.fn().mockReturnValue([undefined, jest.fn(), false]) }),
       );
     mockKeyAsValueLocalizedStrings({
-      '%interlinearizer_tabTitle%': 'Interlinearizer: {projectName}',
+      '%interlinearizer_tabTitle%': 'Interlinear: {projectName}',
     });
     mockSettings();
     mockSourceShortName('WEB');
@@ -3560,7 +3560,7 @@ describe('InterlinearizerLoader', () => {
       // A boundary edit dirties the draft, so the tab marker lights up.
       await flushHost(() => dispatch.merge('GEN 1:2:0'));
       expect(result?.updateWebViewDefinition).toHaveBeenCalledWith({
-        title: 'Interlinearizer: WEB ●',
+        title: 'Interlinear: WEB ●',
       });
 
       result?.updateWebViewDefinition.mockClear();
@@ -3575,7 +3575,7 @@ describe('InterlinearizerLoader', () => {
       );
       await waitFor(() =>
         expect(result?.updateWebViewDefinition).toHaveBeenCalledWith({
-          title: 'Interlinearizer: WEB',
+          title: 'Interlinear: WEB',
         }),
       );
     });
@@ -4395,7 +4395,7 @@ describe('InterlinearizerLoader', () => {
       await flushHost(() => {
         probeWriteGloss?.('GEN 1:1:0', 'In', 'edited');
       });
-      expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinearizer: WEB ●' });
+      expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinear: WEB ●' });
 
       updateWebViewDefinition?.mockClear();
       await userEvent.click(screen.getByTestId('tab-toolbar-save'));
@@ -4405,7 +4405,7 @@ describe('InterlinearizerLoader', () => {
         '2026-01-01T00:00:00Z',
       );
       // Nothing was persisted, so the draft must stay dirty: the marker is never cleared.
-      expect(updateWebViewDefinition).not.toHaveBeenCalledWith({ title: 'Interlinearizer: WEB' });
+      expect(updateWebViewDefinition).not.toHaveBeenCalledWith({ title: 'Interlinear: WEB' });
       expect(jest.mocked(papi.notifications.send)).toHaveBeenCalledWith({
         message: '%interlinearizer_error_save_project_missing%',
         severity: 'error',
@@ -4497,13 +4497,13 @@ describe('InterlinearizerLoader', () => {
       await flushHost(() => {
         probeWriteGloss?.('GEN 1:1:0', 'In', 'edited');
       });
-      expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinearizer: WEB ●' });
+      expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinear: WEB ●' });
 
       updateWebViewDefinition?.mockClear();
       await userEvent.click(screen.getByTestId('tab-toolbar-save'));
 
       await waitFor(() =>
-        expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinearizer: WEB' }),
+        expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinear: WEB' }),
       );
     });
 
@@ -4519,14 +4519,14 @@ describe('InterlinearizerLoader', () => {
       await flushHost(() => {
         capturedStoreProps?.onPendingEditsChange?.(true);
       });
-      expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinearizer: WEB ●' });
+      expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinear: WEB ●' });
 
       // The edit is reverted or the input unmounts with nothing committed: the marker clears.
       updateWebViewDefinition?.mockClear();
       await flushHost(() => {
         capturedStoreProps?.onPendingEditsChange?.(false);
       });
-      expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinearizer: WEB' });
+      expect(updateWebViewDefinition).toHaveBeenCalledWith({ title: 'Interlinear: WEB' });
     });
 
     it('reports in-progress typing to ProjectModals as unsaved work so a swap is guarded', async () => {
@@ -5166,10 +5166,10 @@ describe('InterlinearizerLoader', () => {
       });
 
       expect(result?.updateWebViewDefinition).toHaveBeenCalledWith({
-        title: 'Interlinearizer: WEB',
+        title: 'Interlinear: WEB',
       });
       expect(result?.updateWebViewDefinition).not.toHaveBeenCalledWith({
-        title: 'Interlinearizer: WEB ●',
+        title: 'Interlinear: WEB ●',
       });
     });
 
@@ -5184,7 +5184,7 @@ describe('InterlinearizerLoader', () => {
       mountStoreProbe = false;
 
       expect(result?.updateWebViewDefinition).toHaveBeenCalledWith({
-        title: 'Interlinearizer: WEB ●',
+        title: 'Interlinear: WEB ●',
       });
     });
   });
@@ -5197,7 +5197,7 @@ describe('InterlinearizerLoader', () => {
       });
 
       expect(result?.updateWebViewDefinition).toHaveBeenCalledWith({
-        title: 'Interlinearizer: WEB',
+        title: 'Interlinear: WEB',
       });
     });
 
@@ -5209,7 +5209,7 @@ describe('InterlinearizerLoader', () => {
       });
 
       expect(result?.updateWebViewDefinition).toHaveBeenCalledWith({
-        title: `Interlinearizer: ${testProjectId}`,
+        title: `Interlinear: ${testProjectId}`,
       });
     });
 
@@ -5230,7 +5230,7 @@ describe('InterlinearizerLoader', () => {
       });
 
       expect(result?.updateWebViewDefinition).toHaveBeenCalledWith({
-        title: `Interlinearizer: ${testProjectId}`,
+        title: `Interlinear: ${testProjectId}`,
       });
     });
 

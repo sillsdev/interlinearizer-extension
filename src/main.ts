@@ -66,7 +66,7 @@ export interface InterlinearizerOpenOptions
 }
 
 /** Tab title used when there is no project to name. */
-const baseTabTitle = 'Interlinearizer';
+const baseTabTitle = 'Interlinear';
 
 const webViewHolders = new WebViewHolders();
 

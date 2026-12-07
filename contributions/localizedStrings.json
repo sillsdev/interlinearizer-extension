@@ -2,10 +2,10 @@
   "metadata": {},
   "localizedStrings": {
     "en": {
-      "%interlinearizer_openForProject%": "Interlinearizer",
-      "%interlinearizer_tabTitle%": "Interlinearizer: {projectName}",
-      "%interlinearizer_dialog_open_title%": "Open Interlinearizer",
-      "%interlinearizer_dialog_open_prompt%": "Choose a project to open in the Interlinearizer:",
+      "%interlinearizer_openForProject%": "Interlinear",
+      "%interlinearizer_tabTitle%": "Interlinear: {projectName}",
+      "%interlinearizer_dialog_open_title%": "Open Interlinear",
+      "%interlinearizer_dialog_open_prompt%": "Choose a project to open in the Interlinear:",
 
       "%interlinearizer_menu_column_project%": "Interlinear",
       "%interlinearizer_openSelectProjectModal%": "Select interlinear…",
@@ -251,7 +251,7 @@
       "%interlinearizer_analysisCatalog_discardForClearGlossPrompt%": "You have typed a parse but not saved it. Clearing these glosses removes the analysis it belongs to, which discards it.",
       "%interlinearizer_analysisCatalog_discardForClearGlossConfirm%": "Discard and clear",
 
-      "%interlinearizer_projectSettings_title%": "Interlinearizer",
+      "%interlinearizer_projectSettings_title%": "Interlinear",
       "%interlinearizer_projectSettings_continuousScroll%": "Continuous Scroll",
       "%interlinearizer_projectSettings_continuousScrollDescription%": "Display words in a continuous horizontal scroll strip instead of chapter-segmented rows",
       "%interlinearizer_viewOption_continuousScroll%": "Continuous Scroll",
@@ -326,7 +326,7 @@
       "%interlinearizer_loading%": "Loading…",
       "%interlinearizer_error_projectUnavailable%": "This project is not available. It may have been removed, or it could not be loaded.",
       "%interlinearizer_duplicateTab_title%": "This project is open in another tab",
-      "%interlinearizer_duplicateTab_description%": "A project can be open in one Interlinearizer tab at a time. Close this tab, or go to the one that has the project open.",
+      "%interlinearizer_duplicateTab_description%": "A project can be open in one Interlinear tab at a time. Close this tab, or go to the one that has the project open.",
       "%interlinearizer_duplicateTab_goToTab%": "Go to the open tab",
 
       "%interlinearizer_modal_create_title%": "New interlinear: {projectName}",

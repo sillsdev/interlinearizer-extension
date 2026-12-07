@@ -19,17 +19,17 @@
         "columns": {
           "interlinearizer.project": {
             "label": "%interlinearizer_menu_column_project%",
-            "localizeNotes": "Interlinearizer top menu column for interlinear actions",
+            "localizeNotes": "Interlinear top menu column for interlinear actions",
             "order": 1
           },
           "interlinearizer.edit": {
             "label": "%interlinearizer_menu_column_edit%",
-            "localizeNotes": "Interlinearizer top menu column for undoing and redoing edits",
+            "localizeNotes": "Interlinear top menu column for undoing and redoing edits",
             "order": 2
           },
           "interlinearizer.view": {
             "label": "%interlinearizer_menu_column_view%",
-            "localizeNotes": "Interlinearizer top menu column for opening views of the analysis",
+            "localizeNotes": "Interlinear top menu column for opening views of the analysis",
             "order": 3
           }
         },
@@ -66,91 +66,91 @@
         "items": [
           {
             "label": "%interlinearizer_openSelectProjectModal%",
-            "localizeNotes": "Interlinearizer top menu > Open the interlinear selector to switch to or manage existing interlinears",
+            "localizeNotes": "Interlinear top menu > Open the interlinear selector to switch to or manage existing interlinears",
             "group": "interlinearizer.projectActions",
             "order": 1,
             "command": "interlinearizer.openSelectProjectModal"
           },
           {
             "label": "%interlinearizer_openNewProjectModal%",
-            "localizeNotes": "Interlinearizer top menu > Create a brand-new interlinear for the current source project",
+            "localizeNotes": "Interlinear top menu > Create a brand-new interlinear for the current source project",
             "group": "interlinearizer.projectActions",
             "order": 2,
             "command": "interlinearizer.openNewProjectModal"
           },
           {
             "label": "%interlinearizer_openProjectInfoModal%",
-            "localizeNotes": "Interlinearizer top menu > View and edit metadata for the active interlinear",
+            "localizeNotes": "Interlinear top menu > View and edit metadata for the active interlinear",
             "group": "interlinearizer.projectActions",
             "order": 3,
             "command": "interlinearizer.openProjectInfoModal"
           },
           {
             "label": "%interlinearizer_save%",
-            "localizeNotes": "Interlinearizer top menu > Save the current draft to the active interlinear",
+            "localizeNotes": "Interlinear top menu > Save the current draft to the active interlinear",
             "group": "interlinearizer.fileActions",
             "order": 1,
             "command": "interlinearizer.save"
           },
           {
             "label": "%interlinearizer_saveAs%",
-            "localizeNotes": "Interlinearizer top menu > Save the draft to a new interlinear or overwrite an existing one",
+            "localizeNotes": "Interlinear top menu > Save the draft to a new interlinear or overwrite an existing one",
             "group": "interlinearizer.fileActions",
             "order": 2,
             "command": "interlinearizer.openSaveAsModal"
           },
           {
             "label": "%interlinearizer_discardChanges%",
-            "localizeNotes": "Interlinearizer top menu > Open the dialog that discards the unsaved analysis of the current book or the whole draft",
+            "localizeNotes": "Interlinear top menu > Open the dialog that discards the unsaved analysis of the current book or the whole draft",
             "group": "interlinearizer.draftActions",
             "order": 1,
             "command": "interlinearizer.openDiscardChangesModal"
           },
           {
             "label": "%interlinearizer_openDeleteProjectModal%",
-            "localizeNotes": "Interlinearizer top menu > Ask to delete the active interlinear. Hidden while no interlinear is active",
+            "localizeNotes": "Interlinear top menu > Ask to delete the active interlinear. Hidden while no interlinear is active",
             "group": "interlinearizer.draftActions",
             "order": 2,
             "command": "interlinearizer.openDeleteProjectModal"
           },
           {
             "label": "%interlinearizer_openLexiconChooser%",
-            "localizeNotes": "Interlinearizer top menu > Link this project to a lexicon, choosing or creating one in the lexicon software's own chooser. Hidden once the project has a lexicon",
+            "localizeNotes": "Interlinear top menu > Link this project to a lexicon, choosing or creating one in the lexicon software's own chooser. Hidden once the project has a lexicon",
             "group": "interlinearizer.lexiconActions",
             "order": 1,
             "command": "interlinearizer.openLexiconChooser"
           },
           {
             "label": "%interlinearizer_undo%",
-            "localizeNotes": "Interlinearizer top menu > Edit > Undo the latest edit to the draft",
+            "localizeNotes": "Interlinear top menu > Edit > Undo the latest edit to the draft",
             "group": "interlinearizer.editActions",
             "order": 1,
             "command": "interlinearizer.undo"
           },
           {
             "label": "%interlinearizer_redo%",
-            "localizeNotes": "Interlinearizer top menu > Edit > Redo the most recently undone edit",
+            "localizeNotes": "Interlinear top menu > Edit > Redo the most recently undone edit",
             "group": "interlinearizer.editActions",
             "order": 2,
             "command": "interlinearizer.redo"
           },
           {
             "label": "%interlinearizer_openAnalysisCatalog%",
-            "localizeNotes": "Interlinearizer top menu > Open the analysis catalog, listing every analysis recorded in the draft with its usage counts and locations",
+            "localizeNotes": "Interlinear top menu > Open the analysis catalog, listing every analysis recorded in the draft with its usage counts and locations",
             "group": "interlinearizer.viewActions",
             "order": 1,
             "command": "interlinearizer.openAnalysisCatalog"
           },
           {
             "label": "%interlinearizer_openConcordance%",
-            "localizeNotes": "Interlinearizer top menu > Open the concordance, listing every word form in the source text with its occurrences and how much of it is analyzed",
+            "localizeNotes": "Interlinear top menu > Open the concordance, listing every word form in the source text with its occurrences and how much of it is analyzed",
             "group": "interlinearizer.viewActions",
             "order": 2,
             "command": "interlinearizer.openConcordance"
           },
           {
             "label": "%interlinearizer_menu_viewOptions%",
-            "localizeNotes": "Interlinearizer top menu > View > Submenu of on/off options for how the interlinear view displays the text",
+            "localizeNotes": "Interlinear top menu > View > Submenu of on/off options for how the interlinear view displays the text",
             "group": "interlinearizer.viewActions",
             "order": 3,
             "id": "interlinearizer.viewOptions",
@@ -158,7 +158,7 @@
           },
           {
             "label": "%interlinearizer_viewOption_continuousScroll%",
-            "localizeNotes": "Interlinearizer top menu > View > Options > Ticked while a horizontal strip of the book's words shows above the segment list",
+            "localizeNotes": "Interlinear top menu > View > Options > Ticked while a horizontal strip of the book's words shows above the segment list",
             "group": "interlinearizer.viewOptionToggles",
             "order": 1,
             "command": "interlinearizer.toggleContinuousScroll",
@@ -166,7 +166,7 @@
           },
           {
             "label": "%interlinearizer_viewOption_showMorphology%",
-            "localizeNotes": "Interlinearizer top menu > View > Options > Ticked while morpheme rows and their glosses show beneath each word",
+            "localizeNotes": "Interlinear top menu > View > Options > Ticked while morpheme rows and their glosses show beneath each word",
             "group": "interlinearizer.viewOptionToggles",
             "order": 2,
             "command": "interlinearizer.toggleShowMorphology",
@@ -174,7 +174,7 @@
           },
           {
             "label": "%interlinearizer_viewOption_showFreeTranslation%",
-            "localizeNotes": "Interlinearizer top menu > View > Options > Ticked while a free-translation box shows beneath each segment",
+            "localizeNotes": "Interlinear top menu > View > Options > Ticked while a free-translation box shows beneath each segment",
             "group": "interlinearizer.viewOptionToggles",
             "order": 3,
             "command": "interlinearizer.toggleShowFreeTranslation",
@@ -195,7 +195,7 @@
         "items": [
           {
             "label": "%interlinearizer_openForProject%",
-            "localizeNotes": "Scripture Editor top menu > Tools > Open Interlinearizer for this project",
+            "localizeNotes": "Scripture Editor top menu > Tools > Open Interlinear for this project",
             "group": "interlinearizer.editor",
             "order": 1,
             "command": "interlinearizer.openForWebView",

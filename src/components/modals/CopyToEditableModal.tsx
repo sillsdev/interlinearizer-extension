@@ -30,8 +30,8 @@ const COPY_TO_EDITABLE_STRING_KEYS: `%${string}%`[] = [
  * languages verbatim.
  *
  * @param props.sourceProjectId - Platform.Bible project ID the import, and so the copy, belongs to.
- * @param props.sourceShortName - Short name of the source project, which the default description
- *   names.
+ * @param props.sourceShortName - Short name of the source project, named in the title and the
+ *   default description.
  * @param props.isSubmitting - When `true`, the copy is being created: the buttons go inert and the
  *   modal cannot be dismissed, so the in-flight work cannot be abandoned.
  * @param props.onSubmit - Called with the trimmed name and the trimmed description (or `undefined`
@@ -84,7 +84,9 @@ export function CopyToEditableModal({
   return (
     <ModalShell
       titleTestId="copy-to-editable-modal-title"
-      title={localizedStrings['%interlinearizer_copyModal_title%']}
+      title={formatReplacementString(localizedStrings['%interlinearizer_copyModal_title%'], {
+        projectName: sourceShortName,
+      })}
       width="tw:w-96"
       onClose={isSubmitting ? undefined : onClose}
       titleAdornment={

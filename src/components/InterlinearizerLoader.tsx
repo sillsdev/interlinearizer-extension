@@ -24,7 +24,7 @@ import {
   useEvent,
 } from 'platform-bible-react';
 import type { SelectMenuItemHandler } from 'platform-bible-react';
-import { X } from 'lucide-react';
+import { Lock, Pencil, X } from 'lucide-react';
 import { Canon } from '@sillsdev/scripture';
 import {
   formatProjectTitle,
@@ -331,6 +331,7 @@ const STRING_KEYS = [
   '%interlinearizer_loading%',
   '%interlinearizer_error_projectUnavailable%',
   '%interlinearizer_sidePanel_resize%',
+  '%interlinearizer_readonly_chip%',
   '%interlinearizer_banner_pt9Import%',
   '%interlinearizer_banner_sync%',
   '%interlinearizer_banner_copy%',
@@ -503,10 +504,6 @@ function InterlinearizerLoaderInner({
     return resolved && resolved !== bookKey ? resolved : Canon.bookIdToEnglishName(scrRef.book);
   }, [localizedBookName, bookNameKeys, scrRef.book]);
 
-  const [interfaceMode, , , isInterfaceModeLoading] = useSetting(
-    'platform.interfaceMode',
-    'simple',
-  );
   const [interfaceLanguages] = useSetting('platform.interfaceLanguage', ['und']);
   /* v8 ignore next 3 -- useSetting never returns PlatformError for this key in practice */
   const platformLanguage = isPlatformError(interfaceLanguages)
@@ -724,11 +721,7 @@ function InterlinearizerLoaderInner({
     isLoading: isShowMorphologyLoading,
     onChange: handleShowMorphologyChange,
     value: showMorphology,
-  } = useOptimisticBooleanSetting(
-    projectId,
-    'interlinearizer.showMorphology',
-    interfaceMode === 'power',
-  );
+  } = useOptimisticBooleanSetting(projectId, 'interlinearizer.showMorphology', true);
 
   const hasFreeTranslations = session?.hasFreeTranslations ?? false;
 
@@ -865,10 +858,7 @@ function InterlinearizerLoaderInner({
   const loadError = pagesError;
   const hasError = isProjectUnavailable || isBookMissing || !!loadError;
   const isSettingLoading =
-    isContinuousScrollLoading ||
-    isInterfaceModeLoading ||
-    isShowMorphologyLoading ||
-    isShowFreeTranslationLoading;
+    isContinuousScrollLoading || isShowMorphologyLoading || isShowFreeTranslationLoading;
   // True during a cross-book swap: the live `scrRef` already names the new book but the held pages are
   // still the previous book's (the new outline hasn't arrived yet). Treating this window as loading
   // swaps the old view for the Loading… curtain immediately, so nothing of either book shows until
@@ -1727,6 +1717,8 @@ function InterlinearizerLoaderInner({
         setModal('select');
       } else if (item.command === 'interlinearizer.openNewProjectModal') {
         setModal('create');
+      } else if (item.command === 'interlinearizer.openCopyToEditableModal') {
+        if (isImportView) setCopyModalOpen(true);
       } else if (item.command === 'interlinearizer.openProjectInfoModal') {
         if (activeProject) {
           setModal('metadata');
@@ -1805,6 +1797,7 @@ function InterlinearizerLoaderInner({
       inertCommands.add('interlinearizer.openProjectInfoModal');
       inertCommands.add('interlinearizer.openDeleteProjectModal');
     }
+    if (!isImportView) inertCommands.add('interlinearizer.openCopyToEditableModal');
     if (!openLexiconChooser) inertCommands.add('interlinearizer.openLexiconChooser');
     if (!menu.topMenu || inertCommands.size === 0) return menu.topMenu;
     const { items } = menu.topMenu;
@@ -1813,18 +1806,13 @@ function InterlinearizerLoaderInner({
       ...menu.topMenu,
       items: items.filter((item) => !('command' in item) || !inertCommands.has(item.command)),
     };
-  }, [webViewMenuPossiblyError, activeProject, openLexiconChooser]);
+  }, [webViewMenuPossiblyError, activeProject, isImportView, openLexiconChooser]);
   const menuTemplateVars = useMemo(() => ({ webViewId }), [webViewId]);
   const projectMenuData = useEvaluatedMenu(filteredTopMenu, menuTemplateVars);
 
   const loadingOrErrorPanel = isBookMissing ? (
     // Keyed so moving between two missing books re-announces the status message.
-    <BookNotInProjectView
-      key={scrRef.book}
-      projectId={projectId}
-      webViewId={webViewId}
-      isPowerMode={interfaceMode === 'power'}
-    />
+    <BookNotInProjectView key={scrRef.book} projectId={projectId} webViewId={webViewId} />
   ) : (
     <div className="tw:flex tw:flex-col tw:gap-4 tw:p-4">
       {isProjectUnavailable && !stringsLoading && (
@@ -2006,7 +1994,7 @@ function InterlinearizerLoaderInner({
         projectMenuData={projectMenuData}
         startAreaChildren={
           <div className="tw:flex tw:items-center tw:gap-1">
-            {interfaceMode === 'power' && !isProjectBookIdsLoading && (
+            {!isProjectBookIdsLoading && (
               <ScriptureNavControls
                 activeBookIds={projectBookIds}
                 scrRef={scrRef}
@@ -2046,13 +2034,11 @@ function InterlinearizerLoaderInner({
                 locales={interfaceLocales}
               />
             )}
-            {interfaceMode === 'power' && (
-              <ScrollGroupSelector
-                availableScrollGroupIds={AVAILABLE_SCROLL_GROUPS}
-                onChangeScrollGroupId={setScrollGroupId}
-                scrollGroupId={scrollGroupId}
-              />
-            )}
+            <ScrollGroupSelector
+              availableScrollGroupIds={AVAILABLE_SCROLL_GROUPS}
+              onChangeScrollGroupId={setScrollGroupId}
+              scrollGroupId={scrollGroupId}
+            />
           </div>
         }
         onSelectProjectMenuItem={menuCommandHandler}
@@ -2062,10 +2048,14 @@ function InterlinearizerLoaderInner({
         }}
       />
 
-      {/* The strip waits on localization whole: its button labels are localized too, so an
-          unresolved render would leave Sync and Copy with no label at all. */}
+      {/* The strip waits on localization whole: its labels are localized too, so an unresolved
+          render would leave them blank. */}
       {isImportView && activeProject?.pt9Import && !stringsLoading && (
         <div className={BANNER_STRIP_CLASS} data-testid="pt9-import-banner">
+          <span className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:font-semibold">
+            <Lock className="tw:size-3.5" aria-hidden="true" />
+            {localizedStrings['%interlinearizer_readonly_chip%']}
+          </span>
           <span className="tw:text-sm tw:text-muted-foreground">
             {formatReplacementString(localizedStrings['%interlinearizer_banner_pt9Import%'], {
               date: new Date(activeProject.pt9Import.importedAt).toLocaleString(),
@@ -2081,6 +2071,7 @@ function InterlinearizerLoaderInner({
               {localizedStrings['%interlinearizer_banner_sync%']}
             </Button>
             <Button data-testid="pt9-copy-button" size="sm" onClick={() => setCopyModalOpen(true)}>
+              <Pencil className="tw:size-3.5" aria-hidden="true" />
               {localizedStrings['%interlinearizer_banner_copy%']}
             </Button>
           </span>

@@ -27,8 +27,7 @@ declare module 'papi-shared-types' {
     'interlinearizer.continuousScroll': boolean;
     /**
      * When true, each word token displays its morpheme breakdown and per-morpheme glosses beneath
-     * the token-level gloss input. `'auto'` until the user first sets it, meaning off in the
-     * platform's simple interface mode and on otherwise.
+     * the token-level gloss input. `'auto'`, the value of an unset or reset setting, means on.
      */
     'interlinearizer.showMorphology': boolean | 'auto';
     /**
@@ -121,6 +120,13 @@ declare module 'papi-shared-types' {
      * command to make it visible to the platform menu system; all logic executes in the WebView.
      */
     'interlinearizer.openNewProjectModal': () => Promise<void>;
+
+    /**
+     * Opens the copy-to-editable dialog for the active read-only import in the Interlinearizer
+     * WebView. The backend registers this command to make it visible to the platform menu system;
+     * all logic executes in the WebView.
+     */
+    'interlinearizer.openCopyToEditableModal': () => Promise<void>;
 
     /**
      * Opens the project-info (metadata) modal for the active project in the Interlinearizer
@@ -2811,7 +2817,10 @@ declare module 'interlinearizer' {
      */
     targetProjectId?: string;
 
-    /** Description typed in the "New" dialog, retained only to prefill the Save As dialog. */
+    /**
+     * Description typed in the "New" dialog, retained to prefill the Save As dialog. The C# host
+     * stores it as the interlinear project's description.
+     */
     suggestedDescription?: string;
 
     /** The live analysis being edited. Empty for a fresh draft. */

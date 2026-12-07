@@ -18,7 +18,6 @@ const STRING_KEYS = [
   '%interlinearizer_bookNotInProject_description%',
   '%interlinearizer_bookNotInProject_manageBooks%',
   '%interlinearizer_bookNotInProject_readOnly%',
-  '%interlinearizer_bookNotInProject_askAdministrator%',
   '%interlinearizer_bookNotInResource%',
   '%interlinearizer_bookNotInProject_unknownProjectType%',
 ] as const satisfies `%${string}%`[];
@@ -40,20 +39,18 @@ function openManageBooks(webViewId: string): void {
 
 /**
  * Stands in for the interlinear view when the source project lacks the book being navigated to.
- * Power mode offers to create the book through Manage Books, disabling that action with an
- * explanation when the project is read-only; Simple mode and resources, where the user cannot add
- * books, get a message only, as does a project whose type cannot be read.
+ * Offers to create the book through Manage Books, disabling that action with an explanation when
+ * the project is read-only. A resource, where the user cannot add books, gets only a message, as
+ * does a project whose type cannot be read.
  */
 export default function BookNotInProjectView({
   projectId,
   webViewId,
-  isPowerMode,
 }: Readonly<{
   /** Source project the book is missing from. */
   projectId: string;
   /** Web view whose project and current book Manage Books opens on. */
   webViewId: string;
-  isPowerMode: boolean;
 }>) {
   const [localizedStrings, isStringsLoading] = useLocalizedStrings(STRING_KEYS);
   const [isPublished, , , isPublishedLoading] = useProjectSetting(
@@ -86,13 +83,6 @@ export default function BookNotInProjectView({
 
   if (isPublished === true)
     return <EmptyState message={localizedStrings['%interlinearizer_bookNotInResource%']} />;
-
-  if (!isPowerMode)
-    return (
-      <EmptyState
-        message={localizedStrings['%interlinearizer_bookNotInProject_askAdministrator%']}
-      />
-    );
 
   const buttonLabel = localizedStrings['%interlinearizer_bookNotInProject_manageBooks%'];
   // A failed read leaves the button enabled; Manage Books gates creation on editability itself.

@@ -207,6 +207,15 @@ export const MOCK_TOGGLE_SHOW_FREE_TRANSLATION_MENU_ITEM: MenuItemContainingComm
   localizeNotes: '',
 };
 
+/** Sentinel menu item passed by the mock toolbar when the copy-to-editable button is clicked. */
+export const MOCK_OPEN_COPY_TO_EDITABLE_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_openCopyToEditableModal%',
+  command: 'interlinearizer.openCopyToEditableModal',
+  group: 'interlinearizer.projectActions',
+  order: 3,
+  localizeNotes: '',
+};
+
 /** Sentinel menu item passed by the mock toolbar when the lexicon-chooser button is clicked. */
 export const MOCK_OPEN_LEXICON_CHOOSER_MENU_ITEM: MenuItemContainingCommand = {
   label: '%interlinearizer_openLexiconChooser%',
@@ -408,6 +417,15 @@ export function TabToolbar({
           onClick={() => onSelectProjectMenuItem(MOCK_PREVIOUS_NEEDING_ATTENTION_MENU_ITEM)}
         >
           Previous segment needing attention
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-copy-to-editable"
+          onClick={() => onSelectProjectMenuItem(MOCK_OPEN_COPY_TO_EDITABLE_MENU_ITEM)}
+        >
+          Copy to editable
         </button>
       )}
       {onSelectProjectMenuItem && (

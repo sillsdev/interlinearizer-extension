@@ -234,9 +234,7 @@ export const DEV_APPDATA_SETTINGS_PATH = path.resolve(
  * callers in fixtures/app.fixture.ts and global-setup-cdp.ts). Suppresses the first-run wizard
  * overlay, forces Power interface mode, and suppresses the startup Internet Settings prompt.
  *
- * Forcing Power mode is a stopgap, not the end goal: paranext-core's Simple mode (the default)
- * hides the dock tab bars this suite's `.dock-tab` locators and cold-start readiness gate depend
- * on. The suite should eventually cover both modes rather than forcing Power mode for every test.
+ * Simple mode, paranext-core's default, hides the Tools menu item that opens the Interlinearizer.
  *
  * Without `platform.internetUseChoiceAsked`, paranext-core can open its Internet Settings WebView
  * at the start of any e2e launch, covering the docked tabs and intercepting clicks.

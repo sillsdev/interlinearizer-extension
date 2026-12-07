@@ -69,7 +69,7 @@ describe('describeChange', () => {
     const link = makeTokenLink('ta-he', ref('he'), { surfaceText: 'He' });
     const changes: AppliedChangeSet = {
       intent: 'writeGloss',
-      tokenAnalysisLinks: { puts: [], deletes: [link.id] },
+      tokenAnalysisLinks: { puts: [], deletes: [link.id], removed: [link] },
     };
     const inverse: ChangeSet = {
       intent: 'writeGloss',
@@ -147,7 +147,7 @@ describe('describeChange', () => {
     const link = makeTokenLink('ta', 'GEN 29:9:0', { status: 'stale' });
     const changes: AppliedChangeSet = {
       intent: 'x',
-      tokenAnalysisLinks: { puts: [], deletes: [link.id] },
+      tokenAnalysisLinks: { puts: [], deletes: [link.id], removed: [link] },
     };
     const inverse: ChangeSet = { intent: 'x', tokenAnalysisLinks: creating([link]) };
 
@@ -208,7 +208,7 @@ describe('describeChange', () => {
       const link = makeSegmentLink('sa', segmentId, { id: 'sl', status });
       const changes: AppliedChangeSet = {
         intent: 'x',
-        segmentAnalysisLinks: { puts: [], deletes: ['sl'] },
+        segmentAnalysisLinks: { puts: [], deletes: ['sl'], removed: [link] },
       };
       const inverse: ChangeSet = {
         intent: 'x',
@@ -281,6 +281,26 @@ describe('describeChange', () => {
       const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
 
       expect(change.queries).toContain('getStaleSummary');
+    });
+
+    it('flags a stale translation that the change deleted, though its undo would restore it approved', async () => {
+      const link = makeSegmentLink('sa', 'GEN 29:1', { id: 'sl' });
+      const changes: AppliedChangeSet = {
+        intent: 'x',
+        segmentAnalysisLinks: {
+          puts: [],
+          deletes: ['sl'],
+          removed: [{ ...link, status: 'stale' }],
+        },
+      };
+      const inverse: ChangeSet = { intent: 'x', segmentAnalysisLinks: creating([link]) };
+
+      const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
+
+      expect(change.queries).toContain('getStaleSummary');
+      expect(change.books).toStrictEqual([
+        expect.objectContaining({ bookId: 'GEN', staleTranslations: true }),
+      ]);
     });
 
     it('leaves the book unflagged for a stale token link, which places no translation', async () => {

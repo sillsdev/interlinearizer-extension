@@ -131,7 +131,10 @@ describe('EditHistory', () => {
     await history.apply(creatingPayload('b'));
 
     await expect(history.undo()).resolves.toStrictEqual({
-      changes: { intent: 'put b', tokenAnalyses: { puts: [], deletes: ['b'] } },
+      changes: {
+        intent: 'put b',
+        tokenAnalyses: { puts: [], deletes: ['b'], removed: [payload('b')] },
+      },
       inverse: creatingPayload('b'),
       dirty: true,
     });
@@ -180,6 +183,7 @@ describe('EditHistory', () => {
     expect(undone?.changes.tokenAnalysisLinks).toStrictEqual({
       puts: [],
       deletes: ['linked'],
+      removed: [linked],
       taken: [linked],
     });
   });

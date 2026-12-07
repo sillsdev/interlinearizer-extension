@@ -739,7 +739,7 @@ describe('readTouchedPoolBuckets', () => {
     const approved = makeTokenLink('ta-flocks', ref('flocks'));
     const changes: AppliedChangeSet = {
       intent: 'x',
-      tokenAnalyses: { puts: [], deletes: ['ta-gone'] },
+      tokenAnalyses: { puts: [], deletes: ['ta-gone'], removed: [payload('ta-gone', 'Then')] },
       tokenAnalysisLinks: { puts: [approved], deletes: [] },
     };
     const inverse: ChangeSet = {

@@ -438,8 +438,11 @@ type PhraseGroupProps = Readonly<{
   onHoverPhrase: (phraseId: string | undefined) => void;
   /** Sets (or clears) the hovered group key on pointer enter/leave when `allowHover` is true. */
   setHoveredGroupKey: (key: string | undefined) => void;
-  /** Called with this group's key when its gloss input gains focus. */
-  onFocusPhrase: (groupKey: string) => void;
+  /**
+   * Called when a gloss input in this group gains focus, with the group's key and, for a token's
+   * own input, that token's ref.
+   */
+  onFocusPhrase: (groupKey: string, tokenRef?: string) => void;
   /** Optional DOM-ref callback for the wrapper span, for scrolling the group into view. */
   groupRef?: (el: HTMLSpanElement | null) => void;
 }>;
@@ -595,8 +598,11 @@ type PhraseStripProps = Readonly<{
   onHoverPhrase: (phraseId: string | undefined) => void;
   /** Sets (or clears) the hovered group key when a phrase box is entered/left. */
   setHoveredGroupKey: (key: string | undefined) => void;
-  /** Called with a group's first-token ref when its gloss input gains focus. */
-  onFocusPhrase: (groupKey: string) => void;
+  /**
+   * Called when a gloss input in a group gains focus, with the group's first-token ref and, for a
+   * token's own input, that token's ref.
+   */
+  onFocusPhrase: (groupKey: string, tokenRef?: string) => void;
 }>;
 
 /**
@@ -628,8 +634,7 @@ function resolveGlossOwnerRef(
 
 /**
  * Renders a complete phrase strip from normalized {@link StripItem}s: the alternating sequence of
- * {@link PhraseSlot}s and {@link PhraseGroup}s. Every per-group derivation (gloss-input
- * deduplication, arc offset, highlight, controls visibility, hover handlers) is computed here, so a
+ * {@link PhraseSlot}s and {@link PhraseGroup}s. Every per-group derivation is computed here, so a
  * strip behaves identically whatever its layout; the items carry only the layout-specific fields
  * (segment ids, focus side, focus ref, scroll refs).
  */

@@ -1445,6 +1445,20 @@ describe('SegmentView', () => {
     expect(handleSelect).toHaveBeenCalledWith({ book: 'GEN', chapter: 1, verse: 1 }, 'tok-1');
   });
 
+  it('selects the verse of a focused word in a merged segment (token-chip)', async () => {
+    const user = userEvent.setup();
+    const handleSelect = jest.fn();
+    render(
+      <SegmentView {...requiredProps()} segment={MERGED_CHIP_SEGMENT} onSelect={handleSelect} />,
+      withEmptyAnalysis,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Gamma' }));
+
+    expect(handleSelect).toHaveBeenCalledTimes(1);
+    expect(handleSelect).toHaveBeenCalledWith({ book: 'GEN', chapter: 1, verse: 2 }, 'GEN 1:2:0');
+  });
+
   it('ignores background clicks that bubble up from a phrase-box label, not just an interactive tag', async () => {
     const handleSelect = jest.fn();
     render(<SegmentView {...requiredProps()} onSelect={handleSelect} />, withEmptyAnalysis);

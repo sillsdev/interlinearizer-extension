@@ -16,10 +16,14 @@ import {
 } from 'platform-bible-utils';
 import interlinearizerReact from './interlinearizer.web-view?inline';
 import interlinearizerStyles from './interlinearizer.web-view.scss?inline';
-import { AnalysisSessions, assertOnDraft, type OpenedSession } from './services/analysisSessions';
+import {
+  AnalysisSessions,
+  assertOnDraft,
+  type OpenedSession,
+  type Session,
+} from './services/analysisSessions';
 import * as bookService from './services/bookService';
 import { sendRepositoryCommand, startCSharpHost } from './services/csharpHost';
-import { openHostProject } from './services/csharpRepository';
 import {
   readHostPerf,
   sessionReadsAreSkipped,
@@ -33,6 +37,7 @@ import { sessionCatalogHandlers } from './services/sessionCatalogHandlers';
 import { sessionConcordanceHandlers } from './services/sessionConcordanceHandlers';
 import { sessionEditHandlers } from './services/sessionEditHandlers';
 import { sessionPageHandlers } from './services/sessionPageHandlers';
+import { copyToStoreProject, openStoreProject, type SavedProjects } from './services/storeProjects';
 import { WebViewHolders } from './services/webViewHolders';
 import { UnreadableBooksError } from './types/analysis-repository';
 import { emptyAnalysis } from './types/empty-factories';
@@ -142,6 +147,15 @@ const rememberedActiveProjects = new Map<string, string | undefined>();
 /** The open analysis sessions, over the extension's storage; set on activation. */
 let sessions: AnalysisSessions;
 
+function savedProjects(): SavedProjects {
+  return {
+    getProject: (id) => projectStorage.getProject(executionToken, id),
+    clearAnalysis: (id, config) =>
+      // eslint-disable-next-line no-null/no-null -- null clears the project's stored boundaries
+      projectStorage.updateAnalysis(executionToken, id, emptyAnalysis(), null, config),
+  };
+}
+
 /** Builds the sessions, reporting each change through `emitter`. */
 function createSessions(
   emitter: PlatformEventEmitter<NetworkEvents['interlinearizer.onAnalysisChanged']>,
@@ -157,7 +171,8 @@ function createSessions(
       projectStorage.releaseDraftRepository(sourceProjectId),
     openPt9ImportRepository: (interlinearProjectId) =>
       projectStorage.openPt9ImportRepository(executionToken, interlinearProjectId),
-    openCSharpRepository: (project) => openHostProject(sendRepositoryCommand, project),
+    openCSharpRepository: (project) =>
+      openStoreProject(sendRepositoryCommand, savedProjects(), project),
     getInterfaceLanguages: () => papi.settings.get('platform.interfaceLanguage'),
     startTextRead: async (sourceProjectId) => {
       if (!sessionReadsAreSkipped()) await bookService.startTextRead(sourceProjectId);
@@ -474,8 +489,31 @@ async function savingInSession<T>(
 }
 
 /**
+ * Copies everything that the session's project on the C# store holds over the interlinear project
+ * `interlinearProjectId`, under fresh ids.
+ *
+ * @returns The saved project as emptied, or `undefined` when no project is saved under
+ *   `interlinearProjectId`.
+ * @throws {Error} If `interlinearProjectId` names a Paratext 9 import or the session's own project.
+ * @throws Whatever the copy throws.
+ */
+async function copyOverStoreProject(
+  { scope, repository }: Session,
+  interlinearProjectId: string,
+): Promise<InterlinearProject | undefined> {
+  const target = await projectStorage.getProjectSummary(executionToken, interlinearProjectId);
+  if (!target) return undefined;
+  if (target.pt9Import)
+    throw new Error(`Interlinearizer: cannot save over the Paratext 9 import ${target.id}`);
+  if (target.id === scope.interlinearProjectId)
+    throw new Error(`Interlinearizer: cannot save ${target.id} over itself`);
+  return copyToStoreProject(sendRepositoryCommand, savedProjects(), repository, target);
+}
+
+/**
  * Copies the source's draft into an existing interlinearizer project. A draft that cannot be read
- * for some book is not copied, and the user is told which books and how to recover.
+ * for some book is not copied, and the user is told which books and how to recover. A session on
+ * the C# store instead copies its project over the one named, on the store and under fresh ids.
  */
 async function saveDraftToProject(
   sessionId: string,
@@ -485,6 +523,12 @@ async function saveDraftToProject(
 ): Promise<string | undefined> {
   try {
     return await perfTimeAsync('saveDraftToProject', async () => {
+      const onStore = await sessions.run(sessionId, async (session) =>
+        session.scope.kind === 'csharp'
+          ? { saved: await copyOverStoreProject(session, interlinearProjectId) }
+          : undefined,
+      );
+      if (onStore) return onStore.saved && JSON.stringify(toProjectSummary(onStore.saved));
       const saved = await savingInSession(
         sessionId,
         () =>
@@ -514,7 +558,8 @@ async function saveDraftToProject(
 
 /**
  * Creates an interlinearizer project holding a copy of the source's draft. A book of the draft that
- * cannot be read is left out, and the user is told which.
+ * cannot be read is left out, and the user is told which. A session on the C# store instead copies
+ * its project into the new one on the store, under fresh ids.
  */
 async function saveDraftAsProject(
   sessionId: string,
@@ -526,6 +571,28 @@ async function saveDraftAsProject(
 ): Promise<string> {
   try {
     return await perfTimeAsync('saveDraftAsProject', async () => {
+      const onStore = await sessions.run(sessionId, async (session) => {
+        if (session.scope.kind !== 'csharp') return undefined;
+        const project = toProjectSummary(
+          await projectStorage.createProject(
+            executionToken,
+            sourceProjectId,
+            analysisLanguages,
+            targetProjectId,
+            name,
+            description,
+          ),
+        );
+        await copyToStoreProject(
+          sendRepositoryCommand,
+          savedProjects(),
+          session.repository,
+          project,
+        );
+        const saved: SavedAsProject = { project, omittedBooks: [] };
+        return saved;
+      });
+      if (onStore) return JSON.stringify(onStore);
       const created = await savingInSession(
         sessionId,
         () =>

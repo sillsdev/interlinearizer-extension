@@ -139,6 +139,9 @@ function retagMessage(
  * @param props.newDraft - Seeds the draft with empty analysis and the given config; called before
  *   the New flow creates its project. Settles once the draft is stored, and rejects when it can't
  *   be.
+ * @param props.projectsOpenOnCSharpStore - Whether interlinear projects open on the C# store, which
+ *   keeps no draft. When true, Open only makes the project active, because that opens it. New then
+ *   creates the project without seeding the draft.
  * @param props.modal - Which modal is currently open.
  * @param props.onImportPt9 - Called when the user chooses "Import from Paratext 9" in the select
  *   modal; the caller owns the import run and its modal.
@@ -174,6 +177,7 @@ export default function ProjectModals({
   commitDraft,
   loadFromProject,
   newDraft,
+  projectsOpenOnCSharpStore,
   modal,
   onImportPt9,
   onOpenImport,
@@ -204,6 +208,7 @@ export default function ProjectModals({
   ) => Promise<boolean>;
   loadFromProject: (projectId: string) => Settles<void>;
   newDraft: (config: NewDraftConfig) => Settles<void>;
+  projectsOpenOnCSharpStore: boolean;
   modal: ModalState;
   onImportPt9: () => void;
   onOpenImport: (
@@ -345,12 +350,13 @@ export default function ProjectModals({
 
   /**
    * Loads the given project into the draft as a working copy, makes it the Save target, and
-   * dismisses the modal. Logs and notifies on failure, leaving the draft untouched.
+   * dismisses the modal. Logs and notifies on failure, leaving the draft untouched. While projects
+   * open on the C# store, making the project active opens it, so the draft is left alone.
    */
   const openProject = useCallback(
     async (project: InterlinearProjectSummary) => {
       try {
-        await loadFromProject(project.id);
+        if (!projectsOpenOnCSharpStore) await loadFromProject(project.id);
         setActiveProject(project);
         setModal('none');
       } catch (e) {
@@ -360,13 +366,14 @@ export default function ProjectModals({
           .catch(() => {});
       }
     },
-    [loadFromProject, setActiveProject, setModal],
+    [loadFromProject, projectsOpenOnCSharpStore, setActiveProject, setModal],
   );
 
   /**
-   * Creates a new project in storage with the given config and an empty analysis, then seeds the
-   * draft from it so Save targets the newly created project. This is the "New" flow: the project is
-   * persisted immediately so it shows up in the Select interlinear dialog right away.
+   * Seeds the draft with the given config, then creates the project in storage with an empty
+   * analysis, so that Save targets it. This is the "New" flow: the project is persisted immediately
+   * so that it shows up in the Select interlinear dialog right away. While projects open on the C#
+   * store, no draft is seeded. Making the project active then opens it.
    *
    * `newDraft` is called before the project is created. It settles once the draft is stored, and
    * the project is created only after, so a draft that can't be stored creates none. This is safe:
@@ -385,10 +392,11 @@ export default function ProjectModals({
   const createAndPersistProject = useCallback(
     async (config: CreateDraftConfig): Promise<boolean> => {
       try {
-        await newDraft({
-          analysisLanguages: config.analysisLanguages,
-          ...(config.description !== undefined && { suggestedDescription: config.description }),
-        });
+        if (!projectsOpenOnCSharpStore)
+          await newDraft({
+            analysisLanguages: config.analysisLanguages,
+            ...(config.description !== undefined && { suggestedDescription: config.description }),
+          });
       } catch (e) {
         logger.error('Interlinearizer: failed to start the draft from New dialog', e);
         await papi.notifications
@@ -424,7 +432,7 @@ export default function ProjectModals({
       }
       return created !== undefined;
     },
-    [newDraft, projectId, resetActiveProject, setActiveProject],
+    [newDraft, projectId, projectsOpenOnCSharpStore, resetActiveProject, setActiveProject],
   );
 
   /**

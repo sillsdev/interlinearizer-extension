@@ -65,7 +65,7 @@ Everything else lives in the code's doc comments and tests. A feature rarely nee
 
 ### C# host
 
-[c-sharp/InterlinearizerHost](c-sharp/InterlinearizerHost) is a .NET program the extension starts on activation ([csharpHost.ts](src/services/csharpHost.ts)) and stops on deactivation. It stores analysis with Harmony, a CRDT library. Nothing in the extension stores analysis through it yet: drafts live in `papi.storage` through `DraftRepository` (see **Project storage**), and only the conformance suite exercises the host's repository. It registers its commands on the PAPI network, so TypeScript calls them with `papi.commands.sendCommand` like any other.
+[c-sharp/InterlinearizerHost](c-sharp/InterlinearizerHost) is a .NET program the extension starts on activation ([csharpHost.ts](src/services/csharpHost.ts)) and stops on deactivation. It stores analysis with Harmony, a CRDT library. By default, drafts live in `papi.storage` through `DraftRepository` (see **Project storage**). Only once `interlinearizer.setCSharpStore` turns the C# store on does a session on an interlinear project other than an import open it on the host, storing each edit there with no draft. Save, Save As, New, Open and Discard still work on `papi.storage`. It registers its commands on the PAPI network, so TypeScript calls them with `papi.commands.sendCommand` like any other.
 
 - **Runtime**: .NET 11, published self-contained per platform because Platform.Bible's own runtime is private to its process. Without `npm run build:c-sharp`, the extension logs that the host could not start and carries on.
 - **Network client**: its own small client, because core's is not packaged for extensions. It mirrors core's methods so services can move into core later.

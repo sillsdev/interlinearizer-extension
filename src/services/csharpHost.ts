@@ -1,6 +1,7 @@
 import papi, { logger } from '@papi/backend';
 import type { ExecutionToken } from '@papi/core';
 import { HOST_READY_LINE } from './csharpHostReady';
+import type { CommandSender, REPOSITORY_COMMAND_PREFIX } from './csharpRepository';
 
 /** The parts of a started process the host's supervision uses. */
 export interface HostProcess {
@@ -90,6 +91,15 @@ export function startCSharpHost(
     return true;
   };
 }
+
+/** Sends one of the C# host's repository commands over the Platform.Bible network. */
+export const sendRepositoryCommand: CommandSender = <T>(
+  command: `${typeof REPOSITORY_COMMAND_PREFIX}${string}`,
+  args: object,
+) =>
+  // The reply is whatever JSON the host answered; the caller names its type.
+  // eslint-disable-next-line no-type-assertion/no-type-assertion
+  papi.commands.sendCommand(command, args) as Promise<T>;
 
 /** Logs which .NET runtime and process answer the host's ping, or why none did. */
 async function pingHost(): Promise<void> {

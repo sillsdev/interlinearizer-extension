@@ -102,6 +102,11 @@ public record ProjectScope(List<string> AnalysisLanguages, string? TargetProject
         new(project.AnalysisLanguages.ToList(), project.TargetProjectId, project.Description, project.Segmentation?.Copy());
 }
 
+/// <summary>A summary of a project's analysis, read without returning its records.</summary>
+/// <param name="Empty">Whether the project stores no records and moves no boundaries.</param>
+/// <param name="HasFreeTranslations">Whether any segment analysis has a free translation that is not blank.</param>
+public record ProjectState(bool Empty, bool HasFreeTranslations);
+
 /// <summary>A project's own fields and every record it stores, read together.</summary>
 public record ProjectExport(ProjectScope Scope, TextAnalysis Analysis);
 

@@ -44,6 +44,12 @@ declare module 'papi-shared-types' {
    */
   export interface CommandHandlers {
     /**
+     * Served by the interlinearizer's C# host: one method of its analysis repository, taking one
+     * object of named fields.
+     */
+    [command: `interlinearizer.repository.${string}`]: (args: object) => Promise<unknown>;
+
+    /**
      * Opens the Interlinearizer for the project associated with the given WebView ID. Called from
      * WebView context menus, which pass the tab's WebView ID as the argument. Falls back to a
      * project picker dialog if the WebView has no project or no ID is given.
@@ -1348,6 +1354,13 @@ declare module 'papi-shared-types' {
     'interlinearizer.csharpPing': (
       message: string,
     ) => Promise<{ message: string; runtimeVersion: string; processId: number }>;
+
+    /**
+     * Turns on or off opening interlinear projects other than Paratext 9 imports on the C# store,
+     * for sessions opened from now on. A session there edits the project itself rather than a
+     * draft. Off until turned on.
+     */
+    'interlinearizer.setCSharpStore': (on: boolean) => Promise<void>;
 
     /**
      * Turns the extension host's timing entries on or off, discarding any it holds. Off until

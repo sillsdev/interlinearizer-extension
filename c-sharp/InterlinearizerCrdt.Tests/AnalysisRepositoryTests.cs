@@ -1377,6 +1377,71 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
+    public async Task ReadsAProjectThatStoresNothingAsEmpty()
+    {
+        await Assert.That(await Repository.ReadState()).IsEqualTo(new ProjectState(true, false));
+    }
+
+    [Test]
+    public async Task ReadsAProjectThatOnlyMovesBoundariesAsNotEmpty()
+    {
+        await ApplyNext(new ChangeSet { Intent = "rescope", Scope = new(Unscoped(), Unscoped() with { Segmentation = Boundaries() }) });
+
+        await Assert.That((await Repository.ReadState()).Empty).IsFalse();
+    }
+
+    [Test]
+    public async Task ReadsAProjectWhoseSegmentationMovesNoBoundaryAsEmpty()
+    {
+        await ApplyNext(new ChangeSet { Intent = "rescope", Scope = new(Unscoped(), Unscoped() with { Segmentation = new([], []) }) });
+
+        await Assert.That((await Repository.ReadState()).Empty).IsTrue();
+    }
+
+    [Test]
+    public async Task ReadsAProjectThatOnlyStoresAnUnlinkedPayloadAsNotEmpty()
+    {
+        await ApplyNext(new ChangeSet { Intent = "spare", TokenAnalyses = RecordChanges<TokenAnalysis>.Create(Token(TaUnlinked, "spare", "spare")) });
+
+        await Assert.That((await Repository.ReadState()).Empty).IsFalse();
+    }
+
+    private static ChangeSet Translating(string freeTranslation) => new()
+    {
+        Intent = "translate",
+        SegmentAnalyses = RecordChanges<SegmentAnalysis>.Create(new SegmentAnalysis
+        {
+            Id = SaExo,
+            SurfaceText = "And these",
+            FreeTranslation = new MultiString { ["en"] = freeTranslation },
+        }),
+    };
+
+    [Test]
+    public async Task ReadsANonBlankFreeTranslationAsPresent()
+    {
+        await ApplyNext(Translating("And these are the names."));
+
+        await Assert.That((await Repository.ReadState()).HasFreeTranslations).IsTrue();
+    }
+
+    [Test]
+    public async Task ReadsABlankFreeTranslationAsNone()
+    {
+        await ApplyNext(Translating("  "));
+
+        await Assert.That((await Repository.ReadState()).HasFreeTranslations).IsFalse();
+    }
+
+    [Test]
+    public async Task RefusesToReadTheStateOfADeletedProject()
+    {
+        await Projects.Delete(ProjectId);
+
+        await Assert.That(async () => await Repository.ReadState()).Throws<InvalidOperationException>();
+    }
+
+    [Test]
     public async Task ApplyWritesTheScopesUpdateToTheProject()
     {
         var after = new ProjectScope(["en"], "target", "Notes", Boundaries());

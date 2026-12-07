@@ -65,6 +65,13 @@ export type OpenedSession = {
   projectMissing: boolean;
   /** The books whose stored analysis could not be read, which the session opened without. */
   unreadableBooks: string[];
+  /** Whether the session edits its interlinear project on the C# store, which keeps no draft. */
+  onCSharpStore: boolean;
+  /**
+   * Whether the C# store was on, with a host to open it, when this session opened, as
+   * {@link AnalysisSessions.setCSharpStore} turns on.
+   */
+  projectsOpenOnCSharpStore: boolean;
 };
 
 /** How a session applies an edit. */
@@ -530,6 +537,8 @@ export class AnalysisSessions {
         hasFreeTranslations: opened.hasFreeTranslations,
         projectMissing,
         unreadableBooks: opened.unreadableBooks,
+        onCSharpStore: scope.kind === 'csharp',
+        projectsOpenOnCSharpStore: this.opensOnCSharpStore(),
       };
     });
   }
@@ -1136,6 +1145,11 @@ export class AnalysisSessions {
     return result;
   }
 
+  /** Whether a session opened now opens its interlinear project on the C# store. */
+  private opensOnCSharpStore(): boolean {
+    return this.onCSharpStore && this.host.openCSharpRepository !== undefined;
+  }
+
   /**
    * The scope and repository of a session on the source project's interlinear project `project`, or
    * on the source's draft when `project` is absent.
@@ -1157,7 +1171,7 @@ export class AnalysisSessions {
         repository: this.host.openPt9ImportRepository(interlinearProjectId),
       };
     }
-    if (this.onCSharpStore && this.host.openCSharpRepository) {
+    if (this.host.openCSharpRepository && this.opensOnCSharpStore()) {
       return {
         scope: { kind: 'csharp', sourceProjectId, interlinearProjectId },
         repository: await this.host.openCSharpRepository(project),

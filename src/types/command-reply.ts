@@ -24,8 +24,9 @@ export type CommandReply = {
   /** Whether the session has an undone edit to redo, as of this reply. */
   canRedo: boolean;
   /**
-   * Whether an undo or redo left the draft unsaved; absent from an edit's reply, whose changes mark
-   * the draft unsaved unless the edit said otherwise.
+   * Whether an undo or redo left the draft unsaved. For an edit, `false` on the C# store, which
+   * commits each edit; absent on a draft, whose changes mark it unsaved unless the edit said
+   * otherwise.
    */
   dirty?: boolean;
   /** The step that the edit was recorded as; absent when it was recorded with none. */

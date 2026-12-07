@@ -84,6 +84,14 @@ export default function CatalogStaleLocations({
       <p className="tw:text-xs tw:gloss-stale">
         {localizedStrings['%interlinearizer_analysisCatalog_staleHeading%']}
       </p>
+      {!readOnly && (
+        <p
+          className="tw:text-xs tw:text-muted-foreground"
+          data-testid="catalog-stale-locations-apply-hint"
+        >
+          {localizedStrings['%interlinearizer_analysisCatalog_staleApplyNoTarget%']}
+        </p>
+      )}
       <ul className="tw:flex tw:flex-col tw:gap-1">
         {locations.map((location) => {
           const placeTarget =
@@ -106,7 +114,7 @@ export default function CatalogStaleLocations({
               </Button>
               {!readOnly && (
                 <>
-                  {placeTarget ? (
+                  {placeTarget && (
                     <Button
                       data-testid="catalog-stale-location-apply"
                       onClick={() =>
@@ -121,13 +129,6 @@ export default function CatalogStaleLocations({
                         { word: placeTarget.surfaceText },
                       )}
                     </Button>
-                  ) : (
-                    <span
-                      className="tw:text-xs tw:text-muted-foreground"
-                      data-testid="catalog-stale-location-apply-hint"
-                    >
-                      {localizedStrings['%interlinearizer_analysisCatalog_staleApplyNoTarget%']}
-                    </span>
                   )}
                   <Button
                     data-testid="catalog-stale-location-discard"

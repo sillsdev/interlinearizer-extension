@@ -117,14 +117,6 @@ describe('CatalogStaleLocations', () => {
     expect(onReapply).toHaveBeenCalledWith(place('GEN 1:2:7', 2), 'GEN 1:2:0', 'λόγου');
   });
 
-  it('says where to choose a word while no word is focused', () => {
-    renderPlaces();
-
-    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply-hint')).toHaveTextContent(
-      '%interlinearizer_analysisCatalog_staleApplyNoTarget%',
-    );
-  });
-
   it('offers no apply button while no word is focused', () => {
     renderPlaces();
 
@@ -133,20 +125,12 @@ describe('CatalogStaleLocations', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('drops the hint once a word in the place’s verse is focused', () => {
-    renderPlaces({ focusedTokenRef: 'GEN 1:2:0' });
+  it('says where to choose a word once for the whole list', () => {
+    renderPlaces({ locations: [place('GEN 1:2:7', 2), place('GEN 1:5:0', 5)] });
 
     expect(
-      within(onlyPlace()).queryByTestId('catalog-stale-location-apply-hint'),
-    ).not.toBeInTheDocument();
-  });
-
-  it('says where to choose a word at a place outside the focused word’s verse', () => {
-    renderPlaces({ focusedTokenRef: 'GEN 1:3:0' });
-
-    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply-hint')).toHaveTextContent(
-      '%interlinearizer_analysisCatalog_staleApplyNoTarget%',
-    );
+      screen.getAllByTestId('catalog-stale-locations-apply-hint').map((hint) => hint.textContent),
+    ).toEqual(['%interlinearizer_analysisCatalog_staleApplyNoTarget%']);
   });
 
   it('offers applying only at the places in the focused word’s verse', () => {
@@ -198,9 +182,7 @@ describe('CatalogStaleLocations', () => {
   it('gives no hint in a read-only analysis', () => {
     renderPlaces({ readOnly: true });
 
-    expect(
-      within(onlyPlace()).queryByTestId('catalog-stale-location-apply-hint'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-stale-locations-apply-hint')).not.toBeInTheDocument();
   });
 
   it('still offers the jump in a read-only analysis', () => {

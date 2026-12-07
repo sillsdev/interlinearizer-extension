@@ -705,6 +705,7 @@ describe('main', () => {
           'interlinearizer.moveBoundary',
           'interlinearizer.openSelectProjectModal',
           'interlinearizer.openNewProjectModal',
+          'interlinearizer.openCopyToEditableModal',
           'interlinearizer.openProjectInfoModal',
           'interlinearizer.openDeleteProjectModal',
           'interlinearizer.openAnalysisCatalog',

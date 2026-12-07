@@ -10,6 +10,7 @@
       "%interlinearizer_menu_column_project%": "Interlinear",
       "%interlinearizer_openSelectProjectModal%": "Select interlinear…",
       "%interlinearizer_openNewProjectModal%": "New interlinear…",
+      "%interlinearizer_openCopyToEditableModal%": "Copy to editable…",
       "%interlinearizer_openProjectInfoModal%": "Interlinear info…",
       "%interlinearizer_save%": "Save",
       "%interlinearizer_saveAs%": "Save As…",

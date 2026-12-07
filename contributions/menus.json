@@ -79,10 +79,17 @@
             "command": "interlinearizer.openNewProjectModal"
           },
           {
+            "label": "%interlinearizer_openCopyToEditableModal%",
+            "localizeNotes": "Interlinearizer top menu > Open the dialog that copies the read-only imported interlinear to a new editable one. Shown only while a read-only interlinear is open",
+            "group": "interlinearizer.projectActions",
+            "order": 3,
+            "command": "interlinearizer.openCopyToEditableModal"
+          },
+          {
             "label": "%interlinearizer_openProjectInfoModal%",
             "localizeNotes": "Interlinearizer top menu > View and edit metadata for the active interlinear",
             "group": "interlinearizer.projectActions",
-            "order": 3,
+            "order": 4,
             "command": "interlinearizer.openProjectInfoModal"
           },
           {

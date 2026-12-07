@@ -1409,6 +1409,12 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     params: [],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },
+  'interlinearizer.openCopyToEditableModal': {
+    summary:
+      'Open the copy-to-editable dialog for the active read-only import in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
   'interlinearizer.openProjectInfoModal': {
     summary:
       'Open the interlinear-info modal for the active project in the Interlinearizer WebView',

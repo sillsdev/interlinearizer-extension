@@ -1023,6 +1023,7 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     'interlinearizer.deleteProject': deleteInterlinearProject,
     'interlinearizer.openSelectProjectModal': handledInWebView,
     'interlinearizer.openNewProjectModal': handledInWebView,
+    'interlinearizer.openCopyToEditableModal': handledInWebView,
     'interlinearizer.openProjectInfoModal': handledInWebView,
     'interlinearizer.openDeleteProjectModal': handledInWebView,
     'interlinearizer.openAnalysisCatalog': handledInWebView,

@@ -139,6 +139,10 @@ function retagMessage(
  * @param props.newDraft - Seeds the draft with empty analysis and the given config; called before
  *   the New flow creates its project. Settles once the draft is stored, and rejects when it can't
  *   be.
+ * @param props.onCSharpStore - Whether the active project is open on the C# store, where the
+ *   session edits it in place. The select modal then offers no Delete for that project. Save As
+ *   prefills the active project's description, because the session's envelope misses Project Info
+ *   edits.
  * @param props.projectsOpenOnCSharpStore - Whether interlinear projects open on the C# store, which
  *   keeps no draft. When true, Open only makes the project active, because that opens it. New then
  *   creates the project without seeding the draft.
@@ -177,6 +181,7 @@ export default function ProjectModals({
   commitDraft,
   loadFromProject,
   newDraft,
+  onCSharpStore,
   projectsOpenOnCSharpStore,
   modal,
   onImportPt9,
@@ -208,6 +213,7 @@ export default function ProjectModals({
   ) => Promise<boolean>;
   loadFromProject: (projectId: string) => Settles<void>;
   newDraft: (config: NewDraftConfig) => Settles<void>;
+  onCSharpStore: boolean;
   projectsOpenOnCSharpStore: boolean;
   modal: ModalState;
   onImportPt9: () => void;
@@ -669,6 +675,7 @@ export default function ProjectModals({
           sourceProjectId={projectId}
           sourceShortName={sourceShortName}
           activeProjectId={activeProject?.id}
+          activeProjectDeletable={!onCSharpStore}
           isOpening={openGuard.isSubmitting}
           onSelect={handleSelectProject}
           onCreateNew={handleSelectCreateNew}
@@ -695,7 +702,9 @@ export default function ProjectModals({
           activeProjectId={activeProject?.id}
           hasUnsavedWork={hasUnsavedWork}
           activeProjectName={activeProject?.name}
-          defaultDescription={draftSnapshot?.suggestedDescription}
+          defaultDescription={
+            onCSharpStore ? activeProject?.description : draftSnapshot?.suggestedDescription
+          }
           onSaveNew={handleSaveAsNew}
           onOverwrite={handleOverwrite}
           onClose={handleSaveAsClose}

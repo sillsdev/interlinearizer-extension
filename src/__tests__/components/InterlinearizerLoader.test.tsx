@@ -3255,7 +3255,10 @@ describe('InterlinearizerLoader', () => {
     });
 
     describe('on the C# store', () => {
-      /** Serves a project menu holding Save, Discard, and an item that is never filtered out. */
+      /**
+       * Serves a project menu holding Save, Discard, Delete, and an item that is never filtered
+       * out.
+       */
       function serveMenuWithDraftItems() {
         const item = (command: string, order: number) => ({
           command,
@@ -3270,7 +3273,8 @@ describe('InterlinearizerLoader', () => {
             items: [
               item('interlinearizer.save', 1),
               item('interlinearizer.openDiscardChangesModal', 2),
-              item('interlinearizer.openSelectProjectModal', 3),
+              item('interlinearizer.openDeleteProjectModal', 3),
+              item('interlinearizer.openSelectProjectModal', 4),
             ],
           },
           includeDefaults: true,
@@ -3283,7 +3287,7 @@ describe('InterlinearizerLoader', () => {
           );
       }
 
-      it('offers no Save or Discard while the session edits its project there', async () => {
+      it('offers no Save, Discard or Delete while the session edits its project there', async () => {
         serveMenuWithDraftItems();
         replyOnCSharpStore();
         await flushHost(async () => {
@@ -3298,7 +3302,7 @@ describe('InterlinearizerLoader', () => {
         );
       });
 
-      it('offers Save and Discard while the session edits a draft', async () => {
+      it('offers Save, Discard and Delete while the session edits a draft', async () => {
         serveMenuWithDraftItems();
         await flushHost(async () => {
           renderLoader({
@@ -3308,7 +3312,7 @@ describe('InterlinearizerLoader', () => {
 
         expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
           'data-project-menu-commands',
-          'interlinearizer.save interlinearizer.openDiscardChangesModal interlinearizer.openSelectProjectModal',
+          'interlinearizer.save interlinearizer.openDiscardChangesModal interlinearizer.openDeleteProjectModal interlinearizer.openSelectProjectModal',
         );
       });
 

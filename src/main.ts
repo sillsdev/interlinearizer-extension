@@ -24,6 +24,7 @@ import {
 } from './services/analysisSessions';
 import * as bookService from './services/bookService';
 import { sendRepositoryCommand, startCSharpHost } from './services/csharpHost';
+import { REPOSITORY_COMMAND_PREFIX } from './services/csharpRepository';
 import {
   readHostPerf,
   sessionReadsAreSkipped,
@@ -173,6 +174,8 @@ function createSessions(
       projectStorage.openPt9ImportRepository(executionToken, interlinearProjectId),
     openCSharpRepository: (project) =>
       openStoreProject(sendRepositoryCommand, savedProjects(), project),
+    releaseCSharpSource: (sourceProjectId) =>
+      sendRepositoryCommand(`${REPOSITORY_COMMAND_PREFIX}closeSource`, { sourceProjectId }),
     getInterfaceLanguages: () => papi.settings.get('platform.interfaceLanguage'),
     startTextRead: async (sourceProjectId) => {
       if (!sessionReadsAreSkipped()) await bookService.startTextRead(sourceProjectId);
@@ -334,6 +337,16 @@ async function deleteInterlinearProject(interlinearProjectId: string): Promise<v
       throw new Error(
         `Interlinearizer: cannot delete ${interlinearProjectId} while a session edits it on the C# store`,
       );
+    // The host's copy is deleted first. If that delete fails, the saved project stays listed, with
+    // the source id that a retry needs to find the copy.
+    const summary =
+      sessions.opensOnCSharpStore() &&
+      (await projectStorage.getProjectSummary(executionToken, interlinearProjectId));
+    if (summary && !summary.pt9Import)
+      await sendRepositoryCommand(`${REPOSITORY_COMMAND_PREFIX}deleteProject`, {
+        sourceProjectId: summary.sourceProjectId,
+        projectId: interlinearProjectId,
+      });
     await projectStorage.deleteProject(executionToken, interlinearProjectId);
   } catch (e) {
     await reportFailure(e, 'delete project', '%interlinearizer_error_delete_project_failed%');

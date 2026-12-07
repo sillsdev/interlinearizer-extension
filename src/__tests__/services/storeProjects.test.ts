@@ -228,14 +228,22 @@ describe('openStoreProject', () => {
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
   });
 
-  it('leaves the saved project alone when the project on the host holds analysis', async () => {
+  it('moves nothing when the project on the host holds analysis', async () => {
     const { sender, applied } = fakeHostCommands({ hostHolds: true });
-    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+    const { saved } = savedHolding(savedWithAnalysis());
 
     await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
 
     expect(applied).toStrictEqual([]);
-    expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('empties a saved project that still holds analysis when the project on the host holds analysis', async () => {
+    const { sender } = fakeHostCommands({ hostHolds: true });
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+
+    await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
+
+    expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
   });
 
   it.each([

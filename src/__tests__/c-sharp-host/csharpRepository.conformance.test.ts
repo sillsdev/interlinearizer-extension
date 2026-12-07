@@ -268,6 +268,7 @@ describe('AnalysisSessions over the C# store', () => {
         throw new Error('no imports here');
       },
       openCSharpRepository: (summary) => openHostProject(send, summary),
+      releaseCSharpSource: async () => {},
       getInterfaceLanguages: async () => ['en'],
       startTextRead: async () => {},
       stopTextRead: async () => {},

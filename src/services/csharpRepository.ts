@@ -26,17 +26,21 @@ import type {
 } from '../types/analysis-repository';
 import { SUMMARY_PLACE_COUNT } from '../types/analysis-repository';
 import { emptyDraft } from '../types/empty-factories';
+import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
 import type { TextCountsByTag } from '../utils/text-counts';
 
-/**
- * Sends one of the C# host's commands with its one object of named fields, and resolves with what
- * the host answers.
- */
-export type CommandSender = <T>(command: string, args: object) => Promise<T>;
-
 /** Each command's name is this, then the repository method it serves. */
 export const REPOSITORY_COMMAND_PREFIX = 'interlinearizer.repository.';
+
+/**
+ * Sends one of the C# host's repository commands with its one object of named fields, and resolves
+ * with what the host answers.
+ */
+export type CommandSender = <T>(
+  command: `${typeof REPOSITORY_COMMAND_PREFIX}${string}`,
+  args: object,
+) => Promise<T>;
 
 /**
  * The project's own fields as the host stores them. The host's description holds the scope's
@@ -50,6 +54,9 @@ type HostScope = {
   segmentation?: SegmentationDelta;
 };
 
+/** The parts of {@link DraftState} that the host reads from the project. */
+type HostState = Pick<DraftState, 'empty' | 'hasFreeTranslations'>;
+
 /** {@link AppliedChangeSet} as the host replies with it. */
 type HostAppliedChangeSet = Omit<AppliedChangeSet, 'scope'> & { scope?: HostScope };
 
@@ -60,9 +67,10 @@ type HostAppliedChangeSet = Omit<AppliedChangeSet, 'scope'> & { scope?: HostScop
  *
  * The scope's record is the interlinear project's own fields. The host stores no model version, so
  * a scope read carries this build's. There is no unsaved mark, because every apply is stored at
- * once: an apply reports the draft as clean, and marking it clean does nothing. What an apply
- * reports as applied carries each record as the host stored it, timestamps included. The calls that
- * copy or replace the draft whole throw.
+ * once: an apply reports the draft as clean, and marking it clean does nothing. Nor does the host
+ * record anchor versions, so an apply ignores its options. What an apply reports as applied carries
+ * each record as the host stored it, timestamps included. Copying the draft whole, and finding the
+ * payloads that no link names, throw.
  */
 export class CSharpRepository implements AnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: false };
@@ -137,8 +145,10 @@ export class CSharpRepository implements AnalysisRepository {
     return this.fromHostScope(await this.command<HostScope>('getScope', {}));
   }
 
-  getDraftState(): Promise<DraftState> {
-    return this.notStored('getDraftState');
+  /** Never unsaved, with no book unreadable and no anchor versions recorded. */
+  async getDraftState(): Promise<DraftState> {
+    const { empty, hasFreeTranslations } = await this.command<HostState>('getDraftState', {});
+    return { dirty: false, empty, hasFreeTranslations, unreadableBooks: [], anchoredVersions: {} };
   }
 
   getTokenAnalyses(ids: string[]): Promise<TokenAnalysis[]> {
@@ -244,6 +254,39 @@ export class CSharpRepository implements AnalysisRepository {
       ),
     );
   }
+}
+
+/**
+ * A repository over the interlinear project that the summary describes, on the C# host. When the
+ * host does not store that project, the summary's fields first create it there.
+ *
+ * @throws If the host cannot list or store the source's projects.
+ */
+export async function openHostProject(
+  send: CommandSender,
+  {
+    id,
+    sourceProjectId,
+    name,
+    description,
+    targetProjectId,
+    analysisLanguages,
+  }: InterlinearProjectSummary,
+): Promise<CSharpRepository> {
+  const stored = await send<{ id: string }[]>(`${REPOSITORY_COMMAND_PREFIX}listProjects`, {
+    sourceProjectId,
+  });
+  if (!stored.some((project) => project.id === id)) {
+    await send(`${REPOSITORY_COMMAND_PREFIX}createProject`, {
+      sourceProjectId,
+      projectId: id,
+      name,
+      description,
+      targetProjectId,
+      analysisLanguages,
+    });
+  }
+  return new CSharpRepository(send, sourceProjectId, id);
 }
 
 function toHostScope({

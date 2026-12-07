@@ -1,4 +1,8 @@
-import { CSharpRepository, REPOSITORY_COMMAND_PREFIX } from '../../services/csharpRepository';
+import {
+  CSharpRepository,
+  openHostProject,
+  REPOSITORY_COMMAND_PREFIX,
+} from '../../services/csharpRepository';
 import {
   SUMMARY_PLACE_COUNT,
   type AnalysisRepository,
@@ -7,7 +11,7 @@ import {
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { CURRENT_MODEL_VERSION } from '../../types/model-version';
 import { scopeRecordOf } from '../../utils/change-set';
-import { deleting, FIXTURE_STAMPS } from '../test-helpers';
+import { deleting, FIXTURE_STAMPS, makeProjectSummary } from '../test-helpers';
 
 const PROJECT = 'project-1';
 const SOURCE = 'source-project';
@@ -248,17 +252,86 @@ describe('CSharpRepository', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("reads the draft's state from the project, as never unsaved, with no book unreadable and no anchor versions", async () => {
+    const { send, repository } = createRepository();
+    send.mockResolvedValue({ empty: false, hasFreeTranslations: true });
+
+    await expect(repository.getDraftState()).resolves.toStrictEqual({
+      dirty: false,
+      empty: false,
+      hasFreeTranslations: true,
+      unreadableBooks: [],
+      anchoredVersions: {},
+    });
+    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getDraftState`, {
+      sourceProjectId: SOURCE,
+      projectId: PROJECT,
+    });
+  });
+
   const unsupported: { method: string; call: (r: AnalysisRepository) => Promise<unknown> }[] = [
     { method: 'exportForCopy', call: (r) => r.exportForCopy() },
-    { method: 'getDraftState', call: (r) => r.getDraftState() },
     { method: 'findUnlinkedPayloads', call: (r) => r.findUnlinkedPayloads() },
   ];
 
-  it.each(unsupported)('$method throws, since the host stores no draft record', async (c) => {
+  it.each(unsupported)('$method throws without asking the host', async (c) => {
     const { send, repository } = createRepository();
 
     await expect(c.call(repository)).rejects.toThrow(`${c.method} is not supported`);
 
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('openHostProject', () => {
+  const summary = makeProjectSummary({
+    id: PROJECT,
+    sourceProjectId: SOURCE,
+    name: 'Draft one',
+    description: 'Notes',
+    targetProjectId: 'target-project',
+    analysisLanguages: ['fr'],
+  });
+
+  it('stores the project on the host with its fields when the host stores none of its id', async () => {
+    const send = jest.fn().mockResolvedValue([{ id: 'other-project' }]);
+
+    await openHostProject(send, summary);
+
+    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}listProjects`, {
+      sourceProjectId: SOURCE,
+    });
+    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}createProject`, {
+      sourceProjectId: SOURCE,
+      projectId: PROJECT,
+      name: 'Draft one',
+      description: 'Notes',
+      targetProjectId: 'target-project',
+      analysisLanguages: ['fr'],
+    });
+  });
+
+  it('stores nothing when the host stores the project already', async () => {
+    const send = jest.fn().mockResolvedValue([{ id: PROJECT }]);
+
+    await openHostProject(send, summary);
+
+    expect(send).not.toHaveBeenCalledWith(
+      `${REPOSITORY_COMMAND_PREFIX}createProject`,
+      expect.anything(),
+    );
+  });
+
+  it('opens a repository over the project in its source', async () => {
+    const send = jest.fn().mockResolvedValue([{ id: PROJECT }]);
+    const repository = await openHostProject(send, summary);
+    send.mockResolvedValue({ analysisLanguages: ['fr'] });
+
+    await repository.getScope();
+
+    expect(send).toHaveBeenLastCalledWith(`${REPOSITORY_COMMAND_PREFIX}getScope`, {
+      sourceProjectId: SOURCE,
+      projectId: PROJECT,
+    });
   });
 });

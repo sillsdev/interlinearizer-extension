@@ -172,6 +172,22 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
             ? ProjectScope.Of(project)
             : throw new InvalidOperationException($"Project {projectId} is not stored");
 
+    /// <summary>The project's <see cref="ProjectState"/>, read without returning its records.</summary>
+    /// <exception cref="InvalidOperationException">If the project is not stored.</exception>
+    public async Task<ProjectState> ReadState()
+    {
+        var segmentation = (await ReadScope()).Segmentation;
+        var empty = segmentation is null or { RemovedVerseStarts.Count: 0, AddedStarts.Count: 0 }
+            && !await Stores<SegmentAnalysis>()
+            && !await Stores<SegmentAnalysisLink>()
+            && !await Stores<TokenAnalysis>()
+            && !await Stores<TokenAnalysisLink>()
+            && !await Stores<PhraseAnalysis>()
+            && !await Stores<PhraseAnalysisLink>();
+        var freeTranslations = await Query<SegmentAnalysis, MultiString?>(q => q.Select(a => a.FreeTranslation));
+        return new ProjectState(empty, freeTranslations.Any(text => text?.Values.Any(value => !IsBlank(value)) == true));
+    }
+
     /// <summary>Every stored record.</summary>
     public async Task<TextAnalysis> ReadAll() => new(
         await Query<SegmentAnalysis>(q => q),
@@ -419,6 +435,10 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         var wanted = ids.ToList();
         return Query<T>(q => q.Where(e => wanted.Contains(e.Id)));
     }
+
+    /// <summary>Whether the project stores any record of one kind.</summary>
+    private async Task<bool> Stores<T>() where T : AnalysisRecord, IObjectBase =>
+        (await Query<T, Guid>(q => q.Select(r => r.Id).Take(1))).Count > 0;
 
     /// <summary>Runs <paramref name="apply"/> over this project's stored records of one kind.</summary>
     private Task<List<T>> Query<T>(Func<IQueryable<T>, IQueryable<T>> apply) where T : AnalysisRecord, IObjectBase =>

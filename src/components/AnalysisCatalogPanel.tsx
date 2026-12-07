@@ -49,8 +49,10 @@ import CatalogMergeNotice, {
 } from './CatalogMergeNotice';
 import CatalogQueryControls, { QUERY_CONTROL_STRING_KEYS } from './CatalogQueryControls';
 import CatalogList from './CatalogList';
+import CatalogRowDetail, { ROW_DETAIL_STRING_KEYS } from './CatalogRowDetail';
 import CatalogRowView, { ROW_STRING_KEYS } from './CatalogRowView';
 import CatalogSelectionBar, { SELECTION_BAR_STRING_KEYS } from './CatalogSelectionBar';
+import SidePanelSplit from './SidePanelSplit';
 import SidePanelTabs, { SIDE_PANEL_TAB_STRING_KEYS } from './SidePanelTabs';
 import TextReadingStatus, { TEXT_READING_STRING_KEYS } from './TextReadingStatus';
 import { useInterlinearNav } from './InterlinearNavContext';
@@ -147,6 +149,7 @@ export const ANALYSIS_CATALOG_PANEL_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_clearedGlossDeletedAndMerged%',
   '%interlinearizer_analysisCatalog_clearedGlossMerged%',
   '%interlinearizer_analysisCatalog_close%',
+  '%interlinearizer_analysisCatalog_detailResize%',
   '%interlinearizer_analysisCatalog_deletedChecked%',
   '%interlinearizer_analysisCatalog_empty%',
   '%interlinearizer_analysisCatalog_loadFailed%',
@@ -158,6 +161,7 @@ export const ANALYSIS_CATALOG_PANEL_STRING_KEYS = [
   ...TEXT_READING_STRING_KEYS,
   ...QUERY_CONTROL_STRING_KEYS,
   ...ROW_STRING_KEYS,
+  ...ROW_DETAIL_STRING_KEYS,
   ...SELECTION_BAR_STRING_KEYS,
   ...MERGE_NOTICE_STRING_KEYS,
   ...MERGE_STRING_KEYS,
@@ -409,10 +413,22 @@ export default function AnalysisCatalogPanel({
     if (rowToReveal && sentRows.has(rowToReveal.analysisId)) setRowToReveal(undefined);
   }, [rowToReveal, sentRows]);
 
-  /** Raises a merge notice, taking the reader to the row it names. */
+  /** The analysis picked to show below the list, or `undefined` before any pick. */
+  const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | undefined>(undefined);
+
+  /**
+   * The row whose detail shows below the list. That is the picked row, or the first row while none
+   * is picked or the listing has dropped the picked one.
+   */
+  const selectedRow =
+    (selectedAnalysisId === undefined ? undefined : sentRows.get(selectedAnalysisId)) ??
+    view?.rows[0];
+
+  /** Raises a merge notice, revealing the row it names and showing that row's detail. */
   const showMergeNotice = useCallback((notice: MergeNotice) => {
     setMergeNotice(notice);
     setRowToReveal({ analysisId: notice.survivingAnalysisId });
+    setSelectedAnalysisId(notice.survivingAnalysisId);
   }, []);
 
   /**
@@ -440,9 +456,8 @@ export default function AnalysisCatalogPanel({
   );
 
   /**
-   * The slice of the listing that is actually mounted. A draft accumulates analyses without bound
-   * and every row carries its own expander and usage list, so the list grows as it is scrolled
-   * rather than rendering whole.
+   * The slice of the listing that is actually mounted. A draft accumulates analyses without bound,
+   * so the list grows as it is scrolled rather than rendering whole.
    *
    * A failed fetch leaves the window at its cap, so reaching the end there fetches the page again.
    */
@@ -461,13 +476,6 @@ export default function AnalysisCatalogPanel({
   const { navigate, requestFocusToken, cancelFocusRequest } = useInterlinearNav();
 
   /**
-   * The analysis whose usage was last jumped to, or `undefined` before any jump. Marks where in the
-   * list the view came from, so a jump that scrolls the text away does not also lose the reader's
-   * place in the catalog.
-   */
-  const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | undefined>(undefined);
-
-  /**
    * Moves the interlinear view to a usage: the verse it sits in, then the token itself.
    *
    * The focus request is raised before the navigation so that it is already pending when the
@@ -479,8 +487,7 @@ export default function AnalysisCatalogPanel({
    * the view has to recenter on it rather than track it in place.
    */
   const handleUsageSelect = useCallback(
-    (analysisId: string, usage: CatalogUsage) => {
-      setSelectedAnalysisId(analysisId);
+    (_analysisId: string, usage: CatalogUsage) => {
       requestFocusToken(usage.tokenRef);
       navigate({ book: usage.book, chapterNum: usage.chapter, verseNum: usage.verse });
     },
@@ -493,8 +500,7 @@ export default function AnalysisCatalogPanel({
    * earlier jump left pending.
    */
   const handleStaleSelect = useCallback(
-    (analysisId: string, location: CatalogUsage) => {
-      setSelectedAnalysisId(analysisId);
+    (_analysisId: string, location: CatalogUsage) => {
       cancelFocusRequest();
       navigate({ book: location.book, chapterNum: location.chapter, verseNum: location.verse });
     },
@@ -531,10 +537,11 @@ export default function AnalysisCatalogPanel({
   const [mergeRequest, setMergeRequest] = useState<MergeRequest | undefined>(undefined);
 
   /**
-   * The breakdown draft each row is holding, keyed by analysis id, for the rows holding one. Kept
-   * here rather than in the row because a row unmounts whenever it is collapsed or a query stops
-   * listing it, and the breakdown commits on neither blur nor unmount — so a draft left in the row
-   * would go with it, taking a re-segmentation the reader typed but had not saved.
+   * The breakdown draft each analysis is holding, keyed by analysis id, for the analyses holding
+   * one. Kept here rather than in the detail because the detail unmounts when another row is picked
+   * or a query stops listing its row. The breakdown commits on neither blur nor unmount, so a draft
+   * left in the detail would be lost, taking a re-segmentation that the reader typed but had not
+   * saved.
    *
    * Each entry carries the form it was typed against, so a draft outliving its record can still be
    * reported by the word the reader was working on.
@@ -548,9 +555,9 @@ export default function AnalysisCatalogPanel({
 
   /**
    * The gloss drafts no field is showing, and the fields showing a draft whose commit failed. Kept
-   * here rather than in the row because a row's fields unmount when the row is collapsed or no
-   * longer listed, or when the analysis language changes. Kept drafts go with the panel when it
-   * closes; closing asks first for that reason.
+   * here rather than in the detail because its fields unmount when another row is picked, when the
+   * row is no longer listed, or when the analysis language changes. Kept drafts go with the panel
+   * when it closes; closing asks first for that reason.
    */
   const [glossRetry] = useState(() => createGlossRetry(setHoldsUnsavedGloss));
 
@@ -997,11 +1004,15 @@ export default function AnalysisCatalogPanel({
     [requestDiscard],
   );
 
-  /** Tells the reader where a merge left its tokens, offering to undo it, and shows that row. */
+  /**
+   * Tells the reader where a merge left its tokens, offering to undo it, and shows that row and its
+   * detail.
+   */
   const announceMerge = useCallback(
     (notice: MergeNotice) => {
       setMergeNotice(undefined);
       setRowToReveal({ analysisId: notice.survivingAnalysisId });
+      setSelectedAnalysisId(notice.survivingAnalysisId);
       announceUndoable(mergeNoticeMessage(notice, localizedStrings));
     },
     [announceUndoable, localizedStrings],
@@ -1268,50 +1279,68 @@ export default function AnalysisCatalogPanel({
               }
             />
           ) : (
-            <CatalogList scrollRef={scrollRef} sentinelRef={sentinelRef}>
-              {windowRows
-                .flatMap((index) => view?.rows[index] ?? [])
-                .map((row) => (
-                  <CatalogRowView
-                    key={row.analysisId}
+            <SidePanelSplit
+              detail={
+                selectedRow && (
+                  <CatalogRowDetail
+                    key={selectedRow.analysisId}
                     analysisLanguage={analysisLanguage}
-                    showMorphology={showMorphology}
-                    breakdownDraft={breakdownDrafts.get(row.analysisId)?.text}
+                    breakdownDraft={breakdownDrafts.get(selectedRow.analysisId)?.text}
+                    currentBook={currentBook}
+                    currentBookName={currentBookName}
                     glossRetry={glossRetry}
-                    isSelected={row.analysisId === selectedAnalysisId}
-                    isChecked={checkedIds.has(row.analysisId)}
-                    onCheckedChange={readOnly ? undefined : setChecked}
-                    isNotInText={row.isNotInText}
                     liveSurfaceText={liveSurfaceText}
                     localizedStrings={localizedStrings}
+                    onAdoptMorphemeSenseGloss={handleAdoptMorphemeSenseGloss}
                     onBreakdownDraftChange={handleBreakdownDraftChange}
-                    // No discard prompt follows: the row's delete confirmation already covers the
+                    // No discard prompt follows: the delete confirmation already covers the
                     // analysis's unsaved breakdown.
                     onDeleteRequest={deleteAnalysis}
-                    onAdoptMorphemeSenseGloss={handleAdoptMorphemeSenseGloss}
-                    onAdoptSenseGloss={handleAdoptSenseGloss}
                     onGlossCommit={handleGlossCommit}
                     onLinkMorphemeSense={handleLinkMorphemeSense}
-                    onLinkSense={handleLinkSense}
-                    onMergeRequest={row.hasHomograph ? handleMergeRequest : undefined}
+                    onMergeRequest={selectedRow.hasHomograph ? handleMergeRequest : undefined}
                     onMorphemeGlossCommit={handleMorphemeGlossCommit}
                     onMorphemesCommit={handleMorphemesCommit}
                     onMorphemesConfirm={handleMorphemesConfirm}
-                    onUnlinkMorphemeSense={handleUnlinkMorphemeSense}
-                    onUnlinkSense={handleUnlinkSense}
                     onStaleDiscard={handleStaleDiscard}
                     onStaleReapply={handleStaleReapply}
                     onStaleSelect={handleStaleSelect}
+                    onUnlinkMorphemeSense={handleUnlinkMorphemeSense}
                     onUsageSelect={handleUsageSelect}
-                    row={row}
-                    currentBook={currentBook}
-                    revealRequest={
-                      row.analysisId === rowToReveal?.analysisId ? rowToReveal : undefined
-                    }
-                    usageCountInBookLabel={usageCountInBookLabel}
+                    row={selectedRow}
+                    showMorphology={showMorphology}
                   />
-                ))}
-            </CatalogList>
+                )
+              }
+              idPrefix="analysis-catalog"
+              list={
+                <CatalogList scrollRef={scrollRef} sentinelRef={sentinelRef}>
+                  {windowRows
+                    .flatMap((index) => view?.rows[index] ?? [])
+                    .map((row) => (
+                      <CatalogRowView
+                        key={row.analysisId}
+                        analysisLanguage={analysisLanguage}
+                        isChecked={checkedIds.has(row.analysisId)}
+                        isNotInText={row.isNotInText}
+                        isSelected={row.analysisId === selectedRow?.analysisId}
+                        localizedStrings={localizedStrings}
+                        onAdoptSenseGloss={handleAdoptSenseGloss}
+                        onCheckedChange={readOnly ? undefined : setChecked}
+                        onLinkSense={handleLinkSense}
+                        onSelect={setSelectedAnalysisId}
+                        onUnlinkSense={handleUnlinkSense}
+                        revealRequest={
+                          row.analysisId === rowToReveal?.analysisId ? rowToReveal : undefined
+                        }
+                        row={row}
+                        usageCountInBookLabel={usageCountInBookLabel}
+                      />
+                    ))}
+                </CatalogList>
+              }
+              resizeLabel={localizedStrings['%interlinearizer_analysisCatalog_detailResize%']}
+            />
           ))}
 
         {/*

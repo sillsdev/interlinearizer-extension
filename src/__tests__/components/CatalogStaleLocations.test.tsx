@@ -19,7 +19,6 @@ import { EmptyAnalysisProvider } from './test-helpers';
 const STRINGS = {
   ...Object.fromEntries(STALE_LOCATION_STRING_KEYS.map((k) => [k, k])),
   '%interlinearizer_analysisCatalog_staleApply%': 'Apply to “{word}”',
-  '%interlinearizer_analysisCatalog_showAllStale%': 'Show {count} more',
 };
 
 function place(tokenRef: string, verse: number): CatalogUsage {
@@ -36,8 +35,6 @@ function FocusPublishProbe({ tokenRef }: Readonly<{ tokenRef: string | undefined
 /** Options every `renderPlaces` call may override. */
 type PlacesOptions = Partial<{
   locations: readonly CatalogUsage[];
-  hiddenCount: number;
-  notice: string;
   focusedTokenRef: string;
   liveSurfaceText: (tokenRef: string) => string | undefined;
   readOnly: boolean;
@@ -48,13 +45,11 @@ function renderPlaces(overrides: PlacesOptions = {}) {
   const onSelect = jest.fn();
   const onDiscard = jest.fn();
   const onReapply = jest.fn();
-  const onShowAll = jest.fn();
   render(
     <InterlinearNavProvider useWebViewScrollGroupScrRef={makeScrollGroupHook(defaultScrRef)}>
       <EmptyAnalysisProvider analysisLanguage="en" readOnly={overrides.readOnly}>
         <FocusPublishProbe tokenRef={overrides.focusedTokenRef} />
         <CatalogStaleLocations
-          hiddenCount={overrides.hiddenCount ?? 0}
           labelFor={(location) => `verse ${location.verse}`}
           liveSurfaceText={overrides.liveSurfaceText ?? (() => 'λόγου')}
           localizedStrings={STRINGS}
@@ -62,14 +57,11 @@ function renderPlaces(overrides: PlacesOptions = {}) {
           onDiscard={onDiscard}
           onReapply={onReapply}
           onSelect={onSelect}
-          onShowAll={onShowAll}
-        >
-          {overrides.notice}
-        </CatalogStaleLocations>
+        />
       </EmptyAnalysisProvider>
     </InterlinearNavProvider>,
   );
-  return { onSelect, onDiscard, onReapply, onShowAll };
+  return { onSelect, onDiscard, onReapply };
 }
 
 function onlyPlace(): HTMLElement {
@@ -173,35 +165,5 @@ describe('CatalogStaleLocations', () => {
     renderPlaces({ readOnly: true });
 
     expect(within(onlyPlace()).getByTestId('catalog-stale-location-jump')).toBeInTheDocument();
-  });
-
-  describe('with places left unlisted', () => {
-    it('counts them on the expander', () => {
-      renderPlaces({ hiddenCount: 4 });
-
-      expect(screen.getByTestId('catalog-stale-locations-show-all')).toHaveTextContent(
-        'Show 4 more',
-      );
-    });
-
-    it('asks for every place from the expander', async () => {
-      const { onShowAll } = renderPlaces({ hiddenCount: 4 });
-
-      await userEvent.click(screen.getByTestId('catalog-stale-locations-show-all'));
-
-      expect(onShowAll).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it('offers no expander when every place is listed', () => {
-    renderPlaces();
-
-    expect(screen.queryByTestId('catalog-stale-locations-show-all')).not.toBeInTheDocument();
-  });
-
-  it('shows the notice it is given below the list', () => {
-    renderPlaces({ notice: 'still fetching' });
-
-    expect(screen.getByTestId('catalog-stale-locations')).toHaveTextContent('still fetching');
   });
 });

@@ -288,7 +288,7 @@ describe('ConcordancePanel', () => {
     };
     await renderPanel({ analysis });
 
-    expect(within(rowFor('light')).getByTestId('concordance-row-status')).toHaveAttribute(
+    expect(within(rowFor('light')).getByTestId('concordance-status')).toHaveAttribute(
       'data-status',
       'partlyAnalyzed',
     );
@@ -300,7 +300,7 @@ describe('ConcordancePanel', () => {
     act(() => editGloss('EXO 10:23:4', 'light', 'light'));
     await settle();
 
-    expect(within(rowFor('light')).getByTestId('concordance-row-status')).toHaveAttribute(
+    expect(within(rowFor('light')).getByTestId('concordance-status')).toHaveAttribute(
       'data-status',
       'partlyAnalyzed',
     );
@@ -308,9 +308,9 @@ describe('ConcordancePanel', () => {
 
   describe('jumping to an occurrence', () => {
     async function clickOccurrence(form: string, tokenRef: string): Promise<void> {
-      await userEvent.click(within(rowFor(form)).getByTestId('concordance-row-toggle'));
+      await userEvent.click(within(rowFor(form)).getByTestId('concordance-row-button'));
       await settle();
-      const occurrence = within(rowFor(form))
+      const occurrence = within(screen.getByTestId('concordance-detail'))
         .getAllByTestId('concordance-occurrence')
         .find((o) => o.dataset.tokenRef === tokenRef);
       if (!occurrence) throw new Error(`no occurrence "${tokenRef}"`);
@@ -336,7 +336,7 @@ describe('ConcordancePanel', () => {
       expect(claimedFocusRequest).toBe('EXO 10:23:4');
     });
 
-    it('marks the row the jump came from', async () => {
+    it('keeps the row the jump came from picked', async () => {
       await renderPanel();
 
       await clickOccurrence('light', 'EXO 10:23:4');
@@ -344,6 +344,34 @@ describe('ConcordancePanel', () => {
       expect(rowFor('light')).toHaveAttribute('data-selected', 'true');
       expect(rowFor('had')).toHaveAttribute('data-selected', 'false');
     });
+  });
+
+  it('shows the detail of the form picked last', async () => {
+    await renderPanel();
+    await userEvent.click(within(rowFor('light')).getByTestId('concordance-row-button'));
+
+    await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-button'));
+    await settle();
+
+    expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('had');
+    expect(rowFor('light')).toHaveAttribute('data-selected', 'false');
+  });
+
+  it('shows the detail of the first form until one is picked', async () => {
+    await renderPanel();
+
+    expect(rowFor('light')).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('light');
+  });
+
+  it('keeps the detail showing when its form is picked again', async () => {
+    await renderPanel();
+    await userEvent.click(within(rowFor('be')).getByTestId('concordance-row-button'));
+
+    await userEvent.click(within(rowFor('be')).getByTestId('concordance-row-button'));
+    await settle();
+
+    expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('be');
   });
 
   it('closes from its own close control', async () => {

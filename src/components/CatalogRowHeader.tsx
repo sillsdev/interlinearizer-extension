@@ -1,5 +1,5 @@
 import type { SenseCandidate } from 'interlinearizer/lexicon';
-import { ChevronDown, ChevronRight, SearchX, TriangleAlert } from 'lucide-react';
+import { SearchX, TriangleAlert } from 'lucide-react';
 import {
   Button,
   Checkbox,
@@ -44,9 +44,9 @@ type CatalogRowHeaderProps = Readonly<{
   /** Finished label for `row.usageCountInBook`, naming the book that count was taken against. */
   usageCountInBookLabel: string;
   /** Whether the row's detail is showing. */
-  isExpanded: boolean;
-  /** Shows the row's detail, or hides it. */
-  onToggle: () => void;
+  isSelected: boolean;
+  /** Shows the row's detail. */
+  onSelect: () => void;
   /** Whether the source text, as last read, holds this analysis's form nowhere. */
   isNotInText: boolean;
   /** Whether the row is among those a bulk action applies to. */
@@ -67,7 +67,7 @@ type CatalogRowHeaderProps = Readonly<{
 }>;
 
 /**
- * The line a catalog row always shows: its check box, and the toggle naming the analysis by its
+ * The line a catalog row always shows: its check box, and the button naming the analysis by its
  * surface form, gloss, and usage counts. Beside the surface form sits the control for the
  * analysis's lexicon sense link. Where the analysis stores no gloss, the linked sense's gloss is
  * shown in its place.
@@ -76,8 +76,8 @@ export default function CatalogRowHeader({
   row,
   analysisLanguage,
   usageCountInBookLabel,
-  isExpanded,
-  onToggle,
+  isSelected,
+  onSelect,
   isNotInText,
   isChecked,
   onCheckedChange,
@@ -112,7 +112,7 @@ export default function CatalogRowHeader({
     // Highlighted here rather than on the button, so the highlight takes in the checkbox too.
     <div
       className={`tw:col-span-full tw:grid tw:grid-cols-subgrid tw:items-center tw:ps-3 tw:pe-3 tw:hover:bg-muted tw:dark:hover:bg-muted/50 ${
-        isExpanded ? 'tw:bg-muted' : ''
+        isSelected ? 'tw:bg-muted' : ''
       }`}
     >
       {onCheckedChange && (
@@ -122,20 +122,19 @@ export default function CatalogRowHeader({
             { form: row.surfaceText, gloss: glossLabel },
           )}
           checked={isChecked}
-          // The box's default hit area reaches past its x-margin and onto the toggle's chevron.
-          className="tw:col-start-1 tw:row-start-1 tw:me-2 tw:after:-inset-x-1"
+          className="tw:col-start-1 tw:row-start-1 tw:me-2"
           data-testid="catalog-row-check"
           onCheckedChange={(checked: boolean) => onCheckedChange(row.analysisId, checked)}
         />
       )}
       {/*
-        A sibling of the toggle rather than a child: a button may not hold a button, and a click
-        here must not expand the row. It sits in the column that the toggle's grid leaves empty
-        after the surface form, stacked above the toggle.
+        A sibling of the button rather than a child: a button may not hold a button, and a click
+        here must not pick the row. It sits in the column that the button's grid leaves empty
+        after the surface form, stacked above the button.
       */}
       <CatalogSenseControl
         analysisLanguage={analysisLanguage}
-        className="tw:col-start-4 tw:row-start-1 tw:relative tw:z-10 tw:self-center"
+        className="tw:col-start-3 tw:row-start-1 tw:relative tw:z-10 tw:self-center"
         form={row.surfaceText}
         gloss={row.gloss}
         localizedStrings={localizedStrings}
@@ -150,25 +149,20 @@ export default function CatalogRowHeader({
         announce every row alike and suppress the analysis each lists.
       */}
       <Button
-        aria-expanded={isExpanded}
+        aria-current={isSelected || undefined}
         // Overrides the platform button's own box: this is a row of the list, not a control
         // sitting in one.
-        className="tw:col-[2/-1] tw:row-start-1 tw:grid tw:grid-cols-subgrid tw:h-auto tw:items-baseline tw:gap-0 tw:rounded-none tw:px-0 tw:py-2 tw:text-start tw:font-normal tw:hover:bg-transparent tw:dark:hover:bg-transparent tw:aria-expanded:bg-transparent"
-        data-testid="catalog-row-toggle"
-        onClick={onToggle}
+        className="tw:col-[2/-1] tw:row-start-1 tw:grid tw:grid-cols-subgrid tw:h-auto tw:items-baseline tw:gap-0 tw:rounded-none tw:px-0 tw:py-2 tw:text-start tw:font-normal tw:hover:bg-transparent tw:dark:hover:bg-transparent"
+        data-testid="catalog-row-button"
+        onClick={onSelect}
         type="button"
         variant="ghost"
       >
-        {isExpanded ? (
-          <ChevronDown className="tw:size-3 tw:shrink-0" />
-        ) : (
-          <ChevronRight className="tw:size-3 tw:shrink-0" />
-        )}
         <Tooltip open={surfaceTooltip.open}>
           <TooltipTrigger asChild>
             <span
               ref={surfaceTooltip.ref}
-              className="tw:ms-2 tw:min-w-0 tw:truncate tw:font-medium"
+              className="tw:min-w-0 tw:truncate tw:font-medium"
               data-testid="catalog-row-surface"
               onPointerEnter={surfaceTooltip.onPointerEnter}
               onPointerLeave={surfaceTooltip.onPointerLeave}
@@ -178,8 +172,8 @@ export default function CatalogRowHeader({
           </TooltipTrigger>
           <TooltipContent>{row.surfaceText}</TooltipContent>
         </Tooltip>
-        {/* Starts after the column the sense control above the toggle occupies. */}
-        <span className="tw:col-start-4 tw:ms-2 tw:flex tw:min-w-0 tw:items-baseline tw:gap-1">
+        {/* Starts after the column the sense control above the button occupies. */}
+        <span className="tw:col-start-3 tw:ms-2 tw:flex tw:min-w-0 tw:items-baseline tw:gap-1">
           <Tooltip open={glossTooltip.open}>
             <TooltipTrigger asChild>
               <span

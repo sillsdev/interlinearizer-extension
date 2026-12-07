@@ -3,8 +3,10 @@ import { Button, EmptyState, TooltipProvider } from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
 import { useCallback, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAnalysisLanguage } from './AnalysisStore';
+import ConcordanceDetail, { CONCORDANCE_DETAIL_STRING_KEYS } from './ConcordanceDetail';
 import ConcordanceRowView, { CONCORDANCE_ROW_STRING_KEYS } from './ConcordanceRowView';
 import { useInterlinearNav } from './InterlinearNavContext';
+import SidePanelSplit from './SidePanelSplit';
 import SidePanelTabs, { SIDE_PANEL_TAB_STRING_KEYS } from './SidePanelTabs';
 import TextReadingStatus, { TEXT_READING_STRING_KEYS } from './TextReadingStatus';
 import { useConcordanceView, useRetryTextRead, useTextReadStatus } from '../cache/concordanceHooks';
@@ -23,8 +25,10 @@ export const CONCORDANCE_PANEL_STRING_KEYS = [
   '%interlinearizer_concordance_unreadBooks%',
   '%interlinearizer_concordance_retry%',
   '%interlinearizer_concordance_occurrenceCountInBook%',
+  '%interlinearizer_concordance_detailResize%',
   ...SIDE_PANEL_TAB_STRING_KEYS,
   ...CONCORDANCE_ROW_STRING_KEYS,
+  ...CONCORDANCE_DETAIL_STRING_KEYS,
   ...TEXT_READING_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
 
@@ -52,7 +56,8 @@ type ConcordancePanelProps = Readonly<{
 
 /**
  * The concordance: every word form of the source text, with how often it occurs and how much of it
- * is analyzed, each form's occurrences listed in their verses.
+ * is analyzed. Below the list sit the occurrences of the picked form, or of the first form until
+ * one is picked, each in its verse.
  *
  * Sits beside the interlinear view rather than over it, so a jump to an occurrence can move the
  * view while the list the jump came from stays on screen.
@@ -110,19 +115,24 @@ export default function ConcordancePanel({
 
   const { navigate, requestFocusToken } = useInterlinearNav();
 
-  /**
-   * The form whose occurrence was last jumped to. Marks where in the list the view came from, so a
-   * jump that scrolls the text away does not also lose the reader's place in the concordance.
-   */
+  /** The form the reader picked to show below the list, or `undefined` before any pick. */
   const [selectedForm, setSelectedForm] = useState<string | undefined>(undefined);
+
+  /**
+   * The row whose occurrences show below the list: the one picked, or the first row while none is
+   * picked or the concordance no longer holds the picked one.
+   */
+  const selectedRow = useMemo(
+    () => view?.rows.find((row) => row.form === selectedForm) ?? view?.rows[0],
+    [view, selectedForm],
+  );
 
   /**
    * Moves the interlinear view to an occurrence: the verse it sits in, then the token itself. The
    * focus request goes first, so it is already waiting when a jump into another book lands there.
    */
   const handleOccurrenceSelect = useCallback(
-    (form: string, occurrence: ConcordanceOccurrence) => {
-      setSelectedForm(form);
+    (occurrence: ConcordanceOccurrence) => {
       requestFocusToken(occurrence.tokenRef);
       navigate({
         book: occurrence.book,
@@ -158,22 +168,43 @@ export default function ConcordancePanel({
     );
   } else {
     body = (
-      <ul className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:overflow-y-auto" ref={scrollRef}>
-        {windowRows.map((row) => (
-          <ConcordanceRowView
-            key={row.form}
-            analysisLanguage={analysisLanguage}
-            isSelected={row.form === selectedForm}
-            localizedStrings={localizedStrings}
-            occurrenceCountInBookLabel={occurrenceCountInBookLabel}
-            onOccurrenceSelect={handleOccurrenceSelect}
-            row={row}
-            sourceLanguageTag={sourceLanguageTag}
-          />
-        ))}
-        {/* A list item rather than a bare div, since a `ul` may hold nothing else. */}
-        <li aria-hidden data-testid="concordance-rows-sentinel" ref={sentinelRef} />
-      </ul>
+      <SidePanelSplit
+        detail={
+          selectedRow && (
+            <ConcordanceDetail
+              key={selectedRow.form}
+              analysisLanguage={analysisLanguage}
+              currentBookName={currentBookName}
+              localizedStrings={localizedStrings}
+              onOccurrenceSelect={handleOccurrenceSelect}
+              row={selectedRow}
+              sourceLanguageTag={sourceLanguageTag}
+            />
+          )
+        }
+        idPrefix="concordance"
+        list={
+          <ul
+            className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:overflow-y-auto"
+            ref={scrollRef}
+          >
+            {windowRows.map((row) => (
+              <ConcordanceRowView
+                key={row.form}
+                isSelected={row.form === selectedRow?.form}
+                localizedStrings={localizedStrings}
+                occurrenceCountInBookLabel={occurrenceCountInBookLabel}
+                onSelect={setSelectedForm}
+                row={row}
+                sourceLanguageTag={sourceLanguageTag}
+              />
+            ))}
+            {/* A list item rather than a bare div, since a `ul` may hold nothing else. */}
+            <li aria-hidden data-testid="concordance-rows-sentinel" ref={sentinelRef} />
+          </ul>
+        }
+        resizeLabel={localizedStrings['%interlinearizer_concordance_detailResize%']}
+      />
     );
   }
 

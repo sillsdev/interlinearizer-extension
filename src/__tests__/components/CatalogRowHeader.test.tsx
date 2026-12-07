@@ -53,8 +53,8 @@ function candidate(senseId: string): SenseCandidate {
 }
 
 /**
- * The header, collapsed and checkable, with every callback stubbed unless a test says otherwise.
- * The lexicon can search when `search` is given; `readOnly` makes the analysis read-only.
+ * The header, unpicked and checkable, with every callback stubbed unless a test says otherwise. The
+ * lexicon can search when `search` is given; `readOnly` makes the analysis read-only.
  */
 function renderHeader(
   overrides: Partial<ComponentProps<typeof CatalogRowHeader>> = {},
@@ -67,8 +67,8 @@ function renderHeader(
     row: row(),
     analysisLanguage: 'en',
     usageCountInBookLabel: 'uses in Genesis',
-    isExpanded: false,
-    onToggle: jest.fn(),
+    isSelected: false,
+    onSelect: jest.fn(),
     isNotInText: false,
     isChecked: false,
     onCheckedChange: jest.fn(),
@@ -186,21 +186,21 @@ describe('CatalogRowHeader', () => {
   describe('the lexicon link control', () => {
     const search = async () => [candidate('s-other')];
 
-    it('sits beside the surface form, outside the toggle', async () => {
+    it('sits beside the surface form, outside the row button', async () => {
       renderHeader({ row: row({ glossSenseRef: testSenseRef('s-word') }) });
 
       const control = await screen.findByTestId('catalog-sense-control');
-      const toggle = screen.getByTestId('catalog-row-toggle');
-      expect(toggle).not.toContainElement(control);
-      expect(control.parentElement).toBe(toggle.parentElement);
+      const button = screen.getByTestId('catalog-row-button');
+      expect(button).not.toContainElement(control);
+      expect(control.parentElement).toBe(button.parentElement);
     });
 
-    it('does not expand the row when clicked', async () => {
-      const { onToggle } = renderHeader({}, { search });
+    it('does not pick the row when clicked', async () => {
+      const { onSelect } = renderHeader({}, { search });
 
       await userEvent.click(screen.getByTestId('catalog-sense-control'));
 
-      expect(onToggle).not.toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
     });
 
     it('is offered to link an unlinked analysis the lexicon can search for', () => {
@@ -303,32 +303,30 @@ describe('CatalogRowHeader', () => {
     expect(screen.queryByTestId('catalog-row-not-in-text')).not.toBeInTheDocument();
   });
 
-  it('leaves the toggle unlabeled so that its own content names it', () => {
+  it('leaves the row button unlabeled so that its own content names it', () => {
     renderHeader();
 
-    expect(screen.getByTestId('catalog-row-toggle')).not.toHaveAttribute('aria-label');
+    expect(screen.getByTestId('catalog-row-button')).not.toHaveAttribute('aria-label');
   });
 
-  it('marks a collapsed row as collapsed', () => {
+  it('leaves a row that is not picked unmarked', () => {
     renderHeader();
 
-    expect(screen.getByTestId('catalog-row-toggle')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByTestId('chevron-right-icon')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-row-button')).not.toHaveAttribute('aria-current');
   });
 
-  it('marks an expanded row as expanded', () => {
-    renderHeader({ isExpanded: true });
+  it('marks the picked row as current', () => {
+    renderHeader({ isSelected: true });
 
-    expect(screen.getByTestId('catalog-row-toggle')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByTestId('chevron-down-icon')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-row-button')).toHaveAttribute('aria-current', 'true');
   });
 
-  it('asks for the row to be toggled', async () => {
-    const { onToggle } = renderHeader();
+  it('asks for the row to be picked', async () => {
+    const { onSelect } = renderHeader();
 
-    await userEvent.click(screen.getByTestId('catalog-row-toggle'));
+    await userEvent.click(screen.getByTestId('catalog-row-button'));
 
-    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
   it('labels the check box with the form and gloss it selects', () => {

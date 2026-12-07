@@ -1,4 +1,3 @@
-import { logger } from '@papi/frontend';
 import { createSelector } from '@reduxjs/toolkit';
 import type {
   MorphemeAnalysis,
@@ -43,7 +42,7 @@ import {
   PageClientProvider,
   usePagePlacementSelector,
   usePagePoolSelector,
-  usePoolLoad,
+  useWholePool,
   useRepliesApplied,
   usePageSelector,
 } from '../cache/pageHooks';
@@ -309,21 +308,15 @@ export function useResolvedTokenAnalysis(
 }
 
 /**
- * Reads every suggestion for `surfaceText` into the page client once `enabled`, because a page
- * brings only those that its tokens offer before they are focused. A failed read is logged.
+ * Keeps every suggestion for `surfaceText` read into the page client while `enabled`, because a
+ * page brings only the suggestions that its tokens offer before those tokens are focused. A failed
+ * read is logged.
  *
  * @throws When called outside a {@link SessionAnalysisProvider}.
  */
 export function useAllSuggestions(surfaceText: string, enabled: boolean): void {
   useRequiredCallbacks('useAllSuggestions');
-  const loadPool = usePoolLoad();
-  useEffect(() => {
-    if (!enabled) return;
-    loadPool(normalizeSurfaceForm(surfaceText)).catch(
-      /* v8 ignore next -- logging only */
-      (e) => logger.warn(`Interlinearizer: could not read the suggestions for ${surfaceText}`, e),
-    );
-  }, [enabled, loadPool, surfaceText]);
+  useWholePool(enabled ? normalizeSurfaceForm(surfaceText) : undefined);
 }
 
 /**

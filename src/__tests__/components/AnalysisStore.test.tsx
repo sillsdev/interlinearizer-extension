@@ -402,6 +402,32 @@ describe('AnalysisStore whole suggestion buckets', () => {
     await waitFor(() => expect(candidateIds(result.current)).toStrictEqual(['b', 'c']));
   });
 
+  it('reads a suggestion again once it is reported changed while asked to', async () => {
+    const made = await sessionProviderOver(LOOKED);
+    const { result } = renderHook(
+      () => {
+        useAllSuggestions('looked', true);
+        return useResolvedTokenAnalysis(ref('looked'), 'looked');
+      },
+      { wrapper: made.wrapper },
+    );
+    await waitFor(() => expect(candidateIds(result.current)).toStrictEqual(['b', 'c']));
+
+    await act(async () => {
+      await made.edit('editPayload', async (buffer) => {
+        const [before] = await buffer.getTokenAnalyses(['c']);
+        buffer.update('tokenAnalyses', before, { ...before, gloss: { en: 'seen' } });
+      });
+      await made.client.settled();
+    });
+
+    const c =
+      result.current?.status === 'suggested'
+        ? result.current.candidates.find(({ id }) => id === 'c')
+        : undefined;
+    expect(c?.gloss).toStrictEqual({ en: 'seen' });
+  });
+
   it('reads no more suggestions while not asked to', async () => {
     const { wrapper, client } = await sessionProviderOver(LOOKED);
 

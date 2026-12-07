@@ -511,7 +511,7 @@ describe('RecordCache and outdated payloads', () => {
   it('misses a bucket once a payload it names is outdated', async () => {
     const cache = await cacheHoldingWell();
 
-    cache.outdate(['p']);
+    cache.outdate(['p'], false);
 
     expect(cache.holdsPool('well')).toBe(false);
   });
@@ -519,14 +519,37 @@ describe('RecordCache and outdated payloads', () => {
   it('holds a bucket once a payload held in another bucket is outdated', async () => {
     const cache = await cacheHoldingWell();
 
-    cache.outdate(['q']);
+    cache.outdate(['q'], false);
 
     expect(cache.holdsPool('well')).toBe(true);
   });
 
+  it('reports that it marked a held payload', async () => {
+    const cache = await cacheHoldingWell();
+
+    expect(cache.outdate(['p'], false)).toBe(true);
+  });
+
+  it('marks nothing when no payload it names is held and no pool read is under way', async () => {
+    const cache = await cacheHoldingWell();
+
+    expect(cache.outdate(['unheld'], false)).toBe(false);
+  });
+
+  it('misses a bucket when a read under way at the mark brings a payload not held before', async () => {
+    const { outline } = await sessionOver();
+    const cache = new RecordCache(outline);
+    const request = cache.beginFetch();
+    cache.outdate(['p'], true);
+
+    cache.absorbPool(wellPool, request);
+
+    expect(cache.holdsPool('well')).toBe(false);
+  });
+
   it('holds a bucket again once a read sent after the mark brings the payload', async () => {
     const cache = await cacheHoldingWell();
-    cache.outdate(['p']);
+    cache.outdate(['p'], false);
 
     cache.absorbPool(wellPool, cache.beginFetch());
 
@@ -536,7 +559,7 @@ describe('RecordCache and outdated payloads', () => {
   it('misses a bucket when a read sent before the mark brings the payload', async () => {
     const cache = await cacheHoldingWell();
     const request = cache.beginFetch();
-    cache.outdate(['p']);
+    cache.outdate(['p'], false);
 
     cache.absorbPool(wellPool, request);
 
@@ -547,7 +570,7 @@ describe('RecordCache and outdated payloads', () => {
     const { fetchPage, outline } = await sessionOver();
     const cache = new RecordCache(outline);
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
-    cache.outdate(['ta-jacob']);
+    cache.outdate(['ta-jacob'], false);
 
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
@@ -556,7 +579,7 @@ describe('RecordCache and outdated payloads', () => {
 
   it("holds a bucket again once a reply's pool payloads bring the payload", async () => {
     const cache = await cacheHoldingWell();
-    cache.outdate(['p']);
+    cache.outdate(['p'], false);
 
     cache.apply(replyWith({ poolAnalyses: [payload('p', 'well')] }));
 
@@ -565,7 +588,7 @@ describe('RecordCache and outdated payloads', () => {
 
   it("holds a bucket again once a reply's changes write the payload", async () => {
     const cache = await cacheHoldingWell();
-    cache.outdate(['p']);
+    cache.outdate(['p'], false);
 
     cache.apply(
       replyWith({

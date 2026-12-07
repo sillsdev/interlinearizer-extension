@@ -555,7 +555,7 @@ export class PageClient {
       return;
     }
     // A page brings only the payloads that its tokens offer, and a bucket read brings the others.
-    cache.outdate(analysisIds);
+    if (cache.outdate(analysisIds, this.poolReads.size > 0)) this.changed();
     if (outdatesPages) {
       this.refetch('pages');
       return;

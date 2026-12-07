@@ -128,8 +128,8 @@ export class RecordCache {
   private readonly writtenAt = new Map<string, number>();
 
   /**
-   * The revision at which each held token payload was marked outdated. A mark lasts until a reply,
-   * or a read sent after the mark, brings the payload again.
+   * The revision at which each token payload was marked outdated. A mark lasts until a reply, or a
+   * read sent after the mark, brings the payload again.
    */
   private readonly outdatedAt = new Map<string, number>();
 
@@ -372,14 +372,20 @@ export class RecordCache {
 
   /**
    * Marks the held token payloads among `analysisIds` as changed elsewhere, so that
-   * {@link RecordCache.holdsPool} misses any bucket that names them until a reply, or a read sent
-   * after now, brings them again.
+   * {@link RecordCache.holdsPool} misses any bucket naming them until a reply or a later read brings
+   * them again. While `poolReadUnderWay`, also marks the payloads not held, because the read under
+   * way may bring them as they were.
+   *
+   * @returns Whether it marked any payload.
    */
-  outdate(analysisIds: readonly string[]): void {
-    const held = analysisIds.filter((id) => this.tokenAnalyses.hasRecord(id));
-    if (held.length === 0) return;
+  outdate(analysisIds: readonly string[], poolReadUnderWay: boolean): boolean {
+    const marked = poolReadUnderWay
+      ? analysisIds
+      : analysisIds.filter((id) => this.tokenAnalyses.hasRecord(id));
+    if (marked.length === 0) return false;
     this.revision += 1;
-    held.forEach((id) => this.outdatedAt.set(id, this.revision));
+    marked.forEach((id) => this.outdatedAt.set(id, this.revision));
+    return true;
   }
 
   /**

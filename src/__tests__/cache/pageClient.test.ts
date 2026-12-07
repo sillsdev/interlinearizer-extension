@@ -1257,6 +1257,20 @@ describe('PageClient', () => {
 describe('PageClient pool reads', () => {
   const LOOKED = rankedPool('looked', { a: 'en', b: 'en', c: 'en' });
 
+  const glossC = async (buffer: ChangeBuffer) => {
+    const [before] = await buffer.getTokenAnalyses(['c']);
+    buffer.update('tokenAnalyses', before, { ...before, gloss: { en: 'seen' } });
+  };
+
+  const gatedBy =
+    (reads: ReturnType<typeof gate>) =>
+    (made: Made): PageSource['getPool'] =>
+    async (forms) => {
+      const read = await made.fetchPool(forms);
+      await reads.pass();
+      return read;
+    };
+
   /** A client holding every page of a session over {@link LOOKED}, reading buckets through `getPool`. */
   async function poolClientOver(getPool?: (made: Made) => PageSource['getPool']) {
     const made = await sessionOver(LOOKED);
@@ -1278,6 +1292,12 @@ describe('PageClient pool reads', () => {
       .poolIndex()
       .get('looked')
       ?.map(({ analysis }) => analysis.id);
+
+  const lookedPayload = (client: PageClient, id: string) =>
+    client
+      .poolIndex()
+      .get('looked')
+      ?.find(({ analysis }) => analysis.id === id)?.analysis;
 
   it('offers only the payloads that the pages send until a bucket is read', async () => {
     const { client } = await poolClientOver();
@@ -1311,7 +1331,7 @@ describe('PageClient pool reads', () => {
   });
 
   it('reads nothing before the outline loads', async () => {
-    const getPool = jest.fn(async () => ({ poolBuckets: {}, poolAnalyses: [] }));
+    const getPool = jest.fn(NO_POOL);
     const client = new PageClient({
       getOutline: async () => undefined,
       getSegments: async () => undefined,
@@ -1336,11 +1356,7 @@ describe('PageClient pool reads', () => {
 
   it('keeps the bucket that a reply wrote after the read was sent', async () => {
     const reads = gate();
-    const { client, edit } = await poolClientOver((made) => async (forms) => {
-      const read = await made.fetchPool(forms);
-      await reads.pass();
-      return read;
-    });
+    const { client, edit } = await poolClientOver(gatedBy(reads));
     reads.close();
     const loading = client.loadPool('looked');
 
@@ -1355,19 +1371,38 @@ describe('PageClient pool reads', () => {
     const made = await poolClientOver();
     await made.client.loadPool('looked');
 
-    await made.edit('editPayload', async (buffer) => {
-      const [before] = await buffer.getTokenAnalyses(['c']);
-      buffer.update('tokenAnalyses', before, { ...before, gloss: { en: 'seen' } });
-    });
+    await made.edit('editPayload', glossC);
     await made.client.settled();
     await made.client.loadPool('looked');
 
     expect(made.getPool).toHaveBeenCalledTimes(2);
-    const c = made.client
-      .poolIndex()
-      .get('looked')
-      ?.find(({ analysis }) => analysis.id === 'c');
-    expect(c?.analysis.gloss).toStrictEqual({ en: 'seen' });
+    expect(lookedPayload(made.client, 'c')?.gloss).toStrictEqual({ en: 'seen' });
+  });
+
+  it('reads a bucket again once a payload it names is reported changed during the read', async () => {
+    const reads = gate();
+    const made = await poolClientOver(gatedBy(reads));
+    reads.close();
+    const loading = made.client.loadPool('looked');
+
+    await made.edit('editPayload', glossC);
+    reads.open();
+    await loading;
+    await made.client.settled();
+    await made.client.loadPool('looked');
+
+    expect(lookedPayload(made.client, 'c')?.gloss).toStrictEqual({ en: 'seen' });
+  });
+
+  it('tells its listeners once a change marks a payload that it holds', async () => {
+    const made = await poolClientOver();
+    await made.client.loadPool('looked');
+    const listener = jest.fn();
+    made.client.subscribe(listener);
+
+    await made.edit('editPayload', glossC);
+
+    expect(listener).toHaveBeenCalled();
   });
 
   it('reads nothing again once a change names no payload that it holds', async () => {

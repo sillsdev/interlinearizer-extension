@@ -5,7 +5,13 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { useEvent } from 'platform-bible-react';
 import useSessionProject from '../../hooks/useSessionProject';
 import type { ScopeRecord } from '../../types/analysis-repository';
-import { fakeHost, relayChange, replyProjectMissing, STORED_PROJECT } from '../cache/fake-host';
+import {
+  fakeHost,
+  relayChange,
+  replyOnCSharpStore,
+  replyProjectMissing,
+  STORED_PROJECT,
+} from '../cache/fake-host';
 import { glossing, ref } from '../cache/session-source';
 import { makeVerseBook } from '../test-helpers';
 
@@ -1169,5 +1175,61 @@ describe('useSessionProject boundaries', () => {
     await waitFor(() =>
       expect(result.current.session?.pages.pages?.segmentationVersion).toBe(before + 1),
     );
+  });
+});
+
+describe('useSessionProject on the C# store', () => {
+  /** Renders the hook saving to `saveTargetId` while projects open on the C# store. */
+  async function renderOnStore(saveTargetId?: string) {
+    await fakeHost();
+    replyOnCSharpStore();
+    const rendered = renderProject(saveTargetId);
+    await waitFor(() => expect(rendered.result.current.session).toBeDefined());
+    return rendered;
+  }
+
+  it('tells the view that its session edits its project on the C# store', async () => {
+    const { result } = await renderOnStore('proj-1');
+
+    expect(result.current.onCSharpStore).toBe(true);
+    expect(result.current.projectsOpenOnCSharpStore).toBe(true);
+  });
+
+  it('tells the view that a session with no project edits a draft while projects open on the C# store', async () => {
+    const { result } = await renderOnStore();
+
+    expect(result.current.onCSharpStore).toBe(false);
+    expect(result.current.projectsOpenOnCSharpStore).toBe(true);
+  });
+
+  it('opens a fresh session on the project that the view names next, rather than retargeting', async () => {
+    const { result, rerender } = await renderOnStore('proj-1');
+    const { sessionId } = result.current.session ?? {};
+
+    rerender({ saveTargetId: 'proj-2' });
+
+    await waitFor(() =>
+      expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.openSession', {
+        sourceProjectId: 'src',
+        interlinearProjectId: 'proj-2',
+      }),
+    );
+    await waitFor(() => expect(result.current.session?.sessionId).not.toBe(sessionId));
+    expect(papi.commands.sendCommand).not.toHaveBeenCalledWith(
+      'interlinearizer.setSaveTarget',
+      expect.anything(),
+    );
+  });
+
+  it('reads no envelope again once a copy from the C# store lands', async () => {
+    const { result } = await renderOnStore('proj-1');
+    await waitFor(() => expect(result.current.draft).toBeDefined());
+    const reads = envelopeReads();
+
+    await act(async () => {
+      await result.current.commitDraft(async () => true);
+    });
+
+    expect(envelopeReads()).toBe(reads);
   });
 });

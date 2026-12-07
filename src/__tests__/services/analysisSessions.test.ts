@@ -137,6 +137,8 @@ describe('AnalysisSessions', () => {
         hasFreeTranslations: false,
         projectMissing: false,
         unreadableBooks: [],
+        onCSharpStore: false,
+        projectsOpenOnCSharpStore: false,
       });
       expect(host.openDraftRepository).toHaveBeenCalledWith(SOURCE);
       await expect(sessions.run(opened.sessionId, async ({ scope }) => scope)).resolves.toEqual({
@@ -2771,6 +2773,35 @@ describe('AnalysisSessions on the C# store', () => {
       toProjectSummary(makeStubProject('proj-1')),
     );
     expect(host.openDraftRepository).not.toHaveBeenCalled();
+  });
+
+  it('replies that the session edits its project on the C# store', async () => {
+    const { sessions } = onCSharpStore();
+
+    await expect(sessions.open(SOURCE, 'proj-1')).resolves.toMatchObject({
+      onCSharpStore: true,
+      projectsOpenOnCSharpStore: true,
+    });
+  });
+
+  it('replies that projects open on the C# store to a session with no project, on its draft', async () => {
+    const { sessions } = onCSharpStore();
+
+    await expect(sessions.open(SOURCE)).resolves.toMatchObject({
+      onCSharpStore: false,
+      projectsOpenOnCSharpStore: true,
+    });
+  });
+
+  it('replies that projects do not open on the C# store when the host cannot reach it', async () => {
+    const { host } = makeSessions([makeStubProject('proj-1')]);
+    const sessions = new AnalysisSessions({ ...host, openCSharpRepository: undefined });
+    sessions.setCSharpStore(true);
+
+    await expect(sessions.open(SOURCE, 'proj-1')).resolves.toMatchObject({
+      onCSharpStore: false,
+      projectsOpenOnCSharpStore: false,
+    });
   });
 
   it('opens the named project on its draft until turned on', async () => {

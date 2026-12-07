@@ -593,6 +593,8 @@ function InterlinearizerLoaderInner({
     draft,
     draftVersion,
     dirty,
+    onCSharpStore,
+    projectsOpenOnCSharpStore,
     loadFromProject,
     newDraft,
     getDraftSnapshot,
@@ -687,8 +689,9 @@ function InterlinearizerLoaderInner({
 
   // Reflect the draft's unsaved-changes state in the tab title, since PAPI has no native dirty
   // indicator. The marker shows for both committed changes (`dirty`) and in-progress typing
-  // (`pendingEdits`).
-  const hasUnsavedChanges = dirty || pendingEdits;
+  // (`pendingEdits`). A session on the C# store saves each edit as it is made, so its tab
+  // shows no marker.
+  const hasUnsavedChanges = !onCSharpStore && (dirty || pendingEdits);
 
   const [sourceShortNameSetting, , , isSourceShortNameLoading] = useProjectSetting(
     projectId,
@@ -1676,6 +1679,11 @@ function InterlinearizerLoaderInner({
     }
     if (!isImportView) inertCommands.add('interlinearizer.openCopyToEditableModal');
     if (!openLexiconChooser) inertCommands.add('interlinearizer.openLexiconChooser');
+    // The C# store keeps no draft, so there is nothing to save or discard.
+    if (onCSharpStore) {
+      inertCommands.add('interlinearizer.save');
+      inertCommands.add('interlinearizer.openDiscardChangesModal');
+    }
     if (!menu.topMenu || inertCommands.size === 0) return menu.topMenu;
     const { items } = menu.topMenu;
     /* v8 ignore next */ if (!Array.isArray(items)) return menu.topMenu;
@@ -1683,7 +1691,7 @@ function InterlinearizerLoaderInner({
       ...menu.topMenu,
       items: items.filter((item) => !('command' in item) || !inertCommands.has(item.command)),
     };
-  }, [webViewMenuPossiblyError, activeProject, isImportView, openLexiconChooser]);
+  }, [webViewMenuPossiblyError, activeProject, isImportView, openLexiconChooser, onCSharpStore]);
   const menuTemplateVars = useMemo(() => ({ webViewId }), [webViewId]);
   const projectMenuData = useEvaluatedMenu(filteredTopMenu, menuTemplateVars);
 
@@ -2044,6 +2052,7 @@ function InterlinearizerLoaderInner({
         commitDraft={commitDraft}
         loadFromProject={loadFromProject}
         newDraft={newDraft}
+        projectsOpenOnCSharpStore={projectsOpenOnCSharpStore}
         modal={modal}
         onImportPt9={() => runPt9Import('import')}
         onOpenImport={openImportedProject}

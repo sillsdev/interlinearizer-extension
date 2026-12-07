@@ -1,0 +1,166 @@
+import type {
+  DraftProject,
+  InterlinearProject,
+  ProjectConfig,
+  TextAnalysis,
+} from 'interlinearizer';
+import type { AnalysisRepository, ChangeSet, ScopeRecord } from '../types/analysis-repository';
+import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
+import { isEmptyDraft } from '../utils/empty-draft';
+import { type CommandSender, type CSharpRepository, openHostProject } from './csharpRepository';
+
+/** What {@link copyAnalysisInto} copies: an analysis and the fields of a scope that go with it. */
+export type CopiedAnalysis = Pick<
+  DraftProject,
+  'analysis' | 'analysisLanguages' | 'targetProjectId' | 'segmentation'
+>;
+
+/**
+ * `analysis` with a fresh id for every record and morpheme, each link naming its analysis by the
+ * analysis's fresh id. A link to an analysis that `analysis` lacks keeps the id it names.
+ */
+export function withFreshIds(
+  analysis: TextAnalysis,
+  mint: () => string = () => crypto.randomUUID(),
+): TextAnalysis {
+  const fresh = new Map<string, string>();
+  const payloads = <T extends { id: string }>(records: readonly T[]): T[] =>
+    records.map((record) => {
+      const id = mint();
+      fresh.set(record.id, id);
+      return { ...record, id };
+    });
+  const links = <T extends { id: string; analysisId: string }>(records: readonly T[]): T[] =>
+    records.map((record) => ({
+      ...record,
+      id: mint(),
+      analysisId: fresh.get(record.analysisId) ?? record.analysisId,
+    }));
+  const tokenAnalyses = payloads(analysis.tokenAnalyses).map((record) =>
+    record.morphemes
+      ? { ...record, morphemes: record.morphemes.map((morpheme) => ({ ...morpheme, id: mint() })) }
+      : record,
+  );
+  const phraseAnalyses = payloads(analysis.phraseAnalyses);
+  const segmentAnalyses = payloads(analysis.segmentAnalyses);
+  return {
+    tokenAnalyses,
+    phraseAnalyses,
+    segmentAnalyses,
+    tokenAnalysisLinks: links(analysis.tokenAnalysisLinks),
+    phraseAnalysisLinks: links(analysis.phraseAnalysisLinks),
+    segmentAnalysisLinks: links(analysis.segmentAnalysisLinks),
+  };
+}
+
+const RECORD_KINDS = [
+  'tokenAnalyses',
+  'phraseAnalyses',
+  'segmentAnalyses',
+  'tokenAnalysisLinks',
+  'phraseAnalysisLinks',
+  'segmentAnalysisLinks',
+] as const satisfies readonly (keyof TextAnalysis)[];
+
+/**
+ * Replaces everything that `target` stores with a copy of `copied`'s analysis under fresh ids, in
+ * one apply. The target's scope takes `copied`'s analysis languages, target project and boundaries,
+ * and keeps its suggested description.
+ *
+ * @throws Whatever reading `target` or applying to it throws; nothing is applied.
+ */
+export async function copyAnalysisInto(
+  target: AnalysisRepository,
+  { analysis, analysisLanguages, targetProjectId, segmentation }: CopiedAnalysis,
+  intent: string,
+): Promise<void> {
+  const { draft } = await target.exportAll();
+  const stored = draft.analysis;
+  const scope: ScopeRecord = {
+    sourceProjectId: draft.sourceProjectId,
+    modelVersion: draft.modelVersion,
+    analysisLanguages: draft.analysisLanguages,
+    ...(draft.targetProjectId !== undefined && { targetProjectId: draft.targetProjectId }),
+    ...(draft.suggestedDescription !== undefined && {
+      suggestedDescription: draft.suggestedDescription,
+    }),
+    ...(draft.segmentation !== undefined && { segmentation: draft.segmentation }),
+  };
+  const after: ScopeRecord = {
+    sourceProjectId: draft.sourceProjectId,
+    modelVersion: draft.modelVersion,
+    analysisLanguages,
+    ...(targetProjectId !== undefined && { targetProjectId }),
+    ...(draft.suggestedDescription !== undefined && {
+      suggestedDescription: draft.suggestedDescription,
+    }),
+    ...(segmentation !== undefined && { segmentation }),
+  };
+  const copy = withFreshIds(analysis);
+  const changes: ChangeSet = { intent, scope: { before: scope, after } };
+  RECORD_KINDS.forEach((kind) => {
+    if (stored[kind].length === 0 && copy[kind].length === 0) return;
+    // Each kind's records share its type; the union of kinds does not narrow per key.
+    Object.assign(changes, { [kind]: { creates: copy[kind], updates: [], deletes: stored[kind] } });
+  });
+  await target.apply(changes);
+}
+
+/** The projects that `papi.storage` saves, as the C# store's projects need them. */
+export interface SavedProjects {
+  /** The saved project `id`, or `undefined` when none is saved under it. */
+  getProject(id: string): Promise<InterlinearProject | undefined>;
+  /**
+   * Empties the analysis and boundaries of the saved project `id`, giving it `config` when given.
+   * Resolves the project as written, or `undefined`, writing nothing, when no project is saved
+   * under `id`.
+   */
+  clearAnalysis(id: string, config?: ProjectConfig): Promise<InterlinearProject | undefined>;
+}
+
+/**
+ * A repository over the interlinear project that `summary` describes, on the C# host. The host
+ * first stores the project when it has none. When the host's project is empty and the saved project
+ * holds analysis or boundaries, they move to the host under fresh ids, and the saved project is
+ * emptied. A copy that fails leaves both projects as they were, so the next open tries the move
+ * again.
+ *
+ * @throws Whatever opening the project, reading the saved project, or the move throws.
+ */
+export async function openStoreProject(
+  send: CommandSender,
+  saved: SavedProjects,
+  summary: InterlinearProjectSummary,
+): Promise<CSharpRepository> {
+  const repository = await openHostProject(send, summary);
+  const project = await saved.getProject(summary.id);
+  if (project && !isEmptyDraft(project) && (await repository.getDraftState()).empty) {
+    await copyAnalysisInto(repository, project, 'moveSavedProject');
+    await saved.clearAnalysis(summary.id);
+  }
+  return repository;
+}
+
+/**
+ * Copies everything that `from` stores into the interlinear project that `to` describes on the C#
+ * host, replacing what the host stored there, under fresh ids. The saved project is emptied and
+ * given the copy's languages and target project, so that it never moves its old analysis over the
+ * copy.
+ *
+ * @returns The saved project as emptied, or `undefined` when it was no longer saved.
+ * @throws Whatever reading `from`, opening `to`, the copy, or emptying the saved project throws.
+ */
+export async function copyToStoreProject(
+  send: CommandSender,
+  saved: SavedProjects,
+  from: AnalysisRepository,
+  to: InterlinearProjectSummary,
+): Promise<InterlinearProject | undefined> {
+  const { draft } = await from.exportAll();
+  const repository = await openHostProject(send, to);
+  await copyAnalysisInto(repository, draft, 'copyProject');
+  return saved.clearAnalysis(to.id, {
+    analysisLanguages: draft.analysisLanguages,
+    ...(draft.targetProjectId !== undefined && { targetProjectId: draft.targetProjectId }),
+  });
+}

@@ -5,7 +5,7 @@ import type { CommandNames } from 'papi-shared-types';
 export type ExtensionCommand = Exclude<
   Extract<CommandNames, `interlinearizer.${string}`>,
   // Registered by the C# host.
-  'interlinearizer.csharpPing'
+  'interlinearizer.csharpPing' | `interlinearizer.repository.${string}`
 >;
 
 /** A parameter in a command's documentation. */
@@ -1273,6 +1273,19 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
         name: 'skip',
         required: true,
         summary: 'Whether sessions read no text, even when a feature needs it',
+        schema: { type: 'boolean' },
+      },
+    ],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.setCSharpStore': {
+    summary:
+      'Turn on or off opening interlinear projects other than Paratext 9 imports on the C# store, for sessions opened from now on',
+    params: [
+      {
+        name: 'on',
+        required: true,
+        summary: 'Whether a session edits its interlinear project on the C# store, not a draft',
         schema: { type: 'boolean' },
       },
     ],

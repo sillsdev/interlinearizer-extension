@@ -2,6 +2,7 @@ import papi, { logger } from '@papi/backend';
 import { EventEmitter } from 'events';
 import {
   hostExecutable,
+  sendRepositoryCommand,
   startCSharpHost,
   type HostLauncher,
   type HostProcess,
@@ -181,5 +182,20 @@ describe('hostExecutable', () => {
     ['aix', 'x64'],
   ])('has no build for %s on %s', (platform, arch) => {
     expect(hostExecutable(platform, arch)).toBeUndefined();
+  });
+});
+
+describe('sendRepositoryCommand', () => {
+  it("sends the command over the network, answering with the host's reply", async () => {
+    const reply = [{ id: 'proj-1' }];
+    jest.mocked(papi.commands.sendCommand).mockResolvedValue(reply);
+
+    await expect(
+      sendRepositoryCommand('interlinearizer.repository.listProjects', { sourceProjectId: 'src' }),
+    ).resolves.toBe(reply);
+    expect(papi.commands.sendCommand).toHaveBeenCalledWith(
+      'interlinearizer.repository.listProjects',
+      { sourceProjectId: 'src' },
+    );
   });
 });

@@ -37,7 +37,8 @@ export const UNDETERMINED_LANGUAGE = 'und';
 
 /**
  * What a session opens: a source project's draft, paired with the interlinear project it saves to
- * when it has one, or a Paratext 9 import on its own.
+ * when it has one, or a Paratext 9 import on its own. On the C# store, which keeps no drafts, a
+ * session opens the interlinear project itself. Every edit is stored in that project at once.
  */
 export type SessionScope =
   | {
@@ -46,6 +47,7 @@ export type SessionScope =
       /** The interlinear project the draft saves to; absent when it has none. */
       interlinearProjectId?: string;
     }
+  | { kind: 'csharp'; sourceProjectId: string; interlinearProjectId: string }
   | { kind: 'pt9Import'; sourceProjectId: string; interlinearProjectId: string };
 
 /** What opening a session tells its caller. */
@@ -134,6 +136,11 @@ export interface SessionHost {
   releaseDraftRepository(sourceProjectId: string): Promise<void>;
   /** A read-only repository over the Paratext 9 import `interlinearProjectId`. */
   openPt9ImportRepository(interlinearProjectId: string): AnalysisRepository;
+  /**
+   * A repository over the interlinear project `project` on the C# store. A host without it opens
+   * each interlinear project other than an import on its draft.
+   */
+  openCSharpRepository?(project: InterlinearProjectSummary): Promise<AnalysisRepository>;
   /** The platform's interface languages, most preferred first. */
   getInterfaceLanguages(): Promise<string[]>;
   /** Starts reading the source project's whole text afresh, without waiting on the read. */
@@ -332,6 +339,19 @@ async function applyStaged(
   return { ...applied, ...(step && { step }) };
 }
 
+/**
+ * Refuses a draft-only action, named by `act` in the error, on a session that edits a project on
+ * the C# store.
+ *
+ * @throws {Error} If the session edits a project on the C# store.
+ */
+function assertOnDraft({ id, scope }: Session, act: string): void {
+  if (scope.kind === 'csharp')
+    throw new Error(
+      `Interlinearizer: session ${id} edits ${scope.interlinearProjectId} on the C# store, which keeps no draft to ${act}`,
+    );
+}
+
 async function noteIfEmpty(session: Session): Promise<void> {
   if ((await session.repository.getDraftState()).empty) session.history.noteEmpty();
 }
@@ -406,6 +426,9 @@ export class AnalysisSessions {
   /** The upper-cased ids of the source projects that Send/Receive blocks edits on. */
   private syncLockedProjectIds: readonly string[] = [];
 
+  /** Whether sessions opened from now on open their interlinear project on the C# store. */
+  private onCSharpStore = false;
+
   constructor(host: SessionHost) {
     this.host = host;
   }
@@ -419,21 +442,32 @@ export class AnalysisSessions {
   }
 
   /**
+   * Turns on or off opening each later session's interlinear project, other than a Paratext 9
+   * import, on the C# store. A session there edits the project itself rather than a draft. Off
+   * until turned on.
+   */
+  setCSharpStore(on: boolean): void {
+    this.onCSharpStore = on;
+  }
+
+  /**
    * Opens a session read-only on the Paratext 9 import `importProjectId` when given, otherwise on
    * the source project's draft, which saves to `interlinearProjectId` when given. When the source
    * has no project of the id named, the session opens on the draft, which then saves to no project.
    * A draft that holds analysis is then marked unsaved, unless the missing project was an import,
-   * which the draft never saved to. Opening closes the source's earlier session, if any. The new
-   * session starts on what storage holds, with nothing to undo. Opening builds the repository's
-   * indexes. It reads none of the source's text; {@link startTextRead} starts that.
+   * which the draft never saved to. While {@link setCSharpStore} is on and the host can open the C#
+   * store, a session on a named interlinear project other than an import edits that project there
+   * rather than a draft. Opening closes the source's earlier session, if any. The new session
+   * starts on what storage holds, with nothing to undo. Opening builds the repository's indexes. It
+   * reads none of the source's text; {@link startTextRead} starts that.
    *
-   * The session starts on the opened draft's first analysis language. When the draft lists none, it
+   * The session starts on the opened scope's first analysis language. When the scope lists none, it
    * starts on the platform's first interface language, or {@link UNDETERMINED_LANGUAGE} when the
    * platform lists none either.
    *
    * @throws {Error} If both ids are given, or an id names a project of the wrong kind.
-   * @throws Whatever finding the project, loading the scope's analysis, or marking the draft
-   *   unsaved throws; the source is left with no session.
+   * @throws Whatever finding the project, opening it on the C# store, loading the scope's analysis,
+   *   or marking the draft unsaved throws; the source is left with no session.
    */
   open(
     sourceProjectId: string,
@@ -449,21 +483,19 @@ export class AnalysisSessions {
       if (replaced) await this.closeNow(replaced);
 
       const named = importProjectId ?? interlinearProjectId;
-      const found = await this.resolveScope(sourceProjectId, named);
-      if (found && (found.kind === 'pt9Import') !== (importProjectId !== undefined))
+      const project =
+        named === undefined ? undefined : await this.host.findProject(sourceProjectId, named);
+      if (project && Boolean(project.pt9Import) !== (importProjectId !== undefined))
         throw new Error(
           importProjectId === undefined
             ? `Interlinearizer: cannot save a draft to the Paratext 9 import ${named}`
             : `Interlinearizer: ${named} is not a Paratext 9 import`,
         );
-      const scope: SessionScope = found ?? { kind: 'draft', sourceProjectId };
-      const repository =
-        scope.kind === 'pt9Import'
-          ? this.host.openPt9ImportRepository(scope.interlinearProjectId)
-          : this.host.openDraftRepository(sourceProjectId);
+      const projectMissing = named !== undefined && !project;
+      const { scope, repository } = await this.openScope(sourceProjectId, project);
       const opened = await repository.getDraftState();
       // Kept unsaved, because the draft is all that is left of the missing project's work.
-      if (!found && importProjectId === undefined && !opened.empty && !opened.dirty)
+      if (projectMissing && importProjectId === undefined && !opened.empty && !opened.dirty)
         await repository.apply({ intent: 'detachFromProject' });
       const session: Session = {
         id: crypto.randomUUID(),
@@ -495,7 +527,7 @@ export class AnalysisSessions {
         sessionId: session.id,
         readOnly: repository.capabilities.readOnly,
         hasFreeTranslations: opened.hasFreeTranslations,
-        projectMissing: !found,
+        projectMissing,
         unreadableBooks: opened.unreadableBooks,
       };
     });
@@ -790,13 +822,14 @@ export class AnalysisSessions {
    * `interlinearProjectId`, or none when it is absent. What there is to undo is kept.
    *
    * @throws {ReadOnlyAnalysisError} If the session is read-only.
-   * @throws {Error} If the session is not open, the source project has no interlinear project
-   *   `interlinearProjectId`, or that project is a Paratext 9 import; the target is left as it
-   *   was.
+   * @throws {Error} If the session is not open, the session edits a project on the C# store, the
+   *   source project has no interlinear project `interlinearProjectId`, or that project is a
+   *   Paratext 9 import; the target is left as it was.
    * @throws Whatever finding the project throws; the target is left as it was.
    */
   setSaveTarget(sessionId: string, interlinearProjectId: string | undefined): Promise<void> {
     return this.runEdit(sessionId, async (session) => {
+      assertOnDraft(session, 'save to another project');
       const { sourceProjectId } = session.scope;
       const scope = await this.resolveScope(sourceProjectId, interlinearProjectId);
       if (!scope)
@@ -821,11 +854,12 @@ export class AnalysisSessions {
    * saved.
    *
    * @throws {ReadOnlyAnalysisError} If the session is read-only.
-   * @throws {Error} If the session is not open.
+   * @throws {Error} If the session is not open, or edits a project on the C# store.
    * @throws Whatever reading the draft or marking it unsaved throws.
    */
   detachFromProject(sessionId: string): Promise<void> {
     return this.runEdit(sessionId, async (session) => {
+      assertOnDraft(session, 'detach from its project');
       session.scope = { kind: 'draft', sourceProjectId: session.scope.sourceProjectId };
       const { empty, dirty } = await session.repository.getDraftState();
       session.history.forgetSaves(empty && !dirty);
@@ -1086,6 +1120,39 @@ export class AnalysisSessions {
     );
     entry.readPasses = result.catch(() => {});
     return result;
+  }
+
+  /**
+   * The scope and repository of a session on the source project's interlinear project `project`, or
+   * on the source's draft when `project` is absent.
+   */
+  private async openScope(
+    sourceProjectId: string,
+    project: InterlinearProjectSummary | undefined,
+  ): Promise<Pick<Session, 'scope' | 'repository'>> {
+    if (!project) {
+      return {
+        scope: { kind: 'draft', sourceProjectId },
+        repository: this.host.openDraftRepository(sourceProjectId),
+      };
+    }
+    const interlinearProjectId = project.id;
+    if (project.pt9Import) {
+      return {
+        scope: { kind: 'pt9Import', sourceProjectId, interlinearProjectId },
+        repository: this.host.openPt9ImportRepository(interlinearProjectId),
+      };
+    }
+    if (this.onCSharpStore && this.host.openCSharpRepository) {
+      return {
+        scope: { kind: 'csharp', sourceProjectId, interlinearProjectId },
+        repository: await this.host.openCSharpRepository(project),
+      };
+    }
+    return {
+      scope: { kind: 'draft', sourceProjectId, interlinearProjectId },
+      repository: this.host.openDraftRepository(sourceProjectId),
+    };
   }
 
   /**

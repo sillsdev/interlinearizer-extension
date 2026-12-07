@@ -13,6 +13,7 @@ import useSessionChange from './useSessionChange';
 import { EXTEND_CHUNK, INITIAL_WINDOW_HALF, findAnchorIndex } from './useSegmentWindow';
 import { decodeBookOutline } from '../utils/outline-wire';
 import { decodeSegmentPage } from '../utils/page-wire';
+import { perfTimeAsync } from '../utils/perf-marks';
 
 /** Arguments for {@link useSessionPages}. */
 export interface UseSessionPagesArgs {
@@ -109,16 +110,18 @@ export default function useSessionPages({
           await papi.commands.sendCommand('interlinearizer.getBookOutline', address, bookId),
           decodeBookOutline,
         ),
-      getSegments: async (start, end) =>
-        decoded(
-          await papi.commands.sendCommand(
-            'interlinearizer.getSegments',
-            address,
-            bookId,
-            start,
-            end,
+      getSegments: (start, end) =>
+        perfTimeAsync('page-fetch', async () =>
+          decoded(
+            await papi.commands.sendCommand(
+              'interlinearizer.getSegments',
+              address,
+              bookId,
+              start,
+              end,
+            ),
+            decodeSegmentPage,
           ),
-          decodeSegmentPage,
         ),
       getPool: async (forms) =>
         JSON.parse(

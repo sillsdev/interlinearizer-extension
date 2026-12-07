@@ -109,13 +109,24 @@ describe('encodeSegmentPage', () => {
     expect(rowValue(table, 'status', 1)).toBe(1);
   });
 
-  it("writes a link's token on the page as its place among the page's tokens, and the token's own text as 0", () => {
+  it("writes a link's token on the page as its place among the page's tokens", () => {
     const table = wireOf(pageOf(BOOK.segments, { tokenAnalysisLinks: [link('tl', 'ta')] })).analysis
       .tokenAnalysisLinks;
 
     // `looked` follows the 7 tokens of the first verse and `And he`.
     expect(rowValue(table, 'token.tokenRef')).toBe(9);
-    expect(rowValue(table, 'token.surfaceText')).toBe(0);
+  });
+
+  it('leaves alone a column that its table does not name, even one that another table writes shorter', () => {
+    // No payload type declares `status`; a later model's field would reach the codec like this.
+    // `producer` lets the object pass as a partial payload.
+    const laterField = { producer: 'parser', status: 'approved' };
+
+    const table = wireOf(pageOf(BOOK.segments, { tokenAnalyses: [payload('ta', laterField)] }))
+      .analysis.tokenAnalyses;
+
+    expect(table.statuses).toStrictEqual([]);
+    expect(rowValue(table, 'status')).toBe('approved');
   });
 
   it("writes a link's payload on the page as its place among the page's payloads", () => {
@@ -234,6 +245,10 @@ describe('decodeSegmentPage', () => {
         ],
         segmentAnalyses: [{ id: 'sa', ...FIXTURE_STAMPS, surfaceText: 'And he looked' }],
       }),
+    ],
+    [
+      'a link to a payload off the page whose id is not a UUID',
+      pageOf(BOOK.segments, { tokenAnalysisLinks: [link(UUID_A, 'ta')] }),
     ],
     [
       'pool buckets naming payloads on and off the page',

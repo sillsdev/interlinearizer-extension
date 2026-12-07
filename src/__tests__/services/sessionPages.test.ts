@@ -13,6 +13,9 @@ import {
 } from '../../services/sessionPages';
 import type { AppliedChangeSet, ChangeSet } from '../../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
+import { isWordToken } from '../../types/type-guards';
+import { selectResolvedTokenAnalysis } from '../../utils/analysis-selectors';
+import { GLOSSED_SHOWN_UNFOCUSED, glossedSuggestionEntries } from '../../utils/suggestion-engine';
 import {
   creating,
   deleting,
@@ -558,6 +561,52 @@ describe('readSegmentPage', () => {
 
       expect(ids).toStrictEqual(['a', 'b', 'c']);
     });
+
+    const mixedBucket = rankedPool('looked', { a: 'en', b: 'fr', c: 'en', d: 'en' });
+    it.each<[string, Partial<TextAnalysis>]>([
+      ['a bucket alone', mixedBucket],
+      [
+        'a rejected payload',
+        {
+          ...mixedBucket,
+          tokenAnalysisLinks: [
+            ...mixedBucket.tokenAnalysisLinks,
+            makeTokenLink('a', ref('looked'), { status: 'rejected' }),
+          ],
+        },
+      ],
+      [
+        'an approved payload',
+        {
+          ...mixedBucket,
+          tokenAnalysisLinks: [
+            ...mixedBucket.tokenAnalysisLinks,
+            makeTokenLink('c', ref('looked')),
+          ],
+        },
+      ],
+    ])(
+      'sends each suggestion that the chip shows before focus, given %s',
+      async (_name, analysis) => {
+        const repository = await repositoryOver(analysis);
+        const page = await readSegmentPage(repository, book, 1, 2, 'en');
+        const whole = { analysis: { ...emptyAnalysis(), ...analysis }, analysisLanguage: 'en' };
+        const shown = page.segments
+          .flatMap(({ tokens }) => tokens)
+          .filter(isWordToken)
+          .flatMap(({ ref: tokenRef, surfaceText }) =>
+            glossedSuggestionEntries(
+              selectResolvedTokenAnalysis(whole, tokenRef, surfaceText),
+              'en',
+            )
+              .slice(0, GLOSSED_SHOWN_UNFOCUSED)
+              .map(({ id }) => id),
+          );
+
+        expect(shown).not.toHaveLength(0);
+        expect(idsOf(page.analysis?.tokenAnalyses)).toStrictEqual(expect.arrayContaining(shown));
+      },
+    );
   });
 
   describe('stale free translations', () => {

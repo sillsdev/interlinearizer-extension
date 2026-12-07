@@ -121,18 +121,52 @@ function unpackUuid(packed: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** The keys whose UUIDs a table packs, when every record holding the key holds a UUID there. */
-const PACKABLE = ['id', 'analysisId'];
-
 /**
- * The keys whose objects a table spreads into one column per key of the object, such as
- * `token.tokenRef`.
+ * How a table writes a column shorter, where the record's own value is a string:
+ *
+ * - `uuid`: packed, when every record of the table holds a UUID there.
+ * - `payload`: an id of a payload on the page as the payload's place among the page's payloads of its
+ *   kind, and otherwise as `uuid`.
+ * - `created`: a `createdAt` that names an exact millisecond, as how many milliseconds it follows the
+ *   {@link WireTable}'s `base`.
+ * - `updated`: an `updatedAt` that names an exact millisecond, as how many milliseconds it follows an
+ *   exact `createdAt`.
+ * - `status`: its index in the {@link WireTable}'s `statuses`.
+ * - `tokenPlace`: a token ref on the page, as its token's place among the page's tokens.
  */
-const SPREAD = new Set(['token', 'gloss']);
+type Transform = 'uuid' | 'payload' | 'created' | 'updated' | 'status' | 'tokenPlace';
 
-function isSpreadable(key: string, value: unknown): value is Record<string, unknown> {
+type TableSchema = Readonly<{
+  /** The transform of each column that the table writes shorter, by column key. */
+  columns: Readonly<Record<string, Transform>>;
+  /** Keys whose object values take one column per key of their own, such as `token.tokenRef`. */
+  spread: readonly string[];
+}>;
+
+const RECORD_COLUMNS = { id: 'uuid', createdAt: 'created', updatedAt: 'updated' } as const;
+
+const LINK_COLUMNS = { ...RECORD_COLUMNS, analysisId: 'payload', status: 'status' } as const;
+
+const TOKEN_LINKS: TableSchema = {
+  columns: { ...LINK_COLUMNS, 'token.tokenRef': 'tokenPlace' },
+  spread: ['token'],
+};
+
+const LINKS: TableSchema = { columns: LINK_COLUMNS, spread: [] };
+
+const GLOSSED_PAYLOADS: TableSchema = { columns: RECORD_COLUMNS, spread: ['gloss'] };
+
+const PAYLOADS: TableSchema = { columns: RECORD_COLUMNS, spread: [] };
+
+const MORPHEMES: TableSchema = { columns: { id: 'uuid' }, spread: ['gloss'] };
+
+function isSpreadable(
+  schema: TableSchema,
+  key: string,
+  value: unknown,
+): value is Record<string, unknown> {
   return (
-    SPREAD.has(key) &&
+    schema.spread.includes(key) &&
     value instanceof Object &&
     !Array.isArray(value) &&
     Object.keys(value).length > 0
@@ -140,53 +174,28 @@ function isSpreadable(key: string, value: unknown): value is Record<string, unkn
 }
 
 /** The tokens of a page in order, for a table to name by their place among them. */
-type PageTokens = Readonly<{
-  refs: readonly string[];
-  surfaces: readonly string[];
-  placeOf: ReadonlyMap<string, number>;
-}>;
+type PageTokens = Readonly<{ refs: readonly string[]; placeOf: ReadonlyMap<string, number> }>;
 
 function pageTokensOf(segments: readonly ReadonlySegment[]): PageTokens {
-  const tokens = segments.flatMap((segment) => segment.tokens);
-  return {
-    refs: tokens.map(({ ref }) => ref),
-    surfaces: tokens.map(({ surfaceText }) => surfaceText),
-    placeOf: new Map(tokens.map(({ ref }, place) => [ref, place])),
-  };
+  const refs = segments.flatMap((segment) => segment.tokens.map(({ ref }) => ref));
+  return { refs, placeOf: new Map(refs.map((ref, place) => [ref, place])) };
 }
 
 /**
  * Records as rows that share key lists. Each row starts with the index of its record's keys in
- * `keys`, then holds the record's values in that order. An object under a key that {@link SPREAD}
- * names takes one column per key of its own. Some values are written shorter where the record's own
- * value is a string:
- *
- * - Under each key that `packed` names, every UUID is packed.
- * - A `createdAt` that names an exact millisecond is how many milliseconds it follows `base`; an
- *   `updatedAt` is then how many it follows `createdAt`.
- * - A `status` is its index in `statuses`.
- * - A link's `token.tokenRef` on the page is its token's place among the page's tokens, and its
- *   `token.surfaceText` is `0` when it is that token's text.
- * - An `analysisId` of a payload on the page is the payload's place among the page's payloads of its
- *   kind.
+ * `keys`, then holds the record's values in that order, each column written as its table's
+ * {@link TableSchema} says.
  */
 type WireTable = Readonly<{
   keys: readonly (readonly string[])[];
+  /** The columns whose UUIDs are packed. */
   packed: readonly string[];
+  /** The epoch milliseconds that each `created` column counts from. */
   base: number;
+  /** Each `status` value, at the index that rows write in its place. */
   statuses: readonly string[];
   rows: readonly unknown[][];
 }>;
-
-/** The stamps of a record that a table holds, each `''` where the record has no such string. */
-function stampsOf(record: object): { createdAt: string; updatedAt: string } {
-  const createdAt = Reflect.get(record, 'createdAt');
-  const updatedAt = Reflect.get(record, 'updatedAt');
-  return {
-    createdAt: typeof createdAt === 'string' ? createdAt : '',
-    updatedAt: typeof updatedAt === 'string' ? updatedAt : '',
-  };
-}
 
 /** The ids of a table's records in order, for another table to name by their place among them. */
 type Places = Readonly<{ ids: readonly string[]; placeOf: ReadonlyMap<string, number> }>;
@@ -201,54 +210,60 @@ function idsOf(records: readonly Readonly<Record<string, unknown>>[]): string[] 
 
 const NO_PLACES: Places = { ids: [], placeOf: new Map() };
 
+function stringAt(record: object, key: string): string {
+  const value = Reflect.get(record, key);
+  return typeof value === 'string' ? value : '';
+}
+
 function encodeTable(
   records: readonly object[],
+  schema: TableSchema,
   tokens: PageTokens,
   payloads: Places = NO_PLACES,
 ): WireTable {
-  const packed = PACKABLE.filter((key) =>
-    records.every((record) => !(key in record) || isUuid(Reflect.get(record, key))),
+  const { columns } = schema;
+  const packed = Object.keys(columns).filter(
+    (key) =>
+      (columns[key] === 'uuid' || columns[key] === 'payload') &&
+      records.every((record) => {
+        const value = Reflect.get(record, key);
+        return isUuid(value) || (columns[key] === 'payload' && payloads.placeOf.has(String(value)));
+      }),
   );
-  const packsId = packed.includes('id');
-  const packsAnalysisId = packed.includes('analysisId');
-  const created = records.map((record) => millisecondsOf(stampsOf(record).createdAt));
+  const created = records.map((record) =>
+    columns.createdAt === 'created' ? millisecondsOf(stringAt(record, 'createdAt')) : undefined,
+  );
   const base = created.reduce<number>((least, ms) => Math.min(least, ms ?? least), Infinity);
   const statuses = new Map<string, number>();
   const keys: string[][] = [];
   const shapes = new Map<string, number>();
   const rows = records.map((record, at) => {
     const createdMs = created[at];
-    const { createdAt, updatedAt } = stampsOf(record);
+    const createdAt = stringAt(record, 'createdAt');
+    const updatedAt = stringAt(record, 'updatedAt');
     let updatedMs: number | undefined;
     if (createdMs !== undefined)
       updatedMs = updatedAt === createdAt ? createdMs : millisecondsOf(updatedAt);
-    const token = Reflect.get(record, 'token');
-    const place =
-      token instanceof Object && typeof token.tokenRef === 'string'
-        ? tokens.placeOf.get(token.tokenRef)
-        : undefined;
     const encode = (key: string, value: unknown): unknown => {
-      switch (key) {
-        case 'id':
-          return packsId ? packUuid(String(value)) : value;
-        case 'analysisId': {
-          const payloadPlace = payloads.placeOf.get(String(value));
-          if (payloadPlace !== undefined) return payloadPlace;
-          return packsAnalysisId ? packUuid(String(value)) : value;
+      switch (columns[key]) {
+        case 'uuid':
+          return packed.includes(key) ? packUuid(String(value)) : value;
+        case 'payload': {
+          const place = payloads.placeOf.get(String(value));
+          if (place !== undefined) return place;
+          return packed.includes(key) ? packUuid(String(value)) : value;
         }
-        case 'createdAt':
+        case 'created':
           return createdMs === undefined ? value : createdMs - base;
-        case 'updatedAt':
+        case 'updated':
           return createdMs === undefined || updatedMs === undefined ? value : updatedMs - createdMs;
         case 'status': {
           const status = String(value);
           if (!statuses.has(status)) statuses.set(status, statuses.size);
           return statuses.get(status);
         }
-        case 'token.tokenRef':
-          return place ?? value;
-        case 'token.surfaceText':
-          return place !== undefined && value === tokens.surfaces[place] ? 0 : value;
+        case 'tokenPlace':
+          return tokens.placeOf.get(String(value)) ?? value;
         default:
           return value;
       }
@@ -257,7 +272,7 @@ function encodeTable(
     const row: unknown[] = [0];
     Object.keys(record).forEach((key) => {
       const value = Reflect.get(record, key);
-      if (isSpreadable(key, value))
+      if (isSpreadable(schema, key, value))
         Object.keys(value).forEach((inner) => {
           const spreadKey = `${key}.${inner}`;
           recordKeys.push(spreadKey);
@@ -288,49 +303,64 @@ function encodeTable(
 }
 
 /** How a column of a shape is read back: under `key`, or under `inner` of the object at `key`. */
-type Column = Readonly<{ key: string; inner?: string; packed: boolean }>;
+type Column = Readonly<{ key: string; inner?: string; transform?: Transform; packed: boolean }>;
 
-function columnsOf(shape: readonly string[], packed: readonly string[]): Column[] {
-  return shape.map((key) => {
-    const dot = key.indexOf('.');
+function columnsOf(
+  shape: readonly string[],
+  { columns }: TableSchema,
+  packed: readonly string[],
+): Column[] {
+  return shape.map((name) => {
+    const dot = name.indexOf('.');
+    const transform = columns[name];
+    const isPacked = packed.includes(name);
     return dot < 0
-      ? { key, packed: packed.includes(key) }
-      : { key: key.slice(0, dot), inner: key.slice(dot + 1), packed: false };
+      ? { key: name, transform, packed: isPacked }
+      : { key: name.slice(0, dot), inner: name.slice(dot + 1), transform, packed: isPacked };
   });
 }
 
 function decodeTable(
   { keys, packed, base, statuses, rows }: WireTable,
+  schema: TableSchema,
   tokens: PageTokens,
   payloads: Places = NO_PLACES,
 ): Record<string, unknown>[] {
-  const shapes = keys.map((shape) => columnsOf(shape, packed));
+  const shapes = keys.map((shape) => columnsOf(shape, schema, packed));
+  const decode = ({ transform, packed: isPacked }: Column, value: unknown): unknown => {
+    switch (transform) {
+      case 'uuid':
+        return isPacked ? unpackUuid(String(value)) : value;
+      case 'payload':
+        if (typeof value === 'number') return payloads.ids[value];
+        return isPacked ? unpackUuid(String(value)) : value;
+      case 'status':
+        return statuses[Number(value)];
+      case 'tokenPlace':
+        return typeof value === 'number' ? tokens.refs[value] : value;
+      default:
+        return value;
+    }
+  };
   return rows.map((row) => {
     const record: Record<string, unknown> = {};
     const columns = shapes[Number(row[0])];
     for (let at = 0; at < columns.length; at += 1) {
-      const { key, inner, packed: isPacked } = columns[at];
-      const value = row[at + 1];
+      const column = columns[at];
+      const { key, inner } = column;
+      const value = decode(column, row[at + 1]);
       if (inner !== undefined) {
         const spread = record[key];
-        if (isSpreadable(key, spread)) spread[inner] = value;
+        if (isSpreadable(schema, key, spread)) spread[inner] = value;
         else record[key] = { [inner]: value };
-      } else if (key === 'analysisId' && typeof value === 'number')
-        record[key] = payloads.ids[value];
-      else record[key] = isPacked ? unpackUuid(String(value)) : value;
+      } else record[key] = value;
     }
-    const { createdAt, updatedAt, status, token } = record;
+    const { createdAt, updatedAt } = record;
     if (typeof createdAt === 'number') {
       record.createdAt = new Date(base + createdAt).toISOString();
       if (typeof updatedAt === 'number')
         record.updatedAt =
           updatedAt === 0 ? record.createdAt : new Date(base + createdAt + updatedAt).toISOString();
-    }
-    if (typeof status === 'number') record.status = statuses[status];
-    if (isSpreadable('token', token) && typeof token.tokenRef === 'number') {
-      const place = token.tokenRef;
-      token.tokenRef = tokens.refs[place];
-      if (token.surfaceText === 0) token.surfaceText = tokens.surfaces[place];
     }
     return record;
   });
@@ -396,14 +426,21 @@ export function encodeSegmentPage({
     ...(analysis && {
       analysis: {
         ...analysis,
-        tokenAnalysisLinks: encodeTable(analysis.tokenAnalysisLinks, tokens, tokenPayloads),
+        tokenAnalysisLinks: encodeTable(
+          analysis.tokenAnalysisLinks,
+          TOKEN_LINKS,
+          tokens,
+          tokenPayloads,
+        ),
         phraseAnalysisLinks: encodeTable(
           analysis.phraseAnalysisLinks,
+          LINKS,
           tokens,
           placesOf(analysis.phraseAnalyses.map(({ id }) => id)),
         ),
         segmentAnalysisLinks: encodeTable(
           analysis.segmentAnalysisLinks,
+          LINKS,
           tokens,
           placesOf(analysis.segmentAnalyses.map(({ id }) => id)),
         ),
@@ -411,13 +448,15 @@ export function encodeSegmentPage({
           analysis.tokenAnalyses.map((payload) =>
             payload.morphemes ? { ...payload, morphemes: payload.morphemes.length } : payload,
           ),
+          GLOSSED_PAYLOADS,
           tokens,
         ),
-        phraseAnalyses: encodeTable(analysis.phraseAnalyses, tokens),
-        segmentAnalyses: encodeTable(analysis.segmentAnalyses, tokens),
+        phraseAnalyses: encodeTable(analysis.phraseAnalyses, GLOSSED_PAYLOADS, tokens),
+        segmentAnalyses: encodeTable(analysis.segmentAnalyses, PAYLOADS, tokens),
         poolBuckets: encodeBuckets(analysis.poolBuckets, tokenPayloads),
         morphemes: encodeTable(
           analysis.tokenAnalyses.flatMap(({ morphemes }) => morphemes ?? []),
+          MORPHEMES,
           tokens,
         ),
       },
@@ -435,30 +474,39 @@ export function decodeSegmentPage(json: string): SegmentPage {
   const tokens = pageTokensOf(segments);
   if (!wireAnalysis) return { ...page, segments };
   const { morphemes: wireMorphemes, ...analysis } = wireAnalysis;
-  const morphemes = decodeTable(wireMorphemes, tokens);
+  const morphemes = decodeTable(wireMorphemes, MORPHEMES, tokens);
   let morphemesTaken = 0;
-  const tokenAnalyses = decodeTable(analysis.tokenAnalyses, tokens).map((payload) => {
-    const { morphemes: count } = payload;
-    if (typeof count !== 'number') return payload;
-    morphemesTaken += count;
-    return { ...payload, morphemes: morphemes.slice(morphemesTaken - count, morphemesTaken) };
-  });
-  const phraseAnalyses = decodeTable(analysis.phraseAnalyses, tokens);
-  const segmentAnalyses = decodeTable(analysis.segmentAnalyses, tokens);
+  const tokenAnalyses = decodeTable(analysis.tokenAnalyses, GLOSSED_PAYLOADS, tokens).map(
+    (payload) => {
+      const { morphemes: count } = payload;
+      if (typeof count !== 'number') return payload;
+      morphemesTaken += count;
+      return { ...payload, morphemes: morphemes.slice(morphemesTaken - count, morphemesTaken) };
+    },
+  );
+  const phraseAnalyses = decodeTable(analysis.phraseAnalyses, GLOSSED_PAYLOADS, tokens);
+  const segmentAnalyses = decodeTable(analysis.segmentAnalyses, PAYLOADS, tokens);
   const tokenPayloads = placesOf(idsOf(tokenAnalyses));
   return {
     ...page,
     segments,
     analysis: {
       ...analysis,
-      tokenAnalysisLinks: decodeTable(analysis.tokenAnalysisLinks, tokens, tokenPayloads),
+      tokenAnalysisLinks: decodeTable(
+        analysis.tokenAnalysisLinks,
+        TOKEN_LINKS,
+        tokens,
+        tokenPayloads,
+      ),
       phraseAnalysisLinks: decodeTable(
         analysis.phraseAnalysisLinks,
+        LINKS,
         tokens,
         placesOf(idsOf(phraseAnalyses)),
       ),
       segmentAnalysisLinks: decodeTable(
         analysis.segmentAnalysisLinks,
+        LINKS,
         tokens,
         placesOf(idsOf(segmentAnalyses)),
       ),

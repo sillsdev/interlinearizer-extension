@@ -45,7 +45,10 @@ import {
   selectResolvedTokenAnalysis,
   selectStaleFreeTranslations,
 } from '../../src/utils/analysis-selectors';
-import { glossedSuggestionEntries } from '../../src/utils/suggestion-engine';
+import {
+  GLOSSED_SHOWN_UNFOCUSED,
+  glossedSuggestionEntries,
+} from '../../src/utils/suggestion-engine';
 import type {
   AppliedChangeSet,
   KeyValueStorage,
@@ -254,7 +257,7 @@ function expectedPages(analysis: TextAnalysis, book: Book) {
           selectResolvedTokenAnalysis(state, ref, surfaceText, pool),
           state.analysisLanguage,
         )
-          .slice(0, 2)
+          .slice(0, GLOSSED_SHOWN_UNFOCUSED)
           .map(({ id }) => id),
       ),
     ]);

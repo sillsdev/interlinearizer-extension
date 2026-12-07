@@ -35,7 +35,7 @@ import {
   placeStaleFreeTranslations,
   type PlacedStaleFreeTranslations,
 } from '../utils/stale-free-translations';
-import { buildPoolIndex } from '../utils/suggestion-engine';
+import { buildPoolIndex, GLOSSED_SHOWN_UNFOCUSED } from '../utils/suggestion-engine';
 
 /**
  * Reads the pool bucket of each of the normalized `forms`.
@@ -64,15 +64,9 @@ export async function readPoolBuckets(
 }
 
 /**
- * How many glossed suggestions a token shows before it is focused: its pick, and whether it has
- * another.
- */
-const GLOSSED_UNFOCUSED = 2;
-
-/**
  * The pool payloads that `tokens` offer before any is focused. Each word token offers its bucket in
- * rank order, less the payloads it rejected or approved, up to {@link GLOSSED_UNFOCUSED} with a
- * gloss in `analysisLanguage`. The rest of a bucket is read once its token is focused.
+ * rank order, less the payloads it rejected or approved, up to {@link GLOSSED_SHOWN_UNFOCUSED} with
+ * a gloss in `analysisLanguage`. The rest of a bucket is read once its token is focused.
  */
 function offeredUnfocused(
   tokens: readonly ReadonlyToken[],
@@ -99,7 +93,7 @@ function offeredUnfocused(
       if (skipped?.has(analysisId)) return true;
       offered.add(analysis);
       if (analysis.gloss?.[analysisLanguage]) glossed += 1;
-      return glossed < GLOSSED_UNFOCUSED;
+      return glossed < GLOSSED_SHOWN_UNFOCUSED;
     });
   });
   return [...offered];

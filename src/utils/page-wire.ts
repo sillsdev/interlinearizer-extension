@@ -178,8 +178,15 @@ type WireTable = Readonly<{
   rows: readonly unknown[][];
 }>;
 
-/** A record that a table holds: every one is stamped. */
-type StampedRecord = Readonly<{ createdAt: string; updatedAt: string }>;
+/** The stamps of a record that a table holds, each `''` where the record has no such string. */
+function stampsOf(record: object): { createdAt: string; updatedAt: string } {
+  const createdAt = Reflect.get(record, 'createdAt');
+  const updatedAt = Reflect.get(record, 'updatedAt');
+  return {
+    createdAt: typeof createdAt === 'string' ? createdAt : '',
+    updatedAt: typeof updatedAt === 'string' ? updatedAt : '',
+  };
+}
 
 /** The ids of a table's records in order, for another table to name by their place among them. */
 type Places = Readonly<{ ids: readonly string[]; placeOf: ReadonlyMap<string, number> }>;
@@ -195,7 +202,7 @@ function idsOf(records: readonly Readonly<Record<string, unknown>>[]): string[] 
 const NO_PLACES: Places = { ids: [], placeOf: new Map() };
 
 function encodeTable(
-  records: readonly StampedRecord[],
+  records: readonly object[],
   tokens: PageTokens,
   payloads: Places = NO_PLACES,
 ): WireTable {
@@ -204,14 +211,14 @@ function encodeTable(
   );
   const packsId = packed.includes('id');
   const packsAnalysisId = packed.includes('analysisId');
-  const created = records.map(({ createdAt }) => millisecondsOf(createdAt));
+  const created = records.map((record) => millisecondsOf(stampsOf(record).createdAt));
   const base = created.reduce<number>((least, ms) => Math.min(least, ms ?? least), Infinity);
   const statuses = new Map<string, number>();
   const keys: string[][] = [];
   const shapes = new Map<string, number>();
   const rows = records.map((record, at) => {
     const createdMs = created[at];
-    const { createdAt, updatedAt } = record;
+    const { createdAt, updatedAt } = stampsOf(record);
     let updatedMs: number | undefined;
     if (createdMs !== undefined)
       updatedMs = updatedAt === createdAt ? createdMs : millisecondsOf(updatedAt);
@@ -375,10 +382,7 @@ function decodeBuckets({ packed, buckets }: WireBuckets, payloads: Places): Pool
   );
 }
 
-/**
- * Writes a segment page as a JSON string for PAPI, with each token as a row of offsets and each
- * record list as a table of rows that share key lists. {@link decodeSegmentPage} reads it back.
- */
+/** Writes a segment page as a compact JSON string for PAPI. {@link decodeSegmentPage} reads it back. */
 export function encodeSegmentPage({
   segments,
   analysis,
@@ -403,10 +407,19 @@ export function encodeSegmentPage({
           tokens,
           placesOf(analysis.segmentAnalyses.map(({ id }) => id)),
         ),
-        tokenAnalyses: encodeTable(analysis.tokenAnalyses, tokens),
+        tokenAnalyses: encodeTable(
+          analysis.tokenAnalyses.map((payload) =>
+            payload.morphemes ? { ...payload, morphemes: payload.morphemes.length } : payload,
+          ),
+          tokens,
+        ),
         phraseAnalyses: encodeTable(analysis.phraseAnalyses, tokens),
         segmentAnalyses: encodeTable(analysis.segmentAnalyses, tokens),
         poolBuckets: encodeBuckets(analysis.poolBuckets, tokenPayloads),
+        morphemes: encodeTable(
+          analysis.tokenAnalyses.flatMap(({ morphemes }) => morphemes ?? []),
+          tokens,
+        ),
       },
     }),
   });
@@ -414,14 +427,22 @@ export function encodeSegmentPage({
 
 /** Reads a segment page that {@link encodeSegmentPage} wrote. */
 export function decodeSegmentPage(json: string): SegmentPage {
-  const { segments: wireSegments, analysis, ...page } = JSON.parse(json);
+  const { segments: wireSegments, analysis: wireAnalysis, ...page } = JSON.parse(json);
   const segments = wireSegments.map((segment: ReadonlySegment & { tokens: WireTokens }) => ({
     ...segment,
     tokens: decodeTokens(segment.id, segment.baselineText, segment.tokens),
   }));
   const tokens = pageTokensOf(segments);
-  if (!analysis) return { ...page, segments };
-  const tokenAnalyses = decodeTable(analysis.tokenAnalyses, tokens);
+  if (!wireAnalysis) return { ...page, segments };
+  const { morphemes: wireMorphemes, ...analysis } = wireAnalysis;
+  const morphemes = decodeTable(wireMorphemes, tokens);
+  let morphemesTaken = 0;
+  const tokenAnalyses = decodeTable(analysis.tokenAnalyses, tokens).map((payload) => {
+    const { morphemes: count } = payload;
+    if (typeof count !== 'number') return payload;
+    morphemesTaken += count;
+    return { ...payload, morphemes: morphemes.slice(morphemesTaken - count, morphemesTaken) };
+  });
   const phraseAnalyses = decodeTable(analysis.phraseAnalyses, tokens);
   const segmentAnalyses = decodeTable(analysis.segmentAnalyses, tokens);
   const tokenPayloads = placesOf(idsOf(tokenAnalyses));

@@ -163,6 +163,31 @@ describe('encodeSegmentPage', () => {
     expect(analysis.tokenAnalyses.keys[0]).toContain('gloss.en');
   });
 
+  it("writes the payloads' morphemes as rows of one table, and each payload's morphemes as their count", () => {
+    const { analysis } = wireOf(
+      pageOf(BOOK.segments, {
+        tokenAnalyses: [
+          payload('ta-1', { morphemes: [{ id: 'm0', form: 'walk', writingSystem: 'en' }] }),
+          payload('ta-2', {
+            morphemes: [
+              { id: 'm0', form: 'look', writingSystem: 'en' },
+              { id: 'm1', form: '-ed', writingSystem: 'en' },
+            ],
+          }),
+        ],
+      }),
+    );
+
+    expect([0, 1].map((row) => rowValue(analysis.tokenAnalyses, 'morphemes', row))).toStrictEqual([
+      1, 2,
+    ]);
+    expect([0, 1, 2].map((row) => rowValue(analysis.morphemes, 'form', row))).toStrictEqual([
+      'walk',
+      'look',
+      '-ed',
+    ]);
+  });
+
   it('packs the payload ids of the pool buckets when every one is a UUID', () => {
     const { poolBuckets } = wireOf(
       pageOf(BOOK.segments, { poolBuckets: { looked: [{ analysisId: UUID_A, frequency: 3 }] } }),
@@ -241,6 +266,27 @@ describe('decodeSegmentPage', () => {
     [
       'an updatedAt that is not an exact millisecond after an exact createdAt',
       pageOf(BOOK.segments, { tokenAnalyses: [payload('ta', { updatedAt: '2026-01-02' })] }),
+    ],
+    [
+      'payloads whose morphemes differ in keys, with no morphemes field, an empty list, and one morpheme after it',
+      pageOf(BOOK.segments, {
+        tokenAnalyses: [
+          payload('ta-1', {
+            morphemes: [
+              { id: 'm0', form: 'look', writingSystem: 'en', gloss: { en: 'see', fr: 'voir' } },
+              {
+                id: 'm1',
+                form: '-ed',
+                writingSystem: 'en',
+                entryRef: { authority: 'elsewhere', entryId: 'e' },
+              },
+            ],
+          }),
+          payload('ta-2'),
+          payload('ta-3', { morphemes: [] }),
+          payload('ta-4', { morphemes: [{ id: 'm0', form: 'he', writingSystem: 'en' }] }),
+        ],
+      }),
     ],
     [
       'a gloss with no languages',

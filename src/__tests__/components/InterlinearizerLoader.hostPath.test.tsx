@@ -42,6 +42,10 @@ jest.mock('../../components/ContinuousView', () => ({
   __esModule: true,
   default: () => <div data-testid="continuous-view" />,
 }));
+jest.mock('../../components/controls/ScriptureNavControls', () => ({
+  __esModule: true,
+  default: () => undefined,
+}));
 
 let capturedBoundaries: SegmentationDispatch | undefined;
 
@@ -143,10 +147,7 @@ function mockLoaderHooks(): void {
     .mockReturnValue(
       new Proxy({}, { get: () => jest.fn().mockReturnValue([undefined, jest.fn(), false]) }),
     );
-  jest.mocked(useSetting).mockImplementation((key: string) => {
-    if (key === 'platform.interfaceMode') return ['simple', jest.fn(), jest.fn(), false];
-    return [[], jest.fn(), jest.fn(), false];
-  });
+  jest.mocked(useSetting).mockReturnValue([[], jest.fn(), jest.fn(), false]);
   jest
     .mocked(useProjectSetting)
     .mockImplementation((_source, _key, defaultState) => [

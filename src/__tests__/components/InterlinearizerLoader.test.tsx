@@ -90,20 +90,11 @@ jest.mock('../../components/StaleAnalysesReporter', () => ({
 
 jest.mock('../../components/BookNotInProjectView', () => ({
   __esModule: true,
-  default: ({
-    projectId,
-    webViewId,
-    isPowerMode,
-  }: {
-    projectId: string;
-    webViewId: string;
-    isPowerMode: boolean;
-  }) => (
+  default: ({ projectId, webViewId }: { projectId: string; webViewId: string }) => (
     <div
       data-testid="book-not-in-project"
       data-project-id={projectId}
       data-web-view-id={webViewId}
-      data-power-mode={String(isPowerMode)}
     />
   ),
 }));
@@ -817,25 +808,15 @@ function analysisWithFreeTranslation(): TextAnalysis {
 }
 
 /**
- * Configures `useSetting` to return per-key values for `platform.interfaceMode` and
- * `platform.interfaceLanguage`.
+ * Mocks `platform.interfaceLanguage` as `interfaceLanguage`, both for `useSetting` and for the fake
+ * host's sessions. `useSetting` throws on any other key.
  *
- * @param interfaceMode - Value for `platform.interfaceMode`; defaults to `'simple'`.
- * @param interfaceLanguage - Value for `platform.interfaceLanguage`; defaults to `['en']`, the
- *   language that the test host opens sessions in.
- * @param isInterfaceModeLoading - Whether `platform.interfaceMode` is still loading.
- * @throws {Error} When `useSetting` is called with any key other than `platform.interfaceMode` or
- *   `platform.interfaceLanguage` (message: `useSetting mock: unexpected key "<key>"`).
+ * @param interfaceLanguage - Defaults to `['en']`, the language that the test host opens sessions
+ *   in.
  */
-function mockSettings(
-  interfaceMode: 'simple' | 'power' = 'simple',
-  interfaceLanguage: string[] = ['en'],
-  isInterfaceModeLoading = false,
-): void {
+function mockSettings(interfaceLanguage: string[] = ['en']): void {
   hostInterfaceLanguages = interfaceLanguage;
   jest.mocked(useSetting).mockImplementation((key: string) => {
-    if (key === 'platform.interfaceMode')
-      return [interfaceMode, jest.fn(), jest.fn(), isInterfaceModeLoading];
     if (key === 'platform.interfaceLanguage')
       return [interfaceLanguage, jest.fn(), jest.fn(), false];
     throw new Error(`useSetting mock: unexpected key "${key}"`);
@@ -987,25 +968,6 @@ describe('InterlinearizerLoader', () => {
     });
     mockSettings();
     mockSourceShortName('WEB');
-  });
-
-  it('shows nav controls when interface mode is power', async () => {
-    mockSettings('power');
-    await flushHost(async () => {
-      renderLoader();
-    });
-
-    expect(screen.getByTestId('scripture-nav-controls')).toBeInTheDocument();
-    expect(screen.getByTestId('interlinearizer')).toBeInTheDocument();
-  });
-
-  it('hides nav controls when interface mode is simple', async () => {
-    await flushHost(async () => {
-      renderLoader();
-    });
-
-    expect(screen.queryByTestId('scripture-nav-controls')).not.toBeInTheDocument();
-    expect(screen.getByTestId('interlinearizer')).toBeInTheDocument();
   });
 
   it('marks the change to each book it shows, for the render timing to start from', async () => {
@@ -1517,8 +1479,7 @@ describe('InterlinearizerLoader', () => {
       expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
     });
 
-    it('hands the missing-book view the project, the web view, and the interface mode', async () => {
-      mockSettings('power');
+    it('hands the missing-book view the project and the web view', async () => {
       await flushHost(async () => {
         renderLoader();
       });
@@ -1526,7 +1487,6 @@ describe('InterlinearizerLoader', () => {
       const view = screen.getByTestId('book-not-in-project');
       expect(view).toHaveAttribute('data-project-id', testProjectId);
       expect(view).toHaveAttribute('data-web-view-id', testWebViewId);
-      expect(view).toHaveAttribute('data-power-mode', 'true');
     });
   });
 
@@ -1541,7 +1501,6 @@ describe('InterlinearizerLoader', () => {
   });
 
   it("limits the book picker to the source project's books", async () => {
-    mockSettings('power');
     mockProjectBookIds(['GEN', 'PHP']);
     await flushHost(async () => {
       renderLoader();
@@ -1554,7 +1513,6 @@ describe('InterlinearizerLoader', () => {
   });
 
   it("hides the book picker while the source project's books are loading", async () => {
-    mockSettings('power');
     mockProjectBookIds(undefined, true);
     await flushHost(async () => {
       renderLoader();
@@ -1564,7 +1522,6 @@ describe('InterlinearizerLoader', () => {
   });
 
   it("offers the whole canon when the source project's books could not be listed", async () => {
-    mockSettings('power');
     mockProjectBookIds(undefined);
     await flushHost(async () => {
       renderLoader();
@@ -1575,8 +1532,7 @@ describe('InterlinearizerLoader', () => {
     );
   });
 
-  it('puts the scroll-group selector in the toolbar end area, after the language select, in power mode', async () => {
-    mockSettings('power');
+  it('puts the scroll-group selector in the toolbar end area, after the language select', async () => {
     await flushHost(async () => renderLoader());
 
     const selector = screen.getByTestId('scroll-group-selector');
@@ -1586,15 +1542,7 @@ describe('InterlinearizerLoader', () => {
     );
   });
 
-  it('hides the scroll-group selector in simple mode', async () => {
-    mockSettings('simple');
-    await flushHost(async () => renderLoader());
-
-    expect(screen.queryByTestId('scroll-group-selector')).not.toBeInTheDocument();
-  });
-
   it('links the view to the scroll group the selector picks', async () => {
-    mockSettings('power');
     const user = userEvent.setup();
     const setScrollGroupId = jest.fn();
     await flushHost(async () =>
@@ -1721,45 +1669,12 @@ describe('InterlinearizerLoader', () => {
     expect(lastSettingDefault('interlinearizer.continuousScroll')).toBe(false);
   });
 
-  it('defaults morphology to off in the simple interface mode', async () => {
-    await flushHost(async () => {
-      renderLoader();
-    });
-
-    expect(lastSettingDefault('interlinearizer.showMorphology')).toBe(false);
-  });
-
-  it('defaults morphology to on in the power interface mode', async () => {
-    mockSettings('power');
+  it('defaults morphology to on', async () => {
     await flushHost(async () => {
       renderLoader();
     });
 
     expect(lastSettingDefault('interlinearizer.showMorphology')).toBe(true);
-  });
-
-  it('defaults morphology to off when the interface mode cannot be read', async () => {
-    jest.mocked(useSetting).mockImplementation((key: string) => {
-      if (key === 'platform.interfaceMode')
-        return [{ message: 'unavailable', platformErrorVersion: 1 }, jest.fn(), jest.fn(), false];
-      return [[], jest.fn(), jest.fn(), false];
-    });
-    await flushHost(async () => {
-      renderLoader();
-    });
-
-    expect(lastSettingDefault('interlinearizer.showMorphology')).toBe(false);
-  });
-
-  it('gates rendering until the interface mode has loaded', async () => {
-    // Morphology defaults from the mode, so a view painted first would flash the wrong default.
-    mockSettings('power', [], true);
-    await flushHost(async () => {
-      renderLoader();
-    });
-
-    expect(screen.getByTestId('loading-indicator')).toBeInTheDocument();
-    expect(screen.queryByTestId('interlinearizer')).not.toBeInTheDocument();
   });
 
   it('defaults free translation to off for a draft holding none', async () => {
@@ -1881,7 +1796,7 @@ describe('InterlinearizerLoader', () => {
 
   it('falls back to the first interfaceLanguage tag when the draft has no analysis language', async () => {
     // A brand-new source seeds the draft's analysis language from the platform UI language.
-    mockSettings('simple', ['fr', 'en']);
+    mockSettings(['fr', 'en']);
     await flushHost(async () => {
       renderLoader();
     });
@@ -1890,7 +1805,7 @@ describe('InterlinearizerLoader', () => {
   });
 
   it('passes the platform language to ProjectModals as defaultAnalysisLanguage', async () => {
-    mockSettings('simple', ['de']);
+    mockSettings(['de']);
     await flushHost(async () => {
       renderLoader();
     });
@@ -1899,8 +1814,8 @@ describe('InterlinearizerLoader', () => {
   });
 
   it('falls back to "und" as analysisLanguage when the draft has no language and interfaceLanguage is empty', async () => {
+    mockSettings([]);
     await flushHost(async () => {
-      mockSettings('simple', []);
       renderLoader();
     });
 
@@ -6365,7 +6280,6 @@ describe('undo and redo', () => {
   });
 
   it('puts the undo buttons in the toolbar start area, after the reference picker', async () => {
-    mockSettings('power');
     await flushHost(async () => renderLoader());
 
     const undoButton = screen.getByRole('button', { name: '%undoButton_tooltip%' });

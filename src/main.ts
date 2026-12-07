@@ -18,7 +18,8 @@ import interlinearizerReact from './interlinearizer.web-view?inline';
 import interlinearizerStyles from './interlinearizer.web-view.scss?inline';
 import { AnalysisSessions, type OpenedSession } from './services/analysisSessions';
 import * as bookService from './services/bookService';
-import { startCSharpHost } from './services/csharpHost';
+import { sendRepositoryCommand, startCSharpHost } from './services/csharpHost';
+import { openHostProject } from './services/csharpRepository';
 import {
   readHostPerf,
   sessionReadsAreSkipped,
@@ -156,6 +157,7 @@ function createSessions(
       projectStorage.releaseDraftRepository(sourceProjectId),
     openPt9ImportRepository: (interlinearProjectId) =>
       projectStorage.openPt9ImportRepository(executionToken, interlinearProjectId),
+    openCSharpRepository: (project) => openHostProject(sendRepositoryCommand, project),
     getInterfaceLanguages: () => papi.settings.get('platform.interfaceLanguage'),
     startTextRead: async (sourceProjectId) => {
       if (!sessionReadsAreSkipped()) await bookService.startTextRead(sourceProjectId);
@@ -1011,6 +1013,7 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     'interlinearizer.checkIndexes': checkIndexes,
     'interlinearizer.setPerfMarks': async (enabled: boolean) => setHostPerfMarks(enabled),
     'interlinearizer.setSkipSessionReads': async (skip: boolean) => setSessionReadsSkipped(skip),
+    'interlinearizer.setCSharpStore': async (on: boolean) => sessions.setCSharpStore(on),
     'interlinearizer.sessionIdFor': async (sourceProjectId: string) =>
       sessions.sessionIdFor(sourceProjectId),
     'interlinearizer.readPerf': async () => {

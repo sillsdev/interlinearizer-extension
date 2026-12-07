@@ -46,6 +46,7 @@ const SELECT_INTERLINEAR_PROJECT_STRING_KEYS: `%${string}%`[] = [
  * @param props.activeProjectId - ID of the project currently open as the active Save target, if
  *   any; the matching list entry is highlighted and badged so the user can tell which project the
  *   draft is currently working against.
+ * @param props.activeProjectDeletable - When `false`, the active project's row offers no Delete.
  * @param props.isOpening - When `true`, a project the user already chose is still opening, so the
  *   modal's controls go inert for the duration: the open completes regardless, so letting the modal
  *   be dismissed would read as having canceled it, and choosing another project would race the open
@@ -66,6 +67,7 @@ export function SelectInterlinearProjectModal({
   sourceProjectId,
   sourceShortName,
   activeProjectId,
+  activeProjectDeletable = true,
   isOpening = false,
   onSelect,
   onCreateNew,
@@ -77,6 +79,7 @@ export function SelectInterlinearProjectModal({
   sourceProjectId: string;
   sourceShortName: string;
   activeProjectId?: string;
+  activeProjectDeletable?: boolean;
   isOpening?: boolean;
   onSelect: (project: InterlinearProjectSummary) => void;
   onCreateNew: () => void;
@@ -206,17 +209,19 @@ export function SelectInterlinearProjectModal({
                     <DropdownMenuItem onSelect={() => onViewInfo(project)}>
                       {localizedStrings['%interlinearizer_modal_select_get_info%']}
                     </DropdownMenuItem>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onSelect={() =>
-                        setPendingDelete({
-                          project,
-                          actionsButton: actionsButtons.current.get(project.id),
-                        })
-                      }
-                    >
-                      {localizedStrings['%interlinearizer_modal_select_delete%']}
-                    </DropdownMenuItem>
+                    {(!isActive || activeProjectDeletable) && (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() =>
+                          setPendingDelete({
+                            project,
+                            actionsButton: actionsButtons.current.get(project.id),
+                          })
+                        }
+                      >
+                        {localizedStrings['%interlinearizer_modal_select_delete%']}
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </li>

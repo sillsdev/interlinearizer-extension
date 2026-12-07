@@ -117,14 +117,6 @@ describe('CatalogStaleLocations', () => {
     expect(onReapply).toHaveBeenCalledWith(place('GEN 1:2:7', 2), 'GEN 1:2:0', 'λόγου');
   });
 
-  it('says where to choose a word while no word is focused', () => {
-    renderPlaces();
-
-    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply-hint')).toHaveTextContent(
-      '%interlinearizer_analysisCatalog_staleApplyNoTarget%',
-    );
-  });
-
   it('offers no apply button while no word is focused', () => {
     renderPlaces();
 
@@ -133,17 +125,43 @@ describe('CatalogStaleLocations', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('drops the hint once a word is focused', () => {
-    renderPlaces({ focusedTokenRef: 'GEN 1:2:0' });
+  it('says where to choose a word once for the whole list', () => {
+    renderPlaces({ locations: [place('GEN 1:2:7', 2), place('GEN 1:5:0', 5)] });
 
     expect(
-      within(onlyPlace()).queryByTestId('catalog-stale-location-apply-hint'),
-    ).not.toBeInTheDocument();
+      screen.getAllByTestId('catalog-stale-locations-apply-hint').map((hint) => hint.textContent),
+    ).toEqual(['%interlinearizer_analysisCatalog_staleApplyNoTarget%']);
   });
 
-  // A focus the view left in a book no longer loaded has no text to name.
+  it('offers applying only at the places in the focused word’s verse', () => {
+    renderPlaces({
+      focusedTokenRef: 'GEN 1:5:3',
+      locations: [place('GEN 1:2:7', 2), place('GEN 1:5:0', 5)],
+    });
+
+    expect(
+      screen
+        .getAllByTestId('catalog-stale-location')
+        .filter((li) => within(li).queryByTestId('catalog-stale-location-apply'))
+        .map((li) => li.dataset.tokenRef),
+    ).toEqual(['GEN 1:5:0']);
+  });
+
+  it('offers applying to a word in a heading’s verse at a place in that heading', () => {
+    renderPlaces({ focusedTokenRef: 'GEN 1:2:4', locations: [place('GEN 1:2/s1:0', 2)] });
+
+    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply')).toBeInTheDocument();
+  });
+
+  it('offers applying to a word in a bridge that covers the place’s verse', () => {
+    renderPlaces({ focusedTokenRef: 'GEN 1:1-2:4' });
+
+    expect(within(onlyPlace()).getByTestId('catalog-stale-location-apply')).toBeInTheDocument();
+  });
+
+  // A focus left on a word that the changed text no longer holds has no text to name.
   it('withholds applying to a focused word whose text cannot be read', () => {
-    renderPlaces({ focusedTokenRef: 'EXO 1:1:0', liveSurfaceText: () => undefined });
+    renderPlaces({ focusedTokenRef: 'GEN 1:2:0', liveSurfaceText: () => undefined });
 
     expect(
       within(onlyPlace()).queryByTestId('catalog-stale-location-apply'),
@@ -164,9 +182,7 @@ describe('CatalogStaleLocations', () => {
   it('gives no hint in a read-only analysis', () => {
     renderPlaces({ readOnly: true });
 
-    expect(
-      within(onlyPlace()).queryByTestId('catalog-stale-location-apply-hint'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-stale-locations-apply-hint')).not.toBeInTheDocument();
   });
 
   it('still offers the jump in a read-only analysis', () => {

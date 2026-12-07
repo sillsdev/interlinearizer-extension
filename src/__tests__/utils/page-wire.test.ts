@@ -98,35 +98,15 @@ describe('encodeSegmentPage', () => {
     expect(rowValue(table, 'updatedAt')).toBe(1500);
   });
 
-  it('writes a status as its index among the statuses of its table', () => {
-    const rejected = { ...link('tl-2', 'ta'), status: 'rejected' as const };
-
-    const table = wireOf(
-      pageOf(BOOK.segments, { tokenAnalysisLinks: [link('tl-1', 'ta'), rejected] }),
-    ).analysis.tokenAnalysisLinks;
-
-    expect(table.statuses).toStrictEqual(['approved', 'rejected']);
-    expect(rowValue(table, 'status', 1)).toBe(1);
-  });
-
-  it("writes a link's token on the page as its place among the page's tokens", () => {
-    const table = wireOf(pageOf(BOOK.segments, { tokenAnalysisLinks: [link('tl', 'ta')] })).analysis
-      .tokenAnalysisLinks;
-
-    // `looked` follows the 7 tokens of the first verse and `And he`.
-    expect(rowValue(table, 'token.tokenRef')).toBe(9);
-  });
-
   it('leaves alone a column that its table does not name, even one that another table writes shorter', () => {
-    // No payload type declares `status`; a later model's field would reach the codec like this.
+    // No payload type declares `analysisId`; a later model's field would reach the codec like this.
     // `producer` lets the object pass as a partial payload.
-    const laterField = { producer: 'parser', status: 'approved' };
+    const laterField = { producer: 'parser', analysisId: UUID_A };
 
     const table = wireOf(pageOf(BOOK.segments, { tokenAnalyses: [payload('ta', laterField)] }))
       .analysis.tokenAnalyses;
 
-    expect(table.statuses).toStrictEqual([]);
-    expect(rowValue(table, 'status')).toBe('approved');
+    expect(rowValue(table, 'analysisId')).toBe(UUID_A);
   });
 
   it("writes a link's payload on the page as its place among the page's payloads", () => {
@@ -148,18 +128,31 @@ describe('encodeSegmentPage', () => {
       }),
     ).analysis;
 
-    expect(poolBuckets.buckets.looked).toStrictEqual([0, 2]);
+    expect(poolBuckets.looked).toStrictEqual([0, 2]);
   });
 
-  it('packs each UUID of a table in 22 characters', () => {
+  it('packs a UUID naming a payload off the page in 22 characters', () => {
     const table = wireOf(pageOf(BOOK.segments, { tokenAnalysisLinks: [link(UUID_A, UUID_B)] }))
       .analysis.tokenAnalysisLinks;
 
-    expect(table.packed).toStrictEqual(['id', 'analysisId']);
-    expect([rowValue(table, 'id'), rowValue(table, 'analysisId')]).toStrictEqual([
-      expect.stringMatching(/^[\w-]{22}$/),
+    expect(rowValue(table, 'analysisId')).toStrictEqual(expect.stringMatching(/^[\w-]{22}$/));
+  });
+
+  it('packs the UUIDs of a column that also holds other ids, leaving the others as they are', () => {
+    const table = wireOf(
+      pageOf(BOOK.segments, { tokenAnalyses: [payload('pt9:ta:GEN 29:2:7:0'), payload(UUID_A)] }),
+    ).analysis.tokenAnalyses;
+
+    expect([rowValue(table, 'id', 0), rowValue(table, 'id', 1)]).toStrictEqual([
+      'pt9:ta:GEN 29:2:7:0',
       expect.stringMatching(/^[\w-]{22}$/),
     ]);
+  });
+
+  it('refuses an id that is not a UUID but has the shape of a packed one', () => {
+    const page = pageOf(BOOK.segments, { tokenAnalyses: [payload('a'.repeat(22))] });
+
+    expect(() => encodeSegmentPage(page)).toThrow('shaped like a packed UUID');
   });
 
   it("spreads a link's token and a payload's gloss into a column per key", () => {
@@ -199,13 +192,19 @@ describe('encodeSegmentPage', () => {
     ]);
   });
 
-  it('packs the payload ids of the pool buckets when every one is a UUID', () => {
+  it('packs each payload id of the pool buckets that is a UUID, leaving the others as they are', () => {
     const { poolBuckets } = wireOf(
-      pageOf(BOOK.segments, { poolBuckets: { looked: [{ analysisId: UUID_A, frequency: 3 }] } }),
+      pageOf(BOOK.segments, {
+        poolBuckets: {
+          looked: [
+            { analysisId: 'ta', frequency: 1 },
+            { analysisId: UUID_A, frequency: 3 },
+          ],
+        },
+      }),
     ).analysis;
 
-    expect(poolBuckets.packed).toBe(true);
-    expect(poolBuckets.buckets.looked[0]).toHaveLength(22);
+    expect(poolBuckets.looked).toStrictEqual(['ta', 1, expect.stringMatching(/^[\w-]{22}$/), 3]);
   });
 });
 

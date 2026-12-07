@@ -37,7 +37,7 @@ import { RECENTER_FADE_MS } from '../../components/recenter-fade';
 import type { AnalysisLanguagesChange } from '../../types/analysis-languages-change';
 import type { SegmentPages } from '../../types/segment-pages';
 import { DraftRepository } from '../../services/draftRepository';
-import { ANALYSIS_CHANGED_EVENT, fakeHost } from '../cache/fake-host';
+import { ANALYSIS_CHANGED_EVENT, fakeHost, replyOnCSharpStore } from '../cache/fake-host';
 import useLexiconRegistry from '../../hooks/useLexiconRegistry';
 import useLostBoundaryDismissal from '../../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../../hooks/useOptimisticBooleanSetting';
@@ -3212,6 +3212,86 @@ describe('InterlinearizerLoader', () => {
           'data-project-menu-commands',
           'interlinearizer.openSelectProjectModal',
         );
+      });
+    });
+
+    describe('on the C# store', () => {
+      /** Serves a project menu holding Save, Discard, and an item that is never filtered out. */
+      function serveMenuWithDraftItems() {
+        const item = (command: string, order: number) => ({
+          command,
+          label: command,
+          group: 'interlinearizer.fileActions',
+          order,
+          localizeNotes: '',
+        });
+        const menu = {
+          topMenu: {
+            label: 'top',
+            items: [
+              item('interlinearizer.save', 1),
+              item('interlinearizer.openDiscardChangesModal', 2),
+              item('interlinearizer.openSelectProjectModal', 3),
+            ],
+          },
+          includeDefaults: true,
+          contextMenu: undefined,
+        };
+        jest
+          .mocked(useData)
+          .mockReturnValue(
+            new Proxy({}, { get: () => jest.fn().mockReturnValue([menu, jest.fn(), false]) }),
+          );
+      }
+
+      it('offers no Save or Discard while the session edits its project there', async () => {
+        serveMenuWithDraftItems();
+        replyOnCSharpStore();
+        await flushHost(async () => {
+          renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          });
+        });
+
+        expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+          'data-project-menu-commands',
+          'interlinearizer.openSelectProjectModal',
+        );
+      });
+
+      it('offers Save and Discard while the session edits a draft', async () => {
+        serveMenuWithDraftItems();
+        await flushHost(async () => {
+          renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          });
+        });
+
+        expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+          'data-project-menu-commands',
+          'interlinearizer.save interlinearizer.openDiscardChangesModal interlinearizer.openSelectProjectModal',
+        );
+      });
+
+      it('shows no unsaved marker for an edit, which the store keeps at once', async () => {
+        replyOnCSharpStore();
+        mountStoreProbe = true;
+        let result: ReturnType<typeof renderLoader> | undefined;
+        await flushHost(async () => {
+          result = renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          });
+        });
+
+        await flushHost(() => {
+          probeWriteGloss?.('GEN 1:1:0', 'In', 'edited');
+        });
+        mountStoreProbe = false;
+
+        expect(editsSent()).not.toStrictEqual([]);
+        expect(result?.updateWebViewDefinition).not.toHaveBeenCalledWith({
+          title: 'Interlinearizer: WEB ●',
+        });
       });
     });
 

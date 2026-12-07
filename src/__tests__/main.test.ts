@@ -37,6 +37,7 @@ import {
   createTestActivationContext,
   FIXTURE_STAMPS,
   GEN_1_1_BOOK,
+  makeSegmentLink,
   makeStubProject,
   makeTokenLink,
   makeVerseBook,
@@ -2487,6 +2488,8 @@ describe('main', () => {
         hasFreeTranslations: false,
         projectMissing: false,
         unreadableBooks: [],
+        onCSharpStore: false,
+        projectsOpenOnCSharpStore: false,
       });
       expect(projectStorage.openDraftRepository).toHaveBeenCalledWith(
         expect.anything(),
@@ -2550,6 +2553,8 @@ describe('main', () => {
           listProjects: [{ id: 'proj-1' }],
           getDraftState: { empty: true, hasFreeTranslations: false },
           getScope: { analysisLanguages: ['en'] },
+          exportAll: { scope: { analysisLanguages: ['en'] }, analysis: emptyAnalysis() },
+          apply: { intent: 'copyProject' },
         };
         jest
           .mocked(sendRepositoryCommand)
@@ -2567,22 +2572,118 @@ describe('main', () => {
         return { ...commands, sessionId };
       }
 
-      it('refuses to save the draft to its project', async () => {
-        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+      /** The arguments of each repository command sent as `method`, in order. */
+      function sentAs(method: string): unknown[] {
+        return jest
+          .mocked(sendRepositoryCommand)
+          .mock.calls.filter(([command]) => command === `${REPOSITORY_COMMAND_PREFIX}${method}`)
+          .map(([, args]) => args);
+      }
 
-        await expect(saveDraftToProject(sessionId, 'src-project', 'proj-1')).rejects.toThrow(
-          'keeps no draft to save',
+      it('saves a copy of its project as a new project on the store', async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+        const created = makeStubProject('proj-2');
+        jest.mocked(projectStorage.createProject).mockResolvedValue(created);
+
+        const saved = JSON.parse(
+          await saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+        );
+
+        expect(saved).toStrictEqual({ project: toProjectSummary(created), omittedBooks: [] });
+        expect(projectStorage.createProject).toHaveBeenCalledWith(
+          expect.anything(),
+          'src-project',
+          ['en'],
+          undefined,
+          'Copy',
+          undefined,
+        );
+        expect(sentAs('createProject')).toContainEqual(
+          expect.objectContaining({ projectId: 'proj-2' }),
+        );
+        expect(sentAs('apply')).toContainEqual(expect.objectContaining({ projectId: 'proj-2' }));
+        expect(projectStorage.saveDraftAsNewProject).not.toHaveBeenCalled();
+      });
+
+      it('saves a copy of its project over another project, emptying that saved project', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        const target = makeStubProject('proj-2');
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(toProjectSummary(target));
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(target);
+
+        const saved = await saveDraftToProject(sessionId, 'src-project', 'proj-2');
+
+        expect(saved && JSON.parse(saved)).toStrictEqual(toProjectSummary(target));
+        expect(sentAs('apply')).toContainEqual(expect.objectContaining({ projectId: 'proj-2' }));
+        expect(projectStorage.updateAnalysis).toHaveBeenCalledWith(
+          expect.anything(),
+          'proj-2',
+          emptyAnalysis(),
+          // eslint-disable-next-line no-null/no-null -- null clears the saved boundaries
+          null,
+          { analysisLanguages: ['en'] },
         );
         expect(projectStorage.saveDraftToProject).not.toHaveBeenCalled();
       });
 
-      it('refuses to save the draft as a new project', async () => {
-        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+      it('answers nothing when the project to save over is not saved', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(undefined);
 
-        await expect(saveDraftAsProject(sessionId, 'src-project', ['en'])).rejects.toThrow(
-          'keeps no draft to save',
+        await expect(saveDraftToProject(sessionId, 'src-project', 'proj-2')).resolves.toBe(
+          undefined,
         );
-        expect(projectStorage.saveDraftAsNewProject).not.toHaveBeenCalled();
+        expect(sentAs('apply')).toStrictEqual([]);
+      });
+
+      it('refuses to save over its own project', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        jest
+          .mocked(projectStorage.getProjectSummary)
+          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
+
+        await expect(saveDraftToProject(sessionId, 'src-project', 'proj-1')).rejects.toThrow(
+          'cannot save proj-1 over itself',
+        );
+        expect(sentAs('apply')).toStrictEqual([]);
+      });
+
+      it('refuses to save over a Paratext 9 import', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(
+          toProjectSummary({
+            ...makeStubProject('import-id'),
+            pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
+          }),
+        );
+
+        await expect(saveDraftToProject(sessionId, 'src-project', 'import-id')).rejects.toThrow(
+          'cannot save over the Paratext 9 import import-id',
+        );
+        expect(sentAs('apply')).toStrictEqual([]);
+      });
+
+      it('moves the analysis of a saved project to the store, emptying the saved project', async () => {
+        const saved = makeStubProject('proj-1');
+        saved.analysis.segmentAnalysisLinks.push(makeSegmentLink('seg-analysis', 'GEN 1:1'));
+        jest.mocked(projectStorage.getProject).mockResolvedValue(saved);
+
+        await openOnCSharpStore();
+
+        expect(sentAs('apply')).toStrictEqual([
+          expect.objectContaining({
+            projectId: 'proj-1',
+            changes: expect.objectContaining({ intent: 'moveSavedProject' }),
+          }),
+        ]);
+        expect(projectStorage.updateAnalysis).toHaveBeenCalledWith(
+          expect.anything(),
+          'proj-1',
+          emptyAnalysis(),
+          // eslint-disable-next-line no-null/no-null -- null clears the saved boundaries
+          null,
+          undefined,
+        );
       });
 
       it('refuses to discard a book', async () => {

@@ -246,23 +246,27 @@ declare module 'papi-shared-types' {
     /**
      * Copies the source project's stored draft, its analysis and custom segment boundaries, into an
      * existing interlinearizer project. The copy reads the stored draft after the session's earlier
-     * edits, so no analysis crosses the bus.
+     * edits, so no analysis crosses the bus. A session on the C# store instead copies its project
+     * over the one named, on the store and under fresh ids.
      *
-     * @param sessionId - The session editing the draft. The copy runs in the session's turn, and
-     *   the session's history marks the draft saved.
+     * @param sessionId - The session editing the draft. The copy runs in the session's turn. A
+     *   session on a draft then marks its draft saved.
      * @param sourceProjectId - Platform.Bible source project ID whose draft to copy.
      * @param interlinearProjectId - UUID of the interlinearizer project to save into.
      * @param config - The target to set on the project in the same write. The project also takes
      *   the analysis languages of the draft being copied, so its declared configuration matches the
      *   glosses it receives. An absent `targetProjectId` clears the project's target binding. Omit
      *   `config` to leave the configuration unchanged. A draft that lists no analysis languages
-     *   leaves it unchanged too, target included.
+     *   leaves it unchanged too, target included. A session on the C# store ignores `config`, and
+     *   the project takes the copied languages and target.
      * @returns The saved project's `InterlinearProjectSummary` (with its refreshed `updatedAt`) as
      *   a JSON string, or `undefined` if no project with the given ID exists.
-     * @throws If `sessionId` names no open session, if the project is a Paratext 9 import, which is
-     *   read-only, or if the stored draft cannot be read whole, or if storage fails. Error is
-     *   logged and an error notification is sent before rethrowing so callers do not need to send a
-     *   second notification.
+     * @throws If `sessionId` names no open session, or if storage fails.
+     * @throws If the project is a Paratext 9 import, which is read-only, or is the project that a
+     *   session on the C# store edits.
+     * @throws If the stored draft cannot be read whole. Each error is logged and an error
+     *   notification is sent before rethrowing so callers do not need to send a second
+     *   notification.
      */
     'interlinearizer.saveDraftToProject': (
       sessionId: string,
@@ -274,10 +278,12 @@ declare module 'papi-shared-types' {
     /**
      * Creates an interlinearizer project holding a copy of the source project's stored draft, its
      * analysis and custom segment boundaries. Called from the WebView on Save As to a new project.
-     * The copy reads the stored draft after the session's earlier edits.
+     * The copy reads the stored draft after the session's earlier edits. A session on the C# store
+     * instead copies its project into the new one on the store, under fresh ids, leaving no book
+     * out.
      *
-     * @param sessionId - The session editing the draft. The copy runs in the session's turn, and
-     *   the session's history marks the draft saved when no book is left out.
+     * @param sessionId - The session editing the draft. The copy runs in the session's turn. A
+     *   session on a draft then marks its draft saved when no book is left out.
      * @param sourceProjectId - Platform.Bible source project ID whose draft to copy.
      * @param analysisLanguages - BCP 47 tags for the new project's analysis languages.
      * @param targetProjectId - Optional Platform.Bible project ID of the target text.

@@ -1,0 +1,317 @@
+import type { InterlinearProject, TextAnalysis, TokenAnalysis } from 'interlinearizer';
+import { REPOSITORY_COMMAND_PREFIX } from '../../services/csharpRepository';
+import { DraftRepository } from '../../services/draftRepository';
+import {
+  copyAnalysisInto,
+  copyToStoreProject,
+  openStoreProject,
+  type SavedProjects,
+  withFreshIds,
+} from '../../services/storeProjects';
+import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
+import { toProjectSummary } from '../../types/interlinear-project-summary';
+import {
+  FIXTURE_STAMPS,
+  makeSegmentLink,
+  makeStubProject,
+  makeTokenLink,
+  memoryStorage,
+  seedRepository,
+  silentLogger,
+} from '../test-helpers';
+
+const SOURCE = 'src-project';
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const MOVED_BOUNDARY = { removedVerseStarts: ['GEN 1:2'], addedStarts: [] };
+
+const BEGINNING: TokenAnalysis = { id: 'ta-1', ...FIXTURE_STAMPS, surfaceText: 'beginning' };
+
+/** An analysis of one token analysis, linked to `GEN 1:1:0`. */
+function analysisOfBeginning(): TextAnalysis {
+  return {
+    ...emptyAnalysis(),
+    tokenAnalyses: [BEGINNING],
+    tokenAnalysisLinks: [makeTokenLink('ta-1', 'GEN 1:1:0', { id: 'link-1' })],
+  };
+}
+
+/** Mints `id-1`, `id-2`, and so on. */
+function counting(): () => string {
+  let count = 0;
+  return () => {
+    count += 1;
+    return `id-${count}`;
+  };
+}
+
+/** A draft repository for {@link SOURCE} over memory. */
+function memoryRepository(): DraftRepository {
+  return new DraftRepository(memoryStorage().storage, SOURCE, silentLogger());
+}
+
+describe('withFreshIds', () => {
+  it('gives every record a fresh id, each link naming its analysis by its fresh id', () => {
+    expect(withFreshIds(analysisOfBeginning(), counting())).toStrictEqual({
+      ...emptyAnalysis(),
+      tokenAnalyses: [{ ...BEGINNING, id: 'id-1' }],
+      tokenAnalysisLinks: [
+        { ...makeTokenLink('ta-1', 'GEN 1:1:0'), id: 'id-2', analysisId: 'id-1' },
+      ],
+    });
+  });
+
+  it('gives every morpheme of a token analysis a fresh id', () => {
+    const morpheme = { id: 'm-1', form: 'plov', writingSystem: 'en' };
+    const analysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [{ ...BEGINNING, morphemes: [morpheme] }],
+    };
+
+    expect(withFreshIds(analysis, counting()).tokenAnalyses).toStrictEqual([
+      { ...BEGINNING, id: 'id-1', morphemes: [{ ...morpheme, id: 'id-2' }] },
+    ]);
+  });
+
+  it('keeps the id that a link names when the analysis is absent', () => {
+    const analysis = {
+      ...emptyAnalysis(),
+      segmentAnalysisLinks: [makeSegmentLink('gone', 'GEN 1:1')],
+    };
+
+    expect(withFreshIds(analysis, counting())).toStrictEqual({
+      ...emptyAnalysis(),
+      segmentAnalysisLinks: [{ ...makeSegmentLink('gone', 'GEN 1:1'), id: 'id-1' }],
+    });
+  });
+
+  it('mints GUIDs unless told otherwise', () => {
+    const [copy] = withFreshIds(analysisOfBeginning()).tokenAnalyses;
+
+    expect(copy.id).toMatch(GUID);
+  });
+});
+
+describe('copyAnalysisInto', () => {
+  it('replaces the records that the target stores with copies under fresh ids', async () => {
+    const target = memoryRepository();
+    await seedRepository(target, {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['en'],
+      analysis: {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ id: 'old', ...FIXTURE_STAMPS, surfaceText: 'earlier' }],
+      },
+    });
+
+    await copyAnalysisInto(
+      target,
+      { analysis: analysisOfBeginning(), analysisLanguages: ['en'] },
+      'copy',
+    );
+
+    const { analysis } = await target.getWholeDraft();
+    expect(analysis.tokenAnalyses).toStrictEqual([
+      { ...BEGINNING, id: expect.stringMatching(GUID) },
+    ]);
+    expect(analysis.tokenAnalysisLinks).toStrictEqual([
+      expect.objectContaining({ analysisId: analysis.tokenAnalyses[0].id }),
+    ]);
+  });
+
+  it("gives the target the copy's languages, target project and boundaries, keeping its description", async () => {
+    const target = memoryRepository();
+    await seedRepository(target, {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['en'],
+      suggestedDescription: 'kept',
+    });
+    const segmentation = MOVED_BOUNDARY;
+
+    await copyAnalysisInto(
+      target,
+      {
+        analysis: emptyAnalysis(),
+        analysisLanguages: ['fr'],
+        targetProjectId: 'tgt',
+        segmentation,
+      },
+      'copy',
+    );
+
+    await expect(target.getScope()).resolves.toMatchObject({
+      analysisLanguages: ['fr'],
+      targetProjectId: 'tgt',
+      suggestedDescription: 'kept',
+      segmentation,
+    });
+  });
+
+  it('clears the target project and boundaries of the target when the copy has none', async () => {
+    const target = memoryRepository();
+    await seedRepository(target, {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['en'],
+      targetProjectId: 'tgt',
+      segmentation: MOVED_BOUNDARY,
+    });
+
+    await copyAnalysisInto(
+      target,
+      { analysis: emptyAnalysis(), analysisLanguages: ['en'] },
+      'copy',
+    );
+
+    const scope = await target.getScope();
+    expect(scope.targetProjectId).toBeUndefined();
+    expect(scope.segmentation).toBeUndefined();
+  });
+});
+
+/**
+ * A stand-in for the C# host's repository commands, recording every apply. Its project `proj-1`
+ * holds analysis when `hostHolds` says so.
+ */
+function fakeHostCommands({ hostHolds = false } = {}) {
+  const applied: unknown[] = [];
+  const sender = jest.fn().mockImplementation(async (command: string, args: object) => {
+    const method = command.slice(REPOSITORY_COMMAND_PREFIX.length);
+    if (method === 'listProjects') return [{ id: 'proj-1' }];
+    if (method === 'getDraftState') return { empty: !hostHolds, hasFreeTranslations: false };
+    if (method === 'exportAll')
+      return { scope: { analysisLanguages: ['en'] }, analysis: emptyAnalysis() };
+    if (method === 'apply') {
+      applied.push(args);
+      return { intent: 'copy' };
+    }
+    return undefined;
+  });
+  return { sender, applied };
+}
+
+/** Saved projects holding `project`, if any, recording each project emptied. */
+function savedHolding(project?: InterlinearProject) {
+  const clearAnalysis = jest.fn<
+    ReturnType<SavedProjects['clearAnalysis']>,
+    Parameters<SavedProjects['clearAnalysis']>
+  >(async () => project);
+  const saved: SavedProjects = { getProject: async () => project, clearAnalysis };
+  return { saved, clearAnalysis };
+}
+
+/** `proj-1` as saved, with the analysis of {@link analysisOfBeginning}. */
+function savedWithAnalysis(): InterlinearProject {
+  return { ...makeStubProject('proj-1'), analysis: analysisOfBeginning() };
+}
+
+describe('openStoreProject', () => {
+  it("moves a saved project's analysis to the empty project on the host, then empties the saved project", async () => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+
+    await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
+
+    expect(applied).toStrictEqual([
+      expect.objectContaining({
+        projectId: 'proj-1',
+        changes: expect.objectContaining({
+          intent: 'moveSavedProject',
+          tokenAnalyses: {
+            creates: [expect.objectContaining({ surfaceText: 'beginning' })],
+            updates: [],
+            deletes: [],
+          },
+        }),
+      }),
+    ]);
+    expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
+  });
+
+  it('leaves the saved project alone when the project on the host holds analysis', async () => {
+    const { sender, applied } = fakeHostCommands({ hostHolds: true });
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+
+    await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
+
+    expect(applied).toStrictEqual([]);
+    expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the saved project holds no analysis', makeStubProject('proj-1')],
+    ['no project is saved under the id', undefined],
+  ])('moves nothing when %s', async (_case, project) => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved, clearAnalysis } = savedHolding(project);
+
+    await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
+
+    expect(applied).toStrictEqual([]);
+    expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('keeps the saved project when the move fails', async () => {
+    const { sender } = fakeHostCommands();
+    const answer = sender.getMockImplementation();
+    sender.mockImplementation(async (command: string, args: object) => {
+      if (command === `${REPOSITORY_COMMAND_PREFIX}apply`)
+        throw new Error('the host refused the changes');
+      return answer?.(command, args);
+    });
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+
+    await expect(
+      openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1'))),
+    ).rejects.toThrow('the host refused the changes');
+    expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+});
+
+describe('copyToStoreProject', () => {
+  it('copies what the repository stores into the project on the host, emptying the saved project', async () => {
+    const { sender, applied } = fakeHostCommands();
+    const target = makeStubProject('proj-1');
+    const { saved, clearAnalysis } = savedHolding(target);
+    const from = memoryRepository();
+    await seedRepository(from, {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['fr'],
+      targetProjectId: 'tgt',
+      analysis: analysisOfBeginning(),
+    });
+
+    await expect(copyToStoreProject(sender, saved, from, toProjectSummary(target))).resolves.toBe(
+      target,
+    );
+
+    expect(applied).toStrictEqual([
+      expect.objectContaining({
+        projectId: 'proj-1',
+        changes: expect.objectContaining({
+          intent: 'copyProject',
+          tokenAnalyses: {
+            creates: [expect.objectContaining({ surfaceText: 'beginning' })],
+            updates: [],
+            deletes: [],
+          },
+        }),
+      }),
+    ]);
+    expect(clearAnalysis).toHaveBeenCalledWith('proj-1', {
+      analysisLanguages: ['fr'],
+      targetProjectId: 'tgt',
+    });
+  });
+
+  it('gives the saved project no target project when the copy has none', async () => {
+    const { sender } = fakeHostCommands();
+    const { saved, clearAnalysis } = savedHolding(makeStubProject('proj-1'));
+    const from = memoryRepository();
+    await seedRepository(from, { ...emptyDraft(SOURCE), analysisLanguages: ['fr'] });
+
+    await copyToStoreProject(sender, saved, from, toProjectSummary(makeStubProject('proj-1')));
+
+    expect(clearAnalysis).toHaveBeenCalledWith('proj-1', { analysisLanguages: ['fr'] });
+  });
+});

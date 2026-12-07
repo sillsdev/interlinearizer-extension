@@ -503,10 +503,6 @@ function InterlinearizerLoaderInner({
     return resolved && resolved !== bookKey ? resolved : Canon.bookIdToEnglishName(scrRef.book);
   }, [localizedBookName, bookNameKeys, scrRef.book]);
 
-  const [interfaceMode, , , isInterfaceModeLoading] = useSetting(
-    'platform.interfaceMode',
-    'simple',
-  );
   const [interfaceLanguages] = useSetting('platform.interfaceLanguage', ['und']);
   /* v8 ignore next 3 -- useSetting never returns PlatformError for this key in practice */
   const platformLanguage = isPlatformError(interfaceLanguages)
@@ -724,11 +720,7 @@ function InterlinearizerLoaderInner({
     isLoading: isShowMorphologyLoading,
     onChange: handleShowMorphologyChange,
     value: showMorphology,
-  } = useOptimisticBooleanSetting(
-    projectId,
-    'interlinearizer.showMorphology',
-    interfaceMode === 'power',
-  );
+  } = useOptimisticBooleanSetting(projectId, 'interlinearizer.showMorphology', true);
 
   const hasFreeTranslations = session?.hasFreeTranslations ?? false;
 
@@ -865,10 +857,7 @@ function InterlinearizerLoaderInner({
   const loadError = pagesError;
   const hasError = isProjectUnavailable || isBookMissing || !!loadError;
   const isSettingLoading =
-    isContinuousScrollLoading ||
-    isInterfaceModeLoading ||
-    isShowMorphologyLoading ||
-    isShowFreeTranslationLoading;
+    isContinuousScrollLoading || isShowMorphologyLoading || isShowFreeTranslationLoading;
   // True during a cross-book swap: the live `scrRef` already names the new book but the held pages are
   // still the previous book's (the new outline hasn't arrived yet). Treating this window as loading
   // swaps the old view for the Loading… curtain immediately, so nothing of either book shows until
@@ -1697,12 +1686,7 @@ function InterlinearizerLoaderInner({
 
   const loadingOrErrorPanel = isBookMissing ? (
     // Keyed so moving between two missing books re-announces the status message.
-    <BookNotInProjectView
-      key={scrRef.book}
-      projectId={projectId}
-      webViewId={webViewId}
-      isPowerMode={interfaceMode === 'power'}
-    />
+    <BookNotInProjectView key={scrRef.book} projectId={projectId} webViewId={webViewId} />
   ) : (
     <div className="tw:flex tw:flex-col tw:gap-4 tw:p-4">
       {isProjectUnavailable && !stringsLoading && (
@@ -1884,7 +1868,7 @@ function InterlinearizerLoaderInner({
         projectMenuData={projectMenuData}
         startAreaChildren={
           <div className="tw:flex tw:items-center tw:gap-1">
-            {interfaceMode === 'power' && !isProjectBookIdsLoading && (
+            {!isProjectBookIdsLoading && (
               <ScriptureNavControls
                 activeBookIds={projectBookIds}
                 scrRef={scrRef}
@@ -1924,13 +1908,11 @@ function InterlinearizerLoaderInner({
                 locales={interfaceLocales}
               />
             )}
-            {interfaceMode === 'power' && (
-              <ScrollGroupSelector
-                availableScrollGroupIds={AVAILABLE_SCROLL_GROUPS}
-                onChangeScrollGroupId={setScrollGroupId}
-                scrollGroupId={scrollGroupId}
-              />
-            )}
+            <ScrollGroupSelector
+              availableScrollGroupIds={AVAILABLE_SCROLL_GROUPS}
+              onChangeScrollGroupId={setScrollGroupId}
+              scrollGroupId={scrollGroupId}
+            />
           </div>
         }
         onSelectProjectMenuItem={menuCommandHandler}

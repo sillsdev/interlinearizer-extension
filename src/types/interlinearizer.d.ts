@@ -27,8 +27,7 @@ declare module 'papi-shared-types' {
     'interlinearizer.continuousScroll': boolean;
     /**
      * When true, each word token displays its morpheme breakdown and per-morpheme glosses beneath
-     * the token-level gloss input. `'auto'` until the user first sets it, meaning off in the
-     * platform's simple interface mode and on otherwise.
+     * the token-level gloss input. `'auto'`, the value of an unset or reset setting, means on.
      */
     'interlinearizer.showMorphology': boolean | 'auto';
     /**

@@ -123,6 +123,13 @@ declare module 'papi-shared-types' {
     'interlinearizer.openNewProjectModal': () => Promise<void>;
 
     /**
+     * Opens the copy-to-editable dialog for the active read-only import in the Interlinearizer
+     * WebView. The backend registers this command to make it visible to the platform menu system;
+     * all logic executes in the WebView.
+     */
+    'interlinearizer.openCopyToEditableModal': () => Promise<void>;
+
+    /**
      * Opens the project-info (metadata) modal for the active project in the Interlinearizer
      * WebView. The backend registers this command to make it visible to the platform menu system;
      * all logic executes in the WebView.

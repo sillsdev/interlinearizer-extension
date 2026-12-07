@@ -2994,6 +2994,86 @@ describe('InterlinearizerLoader', () => {
         expect.any(Error),
       );
     });
+
+    describe('the Copy to editable item', () => {
+      /** Serves a project menu holding the copy item and one that is never filtered out. */
+      function serveMenuWithCopyItem() {
+        const menu = {
+          topMenu: {
+            label: 'top',
+            items: [
+              {
+                command: 'interlinearizer.openCopyToEditableModal',
+                label: 'Copy',
+                group: 'interlinearizer.projectActions',
+                order: 3,
+                localizeNotes: '',
+              },
+              {
+                command: 'interlinearizer.openSelectProjectModal',
+                label: 'Select',
+                group: 'interlinearizer.projectActions',
+                order: 1,
+                localizeNotes: '',
+              },
+            ],
+          },
+          includeDefaults: true,
+          contextMenu: undefined,
+        };
+        jest
+          .mocked(useData)
+          .mockReturnValue(
+            new Proxy({}, { get: () => jest.fn().mockReturnValue([menu, jest.fn(), false]) }),
+          );
+      }
+
+      it('is offered while a read-only import is open', async () => {
+        mockImportCommands();
+        serveMenuWithCopyItem();
+        await renderImportView();
+
+        expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+          'data-project-menu-commands',
+          'interlinearizer.openCopyToEditableModal interlinearizer.openSelectProjectModal',
+        );
+      });
+
+      it('is gone while an editable interlinear is open', async () => {
+        serveMenuWithCopyItem();
+        await act(async () =>
+          renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          }),
+        );
+
+        expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+          'data-project-menu-commands',
+          'interlinearizer.openSelectProjectModal',
+        );
+      });
+
+      it('opens the copy dialog when it is chosen', async () => {
+        mockImportCommands();
+        await renderImportView();
+
+        await userEvent.click(screen.getByTestId('tab-toolbar-copy-to-editable'));
+
+        expect(screen.getByTestId('copy-to-editable-modal-title')).toBeInTheDocument();
+      });
+
+      it('leaves the copy dialog closed when its command arrives outside a read-only import', async () => {
+        await act(async () =>
+          renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          }),
+        );
+
+        await userEvent.click(screen.getByTestId('tab-toolbar-copy-to-editable'));
+
+        expect(screen.queryByTestId('copy-to-editable-modal-title')).not.toBeInTheDocument();
+      });
+    });
   });
 
   describe('modal interactions', () => {

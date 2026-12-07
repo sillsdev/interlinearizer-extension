@@ -1610,6 +1610,8 @@ function InterlinearizerLoaderInner({
         setModal('select');
       } else if (item.command === 'interlinearizer.openNewProjectModal') {
         setModal('create');
+      } else if (item.command === 'interlinearizer.openCopyToEditableModal') {
+        if (isImportView) setCopyModalOpen(true);
       } else if (item.command === 'interlinearizer.openProjectInfoModal') {
         if (activeProject) {
           setModal('metadata');
@@ -1683,6 +1685,7 @@ function InterlinearizerLoaderInner({
       inertCommands.add('interlinearizer.openProjectInfoModal');
       inertCommands.add('interlinearizer.openDeleteProjectModal');
     }
+    if (!isImportView) inertCommands.add('interlinearizer.openCopyToEditableModal');
     if (!openLexiconChooser) inertCommands.add('interlinearizer.openLexiconChooser');
     if (!menu.topMenu || inertCommands.size === 0) return menu.topMenu;
     const { items } = menu.topMenu;
@@ -1691,7 +1694,7 @@ function InterlinearizerLoaderInner({
       ...menu.topMenu,
       items: items.filter((item) => !('command' in item) || !inertCommands.has(item.command)),
     };
-  }, [webViewMenuPossiblyError, activeProject, openLexiconChooser]);
+  }, [webViewMenuPossiblyError, activeProject, isImportView, openLexiconChooser]);
   const menuTemplateVars = useMemo(() => ({ webViewId }), [webViewId]);
   const projectMenuData = useEvaluatedMenu(filteredTopMenu, menuTemplateVars);
 

@@ -894,7 +894,20 @@ function mockLexiconRegistry(openChooser?: () => Promise<boolean>) {
     resolverWith: () => undefined,
     resolveSense: async () => undefined,
     listEntrySenses: async () => undefined,
+    listAnalysisLanguages: async () => undefined,
     openChooser,
+  });
+}
+
+/** Serves a lexicon registry whose connected lexicon glosses in `languages`. */
+function mockLexiconLanguages(languages: string[]) {
+  jest.mocked(useLexiconRegistry).mockReturnValue({
+    isForeign: () => true,
+    resolverWith: () => undefined,
+    resolveSense: async () => undefined,
+    listEntrySenses: async () => undefined,
+    listAnalysisLanguages: async () => languages,
+    openChooser: undefined,
   });
 }
 
@@ -6461,6 +6474,87 @@ describe('analysis language switch', () => {
 
     expect(editsSent()).toContain('interlinearizer.changeAnalysisLanguages');
     expect(capturedStoreProps?.analysisLanguage).toBe('en');
+  });
+
+  describe("when the lexicon glosses in none of the draft's languages", () => {
+    beforeEach(() => {
+      mockLexiconLanguages(['fr', 'es']);
+      jest.mocked(papi.notifications.send).mockResolvedValue('notification-id');
+    });
+
+    it("names the lexicon's languages in a notice", async () => {
+      mockKeyAsValueLocalizedStrings({
+        '%interlinearizer_lexiconLanguages_notice%': 'The lexicon glosses in {languages}.',
+      });
+      await mockDraftLanguages(['en']);
+      await flushHost(async () => renderLoader());
+
+      expect(screen.getByTestId('lexicon-languages-banner')).toHaveTextContent(
+        'The lexicon glosses in French and Spanish.',
+      );
+    });
+
+    it("raises no notice when the draft shares one of the lexicon's languages", async () => {
+      await mockDraftLanguages(['en', 'es']);
+      await flushHost(async () => renderLoader());
+
+      expect(screen.queryByTestId('lexicon-languages-banner')).not.toBeInTheDocument();
+    });
+
+    it("adds the lexicon's languages to the draft, reading glosses in the first of them", async () => {
+      await mockDraftLanguages(['en']);
+      await flushHost(async () => renderLoader());
+
+      await userEvent.click(screen.getByTestId('lexicon-languages-add'));
+      await flushHost();
+
+      expect(mockSendCommand).toHaveBeenCalledWith(
+        'interlinearizer.changeAnalysisLanguages',
+        expect.objectContaining({ analysisLanguages: ['en', 'fr', 'es'] }),
+      );
+      expect(capturedStoreProps?.analysisLanguage).toBe('fr');
+    });
+
+    it('tells the user when the languages cannot be added, leaving the language read', async () => {
+      await mockDraftLanguages(['en']);
+      await flushHost(async () => renderLoader());
+      const answer = mockSendCommand.getMockImplementation();
+      mockSendCommand.mockImplementation(async (...call) => {
+        if (call[0] === 'interlinearizer.changeAnalysisLanguages') throw new Error('refused');
+        return answer?.(...call);
+      });
+
+      await userEvent.click(screen.getByTestId('lexicon-languages-add'));
+      await flushHost();
+
+      expect(papi.notifications.send).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_changeAnalysisLanguages%',
+        severity: 'error',
+      });
+      expect(capturedStoreProps?.analysisLanguage).toBe('en');
+    });
+
+    it('raises no notice over an import, which cannot take new languages', async () => {
+      await mockDraftLanguages(['en']);
+      await act(async () =>
+        renderLoader({
+          useWebViewState: makeWebViewState({ activeProject: IMPORT_LISTING_TWO }),
+        }),
+      );
+      await flushHost();
+
+      expect(screen.queryByTestId('lexicon-languages-banner')).not.toBeInTheDocument();
+    });
+
+    it('takes the notice down when it is dismissed', async () => {
+      await mockDraftLanguages(['en']);
+      await flushHost(async () => renderLoader());
+
+      await userEvent.click(screen.getByTestId('lexicon-languages-dismiss'));
+      await flushHost();
+
+      expect(screen.queryByTestId('lexicon-languages-banner')).not.toBeInTheDocument();
+    });
   });
 
   it("keeps an import's language apart from the draft's", async () => {

@@ -54,7 +54,11 @@ import useSkippedVerseWarning, {
   DUPLICATE_VERSES,
   INVALID_VERSES,
 } from '../hooks/useSkippedVerseWarning';
+import useLexiconLanguageMismatch from '../hooks/useLexiconLanguageMismatch';
 import useLexiconRegistry from '../hooks/useLexiconRegistry';
+import LexiconLanguageNotice, {
+  LEXICON_LANGUAGE_NOTICE_STRING_KEYS,
+} from './LexiconLanguageNotice';
 import { LexiconSensesProvider } from './LexiconSenses';
 import useLostBoundaryDismissal from '../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../hooks/useOptimisticBooleanSetting';
@@ -349,7 +353,11 @@ const STRING_KEYS = [
   '%interlinearizer_tabTitle%',
   ...ANALYSIS_CATALOG_PANEL_STRING_KEYS,
   ...CONCORDANCE_PANEL_STRING_KEYS,
+  ...LEXICON_LANGUAGE_NOTICE_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
+
+/** Shared so a draft yet to load keeps one language list identity across renders. */
+const NO_LANGUAGES: readonly string[] = [];
 
 /** The full-width strip every banner above the view area shares. */
 const BANNER_STRIP_CLASS =
@@ -736,6 +744,35 @@ function InterlinearizerLoaderInner({
 
   const lexiconRegistry = useLexiconRegistry(projectId);
   const { openChooser: openLexiconChooser } = lexiconRegistry;
+
+  const draftLanguages = draft?.analysisLanguages ?? NO_LANGUAGES;
+  const { unsharedLanguages: unsharedLexiconLanguages, onDismiss: handleDismissLexiconLanguages } =
+    useLexiconLanguageMismatch(lexiconRegistry, draftLanguages, useWebViewState);
+
+  /**
+   * Adds the lexicon's analysis languages to the draft as one undoable step, and shows the draft in
+   * the lexicon's first, so lexicon glosses match the language the view glosses in. A failure is
+   * logged, and the reader is told.
+   */
+  const addLexiconLanguages = useCallback(async () => {
+    try {
+      await changeDraftAnalysisLanguages({
+        analysisLanguages: [...draftLanguages, ...unsharedLexiconLanguages],
+      });
+      setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: unsharedLexiconLanguages[0] });
+    } catch (e) {
+      logger.error("Interlinearizer: failed to add the lexicon's analysis languages", e);
+      await papi.notifications
+        .send({ message: '%interlinearizer_error_changeAnalysisLanguages%', severity: 'error' })
+        .catch(() => {});
+    }
+  }, [
+    changeDraftAnalysisLanguages,
+    chosenLanguages,
+    draftLanguages,
+    setChosenLanguages,
+    unsharedLexiconLanguages,
+  ]);
 
   // The view's own copy of the morpheme-box setting, applied in a transition so the switch — which
   // reads the setting directly — paints without waiting on the chip re-render it triggers.
@@ -2024,6 +2061,17 @@ function InterlinearizerLoaderInner({
             </Button>
           </div>
         )}
+
+      {isLoaded && !editsBlocked && unsharedLexiconLanguages.length > 0 && !stringsLoading && (
+        <LexiconLanguageNotice
+          className={BANNER_STRIP_CLASS}
+          languages={unsharedLexiconLanguages}
+          locales={interfaceLocales}
+          localizedStrings={localizedStrings}
+          onAdd={addLexiconLanguages}
+          onDismiss={handleDismissLexiconLanguages}
+        />
+      )}
 
       <div className="tw:flex tw:flex-1 tw:min-h-0">
         <LexiconSensesProvider registry={lexiconRegistry}>{viewArea}</LexiconSensesProvider>

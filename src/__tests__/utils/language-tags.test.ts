@@ -2,6 +2,7 @@
 
 import {
   collatorForTag,
+  languageListForTags,
   languageNameForTag,
   parseLanguageTags,
   readLanguageCode,
@@ -57,6 +58,18 @@ describe('languageNameForTag', () => {
 
   it('gives back a tag Intl rejects', () => {
     expect(languageNameForTag('en_US')).toBe('en_US');
+  });
+});
+
+describe('languageListForTags', () => {
+  it('names each language and joins them as prose in the interface language', () => {
+    expect(languageListForTags(['fr', 'es', 'de'], ['en'])).toBe('French, Spanish, and German');
+  });
+
+  it('lists in the host locale when it can use none of the interface languages', () => {
+    expect(languageListForTags(['fr', 'es'], ['not a locale!'])).toBe(
+      languageListForTags(['fr', 'es']),
+    );
   });
 });
 

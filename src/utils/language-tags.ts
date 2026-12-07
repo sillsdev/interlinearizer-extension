@@ -34,10 +34,10 @@ export function collatorForTag(tag: string): Collator {
 }
 
 /**
- * Names languages in the most preferred of `locales` the host can use, falling back to the host's
- * own locale where it can use none of them.
+ * The `locales` the host can use, or `undefined` where it can use none of them, leaving the host's
+ * own locale to stand in.
  */
-function languageNamer(locales: readonly string[] | undefined): Intl.DisplayNames {
+function usableLocales(locales: readonly string[] | undefined): string[] | undefined {
   const usable = locales?.filter((locale) => {
     try {
       Intl.getCanonicalLocales(locale);
@@ -46,7 +46,12 @@ function languageNamer(locales: readonly string[] | undefined): Intl.DisplayName
       return false;
     }
   });
-  return new Intl.DisplayNames(usable?.length ? usable : undefined, { type: 'language' });
+  return usable?.length ? usable : undefined;
+}
+
+/** Names languages in the most preferred of `locales` the host can use. */
+function languageNamer(locales: readonly string[] | undefined): Intl.DisplayNames {
+  return new Intl.DisplayNames(usableLocales(locales), { type: 'language' });
 }
 
 /**
@@ -68,6 +73,16 @@ export function languageNameForTag(tag: string, locales?: readonly string[]): st
   } catch {
     return tag;
   }
+}
+
+/**
+ * The languages `tags` name, each named as {@link languageNameForTag} names it and listed as prose
+ * in the most preferred of `locales` the host can use, such as "English, French, and Spanish".
+ */
+export function languageListForTags(tags: readonly string[], locales?: readonly string[]): string {
+  return new Intl.ListFormat(usableLocales(locales), { type: 'conjunction' }).format(
+    tags.map((tag) => languageNameForTag(tag, locales)),
+  );
 }
 
 /**

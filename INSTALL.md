@@ -131,18 +131,13 @@ The application reads the extensions folder when it starts, so close it fully an
 
 ## 5. Open the Interlinearizer
 
-In Simple mode — the default — Paratext 10 opens with a Scripture Editor already on screen,
-before you have loaded any project. You can go straight from there to the Interlinearizer, and pick
-your project on the way:
+The Interlinearizer is available only in Power mode; Simple mode, the default, hides it.
 
-1. In the Scripture Editor, click the **≡** (Project) menu button in its toolbar.
-2. Choose **Interlinearizer**.
-3. A project picker appears. Choose the project you want to gloss.
+1. Switch Paratext 10 to Power mode with its **Interface mode** setting.
+2. Open the project you want to gloss in a Scripture Editor, from the **Home** tab, say.
+3. In that Scripture Editor's menu, choose **Tools › Interlinearizer**.
 
 The Interlinearizer opens in a new tab, showing the text of the book you are currently on.
-
-> If you have already loaded a project into the Scripture Editor — from the **Home** tab, say — no
-> picker appears. The Interlinearizer opens for that project directly.
 
 ## First steps once it is open
 

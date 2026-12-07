@@ -357,6 +357,7 @@ type ModalsOverrides = Partial<{
   ) => Promise<boolean>;
   loadFromProject: jest.Mock;
   newDraft: jest.Mock;
+  projectsOpenOnCSharpStore: boolean;
   modal: ModalState;
   onImportPt9: jest.Mock;
   onOpenImport: jest.Mock;
@@ -398,6 +399,7 @@ function buildProps(overrides: ModalsOverrides = {}) {
       }),
     loadFromProject: overrides.loadFromProject ?? jest.fn(),
     newDraft: overrides.newDraft ?? jest.fn(),
+    projectsOpenOnCSharpStore: overrides.projectsOpenOnCSharpStore ?? false,
     modal: overrides.modal ?? 'none',
     onImportPt9: overrides.onImportPt9 ?? jest.fn(),
     onOpenImport: overrides.onOpenImport ?? jest.fn(),
@@ -536,6 +538,29 @@ describe('ProjectModals', () => {
       expect(loadFromProject).toHaveBeenCalledWith('proj-1');
     });
 
+    it('makes the chosen project active without loading it into the draft while projects open on the C# store', async () => {
+      const loadFromProject = jest.fn();
+      const setModal = jest.fn();
+      const setActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'select',
+            loadFromProject,
+            setModal,
+            projectsOpenOnCSharpStore: true,
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ set: setActiveProject }),
+          })}
+        />,
+      );
+
+      await userEvent.click(screen.getByTestId('select-select'));
+
+      await waitFor(() => expect(setModal).toHaveBeenCalledWith('none'));
+      expect(setActiveProject).toHaveBeenCalledWith(MOCK_PROJECT);
+      expect(loadFromProject).not.toHaveBeenCalled();
+    });
+
     it('keeps the active project and the modal when the draft cannot be replaced', async () => {
       const loadFromProject = jest.fn().mockRejectedValue(new Error('disk full'));
       const setModal = jest.fn();
@@ -608,6 +633,29 @@ describe('ProjectModals', () => {
   });
 
   describe('new (create) flow', () => {
+    it('creates the project without seeding the draft while projects open on the C# store', async () => {
+      jest
+        .mocked(papi.commands.sendCommand)
+        .mockResolvedValueOnce(JSON.stringify(MOCK_FULL_PROJECT));
+      const newDraft = jest.fn();
+      const setActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'create',
+            newDraft,
+            projectsOpenOnCSharpStore: true,
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ set: setActiveProject }),
+          })}
+        />,
+      );
+
+      await userEvent.click(screen.getByTestId('create-submit'));
+
+      await waitFor(() => expect(setActiveProject).toHaveBeenCalledWith(MOCK_PROJECT));
+      expect(newDraft).not.toHaveBeenCalled();
+    });
+
     it('seeds the draft, calls createProject on the backend, and closes', async () => {
       // createProject returns a FULL project (analysis included); only its summary should be cached.
       jest

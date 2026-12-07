@@ -56,6 +56,16 @@ export type ProjectApi = {
   draftVersion: number;
   /** Whether the draft has diverged from the project it saves to. */
   dirty: boolean;
+  /**
+   * Whether the session edits its interlinear project on the C# store, which leaves nothing to save
+   * or discard.
+   */
+  onCSharpStore: boolean;
+  /**
+   * Whether interlinear projects open on the C# store. New then creates the project before opening
+   * it, and Open opens the project itself rather than copying it into the draft.
+   */
+  projectsOpenOnCSharpStore: boolean;
   /** Returns the draft's envelope as of the moment of the call; `undefined` before the first read. */
   getDraftSnapshot: () => DraftEnvelope | undefined;
   /** True while {@link ProjectApi.commitDraft} runs. */
@@ -68,7 +78,7 @@ export type ProjectApi = {
    * or another save is in flight.
    *
    * @throws Whatever `copy` throws; the draft stays dirty.
-   * @throws If the draft cannot be read again once the copy lands.
+   * @throws If the draft cannot be read again once the copy lands, for a session on a draft.
    */
   commitDraft: (
     copy: (snapshot: DraftEnvelope, sessionId: string) => Promise<DraftCopyResult>,

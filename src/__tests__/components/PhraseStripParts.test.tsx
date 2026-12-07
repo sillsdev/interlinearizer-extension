@@ -62,6 +62,7 @@ jest.mock('../../components/PhraseBox', () => ({
   default: ({
     tokens,
     isFocused,
+    focusedTokenRef,
     isHighlighted,
     isCandidate,
     showControls,
@@ -72,6 +73,7 @@ jest.mock('../../components/PhraseBox', () => ({
   }: Readonly<{
     tokens: (Token & { type: 'word' })[];
     isFocused: boolean;
+    focusedTokenRef: string | undefined;
     isHighlighted: boolean;
     isCandidate: boolean;
     phraseLink: PhraseAnalysisLink | undefined;
@@ -84,6 +86,7 @@ jest.mock('../../components/PhraseBox', () => ({
     <button
       type="button"
       data-focused={isFocused ? 'true' : 'false'}
+      data-focused-token={focusedTokenRef}
       data-highlighted={isHighlighted ? 'true' : 'false'}
       data-candidate={isCandidate ? 'true' : 'false'}
       data-controls={showControls ? 'true' : 'false'}
@@ -703,6 +706,7 @@ describe('MemoizedPhraseGroup', () => {
   const defaultGroupProps: Parameters<typeof MemoizedPhraseGroup>[0] = {
     group,
     isFocused: false,
+    focusedTokenRef: undefined,
     isHighlighted: false,
     isCandidate: false,
     splitFreeTokenRefs: new Set(),
@@ -914,6 +918,15 @@ describe('PhraseStrip', () => {
     };
     render(withProvider(<PhraseStrip {...stripProps(items, { focus })} />));
     expect(document.querySelector('[data-highlighted="true"]')).toBeInTheDocument();
+  });
+
+  it('passes the focused token only to the group that holds it', () => {
+    const items = [groupItem(undefined, ['tok-a', 'tok-b']), groupItem(undefined, ['tok-c'])];
+    const focus: FocusContext = { ...NO_FOCUS, focusedToken: makeWordToken('tok-b') };
+    render(withProvider(<PhraseStrip {...stripProps(items, { focus })} />));
+    const boxes = screen.getAllByRole('button');
+    expect(boxes[0]).toHaveAttribute('data-focused-token', 'tok-b');
+    expect(boxes[1]).not.toHaveAttribute('data-focused-token');
   });
 
   it('shows controls only for the hovered real phrase in view mode', () => {

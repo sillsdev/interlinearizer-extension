@@ -412,6 +412,8 @@ type PhraseGroupProps = Readonly<{
   group: TokenGroup;
   /** Whether this group is the current navigation focus (computed by the parent). */
   isFocused: boolean;
+  /** The focused token's ref when that token is one of this group's tokens, else `undefined`. */
+  focusedTokenRef: string | undefined;
   /** Whether this group should render highlighted (computed by the parent). */
   isHighlighted: boolean;
   /** Whether this group's tokens are part of a hovered operation preview (computed by the parent). */
@@ -460,6 +462,7 @@ type PhraseGroupProps = Readonly<{
 export const MemoizedPhraseGroup = memo(function PhraseGroup({
   group,
   isFocused,
+  focusedTokenRef,
   isHighlighted,
   isCandidate,
   splitFreeTokenRefs,
@@ -501,6 +504,7 @@ export const MemoizedPhraseGroup = memo(function PhraseGroup({
     >
       <MemoizedPhraseBox
         isFocused={isFocused}
+        focusedTokenRef={focusedTokenRef}
         isHighlighted={isHighlighted}
         isCandidate={isCandidate}
         splitFreeTokenRefs={splitFreeTokenRefs}
@@ -634,8 +638,7 @@ function resolveGlossOwnerRef(
 
 /**
  * Renders a complete phrase strip from normalized {@link StripItem}s: the alternating sequence of
- * {@link PhraseSlot}s and {@link PhraseGroup}s. Every per-group derivation (gloss-input
- * deduplication, arc offset, highlight, controls visibility, hover handlers) is computed here, so a
+ * {@link PhraseSlot}s and {@link PhraseGroup}s. Every per-group derivation is computed here, so a
  * strip behaves identically whatever its layout; the items carry only the layout-specific fields
  * (segment ids, focus side, focus ref, scroll refs).
  */
@@ -690,11 +693,16 @@ export function PhraseStrip({
       }
       return phraseId !== undefined && phraseId === phraseMode.phraseId;
     })();
+    // Groups without the focused token get `undefined`, so a focus move changes focusedTokenRef only
+    // on the groups that focus leaves and enters.
+    const focusedRef = focus.focusedToken?.ref;
+    const focusedTokenRef = group.tokens.some((t) => t.ref === focusedRef) ? focusedRef : undefined;
     return (
       <MemoizedPhraseGroup
         key={groupKey}
         group={group}
         isFocused={item.isFocused}
+        focusedTokenRef={focusedTokenRef}
         isHighlighted={isHighlighted}
         isCandidate={isCandidate}
         splitFreeTokenRefs={phraseMode.kind === 'view' ? splitFreeTokenRefs : EMPTY_SPLIT_FREE_REFS}

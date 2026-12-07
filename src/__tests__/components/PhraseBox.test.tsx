@@ -247,6 +247,45 @@ describe('PhraseBox', () => {
     expect(screen.getByRole('textbox', { name: 'Gloss for Hello' })).toHaveFocus();
   });
 
+  it("clicking the outer container focuses and reports only the focused token's gloss input when it is in the box", async () => {
+    const user = userEvent.setup();
+    const onFocusPhrase = jest.fn();
+    renderBox(
+      <PhraseBox
+        {...requiredProps()}
+        focusedTokenRef={TEST_TOKEN_2.ref}
+        onFocusPhrase={onFocusPhrase}
+        tokens={[TEST_TOKEN, TEST_TOKEN_2]}
+      />,
+    );
+
+    const phraseBox = document.querySelector('[data-phrase-box="true"]');
+    if (!(phraseBox instanceof HTMLElement)) throw new Error('Expected the phrase box');
+    await user.click(phraseBox);
+
+    expect(screen.getByRole('textbox', { name: 'Gloss for World' })).toHaveFocus();
+    expect(onFocusPhrase).toHaveBeenCalledTimes(1);
+    expect(onFocusPhrase).toHaveBeenCalledWith('test-group', 'token-2');
+  });
+
+  it("Enter on the box container focuses the focused token's gloss input when it is in the box", async () => {
+    const user = userEvent.setup();
+    renderBox(
+      <PhraseBox
+        {...requiredProps()}
+        focusedTokenRef={TEST_TOKEN_2.ref}
+        tokens={[TEST_TOKEN, TEST_TOKEN_2]}
+      />,
+    );
+
+    const box = document.querySelector('[data-phrase-box="true"]');
+    if (!(box instanceof HTMLElement)) throw new Error('Expected the phrase box');
+    box.focus();
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByRole('textbox', { name: 'Gloss for World' })).toHaveFocus();
+  });
+
   it('forwards box-click focus with preventScroll so the list never realigns under the click', async () => {
     const focusSpy = jest.spyOn(HTMLElement.prototype, 'focus');
     renderBox(<PhraseBox {...requiredProps()} tokens={[TEST_TOKEN, TEST_TOKEN_2]} />);

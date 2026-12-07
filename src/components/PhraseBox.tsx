@@ -142,6 +142,8 @@ function RemoveFromPhraseChip({
 type PhraseBoxProps = Readonly<{
   /** Whether this phrase is the current navigation focus. */
   isFocused: boolean;
+  /** The focused token's ref when that token is one of this box's tokens, else `undefined`. */
+  focusedTokenRef?: string;
   /** Key identifying this phrase group, forwarded to `onFocusPhrase`. */
   groupKey: string;
   /**
@@ -215,6 +217,7 @@ type PhraseBoxProps = Readonly<{
  */
 export function PhraseBox({
   isFocused = false,
+  focusedTokenRef,
   isHighlighted = false,
   isCandidate = false,
   splitFreeTokenRefs,
@@ -260,36 +263,54 @@ export function PhraseBox({
   );
 
   /**
-   * Focuses the box's first gloss input when any non-interactive part of the box is clicked (the
-   * container, wrapper spans, padding, or gloss area), so clicking the phrase body — not just a
-   * chip — selects it. Each token chip's own input/button handles its own focus, so clicks landing
-   * directly on one are left alone (the `closest` check); everything else forwards focus to the
-   * first gloss input, which reports the phrase as focused and highlights it. Focus is forwarded
-   * with `preventScroll` because the clicked element is already on screen, so the browser's default
-   * scroll-into-view would realign the segment list for no reason (the input may sit on another
-   * wrapped row of the phrase, partially out of view). Morpheme gloss inputs are excluded from the
-   * lookup: when morphology is shown they precede the token gloss input in DOM order, but a click
-   * on the phrase body means "edit this phrase", so focus belongs in the first token's own gloss
-   * field rather than in one of its morpheme sub-fields.
+   * Returns the token gloss input that a click or key press on the box body focuses. The input is
+   * the focused token's when that token is in this box, else the first token's, or `null` in a
+   * read-only analysis.
    */
-  const focusFirstGlossOnSelfClick = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
-    if (e.target instanceof Element && e.target.closest('input, button, a, label')) return;
-    e.currentTarget
-      .querySelector<HTMLInputElement>('input:not([data-morpheme-gloss])')
-      ?.focus({ preventScroll: true });
-  }, []);
+  const bodyGlossInput = useCallback(
+    (box: HTMLElement) => {
+      const focusedChip =
+        focusedTokenRef === undefined
+          ? undefined
+          : Array.from(box.querySelectorAll<HTMLElement>('[data-token-ref]')).find(
+              (el) => el.dataset.tokenRef === focusedTokenRef,
+            );
+      return (focusedChip ?? box).querySelector<HTMLInputElement>(
+        'input:not([data-morpheme-gloss])',
+      );
+    },
+    [focusedTokenRef],
+  );
+
+  /**
+   * Selects the phrase when a click lands on a non-interactive part of the box, without scrolling
+   * the segment list. Focus goes to the focused token's gloss input when that token is in this box,
+   * else to the first token's.
+   */
+  const focusGlossOnSelfClick = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      if (e.target instanceof Element && e.target.closest('input, button, a, label')) return;
+      // The click target is already on screen; scrolling the input into view would only realign the
+      // segment list.
+      bodyGlossInput(e.currentTarget)?.focus({ preventScroll: true });
+    },
+    [bodyGlossInput],
+  );
 
   /**
    * Keyboard counterpart to the box's self-click focusing, so the click-target container satisfies
-   * the interactive-element a11y rule. Enter/Space focus the first gloss input. The box itself is
-   * `tabIndex={-1}`, so this only fires for programmatic focus, never normal tabbing.
+   * the interactive-element a11y rule. Enter and Space focus the same gloss input that a click
+   * does. The box itself is `tabIndex={-1}`, so tabbing never reaches this handler.
    */
-  const focusFirstGlossOnSelfKeyDown = useCallback((e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget) return;
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    e.preventDefault();
-    e.currentTarget.querySelector<HTMLInputElement>('input:not([data-morpheme-gloss])')?.focus();
-  }, []);
+  const focusGlossOnSelfKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      bodyGlossInput(e.currentTarget)?.focus();
+    },
+    [bodyGlossInput],
+  );
 
   /**
    * Enters phrase `edit` mode for this box's phrase, seeding the edit set with its current tokens
@@ -436,14 +457,14 @@ export function PhraseBox({
           data-last-token-ref={phraseLink ? tokens[tokens.length - 1].ref : undefined}
           data-phrase-box="true"
           data-phrase-id={phraseLink?.id}
-          onClick={focusFirstGlossOnSelfClick}
-          onKeyDown={focusFirstGlossOnSelfKeyDown}
+          onClick={focusGlossOnSelfClick}
+          onKeyDown={focusGlossOnSelfKeyDown}
           role="button"
           tabIndex={-1}
         >
           <span className="tw:phrase-token-row">
             {tokens.map((token, i) => (
-              <span key={token.ref} className="tw:phrase-token-row">
+              <span key={token.ref} className="tw:phrase-token-row" data-token-ref={token.ref}>
                 {i > 0 && (
                   // Intra-phrasal (inter-token) gap column, stacked to match the inter-phrasal
                   // PhraseSlot column so the unlink icon and gap punctuation land at the same

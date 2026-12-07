@@ -5,7 +5,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import papi, { logger } from '@papi/frontend';
 import { useLocalizedStrings } from '@papi/frontend/react';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { SelectInterlinearProjectModal } from '../../../components/modals/SelectInterlinearProjectModal';
 import { getMockedPdpGet, makeProjectSummary } from '../../test-helpers';
 
@@ -428,18 +428,26 @@ describe('SelectInterlinearProjectModal project deletion', () => {
     serveProjects([STUB_PROJECT, STUB_PROJECT_2]);
   });
 
+  /** Opens the menu on the "French glosses" row, rendered with `props`, returning the menu. */
+  async function openFrenchGlossesMenu(
+    props: Partial<ComponentProps<typeof SelectInterlinearProjectModal>> = {},
+  ) {
+    render(<SelectInterlinearProjectModal {...defaultProps} {...props} />);
+    await screen.findByText('French glosses');
+    const row = screen.getByRole('button', { name: /french glosses/i }).closest('li');
+    if (!row) throw new Error('the project row is not a list item');
+    await userEvent.click(within(row).getByRole('button', { name: 'Project actions' }));
+    return screen.getByRole('menu');
+  }
+
   /**
    * Opens the menu on the "French glosses" row and chooses Delete, returning the confirmation.
    *
    * @param activeProjectId - The id of the project open as the active Save target, if any.
    */
   async function chooseDeleteForFrenchGlosses(activeProjectId?: string) {
-    render(<SelectInterlinearProjectModal {...defaultProps} activeProjectId={activeProjectId} />);
-    await waitFor(() => expect(screen.getByText('French glosses')).toBeInTheDocument());
-    const row = screen.getByRole('button', { name: /french glosses/i }).closest('li');
-    if (!row) throw new Error('the project row is not a list item');
-    await userEvent.click(within(row).getByRole('button', { name: 'Project actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const menu = await openFrenchGlossesMenu({ activeProjectId });
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Delete' }));
     return screen.getByRole('dialog', { name: 'Delete French glosses?' });
   }
 
@@ -458,6 +466,24 @@ describe('SelectInterlinearProjectModal project deletion', () => {
     const confirm = await chooseDeleteForFrenchGlosses(STUB_PROJECT_2.id);
 
     expect(confirm).toHaveTextContent('The open draft is kept as unsaved changes.');
+  });
+
+  it('offers no Delete for the active project when it cannot be deleted', async () => {
+    const menu = await openFrenchGlossesMenu({
+      activeProjectId: STUB_PROJECT_2.id,
+      activeProjectDeletable: false,
+    });
+
+    expect(within(menu).queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('offers Delete for another project while the active one cannot be deleted', async () => {
+    const menu = await openFrenchGlossesMenu({
+      activeProjectId: STUB_PROJECT.id,
+      activeProjectDeletable: false,
+    });
+
+    expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 
   it('deletes the project on confirmation, drops its row, and reports the deletion', async () => {

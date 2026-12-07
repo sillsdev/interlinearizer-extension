@@ -1679,10 +1679,12 @@ function InterlinearizerLoaderInner({
     }
     if (!isImportView) inertCommands.add('interlinearizer.openCopyToEditableModal');
     if (!openLexiconChooser) inertCommands.add('interlinearizer.openLexiconChooser');
-    // The C# store keeps no draft, so there is nothing to save or discard.
+    // The C# store keeps no draft, so there is nothing to save or discard. The host refuses to
+    // delete the project that a session edits there.
     if (onCSharpStore) {
       inertCommands.add('interlinearizer.save');
       inertCommands.add('interlinearizer.openDiscardChangesModal');
+      inertCommands.add('interlinearizer.openDeleteProjectModal');
     }
     if (!menu.topMenu || inertCommands.size === 0) return menu.topMenu;
     const { items } = menu.topMenu;
@@ -2052,6 +2054,7 @@ function InterlinearizerLoaderInner({
         commitDraft={commitDraft}
         loadFromProject={loadFromProject}
         newDraft={newDraft}
+        onCSharpStore={onCSharpStore}
         projectsOpenOnCSharpStore={projectsOpenOnCSharpStore}
         modal={modal}
         onImportPt9={() => runPt9Import('import')}

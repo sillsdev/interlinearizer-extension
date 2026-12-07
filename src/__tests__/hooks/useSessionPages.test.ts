@@ -7,6 +7,9 @@ import useSessionPages from '../../hooks/useSessionPages';
 import { resegmentBook } from '../../parsers/papi/resegmentBook';
 import type { PageFailure } from '../../types/segment-pages';
 import { BOOK, glossing, ref, sessionOver } from '../cache/session-source';
+import { rankedPool } from '../test-helpers';
+import { encodeBookOutline } from '../../utils/outline-wire';
+import { encodeSegmentPage } from '../../utils/page-wire';
 
 /** Stands in for the network event that the session reports changes on. */
 const ANALYSIS_CHANGED_EVENT = () => () => true;
@@ -18,8 +21,8 @@ type BookProps = { bookId: string | undefined };
 const GEN_PROPS: BookProps = { bookId: 'GEN' };
 
 /**
- * Routes the session forms of the page queries to `made`'s session, segmenting the book by the
- * draft's boundaries as the host does, and fails any other command.
+ * Routes the session forms of the page and pool queries to `made`'s session, segmenting the book by
+ * the draft's boundaries as the host does, and fails any other command.
  */
 function serve(made: Awaited<ReturnType<typeof sessionOver>>) {
   const segmented = async () => {
@@ -30,11 +33,14 @@ function serve(made: Awaited<ReturnType<typeof sessionOver>>) {
   };
   jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call: unknown[]) => {
     const [command, address, bookId, start, end] = call;
+    const [, , forms] = call;
+    if (command === 'interlinearizer.getPoolAnalyses' && Array.isArray(forms))
+      return JSON.stringify(await made.fetchPool(forms.map(String)));
     if (typeof address !== 'object' || bookId !== BOOK.bookRef) throw new Error('bad address');
     if (command === 'interlinearizer.getBookOutline')
-      return JSON.stringify(await made.fetchOutline(await segmented()));
+      return encodeBookOutline(await made.fetchOutline(await segmented()));
     if (command === 'interlinearizer.getSegments' && typeof start === 'number')
-      return JSON.stringify(await made.fetchPage(start, Number(end), await segmented()));
+      return encodeSegmentPage(await made.fetchPage(start, Number(end), await segmented()));
     throw new Error(`unexpected ${String(command)}`);
   });
 }
@@ -294,7 +300,7 @@ describe('useSessionPages', () => {
       const made = await sessionOver();
       jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call: unknown[]) => {
         if (call[0] === 'interlinearizer.getBookOutline')
-          return JSON.stringify(await made.fetchOutline(BOOK));
+          return encodeBookOutline(await made.fetchOutline(BOOK));
         throw new Error('offline');
       });
 
@@ -319,7 +325,7 @@ describe('useSessionPages', () => {
       const made = await sessionOver();
       jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call: unknown[]) => {
         if (call[0] === 'interlinearizer.getBookOutline')
-          return JSON.stringify(await made.fetchOutline(BOOK));
+          return encodeBookOutline(await made.fetchOutline(BOOK));
         throw new Error('offline');
       });
       const { result, rerender } = renderHook(
@@ -359,6 +365,29 @@ describe('useSessionPages', () => {
     expect(result.current.heldClient).toBe(client);
   });
 
+  it("reads a form's whole pool bucket from the session", async () => {
+    const made = await sessionOver(rankedPool('looked', { a: 'en', b: 'en', c: 'en' }));
+    serve(made);
+    const { result } = renderHook(() =>
+      useSessionPages({ sessionId: made.sessionId, bookId: 'GEN', scrRef: SCR_REF }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(() => result.current.client?.loadPool('looked'));
+
+    expect(papi.commands.sendCommand).toHaveBeenCalledWith(
+      'interlinearizer.getPoolAnalyses',
+      { sessionId: made.sessionId },
+      ['looked'],
+    );
+    expect(
+      result.current.client
+        ?.poolIndex()
+        .get('looked')
+        ?.map(({ analysis }) => analysis.id),
+    ).toStrictEqual(['a', 'b', 'c']);
+  });
+
   it('holds no client of another session', async () => {
     const made = await sessionOver();
     serve(made);
@@ -380,7 +409,7 @@ describe('useSessionPages', () => {
       const made = await sessionOver();
       jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call: unknown[]) => {
         if (call[0] === 'interlinearizer.getBookOutline')
-          return JSON.stringify(await made.fetchOutline(BOOK));
+          return encodeBookOutline(await made.fetchOutline(BOOK));
         throw new Error('offline');
       });
       const { result, rerender } = renderHook(

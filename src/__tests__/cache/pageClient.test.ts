@@ -11,10 +11,12 @@ import {
 } from '../../cache/pageClient';
 import type { ChangeBuffer } from '../../services/commands/changeBuffer';
 import type { CommandReply } from '../../types/command-reply';
-import type { BookOutline, SegmentPage } from '../../types/segment-pages';
+import type { BookOutline, PoolRead, SegmentPage } from '../../types/segment-pages';
 import { emptyAnalysis } from '../../types/empty-factories';
-import { FIXTURE_STAMPS, makePhraseLink, makeVerseBook } from '../test-helpers';
+import { FIXTURE_STAMPS, makePhraseLink, makeVerseBook, rankedPool } from '../test-helpers';
 import { BOOK, comparable, glossing, ref, sessionOver } from './session-source';
+
+type Made = Awaited<ReturnType<typeof sessionOver>>;
 
 /** {@link BOOK} with the text of its second verse edited. */
 const EDITED_BOOK = makeVerseBook([
@@ -41,7 +43,7 @@ async function clientOver(source?: Partial<PageSource>, options?: PageClientOpti
   const getSegments = jest.fn((start: number, end: number) => made.fetchPage(start, end));
   const getOutline = jest.fn((): Promise<BookOutline | undefined> => made.fetchOutline());
   const client = new PageClient(
-    { getOutline, getSegments, ...source },
+    { getOutline, getSegments, getPool: made.fetchPool, ...source },
     { pageSize: 1, retryDelaysMs: [0], wait: async () => {}, ...options },
   );
   made.onChange((change) => client.hear(change));
@@ -62,6 +64,9 @@ function inIdOrder(analysis: TextAnalysis): TextAnalysis {
     segmentAnalysisLinks: byId(analysis.segmentAnalysisLinks),
   };
 }
+
+/** A pool read for a source that holds no analysis. */
+const NO_POOL = async (): Promise<PoolRead> => ({ poolBuckets: {}, poolAnalyses: [] });
 
 /** A reply to `changeId` that changes nothing. */
 const emptyReply = (changeId: string): CommandReply => ({
@@ -140,6 +145,7 @@ describe('PageClient', () => {
     const client = new PageClient({
       getOutline: async () => made.outline,
       getSegments: (start, end) => made.fetchPage(start, end),
+      getPool: made.fetchPool,
     });
 
     client.load(0, 1, 'list');
@@ -247,6 +253,7 @@ describe('PageClient', () => {
     const client = new PageClient({
       getOutline: async () => undefined,
       getSegments: async () => undefined,
+      getPool: NO_POOL,
     });
 
     expect(client.heldPlacement()).toStrictEqual({
@@ -260,6 +267,7 @@ describe('PageClient', () => {
     const client = new PageClient({
       getOutline: async () => undefined,
       getSegments: async () => undefined,
+      getPool: NO_POOL,
     });
 
     expect(client.heldRuns()).toStrictEqual([]);
@@ -269,6 +277,7 @@ describe('PageClient', () => {
     const client = new PageClient({
       getOutline: async () => undefined,
       getSegments: async () => undefined,
+      getPool: NO_POOL,
     });
 
     expect(client.heldAnalysis()).toStrictEqual(emptyAnalysis());
@@ -542,6 +551,7 @@ describe('PageClient', () => {
           await pages.pass();
           return made.fetchPage(start, end);
         },
+        getPool: made.fetchPool,
       },
       { pageSize: 1 },
     );
@@ -595,7 +605,10 @@ describe('PageClient', () => {
       if (start === 0) await firstPage.pass();
       return made.fetchPage(start, end);
     });
-    const client = new PageClient({ getOutline, getSegments }, { pageSize: 1 });
+    const client = new PageClient(
+      { getOutline, getSegments, getPool: made.fetchPool },
+      { pageSize: 1 },
+    );
     await client.open();
     client.load(0, 4, 'list');
     await client.settled();
@@ -1078,6 +1091,7 @@ describe('PageClient', () => {
     const client = new PageClient({
       getOutline: async () => undefined,
       getSegments: async () => undefined,
+      getPool: NO_POOL,
     });
     const command = jest.fn(async (changeId: string) => emptyReply(changeId));
 
@@ -1089,6 +1103,7 @@ describe('PageClient', () => {
     const client = new PageClient({
       getOutline: async () => undefined,
       getSegments: async () => undefined,
+      getPool: NO_POOL,
     });
 
     expect(client.holds(0)).toBe(false);
@@ -1102,7 +1117,11 @@ describe('PageClient', () => {
       await outlines.pass();
       return made.fetchOutline();
     });
-    const client = new PageClient({ getOutline, getSegments: made.fetchPage });
+    const client = new PageClient({
+      getOutline,
+      getSegments: made.fetchPage,
+      getPool: made.fetchPool,
+    });
     outlines.close();
     const opening = client.open();
 
@@ -1121,7 +1140,11 @@ describe('PageClient', () => {
       await outlines.pass();
       return made.fetchOutline();
     });
-    const client = new PageClient({ getOutline, getSegments: made.fetchPage });
+    const client = new PageClient({
+      getOutline,
+      getSegments: made.fetchPage,
+      getPool: made.fetchPool,
+    });
     outlines.close();
     const opening = client.open();
 
@@ -1228,6 +1251,179 @@ describe('PageClient', () => {
 
     expect(client.failedPages).not.toBe(before);
     expect(client.failedPages).toBe(client.failedPages);
+  });
+});
+
+describe('PageClient pool reads', () => {
+  const LOOKED = rankedPool('looked', { a: 'en', b: 'en', c: 'en' });
+
+  const glossC = async (buffer: ChangeBuffer) => {
+    const [before] = await buffer.getTokenAnalyses(['c']);
+    buffer.update('tokenAnalyses', before, { ...before, gloss: { en: 'seen' } });
+  };
+
+  const gatedBy =
+    (reads: ReturnType<typeof gate>) =>
+    (made: Made): PageSource['getPool'] =>
+    async (forms) => {
+      const read = await made.fetchPool(forms);
+      await reads.pass();
+      return read;
+    };
+
+  /** A client holding every page of a session over {@link LOOKED}, reading buckets through `getPool`. */
+  async function poolClientOver(getPool?: (made: Made) => PageSource['getPool']) {
+    const made = await sessionOver(LOOKED);
+    const read = jest.fn(getPool?.(made) ?? made.fetchPool);
+    const getSegments = jest.fn((start: number, end: number) => made.fetchPage(start, end));
+    const client = new PageClient(
+      { getOutline: () => made.fetchOutline(), getSegments, getPool: read },
+      { pageSize: 1, retryDelaysMs: [0], wait: async () => {} },
+    );
+    made.onChange((change) => client.hear(change));
+    await client.open();
+    client.load(0, 3, 'list');
+    await client.settled();
+    return { ...made, client, getPool: read, getSegments };
+  }
+
+  const lookedIds = (client: PageClient) =>
+    client
+      .poolIndex()
+      .get('looked')
+      ?.map(({ analysis }) => analysis.id);
+
+  const lookedPayload = (client: PageClient, id: string) =>
+    client
+      .poolIndex()
+      .get('looked')
+      ?.find(({ analysis }) => analysis.id === id)?.analysis;
+
+  it('offers only the payloads that the pages send until a bucket is read', async () => {
+    const { client } = await poolClientOver();
+
+    expect(lookedIds(client)).toStrictEqual(['a', 'b']);
+  });
+
+  it("offers a form's whole bucket once it is read", async () => {
+    const { client } = await poolClientOver();
+
+    await client.loadPool('looked');
+
+    expect(lookedIds(client)).toStrictEqual(['a', 'b', 'c']);
+  });
+
+  it('reads nothing for a bucket held whole', async () => {
+    const { client, getPool } = await poolClientOver();
+    await client.loadPool('looked');
+
+    await client.loadPool('looked');
+
+    expect(getPool).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends one read for a form while a read of it is under way', async () => {
+    const { client, getPool } = await poolClientOver();
+
+    await Promise.all([client.loadPool('looked'), client.loadPool('looked')]);
+
+    expect(getPool).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing before the outline loads', async () => {
+    const getPool = jest.fn(NO_POOL);
+    const client = new PageClient({
+      getOutline: async () => undefined,
+      getSegments: async () => undefined,
+      getPool,
+    });
+
+    await client.loadPool('looked');
+
+    expect(getPool).not.toHaveBeenCalled();
+  });
+
+  it('rejects a failed read, and reads again on the next call', async () => {
+    const { client } = await poolClientOver((made) =>
+      jest.fn(made.fetchPool).mockRejectedValueOnce(new Error('offline')),
+    );
+
+    await expect(client.loadPool('looked')).rejects.toThrow('offline');
+    await client.loadPool('looked');
+
+    expect(lookedIds(client)).toStrictEqual(['a', 'b', 'c']);
+  });
+
+  it('keeps the bucket that a reply wrote after the read was sent', async () => {
+    const reads = gate();
+    const { client, edit } = await poolClientOver(gatedBy(reads));
+    reads.close();
+    const loading = client.loadPool('looked');
+
+    await client.send((changeId) => edit('writeGloss', glossing('looked', 'seen'), changeId));
+    reads.open();
+    await loading;
+
+    expect(lookedIds(client)).toContain('ta-seen');
+  });
+
+  it('reads a bucket again once a payload it holds is reported changed', async () => {
+    const made = await poolClientOver();
+    await made.client.loadPool('looked');
+
+    await made.edit('editPayload', glossC);
+    await made.client.settled();
+    await made.client.loadPool('looked');
+
+    expect(made.getPool).toHaveBeenCalledTimes(2);
+    expect(lookedPayload(made.client, 'c')?.gloss).toStrictEqual({ en: 'seen' });
+  });
+
+  it('reads a bucket again once a payload it names is reported changed during the read', async () => {
+    const reads = gate();
+    const made = await poolClientOver(gatedBy(reads));
+    reads.close();
+    const loading = made.client.loadPool('looked');
+
+    await made.edit('editPayload', glossC);
+    reads.open();
+    await loading;
+    await made.client.settled();
+    await made.client.loadPool('looked');
+
+    expect(lookedPayload(made.client, 'c')?.gloss).toStrictEqual({ en: 'seen' });
+  });
+
+  it('tells its listeners once a change marks a payload that it holds', async () => {
+    const made = await poolClientOver();
+    await made.client.loadPool('looked');
+    const listener = jest.fn();
+    made.client.subscribe(listener);
+
+    await made.edit('editPayload', glossC);
+
+    expect(listener).toHaveBeenCalled();
+  });
+
+  it('reads nothing again once a change names no payload that it holds', async () => {
+    const made = await poolClientOver();
+    await made.client.loadPool('looked');
+
+    await made.edit('writeGloss', glossing('journey', 'trip'));
+    await made.client.settled();
+    await made.client.loadPool('looked');
+
+    expect(made.getPool).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the suggestions that the pages send in a language switched to', async () => {
+    const { client, sessions, sessionId } = await poolClientOver();
+
+    await sessions.setAnalysisLanguage(sessionId, 'fr');
+    await client.settled();
+
+    // No payload is glossed in French, so each page sends the whole bucket.
+    expect(lookedIds(client)).toStrictEqual(['a', 'b', 'c']);
   });
 });
 

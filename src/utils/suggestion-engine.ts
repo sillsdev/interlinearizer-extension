@@ -221,6 +221,12 @@ function breakdownOf(analysis: TokenAnalysis): string | undefined {
 }
 
 /**
+ * How many of a token's {@link glossedSuggestionEntries} its chip reads before it is focused, to
+ * fill its placeholder and to decide whether to offer the rest.
+ */
+export const GLOSSED_SHOWN_UNFOCUSED = 2;
+
+/**
  * Flattens the merged per-token read into the entries the gloss UI renders, in rank order, keeping
  * only those with a non-blank gloss in the active language.
  *

@@ -163,7 +163,10 @@ export type PageAnalysis = Readonly<{
   phraseAnalysisLinks: readonly PhraseAnalysisLink[];
   /** Every segment link on one of the segments, and every stale one placed among them. */
   segmentAnalysisLinks: readonly SegmentAnalysisLink[];
-  /** The token payloads the links and pool buckets name, each once. */
+  /**
+   * The token payloads that the links name, and the pool payloads that each word token offers
+   * before it is focused, each once.
+   */
   tokenAnalyses: readonly TokenAnalysis[];
   /** The phrase payloads the links name, each once. */
   phraseAnalyses: readonly PhraseAnalysis[];

@@ -70,7 +70,7 @@ describe('AnalysisSessions.setAnalysisLanguage', () => {
     return { sessions, sessionId };
   }
 
-  it('reports a new language as a change naming the catalog and the concordance', async () => {
+  it('reports a new language as a change naming the catalog, the concordance and the segment pages', async () => {
     const reported: unknown[] = [];
     const { sessions, sessionId } = await openReporting(reported);
 
@@ -80,7 +80,7 @@ describe('AnalysisSessions.setAnalysisLanguage', () => {
       expect.objectContaining({
         sessionId,
         books: [],
-        queries: ['getCatalogRows', 'getConcordance'],
+        queries: ['getCatalogRows', 'getConcordance', 'getSegments'],
       }),
     ]);
   });

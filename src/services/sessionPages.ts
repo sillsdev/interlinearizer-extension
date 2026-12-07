@@ -3,9 +3,11 @@ import type {
   PhraseAnalysisLink,
   ReadonlyBook,
   ReadonlySegment,
+  ReadonlyToken,
   SegmentAnalysis,
   SegmentAnalysisLink,
   TokenAnalysis,
+  TokenAnalysisLink,
 } from 'interlinearizer';
 import type { AnalysisRepository } from '../types/analysis-repository';
 import type { AppliedChange } from './analysisChanges';
@@ -13,6 +15,7 @@ import type {
   AttentionSegment,
   BookOutline,
   PhraseSpanToken,
+  PoolBuckets,
   PoolRead,
   SegmentPage,
   StaleGlossPlace,
@@ -33,7 +36,7 @@ import {
   placeStaleFreeTranslations,
   type PlacedStaleFreeTranslations,
 } from '../utils/stale-free-translations';
-import { buildPoolIndex } from '../utils/suggestion-engine';
+import { buildPoolIndex, GLOSSED_SHOWN_UNFOCUSED } from '../utils/suggestion-engine';
 
 /**
  * Reads the pool bucket of each of the normalized `forms`.
@@ -59,6 +62,42 @@ export async function readPoolBuckets(
     });
   });
   return { poolBuckets, poolAnalyses };
+}
+
+/**
+ * The pool payloads that `tokens` offer before any is focused. Each word token offers its bucket in
+ * rank order, less the payloads it rejected or approved, up to {@link GLOSSED_SHOWN_UNFOCUSED} with
+ * a gloss in `analysisLanguage`. The rest of a bucket is read once its token is focused.
+ */
+function offeredUnfocused(
+  tokens: readonly ReadonlyToken[],
+  links: readonly TokenAnalysisLink[],
+  poolBuckets: PoolBuckets,
+  poolAnalyses: readonly TokenAnalysis[],
+  analysisLanguage: string,
+): TokenAnalysis[] {
+  const byId = new Map(poolAnalyses.map((analysis) => [analysis.id, analysis]));
+  const passedOver = new Map<string, Set<string>>();
+  links.forEach(({ analysisId, status, token: { tokenRef } }) => {
+    if (status !== 'approved' && status !== 'rejected') return;
+    const ids = passedOver.get(tokenRef) ?? new Set();
+    passedOver.set(tokenRef, ids.add(analysisId));
+  });
+  const offered = new Set<TokenAnalysis>();
+  tokens.filter(isWordToken).forEach(({ ref, surfaceText }) => {
+    const skipped = passedOver.get(ref);
+    let glossed = 0;
+    poolBuckets[normalizeSurfaceForm(surfaceText)].every(({ analysisId }) => {
+      const analysis = byId.get(analysisId);
+      /* v8 ignore next -- the pool read brings the payload of every entry of its buckets */
+      if (!analysis) return true;
+      if (skipped?.has(analysisId)) return true;
+      offered.add(analysis);
+      if (analysis.gloss?.[analysisLanguage]) glossed += 1;
+      return glossed < GLOSSED_SHOWN_UNFOCUSED;
+    });
+  });
+  return [...offered];
 }
 
 /** `records` with each id once, the first of each kept. */
@@ -313,12 +352,15 @@ export async function readStaleSummary(
 }
 
 /**
- * Serves a run of a book's segments with the analysis that the draft holds for them.
+ * Serves a run of a book's segments with the analysis that the draft holds for them. Of each pool
+ * bucket, it sends only the payloads that a token offers before it is focused.
  *
  * @param repository - The draft whose analysis is served.
  * @param book - The book, segmented by the draft's boundaries.
  * @param start - Outline index of the first segment served.
  * @param end - Outline index just past the last segment served.
+ * @param analysisLanguage - BCP 47 tag of the language whose glosses decide which pool payloads a
+ *   token offers.
  * @throws Whatever the repository's lookups throw.
  */
 export async function readSegmentPage(
@@ -326,6 +368,7 @@ export async function readSegmentPage(
   book: ReadonlyBook,
   start: number,
   end: number,
+  analysisLanguage: string,
 ): Promise<SegmentPage<ReadonlySegment>> {
   const from = Math.max(0, start);
   const segments = book.segments.slice(from, Math.max(from, end));
@@ -365,7 +408,16 @@ export async function readSegmentPage(
       tokenAnalysisLinks,
       phraseAnalysisLinks,
       segmentAnalysisLinks: uniqueById([...segmentAnalysisLinks, ...placedLinks]),
-      tokenAnalyses: uniqueById([...linked, ...poolAnalyses]),
+      tokenAnalyses: uniqueById([
+        ...linked,
+        ...offeredUnfocused(
+          tokens,
+          tokenAnalysisLinks,
+          poolBuckets,
+          poolAnalyses,
+          analysisLanguage,
+        ),
+      ]),
       phraseAnalyses,
       segmentAnalyses: uniqueById([
         ...segmentAnalyses,

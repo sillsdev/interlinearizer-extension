@@ -157,7 +157,7 @@ jest.mock('../../components/PhraseBox', () => ({
   }: Readonly<{
     groupKey: string;
     isFocused: boolean;
-    onFocusPhrase: (groupKey: string) => void;
+    onFocusPhrase: (groupKey: string, tokenRef?: string) => void;
     tokens: (Token & { type: 'word' })[];
     phraseMode: unknown;
     setPhraseMode: unknown;
@@ -175,7 +175,7 @@ jest.mock('../../components/PhraseBox', () => ({
     >
       {tokens.map((t) => (
         <span key={t.ref}>
-          <button onClick={() => onFocusPhrase(groupKey)} type="button">
+          <button onClick={() => onFocusPhrase(groupKey, t.ref)} type="button">
             {t.surfaceText}
           </button>
           {/* Mirrors the real TokenChip: a <label> wrapping a non-interactive surface-text span
@@ -185,6 +185,9 @@ jest.mock('../../components/PhraseBox', () => ({
           </label>
         </span>
       ))}
+      {/* Stands in for the phrase gloss input, which reports the group alone. */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+      <span data-testid={`phrase-gloss-${groupKey}`} onClick={() => onFocusPhrase(groupKey)} />
     </span>
   ),
 }));
@@ -1177,6 +1180,38 @@ describe('SegmentView', () => {
     expect(screen.getByRole('button', { name: 'the' })).toBeInTheDocument();
   });
 
+  describe('focus within a phrase', () => {
+    beforeEach(() => {
+      const sharedLink = makePhraseLink('phrase-1', ['tok-0', 'tok-1']);
+      mockUsePhraseLinkMap.mockReturnValue(
+        new Map<string, PhraseAnalysisLink>([
+          ['tok-0', sharedLink],
+          ['tok-1', sharedLink],
+        ]),
+      );
+    });
+
+    it("selects a later token of the phrase when that token's own input takes focus", async () => {
+      const handleSelect = jest.fn();
+      render(<SegmentView {...requiredProps()} onSelect={handleSelect} />, withEmptyAnalysis);
+
+      await userEvent.click(screen.getByRole('button', { name: 'the' }));
+
+      expect(handleSelect).toHaveBeenCalledTimes(1);
+      expect(handleSelect).toHaveBeenCalledWith({ book: 'GEN', chapter: 1, verse: 1 }, 'tok-1');
+    });
+
+    it("selects the phrase's first token when the phrase gloss input takes focus", async () => {
+      const handleSelect = jest.fn();
+      render(<SegmentView {...requiredProps()} onSelect={handleSelect} />, withEmptyAnalysis);
+
+      await userEvent.click(screen.getByTestId('phrase-gloss-tok-0'));
+
+      expect(handleSelect).toHaveBeenCalledTimes(1);
+      expect(handleSelect).toHaveBeenCalledWith({ book: 'GEN', chapter: 1, verse: 1 }, 'tok-0');
+    });
+  });
+
   it('passes showGlossInput=true to the first fragment and false to the second of a discontiguous phrase', () => {
     /** Segment with two tokens that share a phrase but are separated by a free token. */
     const discontiguousSegment: Segment = makeSegment('GEN 1:3', 'In the beginning.', [
@@ -1408,6 +1443,20 @@ describe('SegmentView', () => {
 
     expect(handleSelect).toHaveBeenCalledTimes(1);
     expect(handleSelect).toHaveBeenCalledWith({ book: 'GEN', chapter: 1, verse: 1 }, 'tok-1');
+  });
+
+  it('selects the verse of a focused word in a merged segment (token-chip)', async () => {
+    const user = userEvent.setup();
+    const handleSelect = jest.fn();
+    render(
+      <SegmentView {...requiredProps()} segment={MERGED_CHIP_SEGMENT} onSelect={handleSelect} />,
+      withEmptyAnalysis,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Gamma' }));
+
+    expect(handleSelect).toHaveBeenCalledTimes(1);
+    expect(handleSelect).toHaveBeenCalledWith({ book: 'GEN', chapter: 1, verse: 2 }, 'GEN 1:2:0');
   });
 
   it('ignores background clicks that bubble up from a phrase-box label, not just an interactive tag', async () => {

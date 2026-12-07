@@ -5,6 +5,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import type { PhraseAnalysisLink, SenseRef, Token } from 'interlinearizer';
+import {
+  createFocusStore,
+  FocusStoreProvider,
+  type FocusActions,
+} from '../../components/FocusStore';
 import { PhraseBox } from '../../components/PhraseBox';
 import {
   PhraseStripProvider,
@@ -80,7 +85,7 @@ jest.mock('../../components/TokenChip', () => {
     onRemove,
     showMorphology,
   }: Readonly<{
-    onFocus?: () => void;
+    onFocus?: (tokenRef: string) => void;
     token: Token;
     isSplitFree?: boolean;
     onRemove?: () => void;
@@ -104,7 +109,7 @@ jest.mock('../../components/TokenChip', () => {
         <input
           aria-label={`Gloss for ${token.surfaceText}`}
           onChange={(e) => dispatch(token.ref, token.surfaceText, e.target.value)}
-          onFocus={onFocus}
+          onFocus={() => onFocus?.(token.ref)}
           value={gloss}
         />
         {onRemove && (
@@ -173,7 +178,7 @@ const TEST_PHRASE_LINK: PhraseAnalysisLink = {
 type PhraseBoxTestProps = {
   isFocused: boolean;
   groupKey: string;
-  onFocusPhrase: (groupKey: string) => void;
+  onFocusPhrase: (groupKey: string, tokenRef?: string) => void;
   tokens: (Token & { type: 'word' })[];
   phraseLink: undefined;
 };
@@ -192,16 +197,28 @@ function requiredProps(): PhraseBoxTestProps {
   };
 }
 
+/** Focus write paths that do nothing, because `PhraseBox` only reads the focus. */
+const INERT_FOCUS_ACTIONS: FocusActions = { focusToken: () => {}, selectSegment: () => {} };
+
 /**
- * Renders a `PhraseBox` wrapped in both the analysis store and strip-context providers. Strip-wide
- * state comes from the strip context, so tests pass it as `context` overrides.
+ * Renders a `PhraseBox` wrapped in the analysis store, focus, and strip-context providers.
+ *
+ * @param ui - The `PhraseBox` element to render.
+ * @param context - Overrides for the strip-wide state that the box reads from the strip context.
+ * @param focusedTokenRef - The token the focus store holds; none when omitted.
  */
-function renderBox(ui: ReactElement, context: Partial<PhraseStripContextValue> = {}) {
+function renderBox(
+  ui: ReactElement,
+  context?: Partial<PhraseStripContextValue>,
+  focusedTokenRef?: string,
+) {
   return render(
     <EmptyAnalysisProvider>
-      <PhraseStripProvider value={makePhraseStripContext(context)}>
-        {withTooltipProvider(ui)}
-      </PhraseStripProvider>
+      <FocusStoreProvider store={createFocusStore(focusedTokenRef)} actions={INERT_FOCUS_ACTIONS}>
+        <PhraseStripProvider value={makePhraseStripContext(context ?? {})}>
+          {withTooltipProvider(ui)}
+        </PhraseStripProvider>
+      </FocusStoreProvider>
     </EmptyAnalysisProvider>,
   );
 }
@@ -247,6 +264,44 @@ describe('PhraseBox', () => {
     expect(screen.getByRole('textbox', { name: 'Gloss for Hello' })).toHaveFocus();
   });
 
+  it("clicking the outer container focuses and reports only the focused token's gloss input when it is in the box", async () => {
+    const user = userEvent.setup();
+    const onFocusPhrase = jest.fn();
+    renderBox(
+      <PhraseBox
+        {...requiredProps()}
+        onFocusPhrase={onFocusPhrase}
+        tokens={[TEST_TOKEN, TEST_TOKEN_2]}
+      />,
+      undefined,
+      TEST_TOKEN_2.ref,
+    );
+
+    const phraseBox = document.querySelector('[data-phrase-box="true"]');
+    if (!(phraseBox instanceof HTMLElement)) throw new Error('Expected the phrase box');
+    await user.click(phraseBox);
+
+    expect(screen.getByRole('textbox', { name: 'Gloss for World' })).toHaveFocus();
+    expect(onFocusPhrase).toHaveBeenCalledTimes(1);
+    expect(onFocusPhrase).toHaveBeenCalledWith('test-group', TEST_TOKEN_2.ref);
+  });
+
+  it("Enter on the box container focuses the focused token's gloss input when it is in the box", async () => {
+    const user = userEvent.setup();
+    renderBox(
+      <PhraseBox {...requiredProps()} tokens={[TEST_TOKEN, TEST_TOKEN_2]} />,
+      undefined,
+      TEST_TOKEN_2.ref,
+    );
+
+    const box = document.querySelector('[data-phrase-box="true"]');
+    if (!(box instanceof HTMLElement)) throw new Error('Expected the phrase box');
+    box.focus();
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByRole('textbox', { name: 'Gloss for World' })).toHaveFocus();
+  });
+
   it('forwards box-click focus with preventScroll so the list never realigns under the click', async () => {
     const focusSpy = jest.spyOn(HTMLElement.prototype, 'focus');
     renderBox(<PhraseBox {...requiredProps()} tokens={[TEST_TOKEN, TEST_TOKEN_2]} />);
@@ -277,7 +332,8 @@ describe('PhraseBox', () => {
     await userEvent.click(tokenRow);
 
     expect(screen.getByRole('textbox', { name: 'Gloss for Hello' })).toHaveFocus();
-    expect(onFocusPhrase).toHaveBeenCalledWith('test-group');
+    expect(onFocusPhrase).toHaveBeenCalledTimes(1);
+    expect(onFocusPhrase).toHaveBeenCalledWith('test-group', 'token-1');
   });
 
   it('clicking the box with morphology shown focuses the token gloss input, not the preceding morpheme gloss input', async () => {
@@ -297,7 +353,8 @@ describe('PhraseBox', () => {
     // Morpheme gloss inputs precede the token gloss input in DOM order; the box-click handler skips
     // them, so only the token gloss input fires onFocus → onFocusPhrase.
     expect(screen.getByRole('textbox', { name: 'Gloss for Hello' })).toHaveFocus();
-    expect(onFocusPhrase).toHaveBeenCalledWith('test-group');
+    expect(onFocusPhrase).toHaveBeenCalledTimes(1);
+    expect(onFocusPhrase).toHaveBeenCalledWith('test-group', 'token-1');
   });
 
   it('Enter on the box container with morphology shown focuses the token gloss input, not the morpheme gloss input', async () => {
@@ -434,11 +491,35 @@ describe('PhraseBox', () => {
     expect(spy).toHaveBeenNthCalledWith(2, 'token-1', 'Hello', 'i');
   });
 
-  it('calls onFocusPhrase with groupKey when a gloss input receives focus', async () => {
+  it("calls onFocusPhrase with groupKey and the token's ref when a token's gloss input receives focus", async () => {
     const handleFocus = jest.fn();
-    renderBox(<PhraseBox {...requiredProps()} groupKey="my-group" onFocusPhrase={handleFocus} />);
+    renderBox(
+      <PhraseBox
+        {...requiredProps()}
+        groupKey="my-group"
+        onFocusPhrase={handleFocus}
+        tokens={[TEST_TOKEN, TEST_TOKEN_2]}
+      />,
+    );
 
-    await userEvent.click(screen.getByRole('textbox', { name: 'Gloss for Hello' }));
+    await userEvent.click(screen.getByRole('textbox', { name: 'Gloss for World' }));
+
+    expect(handleFocus).toHaveBeenCalledTimes(1);
+    expect(handleFocus).toHaveBeenCalledWith('my-group', 'token-2');
+  });
+
+  it('calls onFocusPhrase with groupKey alone when the phrase gloss input receives focus', async () => {
+    const handleFocus = jest.fn();
+    renderBox(
+      <PhraseBox
+        {...requiredProps()}
+        groupKey="my-group"
+        onFocusPhrase={handleFocus}
+        phraseLink={TEST_PHRASE_LINK}
+      />,
+    );
+
+    await userEvent.click(screen.getByTestId('phrase-gloss-input'));
 
     expect(handleFocus).toHaveBeenCalledTimes(1);
     expect(handleFocus).toHaveBeenCalledWith('my-group');

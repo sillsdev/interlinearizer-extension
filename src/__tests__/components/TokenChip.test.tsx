@@ -132,7 +132,7 @@ const WORD_TOKEN = makeWordToken('GEN 1:1:0', 'hello');
  */
 function requiredProps(): {
   token: Token & { type: 'word' };
-  onFocus: () => void;
+  onFocus: (tokenRef: string) => void;
   removeLabelTemplate: string;
 } {
   return {
@@ -320,7 +320,7 @@ describe('TokenChip', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('calls onFocus when the input is focused', async () => {
+  it("calls onFocus with the token's ref when the input is focused", async () => {
     const handleFocus = jest.fn();
     render(
       <MockAnalysisProvider analysisLanguage="und">
@@ -331,6 +331,7 @@ describe('TokenChip', () => {
       screen.getByRole('textbox', { name: '%interlinearizer_tokenChip_glossLabel%' }),
     );
     expect(handleFocus).toHaveBeenCalledTimes(1);
+    expect(handleFocus).toHaveBeenCalledWith(WORD_TOKEN.ref);
   });
 
   it('does not call onFocus when disabled', async () => {
@@ -632,6 +633,7 @@ describe('TokenChip', () => {
         screen.getByRole('button', { name: '%interlinearizer_tokenChip_defineMorphemes%' }),
       );
       expect(handleFocus).toHaveBeenCalledTimes(1);
+      expect(handleFocus).toHaveBeenCalledWith(WORD_TOKEN.ref);
     });
 
     it('does not report focus from the define button when disabled', async () => {
@@ -702,6 +704,7 @@ describe('TokenChip', () => {
       );
       await userEvent.click(screen.getByRole('button', { name: 'mock-edit-breakdown' }));
       expect(handleFocus).toHaveBeenCalledTimes(1);
+      expect(handleFocus).toHaveBeenCalledWith(WORD_TOKEN.ref);
     });
 
     it('reports the token as focused when a morpheme gloss input is focused', async () => {
@@ -718,6 +721,7 @@ describe('TokenChip', () => {
       );
       await userEvent.click(screen.getByRole('textbox', { name: 'mock-morpheme-gloss' }));
       expect(handleFocus).toHaveBeenCalledTimes(1);
+      expect(handleFocus).toHaveBeenCalledWith(WORD_TOKEN.ref);
     });
 
     it('dispatches morpheme breakdown when saving from the popover', async () => {

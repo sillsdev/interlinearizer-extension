@@ -170,7 +170,7 @@ jest.mock('../../components/PhraseBox', () => ({
   }: Readonly<{
     groupKey: string;
     isFocused: boolean;
-    onFocusPhrase: (groupKey: string) => void;
+    onFocusPhrase: (groupKey: string, tokenRef?: string) => void;
     tokens: (Token & { type: 'word' })[];
     phraseMode: unknown;
     setPhraseMode: unknown;
@@ -186,7 +186,17 @@ jest.mock('../../components/PhraseBox', () => ({
       type="button"
     >
       {tokens.map((t) => (
-        <span key={t.ref}>{t.surfaceText}</span>
+        // Stands in for the token's own gloss input, which reports its token as well as the group.
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+        <span
+          key={t.ref}
+          onClick={(event) => {
+            event.stopPropagation();
+            onFocusPhrase(groupKey, t.ref);
+          }}
+        >
+          {t.surfaceText}
+        </span>
       ))}
     </button>
   ),
@@ -643,6 +653,19 @@ describe('ContinuousView focus changes', () => {
     if (!groupedBox) throw new Error('Expected phrase box wrapper for grouped tokens');
 
     await userEvent.click(groupedBox);
+
+    expect(strip.focusToken).toHaveBeenCalledTimes(1);
+    expect(strip.focusToken).toHaveBeenCalledWith('tok-1', 'strip');
+  });
+
+  it('moves focus to a token whose own input takes focus within the focused group', async () => {
+    // tok-0/tok-1 grouped into one box (keyed by tok-0) with focus on tok-0.
+    const phraseLink = makePhraseLink('phrase-1', ['tok-0', 'tok-1']);
+    phraseLinkMap.set('tok-0', phraseLink);
+    phraseLinkMap.set('tok-1', phraseLink);
+    const strip = renderStrip(makeBook(), { focus: 'tok-0' });
+
+    await userEvent.click(screen.getByText('Jacob'));
 
     expect(strip.focusToken).toHaveBeenCalledTimes(1);
     expect(strip.focusToken).toHaveBeenCalledWith('tok-1', 'strip');

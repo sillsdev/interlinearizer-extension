@@ -1702,6 +1702,18 @@ describe('main', () => {
       expect(mockDeleteProject).toHaveBeenCalledWith(expect.anything(), 'to-delete-id');
     });
 
+    it('deletes nothing on the C# host while projects do not open there', async () => {
+      mockDeleteProject.mockResolvedValue(undefined);
+      jest
+        .mocked(projectStorage.getProjectSummary)
+        .mockResolvedValue(toProjectSummary(makeStubProject('to-delete-id')));
+      const handler = await getDeleteProjectHandler();
+
+      await handler('to-delete-id');
+
+      expect(sendRepositoryCommand).not.toHaveBeenCalled();
+    });
+
     it('logs the error, sends an error notification, and rethrows when storage throws', async () => {
       mockDeleteProject.mockRejectedValue(new Error('disk full'));
       const handler = await getDeleteProjectHandler();
@@ -2700,6 +2712,14 @@ describe('main', () => {
         await expect(discardAll({ sessionId })).rejects.toThrow('keeps no draft to discard');
       });
 
+      it('closes its source on the host once it closes', async () => {
+        const { sessionId, closeSession } = await openOnCSharpStore();
+
+        await closeSession({ sessionId });
+
+        expect(sentAs('closeSource')).toStrictEqual([{ sourceProjectId: 'src-project' }]);
+      });
+
       it('refuses to delete the project that it edits', async () => {
         const { deleteProject } = await openOnCSharpStore();
 
@@ -2709,13 +2729,46 @@ describe('main', () => {
         expect(projectStorage.deleteProject).not.toHaveBeenCalled();
       });
 
-      it('deletes the project once the session closes', async () => {
+      it('deletes the project on the host and in storage once the session closes', async () => {
         const { sessionId, closeSession, deleteProject } = await openOnCSharpStore();
         await closeSession({ sessionId });
+        jest
+          .mocked(projectStorage.getProjectSummary)
+          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
 
         await deleteProject('proj-1');
 
+        expect(sentAs('deleteProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-1' },
+        ]);
         expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-1');
+      });
+
+      it('keeps the project in storage when the host fails to delete it', async () => {
+        const { sessionId, closeSession, deleteProject } = await openOnCSharpStore();
+        await closeSession({ sessionId });
+        jest
+          .mocked(projectStorage.getProjectSummary)
+          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
+        jest.mocked(sendRepositoryCommand).mockRejectedValue(new Error('the host is gone'));
+
+        await expect(deleteProject('proj-1')).rejects.toThrow('the host is gone');
+        expect(projectStorage.deleteProject).not.toHaveBeenCalled();
+      });
+
+      it('leaves the host alone when deleting a Paratext 9 import', async () => {
+        const { deleteProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(
+          toProjectSummary({
+            ...makeStubProject('import-id'),
+            pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
+          }),
+        );
+
+        await deleteProject('import-id');
+
+        expect(sentAs('deleteProject')).toStrictEqual([]);
+        expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'import-id');
       });
     });
 

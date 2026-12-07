@@ -792,17 +792,23 @@ export default function ContinuousView({
   });
 
   /**
-   * Focuses the phrase whose first token is `ref`; scroll and highlight follow. Selecting the
-   * already-focused phrase leaves focus where it sits in the phrase, confirming it as the reader's
-   * choice.
+   * Focuses `tokenRef` when given, else the phrase whose first token is `ref`; scroll and highlight
+   * follow. Without a `tokenRef`, selecting the already-focused phrase leaves focus where it sits
+   * in the phrase, confirming it as the reader's choice.
    *
    * Reads the focus at click time rather than closing over it, so the handler keeps one identity
    * across focus moves and passing it down cannot invalidate a memoized child.
    *
    * @param ref - First-token ref (group key) of the selected phrase.
+   * @param tokenRef - The token whose own input took focus; absent when the phrase as a whole was
+   *   selected.
    */
   const handlePhraseSelect = useCallback(
-    (ref: string) => {
+    (ref: string, tokenRef?: string) => {
+      if (tokenRef !== undefined) {
+        focusToken(tokenRef, 'strip');
+        return;
+      }
       const targetGroupIndex = groupIndexByTokenRef.get(ref);
       const currentFocus = getFocus().tokenRef;
       /* v8 ignore next 2 -- a focus is always resolved before a phrase box can be clicked */

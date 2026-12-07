@@ -74,8 +74,8 @@ const SUGGESTED_PLACEHOLDER_PAD = '\u2009';
  * morpheme breakdown.
  *
  * @param props.token - The word token to render.
- * @param props.onFocus - Called when this token takes focus — its gloss input or one of its
- *   morpheme gloss inputs receives focus, or its morpheme breakdown editor is opened.
+ * @param props.onFocus - Called with this token's ref when it takes focus — its gloss input or one
+ *   of its morpheme gloss inputs receives focus, or its morpheme breakdown editor is opened.
  * @param props.disabled - When true, the gloss input is read-only and non-interactive.
  * @param props.onRemove - When provided, renders a small X button in the top-right corner of the
  *   chip; clicking it calls this callback to remove the token from its phrase.
@@ -105,7 +105,7 @@ export function TokenChip({
   labels = TOKEN_CHIP_LABEL_KEYS,
 }: Readonly<{
   token: Token & { type: 'word' };
-  onFocus: () => void;
+  onFocus: (tokenRef: string) => void;
   disabled?: boolean;
   onRemove?: () => void;
   removeLabelTemplate?: string;
@@ -237,7 +237,7 @@ export function TokenChip({
    * token was focused before, and would only catch up once the user clicked the chip again.
    */
   const openMorphemeEditor = () => {
-    onFocus();
+    onFocus(token.ref);
     setPopoverOpen(true);
   };
 
@@ -341,7 +341,7 @@ export function TokenChip({
    * already-glossed tokens.
    */
   const handleFocus = () => {
-    onFocus();
+    onFocus(token.ref);
     setInputFocused(true);
     if (hasSuggestions) {
       setActiveIndex(-1);
@@ -464,7 +464,7 @@ export function TokenChip({
                 labels={labels}
                 morphemes={shownMorphemes}
                 onEditBreakdown={openMorphemeEditor}
-                onGlossFocus={onFocus}
+                onGlossFocus={() => onFocus(token.ref)}
                 popoverOpen={popoverOpen}
                 stale={staleMorphemesAnalysisId !== undefined}
                 token={token}

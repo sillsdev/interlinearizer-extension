@@ -145,10 +145,10 @@ type PhraseBoxProps = Readonly<{
   /** Key identifying this phrase group, forwarded to `onFocusPhrase`. */
   groupKey: string;
   /**
-   * Called with `groupKey` when any child gloss input receives focus, so the parent can focus this
-   * phrase.
+   * Called when a gloss input in the box receives focus, with `groupKey` and, for a token's own
+   * input, that token's ref.
    */
-  onFocusPhrase: (groupKey: string) => void;
+  onFocusPhrase: (groupKey: string, tokenRef?: string) => void;
   /** Word tokens belonging to this phrase; must all have `type: 'word'`. */
   tokens: (Token & { type: 'word' })[];
   /** The approved `PhraseAnalysisLink` shared by all tokens in this box, if any. */
@@ -250,8 +250,14 @@ export function PhraseBox({
   const isInAnyPhrase = tokenPhraseLinkFromStore !== undefined;
   const isThisPhrase = phraseLink !== undefined && tokenPhraseLinkFromStore?.id === phraseLink.id;
 
-  /** Notifies the parent when a child gloss input receives focus. */
+  /** Notifies the parent when the phrase gloss input receives focus. */
   const handleFocus = useCallback(() => onFocusPhrase(groupKey), [groupKey, onFocusPhrase]);
+
+  /** Notifies the parent when one of the tokens' own inputs receives focus. */
+  const handleTokenFocus = useCallback(
+    (tokenRef: string) => onFocusPhrase(groupKey, tokenRef),
+    [groupKey, onFocusPhrase],
+  );
 
   /**
    * Focuses the box's first gloss input when any non-interactive part of the box is clicked (the
@@ -483,7 +489,7 @@ export function PhraseBox({
                   glossPlaceholder={glossPlaceholder}
                   labels={tokenChipLabels}
                   isSplitFree={!isBoxSplitFree && (splitFreeTokenRefs?.has(token.ref) ?? false)}
-                  onFocus={handleFocus}
+                  onFocus={handleTokenFocus}
                   onRemove={
                     !readOnly &&
                     isRealPhrase &&
@@ -538,7 +544,7 @@ export function PhraseBox({
                   disabled
                   glossPlaceholder={glossPlaceholder}
                   labels={tokenChipLabels}
-                  onFocus={handleFocus}
+                  onFocus={handleTokenFocus}
                   showMorphology={showMorphology}
                   token={token}
                 />
@@ -604,7 +610,7 @@ export function PhraseBox({
                   disabled
                   glossPlaceholder={glossPlaceholder}
                   labels={tokenChipLabels}
-                  onFocus={handleFocus}
+                  onFocus={handleTokenFocus}
                   showMorphology={showMorphology}
                   token={token}
                 />
@@ -673,7 +679,7 @@ export function PhraseBox({
                   disabled
                   glossPlaceholder={glossPlaceholder}
                   labels={tokenChipLabels}
-                  onFocus={handleFocus}
+                  onFocus={handleTokenFocus}
                   showMorphology={showMorphology}
                   token={token}
                 />

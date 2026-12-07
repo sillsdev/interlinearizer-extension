@@ -795,13 +795,12 @@ function SegmentChipView({
   const handleArcSplit = useArcSplitHandler();
 
   /**
-   * Forwards a token-chip click (identified by the group's first-token ref) to the parent as a
-   * scripture reference + token id. Stable across renders so `MemoizedPhraseBox` can memoize.
+   * Reports a gloss input's focus to the parent as this segment's reference and a token: the token
+   * that owns the input, else the group's first token. Stable across renders, so that memoized
+   * boxes keep their bail-out.
    */
   const handleTokenClick = useCallback(
-    (tokenRef?: string) => {
-      if (tokenRef !== undefined) onSelect(ref, tokenRef);
-    },
+    (groupKey: string, tokenRef?: string) => onSelect(ref, tokenRef ?? groupKey),
     [onSelect, ref],
   );
 

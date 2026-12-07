@@ -80,7 +80,7 @@ jest.mock('../../components/TokenChip', () => {
     onRemove,
     showMorphology,
   }: Readonly<{
-    onFocus?: () => void;
+    onFocus?: (tokenRef: string) => void;
     token: Token;
     isSplitFree?: boolean;
     onRemove?: () => void;
@@ -104,7 +104,7 @@ jest.mock('../../components/TokenChip', () => {
         <input
           aria-label={`Gloss for ${token.surfaceText}`}
           onChange={(e) => dispatch(token.ref, token.surfaceText, e.target.value)}
-          onFocus={onFocus}
+          onFocus={() => onFocus?.(token.ref)}
           value={gloss}
         />
         {onRemove && (
@@ -173,7 +173,7 @@ const TEST_PHRASE_LINK: PhraseAnalysisLink = {
 type PhraseBoxTestProps = {
   isFocused: boolean;
   groupKey: string;
-  onFocusPhrase: (groupKey: string) => void;
+  onFocusPhrase: (groupKey: string, tokenRef?: string) => void;
   tokens: (Token & { type: 'word' })[];
   phraseLink: undefined;
 };
@@ -277,7 +277,8 @@ describe('PhraseBox', () => {
     await userEvent.click(tokenRow);
 
     expect(screen.getByRole('textbox', { name: 'Gloss for Hello' })).toHaveFocus();
-    expect(onFocusPhrase).toHaveBeenCalledWith('test-group');
+    expect(onFocusPhrase).toHaveBeenCalledTimes(1);
+    expect(onFocusPhrase).toHaveBeenCalledWith('test-group', 'token-1');
   });
 
   it('clicking the box with morphology shown focuses the token gloss input, not the preceding morpheme gloss input', async () => {
@@ -297,7 +298,8 @@ describe('PhraseBox', () => {
     // Morpheme gloss inputs precede the token gloss input in DOM order; the box-click handler skips
     // them, so only the token gloss input fires onFocus → onFocusPhrase.
     expect(screen.getByRole('textbox', { name: 'Gloss for Hello' })).toHaveFocus();
-    expect(onFocusPhrase).toHaveBeenCalledWith('test-group');
+    expect(onFocusPhrase).toHaveBeenCalledTimes(1);
+    expect(onFocusPhrase).toHaveBeenCalledWith('test-group', 'token-1');
   });
 
   it('Enter on the box container with morphology shown focuses the token gloss input, not the morpheme gloss input', async () => {
@@ -434,11 +436,35 @@ describe('PhraseBox', () => {
     expect(spy).toHaveBeenNthCalledWith(2, 'token-1', 'Hello', 'i');
   });
 
-  it('calls onFocusPhrase with groupKey when a gloss input receives focus', async () => {
+  it("calls onFocusPhrase with groupKey and the token's ref when a token's gloss input receives focus", async () => {
     const handleFocus = jest.fn();
-    renderBox(<PhraseBox {...requiredProps()} groupKey="my-group" onFocusPhrase={handleFocus} />);
+    renderBox(
+      <PhraseBox
+        {...requiredProps()}
+        groupKey="my-group"
+        onFocusPhrase={handleFocus}
+        tokens={[TEST_TOKEN, TEST_TOKEN_2]}
+      />,
+    );
 
-    await userEvent.click(screen.getByRole('textbox', { name: 'Gloss for Hello' }));
+    await userEvent.click(screen.getByRole('textbox', { name: 'Gloss for World' }));
+
+    expect(handleFocus).toHaveBeenCalledTimes(1);
+    expect(handleFocus).toHaveBeenCalledWith('my-group', 'token-2');
+  });
+
+  it('calls onFocusPhrase with groupKey alone when the phrase gloss input receives focus', async () => {
+    const handleFocus = jest.fn();
+    renderBox(
+      <PhraseBox
+        {...requiredProps()}
+        groupKey="my-group"
+        onFocusPhrase={handleFocus}
+        phraseLink={TEST_PHRASE_LINK}
+      />,
+    );
+
+    await userEvent.click(screen.getByTestId('phrase-gloss-input'));
 
     expect(handleFocus).toHaveBeenCalledTimes(1);
     expect(handleFocus).toHaveBeenCalledWith('my-group');

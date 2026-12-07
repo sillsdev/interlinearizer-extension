@@ -148,6 +148,11 @@ export interface SessionHost {
    * each interlinear project other than an import on its draft.
    */
   openCSharpRepository?(project: InterlinearProjectSummary): Promise<AnalysisRepository>;
+  /**
+   * Releases what the C# store holds open for the source project, which a later command on the
+   * source opens again. A host that gives {@link openCSharpRepository} gives this too.
+   */
+  releaseCSharpSource?(sourceProjectId: string): Promise<void>;
   /** The platform's interface languages, most preferred first. */
   getInterfaceLanguages(): Promise<string[]>;
   /** Starts reading the source project's whole text afresh, without waiting on the read. */
@@ -456,6 +461,11 @@ export class AnalysisSessions {
    */
   setCSharpStore(on: boolean): void {
     this.onCSharpStore = on;
+  }
+
+  /** Whether a session opened now opens its interlinear project on the C# store. */
+  opensOnCSharpStore(): boolean {
+    return this.onCSharpStore && this.host.openCSharpRepository !== undefined;
   }
 
   /**
@@ -1145,11 +1155,6 @@ export class AnalysisSessions {
     return result;
   }
 
-  /** Whether a session opened now opens its interlinear project on the C# store. */
-  private opensOnCSharpStore(): boolean {
-    return this.onCSharpStore && this.host.openCSharpRepository !== undefined;
-  }
-
   /**
    * The scope and repository of a session on the source project's interlinear project `project`, or
    * on the source's draft when `project` is absent.
@@ -1172,10 +1177,16 @@ export class AnalysisSessions {
       };
     }
     if (this.host.openCSharpRepository && this.opensOnCSharpStore()) {
-      return {
-        scope: { kind: 'csharp', sourceProjectId, interlinearProjectId },
-        repository: await this.host.openCSharpRepository(project),
-      };
+      try {
+        return {
+          scope: { kind: 'csharp', sourceProjectId, interlinearProjectId },
+          repository: await this.host.openCSharpRepository(project),
+        };
+      } catch (e) {
+        // The open's own failure is the one to report; a failed release only leaves the source open.
+        await this.host.releaseCSharpSource?.(sourceProjectId).catch(() => {});
+        throw e;
+      }
     }
     return {
       scope: { kind: 'draft', sourceProjectId, interlinearProjectId },
@@ -1211,9 +1222,8 @@ export class AnalysisSessions {
   }
 
   /**
-   * Makes the session unreachable by id or source, then, once the commands sent to it have settled,
-   * ends the source's whole-text read if the session asked for it and, for a draft, releases its
-   * repository.
+   * Makes the session unreachable by id or source. Once the commands sent to it settle, ends the
+   * whole-text read that the session asked for, and releases what its store holds open.
    */
   private async release(entry: OpenSession): Promise<void> {
     const { id, scope } = entry.session;
@@ -1222,6 +1232,7 @@ export class AnalysisSessions {
     await entry.queue;
     if (entry.textRead) await this.host.stopTextRead(scope.sourceProjectId);
     if (scope.kind === 'draft') await this.host.releaseDraftRepository(scope.sourceProjectId);
+    if (scope.kind === 'csharp') await this.host.releaseCSharpSource?.(scope.sourceProjectId);
   }
 
   /** Runs `step` once every open and close of the source project enqueued before has settled. */

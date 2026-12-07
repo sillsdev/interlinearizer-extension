@@ -17,6 +17,8 @@ import type { CommandHandlers } from 'papi-shared-types';
 import { AnalysisSessions } from '../services/analysisSessions';
 import { ApprovalRuleError } from '../services/commands/approvalRule';
 import * as bookService from '../services/bookService';
+import { sendRepositoryCommand } from '../services/csharpHost';
+import { REPOSITORY_COMMAND_PREFIX } from '../services/csharpRepository';
 import { DraftRepository } from '../services/draftRepository';
 import * as hostPerf from '../services/hostPerf';
 import * as projectStorage from '../services/projectStorage';
@@ -2284,6 +2286,9 @@ describe('main', () => {
         setSaveTarget: handler<CommandHandlers['interlinearizer.setSaveTarget']>(
           'interlinearizer.setSaveTarget',
         ),
+        setCSharpStore: handler<CommandHandlers['interlinearizer.setCSharpStore']>(
+          'interlinearizer.setCSharpStore',
+        ),
         detachFromProject: handler<CommandHandlers['interlinearizer.detachFromProject']>(
           'interlinearizer.detachFromProject',
         ),
@@ -2504,6 +2509,32 @@ describe('main', () => {
         message: 'Opened without: JHN',
         severity: 'warning',
       });
+    });
+
+    it('opens a session on the interlinear project on the C# store once that is turned on', async () => {
+      jest
+        .mocked(projectStorage.getProjectSummariesForSource)
+        .mockResolvedValue([toProjectSummary(makeStubProject('proj-1'))]);
+      const replies: Record<string, unknown> = {
+        listProjects: [{ id: 'proj-1' }],
+        getDraftState: { empty: true, hasFreeTranslations: false },
+        getScope: { analysisLanguages: ['en'] },
+      };
+      jest
+        .mocked(sendRepositoryCommand)
+        .mockImplementation(
+          async (command) => replies[command.slice(REPOSITORY_COMMAND_PREFIX.length)],
+        );
+      const { openSession, setCSharpStore } = await activateSessionCommands();
+
+      await setCSharpStore(true);
+      await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' });
+
+      expect(sendRepositoryCommand).toHaveBeenCalledWith(
+        `${REPOSITORY_COMMAND_PREFIX}getDraftState`,
+        { sourceProjectId: 'src-project', projectId: 'proj-1' },
+      );
+      expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
     });
 
     it("opens a Paratext 9 import's session read-only, found among the source's projects", async () => {

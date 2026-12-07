@@ -5,6 +5,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import type { PhraseAnalysisLink, SenseRef, Token } from 'interlinearizer';
+import {
+  createFocusStore,
+  FocusStoreProvider,
+  type FocusActions,
+} from '../../components/FocusStore';
 import { PhraseBox } from '../../components/PhraseBox';
 import {
   PhraseStripProvider,
@@ -192,16 +197,28 @@ function requiredProps(): PhraseBoxTestProps {
   };
 }
 
+/** Focus write paths that do nothing, because `PhraseBox` only reads the focus. */
+const INERT_FOCUS_ACTIONS: FocusActions = { focusToken: () => {}, selectSegment: () => {} };
+
 /**
- * Renders a `PhraseBox` wrapped in both the analysis store and strip-context providers. Strip-wide
- * state comes from the strip context, so tests pass it as `context` overrides.
+ * Renders a `PhraseBox` wrapped in the analysis store, focus, and strip-context providers.
+ *
+ * @param ui - The `PhraseBox` element to render.
+ * @param context - Overrides for the strip-wide state that the box reads from the strip context.
+ * @param focusedTokenRef - The token the focus store holds; none when omitted.
  */
-function renderBox(ui: ReactElement, context: Partial<PhraseStripContextValue> = {}) {
+function renderBox(
+  ui: ReactElement,
+  context?: Partial<PhraseStripContextValue>,
+  focusedTokenRef?: string,
+) {
   return render(
     <EmptyAnalysisProvider>
-      <PhraseStripProvider value={makePhraseStripContext(context)}>
-        {withTooltipProvider(ui)}
-      </PhraseStripProvider>
+      <FocusStoreProvider store={createFocusStore(focusedTokenRef)} actions={INERT_FOCUS_ACTIONS}>
+        <PhraseStripProvider value={makePhraseStripContext(context ?? {})}>
+          {withTooltipProvider(ui)}
+        </PhraseStripProvider>
+      </FocusStoreProvider>
     </EmptyAnalysisProvider>,
   );
 }
@@ -253,10 +270,11 @@ describe('PhraseBox', () => {
     renderBox(
       <PhraseBox
         {...requiredProps()}
-        focusedTokenRef={TEST_TOKEN_2.ref}
         onFocusPhrase={onFocusPhrase}
         tokens={[TEST_TOKEN, TEST_TOKEN_2]}
       />,
+      undefined,
+      TEST_TOKEN_2.ref,
     );
 
     const phraseBox = document.querySelector('[data-phrase-box="true"]');
@@ -265,17 +283,15 @@ describe('PhraseBox', () => {
 
     expect(screen.getByRole('textbox', { name: 'Gloss for World' })).toHaveFocus();
     expect(onFocusPhrase).toHaveBeenCalledTimes(1);
-    expect(onFocusPhrase).toHaveBeenCalledWith('test-group', 'token-2');
+    expect(onFocusPhrase).toHaveBeenCalledWith('test-group', TEST_TOKEN_2.ref);
   });
 
   it("Enter on the box container focuses the focused token's gloss input when it is in the box", async () => {
     const user = userEvent.setup();
     renderBox(
-      <PhraseBox
-        {...requiredProps()}
-        focusedTokenRef={TEST_TOKEN_2.ref}
-        tokens={[TEST_TOKEN, TEST_TOKEN_2]}
-      />,
+      <PhraseBox {...requiredProps()} tokens={[TEST_TOKEN, TEST_TOKEN_2]} />,
+      undefined,
+      TEST_TOKEN_2.ref,
     );
 
     const box = document.querySelector('[data-phrase-box="true"]');

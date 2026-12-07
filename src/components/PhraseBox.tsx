@@ -17,6 +17,7 @@ import {
   useReportGlossEditing,
 } from './AnalysisStore';
 import useGlossDraft from '../hooks/useGlossDraft';
+import { useFocusGetter } from './FocusStore';
 import { useDisplayedGloss } from './LexiconSenses';
 import { usePhraseStripContext } from './PhraseStripContext';
 import MemoizedTokenChip, { InertTokenChip } from './TokenChip';
@@ -142,8 +143,6 @@ function RemoveFromPhraseChip({
 type PhraseBoxProps = Readonly<{
   /** Whether this phrase is the current navigation focus. */
   isFocused: boolean;
-  /** The focused token's ref when that token is one of this box's tokens, else `undefined`. */
-  focusedTokenRef?: string;
   /** Key identifying this phrase group, forwarded to `onFocusPhrase`. */
   groupKey: string;
   /**
@@ -217,7 +216,6 @@ type PhraseBoxProps = Readonly<{
  */
 export function PhraseBox({
   isFocused = false,
-  focusedTokenRef,
   isHighlighted = false,
   isCandidate = false,
   splitFreeTokenRefs,
@@ -262,6 +260,8 @@ export function PhraseBox({
     [groupKey, onFocusPhrase],
   );
 
+  const getFocus = useFocusGetter();
+
   /**
    * Returns the token gloss input that a click or key press on the box body focuses. The input is
    * the focused token's when that token is in this box, else the first token's, or `null` in a
@@ -269,17 +269,15 @@ export function PhraseBox({
    */
   const bodyGlossInput = useCallback(
     (box: HTMLElement) => {
-      const focusedChip =
-        focusedTokenRef === undefined
-          ? undefined
-          : Array.from(box.querySelectorAll<HTMLElement>('[data-token-ref]')).find(
-              (el) => el.dataset.tokenRef === focusedTokenRef,
-            );
+      const { tokenRef } = getFocus();
+      const focusedChip = Array.from(box.querySelectorAll<HTMLElement>('[data-token-ref]')).find(
+        (el) => el.dataset.tokenRef === tokenRef,
+      );
       return (focusedChip ?? box).querySelector<HTMLInputElement>(
         'input:not([data-morpheme-gloss])',
       );
     },
-    [focusedTokenRef],
+    [getFocus],
   );
 
   /**

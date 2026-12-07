@@ -15,7 +15,7 @@ import type {
   TextAnalysis,
   TokenAnalysisLink,
 } from 'interlinearizer';
-import type { ResolvedSense, SenseCandidate } from 'interlinearizer/lexicon';
+import type { ResolvedSense, SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
 import {
   createRef,
   useEffect,
@@ -164,8 +164,8 @@ type PanelOptions = Partial<{
   /** Whether every book has been checked for stale places. Defaults to only the opened ones. */
   /** Senses of the connected lexicon, keyed by sense id. Omitted, no lexicon is connected. */
   senses: Record<string, ResolvedSense>;
-  /** Searches the connected lexicon for the senses of a form. Omitted, the lexicon cannot search. */
-  search: (form: string) => Promise<SenseCandidate[]>;
+  /** Searches the connected lexicon for senses. Omitted, the lexicon cannot search. */
+  search: (query: SenseQuery) => Promise<SenseCandidate[]>;
   /** Lists the senses of a linked sense's entry. Omitted, the lexicon lists none. */
   listEntrySenses: (ref: SenseRef) => Promise<SenseCandidate[] | undefined>;
 }>;
@@ -1204,6 +1204,35 @@ describe('AnalysisCatalogPanel', () => {
       ],
       tokenAnalysisLinks: [link('in-gen', 'GEN 1:1:0'), link('in-exo', 'EXO 1:1:0')],
     };
+
+    /** Renders {@link TWO_BOOKS} with the books trigger's strings and opens the filters. */
+    async function openBooksFilter(): Promise<ReturnType<typeof within>> {
+      mockKeyAsValueLocalizedStrings({
+        '%interlinearizer_analysisCatalog_filter_selection%': '{label}: {values}',
+        '%interlinearizer_analysisCatalog_filter_books%': 'Books',
+        '%interlinearizer_analysisCatalog_filter_allBooks%': 'All',
+      });
+      await renderPanelWithGlossEditing({ analysis: TWO_BOOKS, analysisLanguage: 'en' });
+      await openFilters();
+      return within(screen.getByTestId('catalog-filter-books'));
+    }
+
+    it('names the chosen books on the books trigger', async () => {
+      const books = await openBooksFilter();
+
+      await userEvent.click(books.getByRole('option', { name: 'EXO' }));
+
+      expect(books.getByRole('combobox')).toHaveTextContent('Books: EXO');
+    });
+
+    it('says all on the books trigger once every book is chosen', async () => {
+      const books = await openBooksFilter();
+
+      await userEvent.click(books.getByRole('option', { name: 'EXO' }));
+      await userEvent.click(books.getByRole('option', { name: 'GEN' }));
+
+      expect(books.getByRole('combobox')).toHaveTextContent('Books: All');
+    });
 
     // An edit beside the panel can remove the last row carrying a chosen value, which takes that
     // facet's control off screen. Holding the choice would narrow the list to nothing with no

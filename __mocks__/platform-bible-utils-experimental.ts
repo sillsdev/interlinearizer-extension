@@ -5,3 +5,7 @@
 
 /** Returns the book list each test sets, whatever `booksPresent` string it is passed. */
 export const getBookIdsFromBooksPresent = jest.fn<string[], [string]>();
+
+/** Encodes the ids as a comma-joined list, which the `SelectBooksPicker` stub reads back. */
+export const getBooksPresentFromBookIds = (bookIds: readonly string[]): string =>
+  bookIds.join(',');

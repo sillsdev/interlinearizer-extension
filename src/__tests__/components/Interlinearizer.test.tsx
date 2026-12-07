@@ -638,17 +638,58 @@ describe('Interlinearizer', () => {
     inactive.forEach((p) => expect(p.displayMode).toBe('baseline-text'));
   });
 
-  it('withholds the focused token from a segment rendered as plain text', () => {
-    // A baseline-text segment has no chip to focus, so passing one would point at nothing.
-    renderInterlinearizer({
-      book: GEN_1_MULTI_BOOK,
-      scrRef: { book: 'GEN', chapterNum: 1, verseNum: 2 },
-      continuousScroll: false,
+  it('withholds the focused token from a segment waiting for its chips', () => {
+    // An unhydrated segment's plain text is a stand-in, so it draws no focused word.
+    // Real animation frames keep hydration, which steps once a frame, from running in this
+    // synchronous test, so every segment but the active one keeps its stand-in.
+    jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    try {
+      const { rerender } = renderInterlinearizer({
+        book: GEN_1_MULTI_BOOK,
+        continuousScroll: true,
+      });
+      if (!capturedContinuousViewProps)
+        throw new Error('Expected ContinuousView to have been rendered');
+      const { onFocusedTokenRefChange } = capturedContinuousViewProps;
+      act(() => {
+        onFocusedTokenRefChange('GEN 1:2:0');
+      });
+
+      rerender(
+        withNav(
+          <Interlinearizer
+            pages={segmentPagesOf(GEN_1_MULTI_BOOK)}
+            continuousScroll={false}
+            scrRef={{ book: 'GEN', chapterNum: 1, verseNum: 2 }}
+            phraseMode={{ kind: 'view' }}
+            setPhraseMode={() => {}}
+            viewOptions={{ ...allFalseViewOptions }}
+          />,
+        ),
+      );
+      capturedSegmentViewPropsList = [];
+      act(() => jest.advanceTimersByTime(RECENTER_FADE_MS));
+
+      const waiting = capturedSegmentViewPropsList.filter((p) => p.displayMode === 'baseline-text');
+      expect(waiting.length).toBeGreaterThan(0);
+      waiting.forEach((p) => expect(p.focusedTokenRef).toBeUndefined());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('passes the strip-focused token to its plain-text segment when continuousScroll is true', () => {
+    renderInterlinearizer({ book: GEN_SUPERSCRIPTION_BOOK, continuousScroll: true });
+
+    if (!capturedContinuousViewProps)
+      throw new Error('Expected ContinuousView to have been rendered');
+    const { onFocusedTokenRefChange } = capturedContinuousViewProps;
+    act(() => {
+      onFocusedTokenRefChange('GEN 1:0:0');
     });
 
-    capturedSegmentViewPropsList
-      .filter((p) => !p.isActive)
-      .forEach((p) => expect(p.focusedTokenRef).toBeUndefined());
+    const focused = capturedSegmentViewPropsList.findLast((p) => p.segment.id === 'GEN 1:0');
+    expect(focused?.focusedTokenRef).toBe('GEN 1:0:0');
   });
 
   it('passes displayMode="baseline-text" to all SegmentViews when continuousScroll is true', () => {

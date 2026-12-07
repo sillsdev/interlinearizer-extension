@@ -148,12 +148,12 @@ The Interlinearizer opens in a new tab, showing the text of the book you are cur
 
 - **Add a gloss** by clicking the box under a word and typing. Suggestions from glosses you have
   already entered appear as you type; press Enter or click one to accept it.
-- **Change what is shown** with the ⚙ **View options** button — continuous scroll, morpheme
+- **Change what is shown** from **View › Options** in the ≡ menu — continuous scroll, morpheme
   breakdowns, and free translation can each be turned on and off.
-- **Save your work** from the **Project** menu at the top of the Interlinearizer tab. Your edits are
-  continuously kept in a working draft, and **Save** / **Save As…** write that draft to a named
-  interlinear project. **Select interlinear…** switches between projects for the same source
-  text, and **New interlinear…** starts a fresh one.
+- **Save your work** from the **Interlinear** section of the ≡ menu at the top of the
+  Interlinearizer tab. Your edits are continuously kept in a working draft, and **Save** /
+  **Save As…** write that draft to a named interlinear. **Select interlinear…** switches between
+  interlinears for the same source text, and **New interlinear…** starts a fresh one.
 
 ## Optional: the Lexicon extension
 
@@ -169,7 +169,7 @@ step 3, first deleting any Lexicon zip from an earlier release. Then restart Par
 ## Updating to a newer version
 
 Delete the old `interlinearizer_<version>.zip` from the extensions folder, copy the new one in, and
-restart Paratext 10. Your saved interlinear projects are stored separately and are not
+restart Paratext 10. Your saved interlinears are stored separately and are not
 affected.
 
 If a release also carries a new application build, install that too — see the note in step 1 about

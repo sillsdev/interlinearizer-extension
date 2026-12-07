@@ -162,6 +162,33 @@ export const MOCK_OPEN_CONCORDANCE_MENU_ITEM: MenuItemContainingCommand = {
   localizeNotes: '',
 };
 
+/** Sentinel menu item passed by the mock toolbar when its continuous-scroll button is clicked. */
+export const MOCK_TOGGLE_CONTINUOUS_SCROLL_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_viewOption_continuousScroll%',
+  command: 'interlinearizer.toggleContinuousScroll',
+  group: 'interlinearizer.viewOptionToggles',
+  order: 1,
+  localizeNotes: '',
+};
+
+/** Sentinel menu item passed by the mock toolbar when its show-morphology button is clicked. */
+export const MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_viewOption_showMorphology%',
+  command: 'interlinearizer.toggleShowMorphology',
+  group: 'interlinearizer.viewOptionToggles',
+  order: 2,
+  localizeNotes: '',
+};
+
+/** Sentinel menu item passed by the mock toolbar when its show-free-translation button is clicked. */
+export const MOCK_TOGGLE_SHOW_FREE_TRANSLATION_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_viewOption_showFreeTranslation%',
+  command: 'interlinearizer.toggleShowFreeTranslation',
+  group: 'interlinearizer.viewOptionToggles',
+  order: 3,
+  localizeNotes: '',
+};
+
 /** Sentinel menu item passed by the mock toolbar when the lexicon-chooser button is clicked. */
 export const MOCK_OPEN_LEXICON_CHOOSER_MENU_ITEM: MenuItemContainingCommand = {
   label: '%interlinearizer_openLexiconChooser%',
@@ -318,6 +345,33 @@ export function TabToolbar({
           onClick={() => onSelectProjectMenuItem(MOCK_OPEN_CONCORDANCE_MENU_ITEM)}
         >
           Concordance
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-toggle-continuous-scroll"
+          onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_CONTINUOUS_SCROLL_MENU_ITEM)}
+        >
+          Continuous scroll
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-toggle-show-morphology"
+          onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM)}
+        >
+          Show morphology
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-toggle-show-free-translation"
+          onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_SHOW_FREE_TRANSLATION_MENU_ITEM)}
+        >
+          Show free translation
         </button>
       )}
       {onSelectProjectMenuItem && (
@@ -1032,6 +1086,61 @@ export function MultiSelectComboBox({
   );
 }
 
+/** Stub of the key list the real picker's strings are fetched by; the stub renders none of them. */
+export const SELECT_BOOKS_STRING_KEYS = Object.freeze(['%webView_book_selector_select_books%']);
+
+/**
+ * Stub books picker. The matching `getBooksPresentFromBookIds` stub encodes the book ids as a
+ * comma-joined list, and this stub reads them back out of `availableBookInfo`, so each offered
+ * book is an option a test can click to toggle. The `id` is mirrored to `data-testid` as in
+ * {@link MultiSelectComboBox}.
+ */
+export function SelectBooksPicker({
+  availableBookInfo,
+  selectedBookIds,
+  onChangeSelectedBookIds,
+  placeholder,
+  customSelectedText,
+  id,
+}: Readonly<{
+  availableBookInfo: string;
+  selectedBookIds: string[];
+  onChangeSelectedBookIds: (books: string[]) => void;
+  placeholder?: string;
+  customSelectedText?: string;
+  buttonClassName?: string;
+  popoverContentClassName?: string;
+  id?: string;
+}>): ReactElement {
+  const bookIds = availableBookInfo ? availableBookInfo.split(',') : [];
+  return (
+    <div data-testid={id} id={id}>
+      <button aria-expanded={false} role="combobox" type="button">
+        {selectedBookIds.length > 0 ? (customSelectedText ?? selectedBookIds.length) : placeholder}
+      </button>
+      <div role="listbox">
+        {bookIds.map((bookId) => (
+          <button
+            aria-selected={selectedBookIds.includes(bookId)}
+            key={bookId}
+            onClick={() =>
+              onChangeSelectedBookIds(
+                selectedBookIds.includes(bookId)
+                  ? selectedBookIds.filter((item) => item !== bookId)
+                  : [...selectedBookIds, bookId],
+              )
+            }
+            role="option"
+            type="button"
+          >
+            {bookId}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Context carrying the {@link Tabs} value and change handler down to each {@link TabsTrigger}. */
 const TabsContext = createContext<{ onValueChange?: (value: string) => void; value?: string }>({});
 
@@ -1465,12 +1574,16 @@ export function PopoverAnchor({
  * - An Escape keydown anywhere inside the content invokes `onEscapeKeyDown`.
  * - A sentinel `data-testid="popover-outside"` button invokes `onPointerDownOutside` on click,
  *   simulating a pointer press outside the popover.
+ * - A sentinel `data-testid="popover-focus-outside"` button invokes `onInteractOutside` on click,
+ *   simulating focus moving outside the popover, such as into a dialog. Unless the event is
+ *   prevented, the click then closes the popover through the enclosing {@link Popover}'s
+ *   `onOpenChange`.
  * - A sentinel `data-testid="popover-close"` button invokes `onCloseAutoFocus` on click,
  *   simulating Radix's focus-restoration event fired as the popover closes; unless it is prevented,
  *   the focused element is blurred. Which element Radix restores focus to — its trigger, or the
  *   element focused before the panel opened — is not modeled; only that an unprevented event lets
  *   the panel take focus away.
- * - Both sentinels are siblings of the panel rather than children — scaffolding with no counterpart
+ * - The sentinels are siblings of the panel rather than children — scaffolding with no counterpart
  *   in the real component has no business among the children of a panel whose role a caller has
  *   overridden.
  * - The layout props are accepted and ignored: they steer positioning the real component computes
@@ -1487,6 +1600,7 @@ export function PopoverContent({
   style,
   onEscapeKeyDown,
   onPointerDownOutside,
+  onInteractOutside,
   onOpenAutoFocus,
   onCloseAutoFocus,
   onClick,
@@ -1505,11 +1619,13 @@ export function PopoverContent({
   hideWhenDetached?: boolean;
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
   onPointerDownOutside?: (event: CustomEvent) => void;
+  onInteractOutside?: (event: CustomEvent) => void;
   onOpenAutoFocus?: (event: Event) => void;
   onCloseAutoFocus?: (event: Event) => void;
   onClick?: MouseEventHandler<HTMLDivElement>;
   onMouseDown?: MouseEventHandler<HTMLDivElement>;
 }>): ReactElement {
+  const popover = useContext(PopoverContext);
   const [portalMounted, setPortalMounted] = useState(false);
   useLayoutEffect(() => setPortalMounted(true), []);
   // eslint-disable-next-line no-null/no-null
@@ -1561,6 +1677,19 @@ export function PopoverContent({
           }
         >
           outside
+        </button>
+      )}
+      {onInteractOutside && (
+        <button
+          data-testid="popover-focus-outside"
+          type="button"
+          onClick={() => {
+            const event = new CustomEvent('dismissableLayer.focusOutside', { cancelable: true });
+            onInteractOutside(event);
+            if (!event.defaultPrevented) popover?.onOpenChange?.(false);
+          }}
+        >
+          focus outside
         </button>
       )}
       {onCloseAutoFocus && (

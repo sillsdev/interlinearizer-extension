@@ -20,6 +20,8 @@ const mockNetworkObjectsGet = jest.fn();
 const mockOnDidCreateNetworkObject = jest.fn();
 const mockWaitForNetworkObject = jest.fn();
 const mockGetMetadataForProject = jest.fn();
+const mockContextKeysSet = jest.fn();
+const mockContextKeysRemove = jest.fn();
 
 const papi = {
   commands: {
@@ -34,6 +36,10 @@ const papi = {
   },
   network: {
     getNetworkEvent: mockGetNetworkEvent,
+  },
+  contextKeys: {
+    set: mockContextKeysSet,
+    remove: mockContextKeysRemove,
   },
   menuData: {
     dataProviderName: 'platform.menuDataServiceDataProvider',

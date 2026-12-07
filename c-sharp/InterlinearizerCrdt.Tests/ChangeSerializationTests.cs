@@ -70,6 +70,12 @@ public class ChangeSerializationTests
         yield return Fixtures.PatchPhraseAnalysisAllFields(Id);
         yield return Fixtures.PatchPhraseAnalysisLink(Id);
         yield return Fixtures.PatchPhraseAnalysisLinkAllFields(Id, AnalysisId);
+        yield return new UndeleteChange<SegmentAnalysis>(Id);
+        yield return new UndeleteChange<SegmentAnalysisLink>(Id);
+        yield return new UndeleteChange<TokenAnalysis>(Id);
+        yield return new UndeleteChange<TokenAnalysisLink>(Id);
+        yield return new UndeleteChange<PhraseAnalysis>(Id);
+        yield return new UndeleteChange<PhraseAnalysisLink>(Id);
     }
 
     [Test]

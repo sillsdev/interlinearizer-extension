@@ -795,7 +795,8 @@ describe('computeAllArcPaths', () => {
 describe('getArcStrokeProps', () => {
   const dimmed = { stroke: 'var(--border)', strokeOpacity: 1, strokeWidth: 2 };
   const hovered = { stroke: 'var(--foreground)', strokeOpacity: 0.55, strokeWidth: 2 };
-  const highlighted = { stroke: 'var(--foreground)', strokeOpacity: 0.6, strokeWidth: 2 };
+  const focused = { stroke: 'var(--primary)', strokeOpacity: 1, strokeWidth: 2 };
+  const edited = { stroke: 'var(--foreground)', strokeOpacity: 0.6, strokeWidth: 2 };
   const destructive = {
     stroke: 'var(--destructive)',
     strokeOpacity: 1,
@@ -806,27 +807,22 @@ describe('getArcStrokeProps', () => {
     expect(getArcStrokeProps({ kind: 'view' }, 'p1', undefined, undefined)).toEqual(dimmed);
   });
 
-  it('uses mid-level white for the hovered phrase arc in view mode', () => {
+  it('uses foreground at 55% opacity for the hovered phrase arc in view mode', () => {
     expect(getArcStrokeProps({ kind: 'view' }, 'p1', 'p1', undefined)).toEqual(hovered);
   });
 
-  it('uses foreground at 60% opacity for the focused phrase arc in view mode', () => {
-    expect(getArcStrokeProps({ kind: 'view' }, 'p1', undefined, 'p1')).toEqual(highlighted);
+  it('uses primary for the focused phrase arc in view mode', () => {
+    expect(getArcStrokeProps({ kind: 'view' }, 'p1', undefined, 'p1')).toEqual(focused);
   });
 
-  it('uses foreground at 60% opacity for the focused phrase even when it is also hovered', () => {
-    expect(getArcStrokeProps({ kind: 'view' }, 'p1', 'p1', 'p1')).toEqual(highlighted);
+  it('uses primary for the focused phrase arc even when it is also hovered', () => {
+    expect(getArcStrokeProps({ kind: 'view' }, 'p1', 'p1', 'p1')).toEqual(focused);
   });
 
   it('uses foreground at 60% opacity for the edited phrase arc in edit mode regardless of hover', () => {
     expect(
-      getArcStrokeProps(
-        { kind: 'edit', phraseId: 'p1', originalTokens: [] },
-        'p1',
-        undefined,
-        undefined,
-      ),
-    ).toEqual(highlighted);
+      getArcStrokeProps({ kind: 'edit', phraseId: 'p1', originalTokens: [] }, 'p1', 'p1', 'p1'),
+    ).toEqual(edited);
   });
 
   it('dims non-target arcs in edit mode even when hovered', () => {

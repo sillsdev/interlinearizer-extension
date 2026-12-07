@@ -29,11 +29,12 @@ import {
  *
  * - `scope`: {@link AnalysisRepository.getScope} and {@link ChangeSet.scope}.
  * - `undo`: applying the changes that {@link invertChangeSet} builds from an apply. They undo its
- *   creates and deletes as well as its updates.
+ *   creates and deletes as well as its updates, and bring back the links that a deleted analysis
+ *   took with it.
  * - `draftState`: the unsaved mark (`dirty`, `keepDirty`, `wasDirty`, and
  *   {@link AnalysisRepository.markClean}), {@link AnalysisRepository.exportForCopy},
  *   {@link AnalysisRepository.getDraftState}, and {@link AnalysisRepository.findUnlinkedPayloads}.
- *   Without it, `apply` may report `wasDirty: false`, which no other group reads.
+ *   Without it, `apply` may report `wasDirty` and `dirty` as false; no other group reads them.
  * - `wholeRead`: {@link AnalysisRepository.exportAll} and {@link AnalysisRepository.getWholeDraft}
  *   themselves, and loading a draft again through `exportAll` after another repository changes it.
  * - `danglingLinks`: storing a link that names an analysis not stored, and passing over it in
@@ -1003,6 +1004,12 @@ export function describeAnalysisRepositoryConformance(
           expect([...(applied.tokenAnalysisLinks?.deletes ?? [])].sort()).toStrictEqual(
             [ID.tlGenAnd, ID.tlExoAnd].sort(),
           );
+          expect(unstampedInIdOrder(applied.tokenAnalysisLinks?.taken ?? [])).toStrictEqual(
+            unstampedInIdOrder([
+              fixture('tokenAnalysisLinks', ID.tlGenAnd),
+              fixture('tokenAnalysisLinks', ID.tlExoAnd),
+            ]),
+          );
           await expect(repository.findLinksToAnalyses([ID.taAnd])).resolves.toStrictEqual({
             tokenAnalysisLinks: [],
             phraseAnalysisLinks: [],
@@ -1034,7 +1041,7 @@ export function describeAnalysisRepositoryConformance(
           expect(idsOf(tokenAnalysisLinks)).toStrictEqual([ID.tlGenAnd, ID.tlGenBeginning].sort());
         });
 
-        it('reports the records it puts as applied, leaving out a kind it left alone', async () => {
+        it('reports the records it creates as applied, leaving out a kind it left alone', async () => {
           const repository = await overFullDraft();
           const { tokenAnalyses } = newRecords();
 
@@ -1922,6 +1929,67 @@ export function describeAnalysisRepositoryConformance(
           await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
         });
 
+        it('brings back the links that an analysis delete took with it', async () => {
+          const repository = await overFullDraft();
+          const inverse = await applyUndoably(repository, {
+            intent: 'deleteAnd',
+            tokenAnalyses: deleting([fixture('tokenAnalyses', ID.taAnd)]),
+          });
+
+          await repository.apply(inverse);
+
+          await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
+        });
+
+        it('takes the links again when the undo is redone', async () => {
+          const repository = await overFullDraft();
+          const deleteAnd: ChangeSet = {
+            intent: 'deleteAnd',
+            tokenAnalyses: deleting([fixture('tokenAnalyses', ID.taAnd)]),
+          };
+          const inverse = await applyUndoably(repository, deleteAnd);
+          const deleted = await readStored();
+          const redo = await applyUndoably(repository, inverse);
+
+          await repository.apply(redo);
+
+          await expect(readStored()).resolves.toStrictEqual(deleted);
+        });
+
+        /** Moves GEN's "and" link onto "beginning" and deletes "and", as a catalog merge does. */
+        function mergeAndIntoBeginning(): ChangeSet {
+          const before = fixture('tokenAnalysisLinks', ID.tlGenAnd);
+          return {
+            intent: 'merge',
+            tokenAnalyses: deleting([fixture('tokenAnalyses', ID.taAnd)]),
+            tokenAnalysisLinks: {
+              creates: [],
+              updates: [{ before, after: { ...before, analysisId: ID.taBeginning } }],
+              deletes: [],
+            },
+          };
+        }
+
+        it('moves a link back onto the analysis that the undo of a merge brings back', async () => {
+          const repository = await overFullDraft();
+          const inverse = await applyUndoably(repository, mergeAndIntoBeginning());
+
+          await repository.apply(inverse);
+
+          await expect(readStored()).resolves.toStrictEqual(comparable(fullDraft()));
+        });
+
+        it('moves the link off again when the undo of a merge is redone', async () => {
+          const repository = await overFullDraft();
+          const inverse = await applyUndoably(repository, mergeAndIntoBeginning());
+          const merged = await readStored();
+          const redo = await applyUndoably(repository, inverse);
+
+          await repository.apply(redo);
+
+          await expect(readStored()).resolves.toStrictEqual(merged);
+        });
+
         it('keeps indexes that match its records through undo and redo', async () => {
           const repository = await overFullDraft();
           await repository.findLinksInBooks(['GEN']);
@@ -2046,22 +2114,28 @@ export function describeAnalysisRepositoryConformance(
         });
 
         describe('apply', () => {
-          it('marks a clean draft unsaved', async () => {
+          it('marks a clean draft unsaved, and reports it so', async () => {
             await store.seed(SOURCE, exodusOnlyDraft());
 
-            await (await store.open(SOURCE)).apply(translatingExodus());
+            const result = await (await store.open(SOURCE)).apply(translatingExodus());
 
             const { dirty } = await readStored();
             expect(dirty).toBe(true);
+            expect(result).toMatchObject({ dirty: true });
           });
 
           it.each([false, true])(
-            'leaves a draft whose unsaved mark is %s as it was when asked to keep the mark',
+            'leaves a draft whose unsaved mark is %s as it was when asked to keep the mark, and reports it so',
             async (dirty) => {
               await store.seed(SOURCE, { ...exodusOnlyDraft(), dirty });
 
-              await (await store.open(SOURCE)).apply(translatingExodus(), { keepDirty: true });
+              const result = await (
+                await store.open(SOURCE)
+              ).apply(translatingExodus(), {
+                keepDirty: true,
+              });
 
+              expect(result).toMatchObject({ dirty });
               await expect(readStored()).resolves.toMatchObject({
                 dirty,
                 analysis: {

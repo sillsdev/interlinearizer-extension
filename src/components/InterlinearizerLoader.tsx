@@ -13,7 +13,6 @@ import {
   ScrollGroupSelector,
   Spinner,
   TabToolbar,
-  TooltipProvider,
   UNDO_REDO_BUTTONS_STRING_KEYS,
   UndoRedoButtons,
   useEvent,
@@ -39,8 +38,6 @@ import {
 import type { ComponentProps, ReactNode, RefObject } from 'react';
 import type { Pt9InterlinearProjectManifest } from 'platform-scripture';
 import useLatestRef from '../hooks/useLatestRef';
-import LocalizedTooltip from './LocalizedTooltip';
-import { TOOLTIP_DELAY_MS } from './tooltip-delay';
 import useUndoRedoKeys from '../hooks/useUndoRedoKeys';
 import useSessionProject from '../hooks/useSessionProject';
 import { whenSettled } from '../utils/settles';
@@ -321,7 +318,6 @@ const STRING_KEYS = [
   '%interlinearizer_banner_pt9Import%',
   '%interlinearizer_banner_sync%',
   '%interlinearizer_banner_copy%',
-  '%interlinearizer_banner_copyTooltip%',
   '%interlinearizer_banner_syncLocked%',
   '%interlinearizer_segmentation_lostBoundaries%',
   '%interlinearizer_segmentation_lostBoundaries_one%',
@@ -1931,23 +1927,10 @@ function InterlinearizerLoaderInner({
             >
               {localizedStrings['%interlinearizer_banner_sync%']}
             </Button>
-            <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
-              <LocalizedTooltip label={localizedStrings['%interlinearizer_banner_copyTooltip%']}>
-                <Button
-                  data-testid="pt9-copy-button"
-                  size="sm"
-                  aria-describedby="pt9-copy-button-description"
-                  onClick={() => setCopyModalOpen(true)}
-                >
-                  <Pencil className="tw:size-3.5" aria-hidden="true" />
-                  {localizedStrings['%interlinearizer_banner_copy%']}
-                </Button>
-              </LocalizedTooltip>
-            </TooltipProvider>
-            {/* The tooltip's text exists only while it is open, so the button's description lives here. */}
-            <span className="tw:sr-only" id="pt9-copy-button-description">
-              {localizedStrings['%interlinearizer_banner_copyTooltip%']}
-            </span>
+            <Button data-testid="pt9-copy-button" size="sm" onClick={() => setCopyModalOpen(true)}>
+              <Pencil className="tw:size-3.5" aria-hidden="true" />
+              {localizedStrings['%interlinearizer_banner_copy%']}
+            </Button>
           </span>
         </div>
       )}

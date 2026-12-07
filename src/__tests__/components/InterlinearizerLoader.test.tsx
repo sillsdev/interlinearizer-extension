@@ -1960,7 +1960,7 @@ describe('InterlinearizerLoader', () => {
       expect(await screen.findByTestId('view-options-dropdown')).toBeInTheDocument();
     });
 
-    it('renders Sync and Edit in an import’s banner', async () => {
+    it('renders Sync and Copy to editable in an import’s banner', async () => {
       mockImportCommands();
       await renderImportView();
 
@@ -1970,15 +1970,6 @@ describe('InterlinearizerLoader', () => {
       expect(
         screen.getByRole('button', { name: '%interlinearizer_banner_copy%' }),
       ).toBeInTheDocument();
-    });
-
-    it('describes the Edit button as copying to an editable interlinear', async () => {
-      mockImportCommands();
-      await renderImportView();
-
-      expect(screen.getByTestId('pt9-copy-button')).toHaveAccessibleDescription(
-        '%interlinearizer_banner_copyTooltip%',
-      );
     });
 
     it('leads the banner with the read-only label', async () => {

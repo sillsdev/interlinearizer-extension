@@ -12,7 +12,6 @@ import { ModalShell } from './ModalShell';
 /** Localized string keys requested for this modal's rendered text. */
 const COPY_TO_EDITABLE_STRING_KEYS: `%${string}%`[] = [
   '%interlinearizer_copyModal_title%',
-  '%interlinearizer_pt9Import_name%',
   '%interlinearizer_copyModal_defaultName%',
   '%interlinearizer_copyModal_defaultNameNumbered%',
   '%interlinearizer_copyModal_defaultDescription%',
@@ -86,9 +85,7 @@ export function CopyToEditableModal({
     <ModalShell
       titleTestId="copy-to-editable-modal-title"
       title={formatReplacementString(localizedStrings['%interlinearizer_copyModal_title%'], {
-        name: formatReplacementString(localizedStrings['%interlinearizer_pt9Import_name%'], {
-          projectName: sourceShortName,
-        }),
+        projectName: sourceShortName,
       })}
       width="tw:w-96"
       onClose={isSubmitting ? undefined : onClose}

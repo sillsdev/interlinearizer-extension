@@ -11,8 +11,7 @@ import { makeProjectSummary } from '../../test-helpers';
 const mockSendCommand = jest.mocked(papi.commands.sendCommand);
 
 const LOCALIZED: Record<string, string> = {
-  '%interlinearizer_copyModal_title%': 'Edit {name}',
-  '%interlinearizer_pt9Import_name%': 'Paratext 9 Interlinear: {projectName}',
+  '%interlinearizer_copyModal_title%': 'Copy to editable: {projectName}',
   '%interlinearizer_copyModal_defaultName%': 'Copy of Paratext 9 Interlinear',
   '%interlinearizer_copyModal_defaultNameNumbered%': 'Copy ({number}) of Paratext 9 Interlinear',
   '%interlinearizer_copyModal_defaultDescription%': 'Editable copy of {projectName}.',
@@ -55,11 +54,11 @@ describe('CopyToEditableModal', () => {
     });
   }
 
-  it('titles the dialog with the import’s name', async () => {
+  it('titles the dialog with the source’s short name', async () => {
     await renderModal();
 
     expect(screen.getByTestId('copy-to-editable-modal-title')).toHaveTextContent(
-      'Edit Paratext 9 Interlinear: SRC',
+      'Copy to editable: SRC',
     );
   });
 

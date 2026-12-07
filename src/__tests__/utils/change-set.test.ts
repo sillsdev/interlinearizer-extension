@@ -212,14 +212,18 @@ describe('applyChangeSet', () => {
     expect(applied).toStrictEqual({ intent: 'edit' });
   });
 
-  it('deletes a stored record', () => {
+  it('deletes a stored record, reporting it as stored rather than as the delete read it', () => {
     const { draft, applied } = applyChangeSet(draftOf(payload('a'), payload('b')), {
       intent: 'delete',
-      tokenAnalyses: deleting([payload('a')]),
+      tokenAnalyses: deleting([payload('a', 'one')]),
     });
 
     expect(draft.analysis.tokenAnalyses).toStrictEqual([payload('b')]);
-    expect(applied.tokenAnalyses).toStrictEqual({ puts: [], deletes: ['a'] });
+    expect(applied.tokenAnalyses).toStrictEqual({
+      puts: [],
+      deletes: ['a'],
+      removed: [payload('a')],
+    });
   });
 
   it('leaves out of what it applied a delete of a record not stored', () => {
@@ -366,6 +370,7 @@ describe('applyChangeSet', () => {
       expect(applied.tokenAnalysisLinks).toStrictEqual({
         puts: [],
         deletes: ['on-a'],
+        removed: [onA],
         taken: [onA],
       });
     });
@@ -478,7 +483,11 @@ describe('applyChangeSet', () => {
         },
       );
 
-      expect(applied.tokenAnalysisLinks).toStrictEqual({ puts: [], deletes: ['on-a'] });
+      expect(applied.tokenAnalysisLinks).toStrictEqual({
+        puts: [],
+        deletes: ['on-a'],
+        removed: [onA],
+      });
     });
 
     it("adds the links it takes to the changes' own link changes", () => {
@@ -500,6 +509,7 @@ describe('applyChangeSet', () => {
       expect(applied.tokenAnalysisLinks).toStrictEqual({
         puts: [added],
         deletes: ['other', 'on-a'],
+        removed: [other, onA],
         taken: [onA],
       });
     });
@@ -987,21 +997,21 @@ describe('mergeOverStaleRead', () => {
 });
 
 describe('touched', () => {
-  it('lists the applied puts, then the records the inverse creates and updates to', () => {
+  it('lists the applied puts, then the records removed as stored, then those the inverse updates to', () => {
     const put = { id: 'a' };
-    const restored = { id: 'b' };
+    const removed = { id: 'b', status: 'stale' };
     const reverted = { id: 'c' };
 
     expect(
       touched(
-        { puts: [put], deletes: ['b'] },
+        { puts: [put], deletes: ['b'], removed: [removed] },
         {
-          creates: [restored],
+          creates: [{ id: 'b', status: 'approved' }],
           updates: [{ before: { id: 'c' }, after: reverted }],
           deletes: [put],
         },
       ),
-    ).toStrictEqual([put, restored, reverted]);
+    ).toStrictEqual([put, removed, reverted]);
   });
 
   it('lists nothing for a kind that neither side changes', () => {

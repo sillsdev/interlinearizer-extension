@@ -134,6 +134,8 @@ export type AppliedRecords<T> = {
   puts: T[];
   /** Ids of the records the apply removed. */
   deletes: string[];
+  /** The records that `deletes` names, as stored before the apply; absent when there are none. */
+  removed?: T[];
   /**
    * The links among `deletes` that a deleted analysis took with it, as stored before the apply;
    * absent when there are none.
@@ -145,7 +147,7 @@ export type AppliedRecords<T> = {
 export type AppliedChangeSet = {
   /** The intent of the changes applied. */
   intent: string;
-  /** The scope's record as the apply left it; absent when the apply left it alone. */
+  /** The scope's record as the apply left it; absent when the changes carry no scope update. */
   scope?: ScopeRecord;
 } & {
   [Kind in keyof TextAnalysis]?: AppliedRecords<TextAnalysis[Kind][number]>;

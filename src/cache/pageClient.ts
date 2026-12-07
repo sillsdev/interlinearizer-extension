@@ -285,7 +285,7 @@ export class PageClient {
 
   /**
    * Reads the whole pool bucket of the normalized surface `form`, unless the outline has not
-   * loaded, the bucket is held with every payload it names, or a read of it is under way. A page
+   * loaded, {@link RecordCache.holdsPool} holds the bucket, or a read of it is under way. A page
    * brings only the payloads that its tokens offer before they are focused.
    *
    * @returns Resolves at once when it reads nothing, otherwise once the read lands. Rejects when
@@ -554,6 +554,8 @@ export class PageClient {
       if (this.outlineReading) this.readOutlineAgain('outline');
       return;
     }
+    // A page brings only the payloads that its tokens offer, and a bucket read brings the others.
+    cache.outdate(analysisIds);
     if (outdatesPages) {
       this.refetch('pages');
       return;

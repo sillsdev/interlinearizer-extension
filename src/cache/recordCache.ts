@@ -72,7 +72,7 @@ function layerOf(outline: BookOutline): Layer {
  * across outlines, because they are keyed by id rather than by where their segments sit.
  */
 export class RecordCache {
-  /** How many replies have been applied. */
+  /** How many replies have been applied and outdated marks made. */
   private revision = 0;
 
   private layout = 0;
@@ -126,6 +126,12 @@ export class RecordCache {
 
   /** The revision that last wrote or removed each record or pool bucket, keyed by kind and id. */
   private readonly writtenAt = new Map<string, number>();
+
+  /**
+   * The revision at which each held token payload was marked outdated. A mark lasts until a reply,
+   * or a read sent after the mark, brings the payload again.
+   */
+  private readonly outdatedAt = new Map<string, number>();
 
   constructor(outline: BookOutline) {
     this.shown = layerOf(outline);
@@ -287,6 +293,7 @@ export class RecordCache {
       putFresh('segmentLink', this.segmentLinks, analysis.segmentAnalysisLinks),
     );
     putFresh('tokenAnalysis', this.tokenAnalyses, analysis.tokenAnalyses);
+    this.broughtAgain(analysis.tokenAnalyses, request);
     putFresh('phraseAnalysis', this.phraseAnalyses, analysis.phraseAnalyses);
     putFresh('segmentAnalysis', this.segmentAnalyses, analysis.segmentAnalyses);
 
@@ -331,6 +338,11 @@ export class RecordCache {
     this.write('phraseAnalysis', this.phraseAnalyses, changes.phraseAnalyses);
     this.write('segmentAnalysis', this.segmentAnalyses, changes.segmentAnalyses);
     this.write('tokenAnalysis', this.tokenAnalyses, { puts: poolAnalyses, deletes: [] });
+    [
+      ...(changes.tokenAnalyses?.puts.map(({ id }) => id) ?? []),
+      ...(changes.tokenAnalyses?.deletes ?? []),
+      ...poolAnalyses.map(({ id }) => id),
+    ].forEach((id) => this.outdatedAt.delete(id));
     Object.entries(poolBuckets).forEach(([form, bucket]) => {
       this.poolBuckets.set(form, bucket);
       this.writtenAt.set(`bucket:${form}`, this.revision);
@@ -343,10 +355,31 @@ export class RecordCache {
     return this.shown.segments.get(index);
   }
 
-  /** Whether the pool bucket of `form` is held with every payload it names. */
+  /**
+   * Whether the pool bucket of `form` is held with every payload it names, none of them marked by
+   * {@link RecordCache.outdate}.
+   */
   holdsPool(form: string): boolean {
     const bucket = this.poolBuckets.get(form);
-    return !!bucket && bucket.every(({ analysisId }) => this.tokenAnalyses.hasRecord(analysisId));
+    return (
+      !!bucket &&
+      bucket.every(
+        ({ analysisId }) =>
+          this.tokenAnalyses.hasRecord(analysisId) && !this.outdatedAt.has(analysisId),
+      )
+    );
+  }
+
+  /**
+   * Marks the held token payloads among `analysisIds` as changed elsewhere, so that
+   * {@link RecordCache.holdsPool} misses any bucket that names them until a reply, or a read sent
+   * after now, brings them again.
+   */
+  outdate(analysisIds: readonly string[]): void {
+    const held = analysisIds.filter((id) => this.tokenAnalyses.hasRecord(id));
+    if (held.length === 0) return;
+    this.revision += 1;
+    held.forEach((id) => this.outdatedAt.set(id, this.revision));
   }
 
   /**
@@ -358,6 +391,7 @@ export class RecordCache {
     poolAnalyses.forEach((analysis) => {
       if (isFresh(`tokenAnalysis:${analysis.id}`)) this.tokenAnalyses.put(analysis);
     });
+    this.broughtAgain(poolAnalyses, request);
     Object.entries(poolBuckets).forEach(([form, bucket]) => {
       if (isFresh(`bucket:${form}`)) this.poolBuckets.set(form, bucket);
     });
@@ -484,6 +518,13 @@ export class RecordCache {
         docOrder: indexes.tokenDocOrder.get(ref) ?? 0,
         ...(gapText !== undefined && { gapText }),
       });
+    });
+  }
+
+  /** Unmarks each of `payloads` whose mark came before `request` was sent. */
+  private broughtAgain(payloads: readonly TokenAnalysis[], request: PageRequest): void {
+    payloads.forEach(({ id }) => {
+      if ((this.outdatedAt.get(id) ?? Infinity) <= request.sentAt) this.outdatedAt.delete(id);
     });
   }
 

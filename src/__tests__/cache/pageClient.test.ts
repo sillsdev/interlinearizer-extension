@@ -1351,6 +1351,36 @@ describe('PageClient pool reads', () => {
     expect(lookedIds(client)).toContain('ta-seen');
   });
 
+  it('reads a bucket again once a payload it holds is reported changed', async () => {
+    const made = await poolClientOver();
+    await made.client.loadPool('looked');
+
+    await made.edit('editPayload', async (buffer) => {
+      const [before] = await buffer.getTokenAnalyses(['c']);
+      buffer.update('tokenAnalyses', before, { ...before, gloss: { en: 'seen' } });
+    });
+    await made.client.settled();
+    await made.client.loadPool('looked');
+
+    expect(made.getPool).toHaveBeenCalledTimes(2);
+    const c = made.client
+      .poolIndex()
+      .get('looked')
+      ?.find(({ analysis }) => analysis.id === 'c');
+    expect(c?.analysis.gloss).toStrictEqual({ en: 'seen' });
+  });
+
+  it('reads nothing again once a change names no payload that it holds', async () => {
+    const made = await poolClientOver();
+    await made.client.loadPool('looked');
+
+    await made.edit('writeGloss', glossing('journey', 'trip'));
+    await made.client.settled();
+    await made.client.loadPool('looked');
+
+    expect(made.getPool).toHaveBeenCalledTimes(1);
+  });
+
   it('offers the suggestions that the pages send in a language switched to', async () => {
     const { client, sessions, sessionId } = await poolClientOver();
 

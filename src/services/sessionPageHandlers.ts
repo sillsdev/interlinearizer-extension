@@ -7,7 +7,7 @@ import {
   readDraftEnvelope,
   readPoolBuckets,
   readSegmentPage,
-  readSegmentsNeedingAttention,
+  readSegmentNeedingAttention,
   readStaleSummary,
 } from './sessionPages';
 import { perfTime, perfTimeAsync } from '../utils/perf-marks';
@@ -37,8 +37,8 @@ async function sessionBoundaries(session: Session): Promise<SegmentationDelta | 
 }
 
 /**
- * The handlers of the commands that read a session's draft envelope, book outlines, segment pages,
- * stale summaries and the segments needing attention, keyed by command name.
+ * The handlers of the commands that read a session's draft envelope and the pages and lookups
+ * derived from it, keyed by command name.
  */
 export function sessionPageHandlers({
   sessions,
@@ -121,10 +121,11 @@ export function sessionPageHandlers({
     }
   }
 
-  async function getSegmentsNeedingAttention({
+  async function findSegmentNeedingAttention({
     sessionId,
     bookId,
-  }: ArgsOf<'interlinearizer.getSegmentsNeedingAttention'>): Promise<string | undefined> {
+    ...jump
+  }: ArgsOf<'interlinearizer.findSegmentNeedingAttention'>): Promise<string | undefined> {
     try {
       return await sessions.run(sessionId, async (session) => {
         const book = await getOpenBook(
@@ -132,11 +133,19 @@ export function sessionPageHandlers({
           bookId,
           await sessionBoundaries(session),
         );
-        return book && JSON.stringify(await readSegmentsNeedingAttention(session.repository, book));
+        const target =
+          book &&
+          (await readSegmentNeedingAttention(
+            session.repository,
+            book,
+            session.analysisLanguage,
+            jump,
+          ));
+        return target && JSON.stringify(target);
       });
     } catch (e) {
       logger.error(
-        `Interlinearizer: failed to find the segments needing attention in book ${bookId} of session ${sessionId}`,
+        `Interlinearizer: failed to find the segment needing attention in book ${bookId} of session ${sessionId}`,
         e,
       );
       throw e;
@@ -195,7 +204,7 @@ export function sessionPageHandlers({
     'interlinearizer.getDraftEnvelope': getDraftEnvelope,
     'interlinearizer.getBookOutline': getBookOutline,
     'interlinearizer.getStaleSummary': getStaleSummary,
-    'interlinearizer.getSegmentsNeedingAttention': getSegmentsNeedingAttention,
+    'interlinearizer.findSegmentNeedingAttention': findSegmentNeedingAttention,
     'interlinearizer.getSegments': getSegments,
     'interlinearizer.getPoolAnalyses': getPoolAnalyses,
   } satisfies Partial<CommandHandlers>;

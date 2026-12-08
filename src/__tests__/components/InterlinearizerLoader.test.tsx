@@ -6539,7 +6539,9 @@ describe('jumping to the segments needing attention', () => {
   /** Approves the word of verse 2. */
   const APPROVING_VERSE_2: TextAnalysis = {
     ...emptyAnalysis(),
-    tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-alpha', surfaceText: 'Alpha' }],
+    tokenAnalyses: [
+      { ...FIXTURE_STAMPS, id: 'ta-alpha', surfaceText: 'Alpha', gloss: { en: 'alpha' } },
+    ],
     tokenAnalysisLinks: [makeTokenLink('ta-alpha', 'GEN 29:2:0', { surfaceText: 'Alpha' })],
   };
 
@@ -6559,8 +6561,11 @@ describe('jumping to the segments needing attention', () => {
    *
    * @returns The spy on the scroll group's reference setter.
    */
-  async function renderAtVerse(verseNum: number): Promise<jest.Mock> {
-    await seedDraft({ ...emptyDraft(testProjectId), analysis: APPROVING_VERSE_2 });
+  async function renderAtVerse(
+    verseNum: number,
+    analysis: TextAnalysis = APPROVING_VERSE_2,
+  ): Promise<jest.Mock> {
+    await seedDraft({ ...emptyDraft(testProjectId), analysis });
     const setScrRef = jest.fn();
     await flushHost(async () => {
       renderLoader({
@@ -6591,7 +6596,7 @@ describe('jumping to the segments needing attention', () => {
     });
     mockSendCommand.mockImplementation(async (...call) => {
       const reply = await serve?.(...call);
-      if (call[0] === 'interlinearizer.getSegmentsNeedingAttention') await answered;
+      if (call[0] === 'interlinearizer.findSegmentNeedingAttention') await answered;
       return reply;
     });
     return answer;
@@ -6688,11 +6693,12 @@ describe('jumping to the segments needing attention', () => {
     await pressAlt('PageDown');
     await flushHost(() => probePublishFocus?.('GEN 29:2:6'));
     await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
+    probeRecenterRequest = undefined;
 
     await pressAlt('PageDown');
 
     expect(papi.notifications.send).not.toHaveBeenCalled();
-    expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:6');
+    expect(probeRecenterRequest).toMatchObject({ segmentId: 'GEN 29:2:6' });
   });
 
   describe('to a segment needing attention only for a stale analysis', () => {
@@ -6713,8 +6719,8 @@ describe('jumping to the segments needing attention', () => {
     const STALE_ONLY: TextAnalysis = {
       ...emptyAnalysis(),
       tokenAnalyses: [
-        { ...FIXTURE_STAMPS, id: 'ta-then', surfaceText: 'Then' },
-        { ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'Beta' },
+        { ...FIXTURE_STAMPS, id: 'ta-then', surfaceText: 'Then', gloss: { en: 'then' } },
+        { ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'Beta', gloss: { en: 'beta' } },
       ],
       tokenAnalysisLinks: [
         makeTokenLink('ta-then', 'GEN 29:1:0', { surfaceText: 'Then' }),
@@ -6750,7 +6756,7 @@ describe('jumping to the segments needing attention', () => {
       await renderHeld(1);
       await pressAlt('PageDown');
       await pressAlt('PageDown');
-      expect(probeFocusRequest).toBe('GEN 29:3');
+      expect(probeFocusRequest).toBe('GEN 29:3:0');
 
       await pressAlt('PageUp');
 
@@ -6788,6 +6794,22 @@ describe('jumping to the segments needing attention', () => {
       expect(onChangeByKey.get('interlinearizer.showFreeTranslation')).not.toHaveBeenCalled();
     });
 
+    it('asks to focus a segment with words needing attention only for its stale free translation', async () => {
+      await renderAtVerse(2, {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          { ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'Beta', gloss: { en: 'beta' } },
+        ],
+        tokenAnalysisLinks: [makeTokenLink('ta-beta', 'GEN 29:3:0', { surfaceText: 'Beta' })],
+        segmentAnalyses: [{ ...FIXTURE_STAMPS, id: 'sa-3', surfaceText: 'lost' }],
+        segmentAnalysisLinks: [makeSegmentLink('sa-3', 'GEN 29:3', { status: 'stale' })],
+      });
+
+      await pressAlt('PageDown');
+
+      expect(probeFocusRequest).toBe('GEN 29:3');
+    });
+
     it('leaves the free translation line off for a segment needing attention for a stale gloss', async () => {
       const onChangeByKey = mockOptimisticSetting(false);
       await renderHeld(2);
@@ -6798,12 +6820,12 @@ describe('jumping to the segments needing attention', () => {
       expect(onChangeByKey.get('interlinearizer.showFreeTranslation')).not.toHaveBeenCalled();
     });
 
-    it('asks to focus a segment whose words are all approved', async () => {
+    it('asks to focus the word showing a stale gloss in a segment whose words are all approved', async () => {
       await renderHeld(2);
 
       await pressAlt('PageDown');
 
-      expect(probeFocusRequest).toBe('GEN 29:3');
+      expect(probeFocusRequest).toBe('GEN 29:3:0');
     });
   });
 
@@ -6821,7 +6843,7 @@ describe('jumping to the segments needing attention', () => {
     const answer = holdLookups();
     await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
     expect(mockSendCommand).toHaveBeenCalledWith(
-      'interlinearizer.getSegmentsNeedingAttention',
+      'interlinearizer.findSegmentNeedingAttention',
       expect.anything(),
     );
 
@@ -6834,31 +6856,54 @@ describe('jumping to the segments needing attention', () => {
     expect(papi.notifications.send).not.toHaveBeenCalled();
   });
 
-  it('looks for the next segment from where the reader moved within the book before the lookup answers', async () => {
-    await seedDraft({ ...emptyDraft(testProjectId), analysis: APPROVING_VERSE_2 });
-    const setScrRef = jest.fn();
-    let scrRef: SerializedVerseRef = { book: 'GEN', chapterNum: 29, verseNum: 1 };
-    const rerenderNow = await renderRerenderable(() => [
-      scrRef,
-      setScrRef,
-      undefined,
-      () => {},
-      undefined,
-    ]);
+  it('drops a press made while a jump is still looking for its segment', async () => {
+    const setScrRef = await renderAtVerse(1);
     const answer = holdLookups();
     await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
 
-    scrRef = { book: 'GEN', chapterNum: 29, verseNum: 3 };
-    await rerenderNow();
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
     answer();
     await flushHost();
 
+    expect(setScrRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks again for a press made once the last jump has landed', async () => {
+    const setScrRef = await renderAtVerse(1);
+    await pressAlt('PageDown');
+
+    await pressAlt('PageDown');
+
+    expect(setScrRef).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not jump while a dialog is open', async () => {
+    const setScrRef = await renderAtVerse(1);
+    render(<div data-slot="dialog-content" />);
+
+    await pressAlt('PageDown');
+
+    expect(mockSendCommand).not.toHaveBeenCalledWith(
+      'interlinearizer.findSegmentNeedingAttention',
+      expect.anything(),
+    );
     expect(setScrRef).not.toHaveBeenCalled();
-    expect(papi.notifications.send).toHaveBeenCalledWith({
-      message: '%interlinearizer_info_noNextSegmentNeedingAttention%',
-      severity: 'info',
-      webViewId: testWebViewId,
-    });
+  });
+
+  it('logs a failure to announce that nothing is left, without reporting a failed lookup', async () => {
+    await renderAtVerse(3);
+    const failure = new Error('notifications down');
+    jest.mocked(papi.notifications.send).mockRejectedValue(failure);
+
+    await pressAlt('PageDown');
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Interlinearizer: failed to announce that nothing is left to review',
+      failure,
+    );
+    expect(papi.notifications.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'error' }),
+    );
   });
 
   it('drops the jump when the view switches session before the lookup answers', async () => {
@@ -6883,7 +6928,7 @@ describe('jumping to the segments needing attention', () => {
     const answer = holdLookups();
     await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
     expect(mockSendCommand).toHaveBeenCalledWith(
-      'interlinearizer.getSegmentsNeedingAttention',
+      'interlinearizer.findSegmentNeedingAttention',
       expect.anything(),
     );
 
@@ -6905,7 +6950,7 @@ describe('jumping to the segments needing attention', () => {
     await pressAlt('PageDown');
 
     expect(mockSendCommand).not.toHaveBeenCalledWith(
-      'interlinearizer.getSegmentsNeedingAttention',
+      'interlinearizer.findSegmentNeedingAttention',
       expect.anything(),
     );
     expect(logger.error).not.toHaveBeenCalled();
@@ -6914,7 +6959,7 @@ describe('jumping to the segments needing attention', () => {
 
   it('logs and reports a failed lookup', async () => {
     const setScrRef = await renderAtVerse(1);
-    failingCommand = 'interlinearizer.getSegmentsNeedingAttention';
+    failingCommand = 'interlinearizer.findSegmentNeedingAttention';
 
     await pressAlt('PageDown');
 

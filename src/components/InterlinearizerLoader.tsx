@@ -63,8 +63,8 @@ import useProjectBookIds from '../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../hooks/useStaleAnalysisDismissal';
 import useWritingSystem from '../hooks/useWritingSystem';
 import useProjectTextDirection from '../hooks/useProjectTextDirection';
-import type { AttentionSegment, OutlineSegment } from '../types/segment-pages';
-import { adjacentSegmentAmong, heldSurfaceText } from '../utils/page-indexes';
+import type { AttentionTarget, OutlineSegment } from '../types/segment-pages';
+import { heldSurfaceText } from '../utils/page-indexes';
 import { perfMark, perfTrack } from '../utils/perf-marks';
 import { isInterlinearProjectSummary } from '../types/type-guards';
 import { isPt9ImportReport, isPt9UnreadableFileList } from '../converters/pt9';
@@ -1504,26 +1504,15 @@ function InterlinearizerLoaderInner({
 
   /**
    * Takes the reader to the nearest segment needing attention after or before their place in the
-   * book, focusing its first word with no approved analysis when the segment has one. It stops at
-   * the book's ends rather than wrapping around, announcing that nothing is left that way, so that
-   * the reader can tell when a book is done. Landing on a segment that needs attention only for a
-   * stale free translation turns the free translation line on.
+   * book, focusing the word that needs attention when the segment names one. It stops at the book's
+   * ends rather than wrapping around, announcing that nothing is left that way, so that the reader
+   * can tell when a book is done. Landing on a segment that needs attention only for a stale free
+   * translation turns the free translation line on.
    */
   const jumpToSegmentNeedingAttention = useCallback(
     async (direction: 'next' | 'previous') => {
       if (!pages || !session) return;
-      const json = await papi.commands.sendCommand('interlinearizer.getSegmentsNeedingAttention', {
-        sessionId: session.sessionId,
-        bookId: pages.bookRef,
-      });
-      // A jump into a book that the reader has since left would drag them back into it.
-      // A lookup that the view's former session answered names segments of another analysis.
-      if (scrRefBookRef.current !== pages.bookRef || sessionIdRef.current !== session.sessionId)
-        return;
-      // Read after the lookup, so that a reader who moved meanwhile jumps from where they are now.
       const place = activeScrRefRef.current;
-      /* v8 ignore next -- defensive: the outline on screen shows the book has text */
-      const segments: AttentionSegment[] = json === undefined ? [] : JSON.parse(json);
       const focus = publishedFocus.get();
       const lastJump = lastAttentionJumpRef.current;
       // A reseed on landing in another verse withdraws the published focus without the reader moving.
@@ -1531,28 +1520,38 @@ function InterlinearizerLoaderInner({
         lastJump !== undefined &&
         isSameVerse(lastJump.segment.startRef, place) &&
         (focus === undefined || focus === lastJump.focus);
-      const target = adjacentSegmentAmong(
-        pages.outline,
-        segments.map(({ segmentId }) => segmentId),
+      const json = await papi.commands.sendCommand('interlinearizer.findSegmentNeedingAttention', {
+        sessionId: session.sessionId,
+        bookId: pages.bookRef,
         direction,
-        focus,
-        place,
-        stayedPut ? lastJump.segment.id : undefined,
-      );
-      if (!target) {
-        await papi.notifications.send({
-          message:
-            direction === 'next'
-              ? '%interlinearizer_info_noNextSegmentNeedingAttention%'
-              : '%interlinearizer_info_noPreviousSegmentNeedingAttention%',
-          severity: 'info',
-          webViewId,
-        });
+        scrRef: place,
+        focusedTokenRef: focus,
+        landedSegmentId: stayedPut ? lastJump.segment.id : undefined,
+      });
+      // A jump into a book that the reader has since left would drag them back into it.
+      // A lookup that the view's former session answered names a segment of another analysis.
+      if (scrRefBookRef.current !== pages.bookRef || sessionIdRef.current !== session.sessionId)
+        return;
+      if (json === undefined) {
+        papi.notifications
+          .send({
+            message:
+              direction === 'next'
+                ? '%interlinearizer_info_noNextSegmentNeedingAttention%'
+                : '%interlinearizer_info_noPreviousSegmentNeedingAttention%',
+            severity: 'info',
+            webViewId,
+          })
+          .catch((e) =>
+            logger.error('Interlinearizer: failed to announce that nothing is left to review', e),
+          );
         return;
       }
-      const { tokenRef, staleFreeTranslationOnly } =
-        /* v8 ignore next -- the target is picked from these segments */
-        segments.find(({ segmentId }) => segmentId === target.id) ?? {};
+      const {
+        segment: target,
+        tokenRef,
+        staleFreeTranslationOnly,
+      }: AttentionTarget = JSON.parse(json);
       lastAttentionJumpRef.current = {
         segment: target,
         focus: target.wordTokenCount > 0 ? undefined : focus,
@@ -1582,8 +1581,14 @@ function InterlinearizerLoaderInner({
       navigate,
     ],
   );
+  /** Whether a jump to a segment needing attention is underway; a press meanwhile is dropped. */
+  const attentionJumpPendingRef = useRef(false);
   const handleJumpToNeedingAttention = useCallback(
     async (direction: 'next' | 'previous') => {
+      // A jump while a dialog is open would move the view where the reader cannot see it.
+      if (attentionJumpPendingRef.current || document.querySelector('[data-slot="dialog-content"]'))
+        return;
+      attentionJumpPendingRef.current = true;
       try {
         await jumpToSegmentNeedingAttention(direction);
       } catch (e) {
@@ -1594,6 +1599,8 @@ function InterlinearizerLoaderInner({
         await papi.notifications
           .send({ message: '%interlinearizer_error_segmentsNeedingAttention%', severity: 'error' })
           .catch(() => {});
+      } finally {
+        attentionJumpPendingRef.current = false;
       }
     },
     [jumpToSegmentNeedingAttention],

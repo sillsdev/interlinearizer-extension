@@ -335,18 +335,22 @@ declare module 'papi-shared-types' {
     }) => Promise<string | undefined>;
 
     /**
-     * Lists the segments of a book, segmented by the session's draft, that need the reader's
-     * attention: those holding a word with no approved analysis, or showing a stale analysis.
+     * Finds the nearest segment of a book, segmented by the session's draft, that needs the
+     * reader's attention after or before their place, without wrapping around. A segment needs it
+     * when it holds a word with no approved analysis that is glossed in the session's analysis
+     * language or names a sense, or shows a stale analysis.
      *
-     * @returns The `AttentionSegment` list, in document order, as a JSON string, or `undefined`
-     *   when the project has no text for the book.
+     * @returns The `AttentionTarget` as a JSON string, or `undefined` when none needs attention
+     *   that way or the project has no text for the book.
      * @throws If the book cannot be read or segmented, the session is not open, or its analysis
      *   cannot be read (logged before rethrowing).
      */
-    'interlinearizer.getSegmentsNeedingAttention': (args: {
-      sessionId: string;
-      bookId: string;
-    }) => Promise<string | undefined>;
+    'interlinearizer.findSegmentNeedingAttention': (
+      args: {
+        sessionId: string;
+        bookId: string;
+      } & import('./segment-pages').AttentionJump,
+    ) => Promise<string | undefined>;
 
     /**
      * Serves the segments at indexes `[start, end)` of the book's outline, with the analysis the

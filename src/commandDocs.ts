@@ -499,19 +499,46 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       schema: { type: 'string' },
     },
   },
-  'interlinearizer.getSegmentsNeedingAttention': {
+  'interlinearizer.findSegmentNeedingAttention': {
     summary:
-      "List the segments, under the draft's boundaries, of a book of a session's source that hold a word with no approved analysis or show a stale analysis, as a JSON string",
-    params: sessionArgs({
-      name: 'bookId',
-      required: true,
-      summary: 'Book code, such as GEN',
-      schema: { type: 'string' },
-    }),
+      "Find the nearest segment needing attention after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs attention when it holds a word with no approved analysis that is glossed in the session's analysis language or names a sense, or when it shows a stale analysis",
+    params: sessionArgs(
+      {
+        name: 'bookId',
+        required: true,
+        summary: 'Book code, such as GEN',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'direction',
+        required: true,
+        summary: 'Whether to look after or before the reader',
+        schema: { type: 'string', enum: ['next', 'previous'] },
+      },
+      {
+        name: 'scrRef',
+        required: true,
+        summary: 'SerializedVerseRef of the verse the reader is in',
+        schema: { type: 'object' },
+      },
+      {
+        name: 'focusedTokenRef',
+        required: false,
+        summary: 'Token.ref of the token the reader focuses; omit when they focus none',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'landedSegmentId',
+        required: false,
+        summary:
+          "Segment.id of the segment that the reader's last jump landed on, while they have not moved from it; when given, the reader's place is this segment, whatever focusedTokenRef and scrRef say",
+        schema: { type: 'string' },
+      },
+    ),
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified AttentionSegment list in document order, or undefined when the project has no text for the book',
+        'JSON-stringified AttentionTarget, or undefined when no segment needs attention that way or the project has no text for the book',
       schema: { type: 'string' },
     },
   },

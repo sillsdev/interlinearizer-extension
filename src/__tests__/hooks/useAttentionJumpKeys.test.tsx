@@ -41,6 +41,26 @@ describe('useAttentionJumpKeys', () => {
     expect(unprevented).toBe(false);
   });
 
+  it('ignores a held key repeating', () => {
+    const { next } = renderKeys();
+
+    fireEvent.keyDown(document.body, { key: 'PageDown', altKey: true, repeat: true });
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('keeps a held key repeating from scrolling the page', () => {
+    renderKeys();
+
+    const unprevented = fireEvent.keyDown(document.body, {
+      key: 'PageDown',
+      altKey: true,
+      repeat: true,
+    });
+
+    expect(unprevented).toBe(false);
+  });
+
   it('leaves Page Down without Alt to scroll the page', () => {
     const { next } = renderKeys();
 

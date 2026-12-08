@@ -2,6 +2,7 @@
 
 import type { SegmentationDelta, TextAnalysis } from 'interlinearizer';
 import { sessionPageHandlers } from '../../services/sessionPageHandlers';
+import { isWordToken } from '../../types/type-guards';
 import { decodeBookOutline } from '../../utils/outline-wire';
 import { decodeSegmentPage } from '../../utils/page-wire';
 import { sessionOver } from '../cache/session-source';
@@ -192,39 +193,77 @@ describe('getStaleSummary', () => {
   });
 });
 
-describe('getSegmentsNeedingAttention', () => {
-  it("lists the segments needing attention of the book segmented by the draft's boundaries", async () => {
+describe('findSegmentNeedingAttention', () => {
+  const FROM_VERSE_1 = {
+    direction: 'next',
+    scrRef: { book: 'GEN', chapterNum: 29, verseNum: 1 },
+  } as const;
+
+  it("finds the segment needing attention after the reader, under the draft's boundaries", async () => {
     const { handlers, host, sessionId } = await handlersOver({ segmentation: SEGMENTATION });
 
-    const json = await handlers['interlinearizer.getSegmentsNeedingAttention']({
+    const json = await handlers['interlinearizer.findSegmentNeedingAttention']({
       sessionId,
       bookId: 'GEN',
+      ...FROM_VERSE_1,
     });
 
     expect(host.getOpenBook).toHaveBeenCalledWith('src', 'GEN', SEGMENTATION);
-    expect(JSON.parse(json ?? '')).toStrictEqual([
-      { segmentId: 'GEN 29:1', tokenRef: 'GEN 29:1:0' },
-      { segmentId: 'GEN 29:2', tokenRef: 'GEN 29:2:0' },
-    ]);
+    expect(JSON.parse(json ?? '')).toMatchObject({
+      segment: { id: 'GEN 29:2' },
+      tokenRef: 'GEN 29:2:0',
+    });
   });
 
-  it('lists nothing for a book the source has no text for', async () => {
+  it("counts a word approved with a gloss in the session's analysis language as done", async () => {
+    const words = VERSE_BOOK.segments[0].tokens.filter(isWordToken);
+    const { handlers, sessionId } = await handlersOver({
+      analysis: {
+        tokenAnalyses: words.map(({ ref, surfaceText }) => ({
+          id: `ta ${ref}`,
+          ...FIXTURE_STAMPS,
+          surfaceText,
+          gloss: { en: surfaceText },
+        })),
+        tokenAnalysisLinks: words.map(({ ref }) => makeTokenLink(`ta ${ref}`, ref)),
+      },
+    });
+
+    await expect(
+      handlers['interlinearizer.findSegmentNeedingAttention']({
+        sessionId,
+        bookId: 'GEN',
+        direction: 'previous',
+        scrRef: { book: 'GEN', chapterNum: 29, verseNum: 2 },
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('finds nothing in a book the source has no text for', async () => {
     const { handlers, host, sessionId } = await handlersOver();
     host.getOpenBook.mockResolvedValue(undefined);
 
     await expect(
-      handlers['interlinearizer.getSegmentsNeedingAttention']({ sessionId, bookId: 'GEN' }),
+      handlers['interlinearizer.findSegmentNeedingAttention']({
+        sessionId,
+        bookId: 'GEN',
+        ...FROM_VERSE_1,
+      }),
     ).resolves.toBeUndefined();
   });
 
-  it('logs and rethrows a list asked of a session not open', async () => {
+  it('logs and rethrows a search asked of a session not open', async () => {
     const { handlers, host } = await handlersOver();
 
     await expect(
-      handlers['interlinearizer.getSegmentsNeedingAttention']({ sessionId: 'gone', bookId: 'GEN' }),
+      handlers['interlinearizer.findSegmentNeedingAttention']({
+        sessionId: 'gone',
+        bookId: 'GEN',
+        ...FROM_VERSE_1,
+      }),
     ).rejects.toThrow('no session gone is open');
     expect(host.logger.error).toHaveBeenCalledWith(
-      'Interlinearizer: failed to find the segments needing attention in book GEN of session gone',
+      'Interlinearizer: failed to find the segment needing attention in book GEN of session gone',
       expect.any(Error),
     );
   });

@@ -12,7 +12,9 @@ import type {
 import type { AnalysisRepository } from '../types/analysis-repository';
 import type { AppliedChange } from './analysisChanges';
 import type {
+  AttentionJump,
   AttentionSegment,
+  AttentionTarget,
   BookOutline,
   PhraseSpanToken,
   PoolBuckets,
@@ -27,6 +29,7 @@ import { envelopeOf } from '../types/draft-envelope';
 import { normalizeSurfaceForm } from '../utils/analysis-identity';
 import { bookIndexesOf } from '../utils/book-indexes';
 import { buildBookOutline } from '../utils/book-outline';
+import { adjacentSegmentAmong } from '../utils/page-indexes';
 import { outlineBoundaries } from '../utils/segmentation';
 import { touched } from '../utils/change-set';
 import {
@@ -227,60 +230,106 @@ function spansOf(
 }
 
 /**
- * The ids of the segments of `book` where the view shows a stale gloss, and those where it shows a
- * stale free translation.
+ * The refs of the tokens of `book` where the view shows a stale gloss, the ids of the segments
+ * holding them, and the ids of the segments where it shows a stale free translation.
  */
 function staleSegmentsOf(
   book: ReadonlyBook,
   summary: StaleSummary,
-): { glossSegments: ReadonlySet<string | undefined>; translationSegments: ReadonlySet<string> } {
+): {
+  glossTokens: ReadonlySet<string>;
+  glossSegments: ReadonlySet<string | undefined>;
+  translationSegments: ReadonlySet<string>;
+} {
   const { tokenSegmentMap, tokenDocOrder } = bookIndexesOf(book.segments);
+  const glossTokens = new Set(
+    [
+      ...summary.glosses,
+      ...summary.phrases.filter(({ tokenRef }) => tokenDocOrder.has(tokenRef)),
+    ].map(({ tokenRef }) => tokenRef),
+  );
   return {
-    glossSegments: new Set(
-      [
-        ...summary.glosses,
-        ...summary.phrases.filter(({ tokenRef }) => tokenDocOrder.has(tokenRef)),
-      ].map(({ tokenRef }) => tokenSegmentMap.get(tokenRef)),
-    ),
+    glossTokens,
+    glossSegments: new Set([...glossTokens].map((tokenRef) => tokenSegmentMap.get(tokenRef))),
     translationSegments: new Set(summary.freeTranslations.map(({ segmentId }) => segmentId)),
   };
 }
 
 /**
  * Lists the segments of `book` that need the reader's attention, in document order. A segment needs
- * it when one of its word tokens has no approved analysis, or when the view shows a stale analysis
- * at it. A token's approval counts only where its payload is stored, as the view counts it.
+ * it when one of its word tokens has no approved analysis glossed in `analysisLanguage`, or when
+ * the view shows a stale analysis in the segment.
+ *
+ * An approved analysis that names a sense counts as glossed, because the view shows the sense's
+ * gloss. A token's approval counts only where its payload is stored, as the view counts it.
  *
  * @throws Whatever the repository's lookups throw.
  */
 export async function readSegmentsNeedingAttention(
   repository: AnalysisRepository,
   book: ReadonlyBook,
+  analysisLanguage: string,
 ): Promise<AttentionSegment[]> {
   const { tokenAnalysisLinks } = await repository.findLinksInBooks([book.bookRef], ['approved']);
-  const stored = new Set(
+  const glossed = new Set(
     (
       await repository.getTokenAnalyses([
         ...new Set(tokenAnalysisLinks.map(({ analysisId }) => analysisId)),
       ])
-    ).map(({ id }) => id),
+    )
+      .filter(
+        ({ gloss, glossSenseRef }) => glossSenseRef !== undefined || !!gloss?.[analysisLanguage],
+      )
+      .map(({ id }) => id),
   );
   const approved = new Set(
     tokenAnalysisLinks
-      .filter(({ analysisId }) => stored.has(analysisId))
+      .filter(({ analysisId }) => glossed.has(analysisId))
       .map(({ token: { tokenRef } }) => tokenRef),
   );
-  const { glossSegments, translationSegments } = staleSegmentsOf(
+  const { glossTokens, translationSegments } = staleSegmentsOf(
     book,
     (await readStale(repository, book)).summary,
   );
   return book.segments.flatMap(({ id, tokens }): AttentionSegment[] => {
     const unapproved = tokens.find((token) => isWordToken(token) && !approved.has(token.ref));
     if (unapproved) return [{ segmentId: id, tokenRef: unapproved.ref }];
-    if (glossSegments.has(id)) return [{ segmentId: id }];
+    const stale = tokens.find((token) => glossTokens.has(token.ref));
+    if (stale) return [{ segmentId: id, tokenRef: stale.ref }];
     if (translationSegments.has(id)) return [{ segmentId: id, staleFreeTranslationOnly: true }];
     return [];
   });
+}
+
+/**
+ * Finds the nearest segment of `book` that needs the reader's attention after or before the
+ * reader's place, as `jump` says, without wrapping around. A segment needs attention when it holds
+ * a word with no approved analysis that is glossed in `analysisLanguage` or names a sense, or when
+ * it shows a stale analysis.
+ *
+ * @returns Where the jump lands, or `undefined` when no segment needs attention that way.
+ * @throws Whatever the repository's lookups throw.
+ */
+export async function readSegmentNeedingAttention(
+  repository: AnalysisRepository,
+  book: ReadonlyBook,
+  analysisLanguage: string,
+  jump: AttentionJump,
+): Promise<AttentionTarget | undefined> {
+  const needing = new Map(
+    (await readSegmentsNeedingAttention(repository, book, analysisLanguage)).map(
+      ({ segmentId, ...found }) => [segmentId, found],
+    ),
+  );
+  const segment = adjacentSegmentAmong(
+    buildBookOutline(book, book.segments).segments,
+    [...needing.keys()],
+    jump.direction,
+    jump.focusedTokenRef,
+    jump.scrRef,
+    jump.landedSegmentId,
+  );
+  return segment && { segment, ...needing.get(segment.id) };
 }
 
 /**

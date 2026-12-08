@@ -20,6 +20,8 @@ export default function useAttentionJumpKeys(options: AttentionJumpKeysOptions):
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
       event.preventDefault();
+      // A held key would send a jump per repeat, racing past segments the reader never sees.
+      if (event.repeat) return;
       if (event.key === 'PageDown') optionsRef.current.next();
       else optionsRef.current.previous();
     };

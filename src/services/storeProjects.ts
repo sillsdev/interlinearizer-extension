@@ -129,8 +129,9 @@ export interface SavedProjects {
  * saved project is then emptied. If the copy fails, both projects stay as they were, so the next
  * open tries the move again. A failed emptying works the same way when the saved project still
  * holds analysis or boundaries afterwards. Any other failed emptying keeps the move, so that the
- * analysis is never lost. If undoing the copy also fails, every later open refuses the project,
- * because both projects then hold the analysis.
+ * analysis is never lost. Every later open refuses the project when both projects end up holding
+ * the analysis. That happens when undoing the copy fails, or when the emptying did not persist and
+ * the saved project cannot be read afterwards.
  *
  * @throws If both the host's project and the saved project hold analysis or boundaries, because
  *   either may hold work that the other lacks. Also whatever opening or reading the host's project,

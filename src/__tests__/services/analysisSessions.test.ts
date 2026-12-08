@@ -2806,15 +2806,17 @@ describe('AnalysisSessions on the C# store', () => {
     expect(host.openCSharpRepository).not.toHaveBeenCalled();
   });
 
-  it('opens the named project on its draft when the host cannot reach the C# store', async () => {
+  it('opens the named project on its draft when the host offers no C# store', async () => {
     const { host } = makeSessions([makeStubProject('proj-1')]);
     const sessions = new AnalysisSessions({ ...host, openCSharpRepository: undefined });
     sessions.setCSharpStore(true);
 
     const { sessionId } = await sessions.open(SOURCE, 'proj-1');
 
-    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toMatchObject({
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toStrictEqual({
       kind: 'draft',
+      sourceProjectId: SOURCE,
+      interlinearProjectId: 'proj-1',
     });
   });
 

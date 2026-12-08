@@ -24,7 +24,7 @@ import {
 } from './services/analysisSessions';
 import * as bookService from './services/bookService';
 import { sendRepositoryCommand, startCSharpHost } from './services/csharpHost';
-import { REPOSITORY_COMMAND_PREFIX } from './services/csharpRepository';
+import { REPOSITORY_COMMAND_PREFIX, updateHostMetadata } from './services/csharpRepository';
 import {
   readHostPerf,
   sessionReadsAreSkipped,
@@ -154,6 +154,13 @@ function savedProjects(): SavedProjects {
     clearAnalysis: (id, config) =>
       // eslint-disable-next-line no-null/no-null -- null clears the project's stored boundaries
       projectStorage.updateAnalysis(executionToken, id, emptyAnalysis(), null, config),
+    setAnalysisLanguages: async (id, analysisLanguages) => {
+      try {
+        await projectStorage.updateAnalysisLanguages(executionToken, id, analysisLanguages);
+      } catch (e) {
+        logger.warn(`Interlinearizer: failed to save the analysis languages of ${id}`, e);
+      }
+    },
   };
 }
 
@@ -368,7 +375,14 @@ async function updateProjectMetadata(
       description,
       targetProjectId,
     );
-    return updated ? JSON.stringify(toProjectSummary(updated)) : undefined;
+    if (!updated) return undefined;
+    const summary = toProjectSummary(updated);
+    // Because the saved project keeps the metadata, the next open on the store copies it to the host again.
+    if (sessions.opensOnCSharpStore())
+      await updateHostMetadata(sendRepositoryCommand, summary).catch((e) =>
+        logger.warn(`Interlinearizer: failed to update ${interlinearProjectId} on the C# store`, e),
+      );
+    return JSON.stringify(summary);
   } catch (e) {
     await reportFailure(
       e,

@@ -1,7 +1,7 @@
 import type { Book, TextAnalysis } from 'interlinearizer';
 import { sessionEditHandlers, type SessionEditHost } from '../../services/sessionEditHandlers';
 import { BOOK, GLOSSED, ref, sessionOver } from '../cache/session-source';
-import { FIXTURE_STAMPS, makeStubProject, makeTokenLink } from '../test-helpers';
+import { asDraftRepository, FIXTURE_STAMPS, makeStubProject, makeTokenLink } from '../test-helpers';
 
 /** Handlers over a session on {@link GLOSSED}, reading `book` for GEN unless a test overrides it. */
 async function handlersOver(
@@ -249,7 +249,9 @@ describe('sessionEditHandlers', () => {
     ['a deletion', { deleteTextOf: 'en' }],
   ])('refuses %s of language text while a book cannot be read', async (_case, change) => {
     const { edits, sessionId, sessions } = await handlersOver();
-    const { repository } = await sessions.run(sessionId, async (session) => session);
+    const repository = asDraftRepository(
+      await sessions.run(sessionId, async (session) => session.repository),
+    );
     const read = repository.getDraftState.bind(repository);
     jest
       .spyOn(repository, 'getDraftState')
@@ -268,7 +270,9 @@ describe('sessionEditHandlers', () => {
 
   it('changes the language list alone while a book cannot be read', async () => {
     const { edits, sessionId, sessions } = await handlersOver();
-    const { repository } = await sessions.run(sessionId, async (session) => session);
+    const repository = asDraftRepository(
+      await sessions.run(sessionId, async (session) => session.repository),
+    );
     const read = repository.getDraftState.bind(repository);
     jest
       .spyOn(repository, 'getDraftState')

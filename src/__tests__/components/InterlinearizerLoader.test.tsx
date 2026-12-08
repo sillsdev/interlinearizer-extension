@@ -53,6 +53,7 @@ import type { ViewOptions } from '../../types/view-options';
 import type { SegmentationDispatch } from '../../components/SegmentationStore';
 import { useTextDirection } from '../../components/TextDirectionContext';
 import {
+  asDraftRepository,
   EMPTY_GEN_BOOK,
   FIXTURE_STAMPS,
   GEN_1_1_BOOK,
@@ -432,7 +433,9 @@ function editsSent(): unknown[] {
 async function answerSave(project: object, args: unknown[]): Promise<string> {
   const sessionId = args[1];
   if (typeof sessionId !== 'string') throw new Error('Expected a Save under a session');
-  await host.sessions.run(sessionId, (session) => session.repository.markClean());
+  await host.sessions.run(sessionId, (session) =>
+    asDraftRepository(session.repository).markClean(),
+  );
   return JSON.stringify(project);
 }
 

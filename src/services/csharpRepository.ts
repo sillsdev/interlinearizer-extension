@@ -11,14 +11,13 @@ import type {
 } from 'interlinearizer';
 import type {
   AnalysisLinks,
-  AnalysisPayloads,
   ApprovalsByForm,
   AnalysisRepository,
   ApplyResult,
   AppliedChangeSet,
   ChangeSet,
   DraftExport,
-  DraftState,
+  AnalysisState,
   IndexDifference,
   RepositoryCapabilities,
   ScopeRecord,
@@ -28,6 +27,7 @@ import { SUMMARY_PLACE_COUNT } from '../types/analysis-repository';
 import { emptyDraft } from '../types/empty-factories';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
+import { deepEqual } from '../utils/analysis-identity';
 import type { TextCountsByTag } from '../utils/text-counts';
 
 /** Each command's name is this, then the repository method it serves. */
@@ -54,8 +54,16 @@ type HostScope = {
   segmentation?: SegmentationDelta;
 };
 
-/** The parts of {@link DraftState} that the host reads from the project. */
-type HostState = Pick<DraftState, 'empty' | 'hasFreeTranslations'>;
+/** The parts of {@link AnalysisState} that the host reads from the project. */
+type HostState = Pick<AnalysisState, 'empty' | 'hasFreeTranslations'>;
+
+/** An interlinear project as the host lists it, with the fields that a metadata edit changes. */
+type HostProject = {
+  id: string;
+  name?: string | null;
+  description?: string | null;
+  targetProjectId?: string | null;
+};
 
 /** {@link AppliedChangeSet} as the host replies with it. */
 type HostAppliedChangeSet = Omit<AppliedChangeSet, 'scope'> & { scope?: HostScope };
@@ -66,25 +74,27 @@ type HostAppliedChangeSet = Omit<AppliedChangeSet, 'scope'> & { scope?: HostScop
  * already store. Every record id must be a GUID string, as the host stores ids.
  *
  * The scope's record is the interlinear project's own fields. The host stores no model version, so
- * a scope read carries this build's. There is no unsaved mark, because every apply is stored at
- * once: an apply reports the draft as clean, and marking it clean does nothing. Nor does the host
- * record anchor versions, so an apply ignores its options. What an apply reports as applied carries
- * each record as the host stored it, timestamps included. Copying the draft whole, and finding the
- * payloads that no link names, throw.
+ * a scope read carries this build's. The host records no anchor versions, so an apply ignores its
+ * options. What an apply reports as applied carries each record as the host stored it, timestamps
+ * included.
  */
 export class CSharpRepository implements AnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: false };
 
   /**
+   * @param send - How each command reaches the host.
    * @param sourceProjectId - The source project the host has open, which every command names and
    *   the draft read whole is stamped with.
    * @param projectId - The interlinear project the host stores in that source, which every command
    *   names.
+   * @param onLanguagesApplied - Called with the analysis languages that an apply leaves, after each
+   *   apply that changes them; the apply waits for it.
    */
   constructor(
     private readonly send: CommandSender,
     private readonly sourceProjectId: string,
     private readonly projectId: string,
+    private readonly onLanguagesApplied?: (analysisLanguages: string[]) => Promise<void>,
   ) {}
 
   /** Every record stored and the scope's record, in a draft marked saved, with no book unreadable. */
@@ -99,21 +109,12 @@ export class CSharpRepository implements AnalysisRepository {
     };
   }
 
-  exportForCopy(): Promise<DraftExport> {
-    return this.notStored('exportForCopy');
-  }
-
-  /** Does nothing, because every apply is stored at once. */
-  // eslint-disable-next-line @typescript-eslint/class-methods-use-this -- the seam's method, with nothing to mark
-  markClean(): Promise<void> {
-    return Promise.resolve();
-  }
-
   /**
    * Applies `changes` on the host as one commit, so whole or not at all.
    *
    * @throws {Error} If the scope's record names another source project; nothing is applied.
    * @throws If the host refuses the changes or cannot store them; nothing is applied.
+   * @throws Whatever `onLanguagesApplied` throws; the changes stay applied.
    */
   async apply({ scope, ...records }: ChangeSet): Promise<ApplyResult> {
     if (scope && scope.after.sourceProjectId !== this.sourceProjectId) {
@@ -130,10 +131,14 @@ export class CSharpRepository implements AnalysisRepository {
     const { scope: appliedScope, ...applied } = await this.command<HostAppliedChangeSet>('apply', {
       changes,
     });
+    if (
+      appliedScope &&
+      scope &&
+      !deepEqual(scope.before.analysisLanguages, scope.after.analysisLanguages)
+    )
+      await this.onLanguagesApplied?.(appliedScope.analysisLanguages);
     return {
       applied: { ...applied, ...(appliedScope && { scope: this.fromHostScope(appliedScope) }) },
-      wasDirty: false,
-      dirty: false,
     };
   }
 
@@ -145,10 +150,10 @@ export class CSharpRepository implements AnalysisRepository {
     return this.fromHostScope(await this.command<HostScope>('getScope', {}));
   }
 
-  /** Never unsaved, with no book unreadable and no anchor versions recorded. */
-  async getDraftState(): Promise<DraftState> {
-    const { empty, hasFreeTranslations } = await this.command<HostState>('getDraftState', {});
-    return { dirty: false, empty, hasFreeTranslations, unreadableBooks: [], anchoredVersions: {} };
+  /** The state of the project's analysis on the host, which records no anchor versions. */
+  async getState(): Promise<AnalysisState> {
+    const { empty, hasFreeTranslations } = await this.command<HostState>('getState', {});
+    return { empty, hasFreeTranslations, anchoredVersions: {} };
   }
 
   getTokenAnalyses(ids: string[]): Promise<TokenAnalysis[]> {
@@ -187,10 +192,6 @@ export class CSharpRepository implements AnalysisRepository {
 
   findLinkedBooks(): Promise<string[]> {
     return this.command('findLinkedBooks', {});
-  }
-
-  findUnlinkedPayloads(): Promise<AnalysisPayloads> {
-    return this.notStored('findUnlinkedPayloads');
   }
 
   findTokenAnalysesByForm(normalizedForms: string[]): Promise<TokenAnalysis[]> {
@@ -246,51 +247,26 @@ export class CSharpRepository implements AnalysisRepository {
       ...(segmentation !== undefined && { segmentation }),
     };
   }
-
-  private notStored(method: string): Promise<never> {
-    return Promise.reject(
-      new Error(
-        `${method} is not supported: the C# host stores no draft record for ${this.projectId} yet`,
-      ),
-    );
-  }
 }
 
 /**
  * A repository over the interlinear project that the summary describes, on the C# host. When the
  * host does not store that project, the summary's fields first create it there. When the host
- * stores it with another target project, the summary's target replaces the host's, because a
- * metadata update never changes the target on the host.
+ * stores it with another name, description or target project, the summary's values replace the
+ * host's. The returned repository calls `onLanguagesApplied` after each apply that changes the
+ * analysis languages.
  *
  * @throws If the host cannot list, store or update the source's projects.
  */
 export async function openHostProject(
   send: CommandSender,
-  {
-    id,
-    sourceProjectId,
-    name,
-    description,
-    targetProjectId,
-    analysisLanguages,
-  }: InterlinearProjectSummary,
+  summary: InterlinearProjectSummary,
+  onLanguagesApplied?: (analysisLanguages: string[]) => Promise<void>,
 ): Promise<CSharpRepository> {
-  const stored = await send<{ id: string; targetProjectId?: string }[]>(
-    `${REPOSITORY_COMMAND_PREFIX}listProjects`,
-    { sourceProjectId },
-  );
-  const hosted = stored.find((project) => project.id === id);
-  if (hosted) {
-    if (hosted.targetProjectId !== targetProjectId) {
-      await send(`${REPOSITORY_COMMAND_PREFIX}updateProject`, {
-        sourceProjectId,
-        projectId: id,
-        // A null clears the host's target; an absent field would leave it alone.
-        // eslint-disable-next-line no-null/no-null
-        targetProjectId: targetProjectId ?? null,
-      });
-    }
-  } else {
+  const { id, sourceProjectId, name, description, targetProjectId, analysisLanguages } = summary;
+  const hosted = await findHostProject(send, summary);
+  if (hosted) await updateHosted(send, hosted, summary);
+  else
     await send(`${REPOSITORY_COMMAND_PREFIX}createProject`, {
       sourceProjectId,
       projectId: id,
@@ -299,8 +275,53 @@ export async function openHostProject(
       targetProjectId,
       analysisLanguages,
     });
-  }
-  return new CSharpRepository(send, sourceProjectId, id);
+  return new CSharpRepository(send, sourceProjectId, id, onLanguagesApplied);
+}
+
+/**
+ * Copies the summary's name, description and target project to the host's copy of the project that
+ * the summary describes. Stores nothing when the host has no such project.
+ *
+ * @throws If the host cannot list or update the source's projects.
+ */
+export async function updateHostMetadata(
+  send: CommandSender,
+  summary: InterlinearProjectSummary,
+): Promise<void> {
+  const hosted = await findHostProject(send, summary);
+  if (hosted) await updateHosted(send, hosted, summary);
+}
+
+async function findHostProject(
+  send: CommandSender,
+  { id, sourceProjectId }: InterlinearProjectSummary,
+): Promise<HostProject | undefined> {
+  const stored = await send<HostProject[]>(`${REPOSITORY_COMMAND_PREFIX}listProjects`, {
+    sourceProjectId,
+  });
+  return stored.find((project) => project.id === id);
+}
+
+async function updateHosted(
+  send: CommandSender,
+  hosted: HostProject,
+  { id, sourceProjectId, name, description, targetProjectId }: InterlinearProjectSummary,
+): Promise<void> {
+  const patch: Record<string, string | null> = {};
+  const compare = (field: string, stored: string | null | undefined, wanted?: string) => {
+    // A null clears the host's field; an absent field leaves it alone.
+    // eslint-disable-next-line no-null/no-null
+    if ((stored ?? undefined) !== wanted) patch[field] = wanted ?? null;
+  };
+  compare('name', hosted.name, name);
+  compare('description', hosted.description, description);
+  compare('targetProjectId', hosted.targetProjectId, targetProjectId);
+  if (Object.keys(patch).length > 0)
+    await send(`${REPOSITORY_COMMAND_PREFIX}updateProject`, {
+      sourceProjectId,
+      projectId: id,
+      ...patch,
+    });
 }
 
 function toHostScope({

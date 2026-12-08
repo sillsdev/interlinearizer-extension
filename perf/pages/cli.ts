@@ -20,6 +20,7 @@ import { PageClient } from '../../src/cache/pageClient';
 import { booksResegmentedBetween, rangesOf } from '../../src/services/analysisChanges';
 import {
   AnalysisSessions,
+  assertOnDraft,
   type EditOutcome,
   type Session,
   type SessionHost,
@@ -1009,7 +1010,7 @@ async function checkEvents(
           .edit(
             sessionId,
             intent,
-            (buffer, session) => command(buffer, before, session.repository),
+            (buffer, session) => command(buffer, before, assertOnDraft(session, intent)),
             { changeId: id },
           )
           // A random edit that the approval rule refuses applies nothing, as the host intends.

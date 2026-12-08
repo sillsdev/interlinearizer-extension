@@ -1,7 +1,7 @@
 import type { DraftProject, InterlinearProject } from 'interlinearizer';
 import type {
-  AnalysisRepository,
-  ApplyResult,
+  DraftAnalysisRepository,
+  DraftApplyResult,
   DraftExport,
   RepositoryCapabilities,
 } from '../types/analysis-repository';
@@ -15,7 +15,7 @@ import { IndexedRepository, type IndexedDraft } from './indexedRepository';
  * A Paratext 9 import's analysis, read in a draft's shape. Only a sync replaces an import's
  * content, so every write is refused.
  */
-export class Pt9ImportRepository extends IndexedRepository implements AnalysisRepository {
+export class Pt9ImportRepository extends IndexedRepository implements DraftAnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: true };
 
   private readonly interlinearProjectId: string;
@@ -84,7 +84,7 @@ export class Pt9ImportRepository extends IndexedRepository implements AnalysisRe
   }
 
   /** @throws {ReadOnlyAnalysisError} Always; nothing is applied. */
-  async apply(): Promise<ApplyResult> {
+  async apply(): Promise<DraftApplyResult> {
     throw this.readOnlyError();
   }
 

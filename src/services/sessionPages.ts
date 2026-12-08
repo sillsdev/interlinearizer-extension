@@ -9,7 +9,7 @@ import type {
   TokenAnalysis,
   TokenAnalysisLink,
 } from 'interlinearizer';
-import type { AnalysisRepository } from '../types/analysis-repository';
+import { isDraftRepository, type AnalysisRepository } from '../types/analysis-repository';
 import type { AppliedChange } from './analysisChanges';
 import type {
   BookOutline,
@@ -268,7 +268,8 @@ export async function readBookOutline(
 
 /**
  * Reads the draft's envelope: the draft without its analysis or boundaries. When the draft lists no
- * analysis language, the envelope lists `analysisLanguage`.
+ * analysis language, the envelope lists `analysisLanguage`. A repository with no draft reads as
+ * saved.
  *
  * @throws Whatever the repository's lookups throw.
  */
@@ -278,7 +279,7 @@ export async function readDraftEnvelope(
 ): Promise<DraftEnvelope> {
   const envelope = envelopeOf(
     await repository.getScope(),
-    (await repository.getDraftState()).dirty,
+    isDraftRepository(repository) && (await repository.getDraftState()).dirty,
   );
   return envelope.analysisLanguages.length > 0
     ? envelope

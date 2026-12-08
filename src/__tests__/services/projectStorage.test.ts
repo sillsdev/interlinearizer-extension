@@ -29,10 +29,11 @@ import {
   startDraftOver,
   sweepPendingCleanup,
   updateAnalysis,
+  updateAnalysisLanguages,
   updateProjectMetadata,
 } from '../../services/projectStorage';
 import { storedSummaryOf, summarizeProject } from '../../services/projectSummaries';
-import type { AnalysisRepository, ChangeSet } from '../../types/analysis-repository';
+import type { ChangeSet, DraftAnalysisRepository } from '../../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { UnreadableBooksError } from '../../types/analysis-repository';
 import { CURRENT_MODEL_VERSION } from '../../types/model-version';
@@ -789,6 +790,73 @@ describe('projectStorage', () => {
         const parsed: unknown = JSON.parse(writtenArg);
         expect(parsed).not.toHaveProperty('targetProjectId');
       }
+    });
+  });
+
+  describe('updateAnalysisLanguages', () => {
+    const storedProject = { ...makeStubProject('proj-id'), name: 'Kept', targetProjectId: 'tgt' };
+    const UPDATE_TIME = '2026-03-01T12:00:00.000Z';
+
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date(UPDATE_TIME));
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('writes the project with the new languages, restamped, and its other fields as they were', async () => {
+      mockListedProject({ ...storedProject, modelVersion: 0 });
+
+      await updateAnalysisLanguages(token, 'proj-id', ['fr', 'de']);
+
+      expect(__mockWriteUserData).toHaveBeenCalledWith(
+        token,
+        'project:proj-id',
+        JSON.stringify({
+          ...storedProject,
+          analysisLanguages: ['fr', 'de'],
+          modelVersion: CURRENT_MODEL_VERSION,
+          updatedAt: UPDATE_TIME,
+        }),
+      );
+    });
+
+    it("brings the project's listed summary up to date", async () => {
+      mockListedProject(storedProject);
+
+      await updateAnalysisLanguages(token, 'proj-id', ['fr']);
+
+      expect(writtenSummaries()).toEqual([
+        expect.objectContaining({ id: 'proj-id', analysisLanguages: ['fr'] }),
+      ]);
+    });
+
+    it('returns undefined for an unlisted project whose record remains', async () => {
+      mockStore({ 'project:proj-id': JSON.stringify(storedProject) });
+
+      await expect(updateAnalysisLanguages(token, 'proj-id', ['fr'])).resolves.toBeUndefined();
+    });
+
+    it('writes nothing for a project not stored', async () => {
+      mockStore({});
+
+      await expect(updateAnalysisLanguages(token, 'proj-id', ['fr'])).resolves.toBeUndefined();
+
+      expect(__mockWriteUserData).not.toHaveBeenCalled();
+    });
+
+    it('refuses a Paratext 9 import, writing nothing', async () => {
+      mockListedProject({
+        ...storedProject,
+        pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
+      });
+
+      await expect(updateAnalysisLanguages(token, 'proj-id', ['fr'])).rejects.toThrow(
+        'is a Paratext 9 import and is read-only',
+      );
+
+      expect(__mockWriteUserData).not.toHaveBeenCalled();
     });
   });
 
@@ -2437,67 +2505,84 @@ describe('projectStorage', () => {
     });
 
     it.each([
-      ['getTokenAnalyses', (r: AnalysisRepository) => r.getTokenAnalyses(['analysis-GEN']), 1],
-      ['getPhraseAnalyses', (r: AnalysisRepository) => r.getPhraseAnalyses(['p']), 0],
-      ['getSegmentAnalyses', (r: AnalysisRepository) => r.getSegmentAnalyses(['s']), 0],
-      ['getPhraseAnalysisLinks', (r: AnalysisRepository) => r.getPhraseAnalysisLinks(['p']), 0],
-      ['findLinksBySegment', (r: AnalysisRepository) => r.findLinksBySegment(['GEN 1:1']), 0],
+      ['getTokenAnalyses', (r: DraftAnalysisRepository) => r.getTokenAnalyses(['analysis-GEN']), 1],
+      ['getPhraseAnalyses', (r: DraftAnalysisRepository) => r.getPhraseAnalyses(['p']), 0],
+      ['getSegmentAnalyses', (r: DraftAnalysisRepository) => r.getSegmentAnalyses(['s']), 0],
+      [
+        'getPhraseAnalysisLinks',
+        (r: DraftAnalysisRepository) => r.getPhraseAnalysisLinks(['p']),
+        0,
+      ],
+      ['findLinksBySegment', (r: DraftAnalysisRepository) => r.findLinksBySegment(['GEN 1:1']), 0],
       [
         'findLinksByToken',
-        (r: AnalysisRepository) =>
+        (r: DraftAnalysisRepository) =>
           r.findLinksByToken(['GEN 1:1!0']).then((l) => l.tokenAnalysisLinks),
         1,
       ],
       [
         'findLinksToAnalyses',
-        (r: AnalysisRepository) =>
+        (r: DraftAnalysisRepository) =>
           r.findLinksToAnalyses(['analysis-GEN']).then((l) => l.tokenAnalysisLinks),
         1,
       ],
       [
         'findLinksInBooks',
-        (r: AnalysisRepository) =>
+        (r: DraftAnalysisRepository) =>
           r.findLinksInBooks(['GEN'], ['approved']).then((l) => l.tokenAnalysisLinks),
         1,
       ],
-      ['findLinkedBooks', (r: AnalysisRepository) => r.findLinkedBooks(), 1],
+      ['findLinkedBooks', (r: DraftAnalysisRepository) => r.findLinkedBooks(), 1],
       [
         'findTokenAnalysesByForm',
-        (r: AnalysisRepository) => r.findTokenAnalysesByForm(['word-gen']),
+        (r: DraftAnalysisRepository) => r.findTokenAnalysesByForm(['word-gen']),
         1,
       ],
-      ['findPhraseAnalysesByForm', (r: AnalysisRepository) => r.findPhraseAnalysesByForm(['x']), 0],
+      [
+        'findPhraseAnalysesByForm',
+        (r: DraftAnalysisRepository) => r.findPhraseAnalysesByForm(['x']),
+        0,
+      ],
       [
         'countApprovals',
-        (r: AnalysisRepository) => r.countApprovals(['analysis-GEN']).then(Object.keys),
+        (r: DraftAnalysisRepository) => r.countApprovals(['analysis-GEN']).then(Object.keys),
         1,
       ],
       [
         'findApprovalsByForm',
-        (r: AnalysisRepository) => r.findApprovalsByForm(['word-gen']).then(Object.keys),
+        (r: DraftAnalysisRepository) => r.findApprovalsByForm(['word-gen']).then(Object.keys),
         1,
       ],
-      ['summarizeTokenAnalyses', (r: AnalysisRepository) => r.summarizeTokenAnalyses(), 1],
-      ['countTextByTag', (r: AnalysisRepository) => r.countTextByTag().then(Object.keys), 1],
-      ['checkIndexes', (r: AnalysisRepository) => r.checkIndexes(), 0],
+      ['summarizeTokenAnalyses', (r: DraftAnalysisRepository) => r.summarizeTokenAnalyses(), 1],
+      ['countTextByTag', (r: DraftAnalysisRepository) => r.countTextByTag().then(Object.keys), 1],
+      ['checkIndexes', (r: DraftAnalysisRepository) => r.checkIndexes(), 0],
       [
         'getWholeDraft',
-        (r: AnalysisRepository) => r.getWholeDraft().then(({ analysis }) => analysis.tokenAnalyses),
+        (r: DraftAnalysisRepository) =>
+          r.getWholeDraft().then(({ analysis }) => analysis.tokenAnalyses),
         1,
       ],
       [
         'getScope',
-        (r: AnalysisRepository) => r.getScope().then(({ analysisLanguages }) => analysisLanguages),
+        (r: DraftAnalysisRepository) =>
+          r.getScope().then(({ analysisLanguages }) => analysisLanguages),
+        0,
+      ],
+      [
+        'getState',
+        (r: DraftAnalysisRepository) =>
+          r.getState().then(({ anchoredVersions }) => Object.keys(anchoredVersions)),
         0,
       ],
       [
         'getDraftState',
-        (r: AnalysisRepository) => r.getDraftState().then(({ unreadableBooks }) => unreadableBooks),
+        (r: DraftAnalysisRepository) =>
+          r.getDraftState().then(({ unreadableBooks }) => unreadableBooks),
         0,
       ],
       [
         'findUnlinkedPayloads',
-        (r: AnalysisRepository) => r.findUnlinkedPayloads().then((p) => p.tokenAnalyses),
+        (r: DraftAnalysisRepository) => r.findUnlinkedPayloads().then((p) => p.tokenAnalyses),
         0,
       ],
     ])('answers %s from the stored draft', async (_name, lookup, count) => {

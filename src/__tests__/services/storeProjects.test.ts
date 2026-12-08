@@ -205,12 +205,15 @@ function savedWithAnalysis(): InterlinearProject {
   return { ...makeStubProject('proj-1'), analysis: analysisOfBeginning() };
 }
 
+/** `proj-1`'s summary, as the host opens it. */
+const PROJ_1_SUMMARY = toProjectSummary(makeStubProject('proj-1'));
+
 describe('openStoreProject', () => {
   it("moves a saved project's analysis to the empty project on the host, then empties the saved project", async () => {
     const { sender, applied } = fakeHostCommands();
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY);
 
     expect(applied).toStrictEqual([
       expect.objectContaining({
@@ -228,22 +231,15 @@ describe('openStoreProject', () => {
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
   });
 
-  it('moves nothing when the project on the host holds analysis', async () => {
+  it('refuses to open when the project on the host and the saved project both hold analysis', async () => {
     const { sender, applied } = fakeHostCommands({ hostHolds: true });
-    const { saved } = savedHolding(savedWithAnalysis());
-
-    await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
-
-    expect(applied).toStrictEqual([]);
-  });
-
-  it('empties a saved project that still holds analysis when the project on the host holds analysis', async () => {
-    const { sender } = fakeHostCommands({ hostHolds: true });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
-
-    expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+      'proj-1 holds analysis both on the C# store and in its saved project',
+    );
+    expect(applied).toStrictEqual([]);
+    expect(clearAnalysis).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -253,7 +249,7 @@ describe('openStoreProject', () => {
     const { sender, applied } = fakeHostCommands();
     const { saved, clearAnalysis } = savedHolding(project);
 
-    await openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1')));
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY);
 
     expect(applied).toStrictEqual([]);
     expect(clearAnalysis).not.toHaveBeenCalled();
@@ -269,9 +265,9 @@ describe('openStoreProject', () => {
     });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await expect(
-      openStoreProject(sender, saved, toProjectSummary(makeStubProject('proj-1'))),
-    ).rejects.toThrow('the host refused the changes');
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+      'the host refused the changes',
+    );
     expect(clearAnalysis).not.toHaveBeenCalled();
   });
 });

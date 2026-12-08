@@ -343,6 +343,11 @@ let host: Awaited<ReturnType<typeof fakeHost>>;
  * `error`, or by never answering when there is none. Outlines `hostBook` while `undefined`.
  */
 let outlineAnswer: { error: string | undefined } | undefined;
+/**
+ * The error that the fake host rejects each `openSession` with, or `undefined` to let sessions
+ * open.
+ */
+let openSessionError: string | undefined;
 
 /** The analysis of the draft that the view's latest session holds. */
 async function viewedAnalysis(): Promise<TextAnalysis> {
@@ -361,6 +366,7 @@ beforeEach(async () => {
   hostBook = GEN_1_1_BOOK;
   hostInterfaceLanguages = [];
   outlineAnswer = undefined;
+  openSessionError = undefined;
   otherCommands.mockResolvedValue(undefined);
   host = await fakeHost(
     async (command, args) => {
@@ -368,6 +374,8 @@ beforeEach(async () => {
       return typeof answer === 'string' ? answer : undefined;
     },
     (command) => {
+      if (command === 'interlinearizer.openSession' && openSessionError !== undefined)
+        return Promise.reject(new Error(openSessionError));
       if (command !== 'interlinearizer.getBookOutline' || !outlineAnswer) return undefined;
       const { error } = outlineAnswer;
       return error === undefined ? new Promise(() => {}) : Promise.reject(new Error(error));
@@ -1340,6 +1348,20 @@ describe('InterlinearizerLoader', () => {
       screen.getByRole('heading', { name: '%interlinearizer_error_load_book_heading%' }),
     ).toBeInTheDocument();
     expect(screen.getByText(/project not found/i)).toBeInTheDocument();
+  });
+
+  it('shows why the session failed to open instead of Loading', async () => {
+    const message = 'interlinear-1 holds analysis both on the C# store and in its saved project';
+    openSessionError = message;
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    expect(
+      screen.getByRole('heading', { name: '%interlinearizer_error_open_heading%' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
   });
 
   describe('when the platform cannot find the source project', () => {

@@ -16,6 +16,9 @@ import CatalogSenseControl, { SENSE_CONTROL_STRING_KEYS } from './CatalogSenseCo
 import { useDisplayedGloss } from './LexiconSenses';
 import LocalizedTooltip from './LocalizedTooltip';
 
+/** The id of the detail pane, which each row of the list names as what it controls. */
+export const CATALOG_DETAIL_ID = 'analysis-catalog-detail';
+
 /** Localized string keys a row header renders. */
 export const ROW_HEADER_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_check%',
@@ -122,7 +125,9 @@ export default function CatalogRowHeader({
             { form: row.surfaceText, gloss: glossLabel },
           )}
           checked={isChecked}
-          className="tw:col-start-1 tw:row-start-1 tw:me-2"
+          // Narrows the box's default hit area, which otherwise reaches past its end margin onto the
+          // surface form.
+          className="tw:col-start-1 tw:row-start-1 tw:me-2 tw:after:-inset-x-1"
           data-testid="catalog-row-check"
           onCheckedChange={(checked: boolean) => onCheckedChange(row.analysisId, checked)}
         />
@@ -149,6 +154,7 @@ export default function CatalogRowHeader({
         announce every row alike and suppress the analysis each lists.
       */}
       <Button
+        aria-controls={CATALOG_DETAIL_ID}
         aria-current={isSelected || undefined}
         // Overrides the platform button's own box: this is a row of the list, not a control
         // sitting in one.

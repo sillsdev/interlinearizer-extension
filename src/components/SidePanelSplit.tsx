@@ -17,6 +17,8 @@ type SidePanelSplitProps = Readonly<{
  * A side panel's list above the detail of the row picked from it, with a handle between them that
  * resizes the two. The list fills the panel while it has no detail to show.
  *
+ * Each pane keeps a fixed minimum height, so that a short window still leaves both usable.
+ *
  * The group is rendered whether or not there is a detail, so that one arriving leaves the list in
  * the same place in the tree. A list that moved would remount and lose where it was scrolled to.
  */
@@ -34,7 +36,7 @@ export default function SidePanelSplit({
         className="tw:flex tw:min-h-0 tw:flex-col"
         defaultSize="42%"
         id={`${idPrefix}-list`}
-        minSize="18%"
+        minSize="6rem"
       >
         {list}
       </ResizablePanel>
@@ -51,7 +53,7 @@ export default function SidePanelSplit({
             className="tw:flex tw:min-h-0 tw:flex-col"
             defaultSize="58%"
             id={`${idPrefix}-detail`}
-            minSize="22%"
+            minSize="8rem"
           >
             {detail}
           </ResizablePanel>

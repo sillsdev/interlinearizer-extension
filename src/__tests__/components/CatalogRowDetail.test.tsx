@@ -1,11 +1,12 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
 import CatalogRowDetail, { ROW_DETAIL_STRING_KEYS } from '../../components/CatalogRowDetail';
 import { createGlossRetry } from '../../components/CatalogRowEditor';
+import { CATALOG_DETAIL_ID } from '../../components/CatalogRowHeader';
 import type { CatalogPageRow } from '../../services/catalogPages';
 import { emptyAnalysis } from '../../types/empty-factories';
 import type { CatalogUsage } from '../../utils/analysis-query';
@@ -68,12 +69,16 @@ type DetailOptions = Partial<{
   readOnly: boolean;
   onUsageSelect: (analysisId: string, usage: CatalogUsage) => void;
   onMergeRequest: (analysisId: string) => void;
+  verseCount: number;
 }>;
 
 /** Renders the detail of `ta-1`, used once at GEN 1:1 unless told otherwise. */
 async function renderDetail(options: DetailOptions = {}) {
   const book = makeVerseBook(
-    Array.from({ length: 3 }, (_unused, index) => ({ sid: `GEN 1:${index + 1}`, text: 'word' })),
+    Array.from({ length: options.verseCount ?? 3 }, (_unused, index) => ({
+      sid: `GEN 1:${index + 1}`,
+      text: 'word',
+    })),
   );
   await renderWithAnalysis(
     withTooltipProvider(
@@ -108,7 +113,44 @@ async function renderDetail(options: DetailOptions = {}) {
   await settle();
 }
 
+/** Renders the detail of `ta-1`, used at the first word of each of the first `count` verses. */
+async function renderDetailUsedAtFirst(count: number) {
+  const verses = Array.from({ length: count }, (_unused, index) => index + 1);
+  await renderDetail({
+    row: pageRow(
+      count,
+      verses.map((verse) => usage(verse)),
+    ),
+    analysis: draftUsedAt(verses),
+    verseCount: count,
+  });
+}
+
 describe('CatalogRowDetail', () => {
+  it('is a region named by its form', async () => {
+    await renderDetail();
+
+    expect(screen.getByRole('region', { name: 'word' })).toHaveAttribute('id', CATALOG_DETAIL_ID);
+  });
+
+  it('mounts only the first usages of an analysis used in many places', async () => {
+    await renderDetailUsedAtFirst(60);
+
+    // The window mounts 40 rows at first.
+    expect(screen.getAllByTestId('catalog-usage')).toHaveLength(40);
+  });
+
+  it('mounts more usages as the end of those mounted comes into view', async () => {
+    await renderDetailUsedAtFirst(60);
+
+    act(() => {
+      global.triggerIntersection(screen.getByTestId('catalog-usages-sentinel'), true);
+    });
+    await settle();
+
+    expect(screen.getAllByTestId('catalog-usage')).toHaveLength(60);
+  });
+
   it('names the analysis by its form', async () => {
     await renderDetail({ row: { ...pageRow(1, [usage(1)]), surfaceText: 'Word' } });
 

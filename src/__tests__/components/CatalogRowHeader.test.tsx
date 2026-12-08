@@ -6,7 +6,10 @@ import userEvent from '@testing-library/user-event';
 import type { SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
 import { TooltipProvider } from 'platform-bible-react';
 import type { ComponentProps } from 'react';
-import CatalogRowHeader, { ROW_HEADER_STRING_KEYS } from '../../components/CatalogRowHeader';
+import CatalogRowHeader, {
+  CATALOG_DETAIL_ID,
+  ROW_HEADER_STRING_KEYS,
+} from '../../components/CatalogRowHeader';
 import {
   EmptyAnalysisProvider,
   TEST_LEXICON_AUTHORITY,
@@ -319,6 +322,15 @@ describe('CatalogRowHeader', () => {
     renderHeader({ isSelected: true });
 
     expect(screen.getByTestId('catalog-row-button')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('names the detail pane as what the row controls', () => {
+    renderHeader();
+
+    expect(screen.getByTestId('catalog-row-button')).toHaveAttribute(
+      'aria-controls',
+      CATALOG_DETAIL_ID,
+    );
   });
 
   it('asks for the row to be picked', async () => {

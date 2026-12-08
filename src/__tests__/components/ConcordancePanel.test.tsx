@@ -13,7 +13,8 @@ import { InterlinearNavProvider, useInterlinearNav } from '../../components/Inte
 import { emptyAnalysis } from '../../types/empty-factories';
 import type { TextReadStatus } from '../../types/text-read-status';
 import { indexBook } from '../../utils/concordance';
-import type { FakeText } from '../cache/fake-host';
+import { relayChange, type FakeText } from '../cache/fake-host';
+import { changeNaming, sessionIdOf } from '../cache/hook-sessions';
 import { renderWithAnalysis, settle } from './analysis-provider';
 import { defaultScrRef, FIXTURE_STAMPS, makeScrollGroupHook, makeVerseBook } from '../test-helpers';
 
@@ -362,6 +363,24 @@ describe('ConcordancePanel', () => {
 
     expect(rowFor('light')).toHaveAttribute('data-selected', 'true');
     expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('light');
+  });
+
+  it('shows the first form once the picked one leaves the text', async () => {
+    let books = [GENESIS, EXODUS];
+    await renderPanel({ text: { ...textOf(), concordanceBooks: () => books.map(indexBook) } });
+    await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-button'));
+
+    books = [GENESIS];
+    act(() =>
+      relayChange(changeNaming(sessionIdOf('interlinearizer.getConcordance'), ['getConcordance'])),
+    );
+    await settle();
+
+    expect(screen.getAllByTestId('concordance-row').map((row) => row.dataset.form)).not.toContain(
+      'had',
+    );
+    expect(screen.getAllByTestId('concordance-row')[0]).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('concordance-detail-form')).not.toHaveTextContent('had');
   });
 
   it('keeps the detail showing when its form is picked again', async () => {

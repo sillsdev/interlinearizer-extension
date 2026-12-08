@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
 import { Collator } from 'platform-bible-utils';
 import ConcordanceRowView, {
+  CONCORDANCE_DETAIL_ID,
   CONCORDANCE_ROW_STRING_KEYS,
 } from '../../components/ConcordanceRowView';
 import { buildConcordanceEntries, deriveConcordanceRows, indexBook } from '../../utils/concordance';
@@ -151,6 +152,15 @@ describe('ConcordanceRowView', () => {
     expect(marker).toHaveAttribute('data-status', status);
     expect(within(marker).getByTestId(icon)).toBeInTheDocument();
     expect(marker).toHaveTextContent(`%interlinearizer_concordance_status_${status}%`);
+  });
+
+  it('names the detail pane as what the row controls', () => {
+    renderRow();
+
+    expect(screen.getByTestId('concordance-row-button')).toHaveAttribute(
+      'aria-controls',
+      CONCORDANCE_DETAIL_ID,
+    );
   });
 
   it('marks the picked row', () => {

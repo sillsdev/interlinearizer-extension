@@ -10,6 +10,7 @@ import { Collator } from 'platform-bible-utils';
 import ConcordanceDetail, {
   CONCORDANCE_DETAIL_STRING_KEYS,
 } from '../../components/ConcordanceDetail';
+import { CONCORDANCE_DETAIL_ID } from '../../components/ConcordanceRowView';
 import { emptyAnalysis } from '../../types/empty-factories';
 import {
   buildConcordanceEntries,
@@ -131,6 +132,15 @@ const LIGHT_VERSES = [
 ];
 
 describe('ConcordanceDetail', () => {
+  it('is a region named by its form', async () => {
+    await renderDetail({ verses: [{ sid: 'GEN 1:1', text: 'Light light' }] });
+
+    expect(screen.getByRole('region', { name: 'Light' })).toHaveAttribute(
+      'id',
+      CONCORDANCE_DETAIL_ID,
+    );
+  });
+
   it('shows the form by its display spelling, in the source language', async () => {
     await renderDetail({ verses: [{ sid: 'GEN 1:1', text: 'Light light' }] });
 

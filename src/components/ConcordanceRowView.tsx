@@ -12,6 +12,9 @@ import type { ConcordanceRowSummary } from '../services/sessionConcordanceHandle
 import type { ConcordanceStatus } from '../utils/concordance';
 import LocalizedTooltip from './LocalizedTooltip';
 
+/** The id of the detail pane, which each row of the list names as what it controls. */
+export const CONCORDANCE_DETAIL_ID = 'concordance-detail';
+
 /** Localized string keys {@link ConcordanceStatusIcon} renders. */
 export const CONCORDANCE_STATUS_STRING_KEYS = [
   '%interlinearizer_concordance_status_analyzed%',
@@ -111,6 +114,7 @@ function ConcordanceRowView({
         announce every row alike and suppress the form each lists.
       */}
       <Button
+        aria-controls={CONCORDANCE_DETAIL_ID}
         aria-current={isSelected || undefined}
         className="tw:flex tw:h-auto tw:w-full tw:items-baseline tw:justify-start tw:gap-2 tw:rounded-none tw:px-3 tw:py-2 tw:text-start tw:font-normal"
         data-testid="concordance-row-button"

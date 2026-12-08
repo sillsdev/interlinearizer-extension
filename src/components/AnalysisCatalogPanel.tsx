@@ -197,7 +197,7 @@ export type AnalysisCatalogPanelHandle = Readonly<{
    * catalog edits would be lost.
    */
   requestShowConcordance: () => void;
-  /** Scrolls to the row for `analysisId` when the listing holds it. */
+  /** Scrolls to the row for `analysisId` and shows its detail, when the listing holds that row. */
   revealRow: (analysisId: string) => void;
   /** Narrows the listing to exactly `filters`, clearing the search so nothing else hides a row. */
   filterTo: (filters: CatalogFilters) => void;
@@ -416,7 +416,7 @@ export default function AnalysisCatalogPanel({
     if (rowToReveal && sentRows.has(rowToReveal.analysisId)) setRowToReveal(undefined);
   }, [rowToReveal, sentRows]);
 
-  /** The analysis picked to show below the list, or `undefined` before any pick. */
+  /** The analysis picked to show below the list, or `undefined` while none is picked. */
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | undefined>(undefined);
 
   /**
@@ -446,6 +446,14 @@ export default function AnalysisCatalogPanel({
           ? shownRow
           : undefined))) ?? view?.rows[0];
   if (selectedRow !== shownRow) setShownRow(selectedRow);
+  // The row the detail falls back to becomes the pick, so that a re-ranking edit or sync leaves the
+  // detail where it is.
+  if (
+    selectedRow &&
+    (selectedAnalysisId === undefined || unsentPick.isAbsent) &&
+    selectedRow.analysisId !== selectedAnalysisId
+  )
+    setSelectedAnalysisId(selectedRow.analysisId);
 
   /**
    * Raises a merge notice and reveals the row it names. Shows that row's detail unless a row other
@@ -633,11 +641,16 @@ export default function AnalysisCatalogPanel({
     if (trackedRows) glossRetry.prune([...trackedRows.values()], new Set(trackedIds));
   }, [trackedRows, trackedIds, glossRetry]);
 
-  /** The row for `analysisId`, from those the host has sent, or `undefined` when none has. */
+  /**
+   * The row for `analysisId`, from those the host has sent or the one shown below the list, or
+   * `undefined` when there is none.
+   */
   const rowOf = useCallback(
     (analysisId: string): Pick<CatalogRow, 'morphemes' | 'surfaceText'> | undefined =>
-      trackedRows?.get(analysisId) ?? sentRows.get(analysisId),
-    [trackedRows, sentRows],
+      trackedRows?.get(analysisId) ??
+      sentRows.get(analysisId) ??
+      (selectedRow?.analysisId === analysisId ? selectedRow : undefined),
+    [trackedRows, sentRows, selectedRow],
   );
 
   /**
@@ -733,6 +746,7 @@ export default function AnalysisCatalogPanel({
   const revealRow = useCallback((analysisId: string) => {
     setMergeNotice(undefined);
     setRowToReveal({ analysisId });
+    setSelectedAnalysisId(analysisId);
   }, []);
 
   const filterTo = useCallback((narrowedTo: CatalogFilters) => {
@@ -788,7 +802,7 @@ export default function AnalysisCatalogPanel({
    */
   const surfaceTextOf = useCallback(
     (analysisId: string) =>
-      /* v8 ignore next -- the id came from a row the host sent, so it always resolves */
+      /* v8 ignore next -- the id came from a listed row or the shown detail, so it always resolves */
       rowOf(analysisId)?.surfaceText ?? '',
     [rowOf],
   );
@@ -932,6 +946,7 @@ export default function AnalysisCatalogPanel({
           // A deleted row cannot be the one a merge notice points at, and leaving the notice up
           // would send the reader to a row that is no longer there.
           setMergeNotice(undefined);
+          setSelectedAnalysisId((picked) => (picked === analysisId ? undefined : picked));
           afterPreviewing(previewed, (outcome) =>
             announceUndoable(deletionAnnouncement(form, outcome, localizedStrings)),
           );

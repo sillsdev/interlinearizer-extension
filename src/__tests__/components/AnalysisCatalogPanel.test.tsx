@@ -1467,6 +1467,7 @@ describe('AnalysisCatalogPanel', () => {
           />
         </PanelProviders>,
       );
+      await settle();
 
       expect(screen.getByTestId('catalog-filter-morphemes')).toBeInTheDocument();
       expect(listedAnalysisIds()).toEqual(['analyzed']);
@@ -1958,6 +1959,16 @@ describe('AnalysisCatalogPanel', () => {
       })),
     };
 
+    it("keeps the first row's detail through a re-sort that re-ranks the listing, when the reader picked none", async () => {
+      await renderPanel({ analysis: RERANKED });
+
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      await settle();
+
+      expect(listedAnalysisIds()[0]).toBe('ta-99');
+      expect(detailFor('ta-0')).toBeInTheDocument();
+    });
+
     it('keeps the picked row in the detail, highlighting no other row, while a re-sort looks for it', async () => {
       await renderPanel({ analysis: RERANKED });
       await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
@@ -2377,8 +2388,8 @@ describe('AnalysisCatalogPanel', () => {
       expect(rowFor('ta-2')).toHaveAttribute('data-selected', 'false');
     });
 
-    it('keeps the default detail open when the jump re-ranks the listing', async () => {
-      // Under the per-book sort, EXO ranks ta-2 first, so an unpicked detail would switch to ta-2.
+    it('keeps the picked detail open when a jump to a usage re-ranks the listing', async () => {
+      // Under the per-book sort, EXO ranks ta-2 first.
       const analysis: TextAnalysis = {
         ...TWO_BOOKS,
         tokenAnalyses: [
@@ -2393,12 +2404,8 @@ describe('AnalysisCatalogPanel', () => {
       };
       const { rerender } = await renderPanel({ analysis, currentBook: 'GEN' });
       await userEvent.click(screen.getByTestId('catalog-sort-usageCountInBook'));
-      const usage = within(detailFor('ta-1'))
-        .getAllByTestId('catalog-usage')
-        .find((candidate) => candidate.dataset.tokenRef === 'EXO 3:14:8');
-      if (!usage) throw new Error('no EXO usage');
 
-      await userEvent.click(usage);
+      await clickUsage('EXO 3:14:8');
       rerender(
         <PanelProviders overrides={{}}>
           <CatalogPanel
@@ -2532,8 +2539,8 @@ describe('AnalysisCatalogPanel', () => {
       expect(claimedFocusRequest).toBeUndefined();
     });
 
-    it('keeps the default detail open when the jump re-ranks the listing', async () => {
-      // Under the per-book sort, EXO ranks ta-2 first, so an unpicked detail would switch to ta-2.
+    it('keeps the picked detail open when a jump to a stale place re-ranks the listing', async () => {
+      // Under the per-book sort, EXO ranks ta-2 first.
       const analysis: TextAnalysis = {
         ...emptyAnalysis(),
         tokenAnalyses: [
@@ -2548,6 +2555,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       const { rerender } = await renderPanel({ analysis, currentBook: 'GEN' });
       await userEvent.click(screen.getByTestId('catalog-sort-usageCountInBook'));
+      await pickRow();
 
       await userEvent.click(within(stalePlace()).getByTestId('catalog-stale-location-jump'));
       rerender(
@@ -4522,6 +4530,38 @@ describe('AnalysisCatalogPanel', () => {
       );
     });
 
+    it('names the survivor by its form when the edited row ranks past the rows fetched', async () => {
+      mockKeyAsValueLocalizedStrings({
+        '%interlinearizer_analysisCatalog_mergedNoGloss%': 'Merged into {form}',
+      });
+      const morphemes = [{ ...FIXTURE_STAMPS, id: 'm-1', form: 'ἀρχ', writingSystem: 'el' }];
+      const analysis: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'ἀρχῇ', gloss: { en: 'start' }, morphemes },
+          { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'ἀρχῇ', morphemes },
+          // Glosses that sort ahead of ta-1's, enough to push it past the rows first fetched.
+          ...Array.from({ length: 100 }, (_unused, index) => ({
+            ...FIXTURE_STAMPS,
+            id: `filler-${index}`,
+            surfaceText: `word${index}`,
+            gloss: { en: `g${String(index).padStart(3, '0')}` },
+          })),
+        ],
+        tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0'), link('ta-2', 'GEN 1:3:4')],
+      };
+      await renderPanel({ analysis });
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      await settle();
+      expect(listedAnalysisIds()).not.toContain('ta-1');
+
+      await userEvent.clear(within(detailFor('ta-1')).getByTestId('catalog-row-gloss-input'));
+      await userEvent.tab();
+
+      expect(screen.getByTestId('catalog-merge-notice')).toHaveTextContent('Merged into ἀρχῇ');
+    });
+
     it('leaves no notice when an edit empties the record away', async () => {
       const analysis: TextAnalysis = {
         ...emptyAnalysis(),
@@ -5339,6 +5379,26 @@ describe('AnalysisCatalogPanel', () => {
       expect(listedAnalysisIds()).toContain('filler-99');
     });
 
+    it('shows the detail of a row asked for', async () => {
+      const ref = createRef<AnalysisCatalogPanelHandle>();
+      await renderPanel({
+        ref,
+        analysis: {
+          ...emptyAnalysis(),
+          tokenAnalyses: [
+            { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' },
+            { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'ἀρχῇ' },
+          ],
+        },
+      });
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+
+      act(() => ref.current?.revealRow('ta-2'));
+      await settle();
+
+      expect(detailFor('ta-2')).toBeInTheDocument();
+    });
+
     it('scrolls to a row asked for once the host sends it', async () => {
       const scrollIntoView = jest.fn();
       // jsdom implements no scrollIntoView.
@@ -5411,6 +5471,17 @@ describe('AnalysisCatalogPanel', () => {
       ],
       tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:5')],
     };
+    /**
+     * {@link LONE} beside an unused analysis whose form lists ahead of any other, so a detail left
+     * to fall back after a deletion shows it.
+     */
+    const LONE_BESIDE_ANOTHER: TextAnalysis = {
+      ...LONE,
+      tokenAnalyses: [
+        ...LONE.tokenAnalyses,
+        { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'ἀρχῇ' },
+      ],
+    };
 
     /** Renders the panel over {@link DELETION_TEXT}, announcing through {@link announceUndoable}. */
     const renderDeleting = (overrides: PanelOptions) =>
@@ -5441,6 +5512,43 @@ describe('AnalysisCatalogPanel', () => {
         'Delete λίθος?',
       );
       expect(listedAnalysisIds()).toEqual(['ta-1']);
+    });
+
+    it('asks the host about the deleted row no more once it is gone', async () => {
+      await renderDeleting({ analysis: LONE_BESIDE_ANOTHER });
+      await deleteRow('ta-1');
+      await settle();
+
+      const lookups = jest
+        .mocked(papi.commands.sendCommand)
+        .mock.calls.filter(
+          ([command, args]) =>
+            command === 'interlinearizer.locateCatalogRows' &&
+            typeof args === 'object' &&
+            !!args &&
+            JSON.stringify(Reflect.get(args, 'analysisIds')) === JSON.stringify(['ta-1']),
+        );
+      expect(lookups).toEqual([]);
+    });
+
+    it('leaves the detail on a row the reader picks while the deletion is in flight', async () => {
+      await renderDeleting({
+        analysis: {
+          ...LONE_BESIDE_ANOTHER,
+          tokenAnalyses: [
+            ...LONE_BESIDE_ANOTHER.tokenAnalyses,
+            { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'λόγος' },
+          ],
+        },
+      });
+      const release = holding('interlinearizer.deleteAnalyses');
+      await deleteRow('ta-1');
+
+      await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-button'));
+      release();
+      await settle();
+
+      expect(detailFor('ta-3')).toBeInTheDocument();
     });
 
     it('deletes nothing when the confirmation is canceled', async () => {

@@ -2,11 +2,13 @@ import type { SenseCandidate } from 'interlinearizer/lexicon';
 import { Button } from 'platform-bible-react';
 import { formatReplacementString, formatScrRef, type LanguageStrings } from 'platform-bible-utils';
 import { useCallback } from 'react';
+import useRowWindow from '../hooks/useRowWindow';
 import CatalogRowEditor, {
   CatalogRowActions,
   type GlossRetry,
   ROW_EDITOR_STRING_KEYS,
 } from './CatalogRowEditor';
+import { CATALOG_DETAIL_ID } from './CatalogRowHeader';
 import CatalogStaleLocations, { STALE_LOCATION_STRING_KEYS } from './CatalogStaleLocations';
 import { useCatalogPlaces, type CatalogPlacesState } from '../cache/catalogHooks';
 import type { CatalogPageRow } from '../services/catalogPages';
@@ -99,6 +101,8 @@ type CatalogRowDetailProps = Readonly<{
   glossRetry: GlossRetry;
 }>;
 
+const CATALOG_DETAIL_TITLE_ID = 'analysis-catalog-detail-title';
+
 /**
  * Says that the rest of a row's places are on their way, or offers to ask for them again after a
  * failed fetch. Renders nothing otherwise.
@@ -180,6 +184,8 @@ export default function CatalogRowDetail({
   const allPlaces = places?.status === 'ready' ? places.places : undefined;
   const usages = allPlaces?.usages ?? row.firstUsages;
   const staleLocations = allPlaces?.staleLocations ?? row.firstStaleLocations;
+  // The commonest analyses have thousands of usages, so the usages mount as the detail scrolls.
+  const { windowRows: visibleUsages, scrollRef, sentinelRef } = useRowWindow(usages);
 
   // The children are handed callbacks already carrying this analysis's id, so none needs the id
   // itself to report an edit.
@@ -244,14 +250,18 @@ export default function CatalogRowDetail({
 
   return (
     <div
+      aria-labelledby={CATALOG_DETAIL_TITLE_ID}
       className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0"
       data-analysis-id={row.analysisId}
       data-testid="catalog-row-detail"
+      id={CATALOG_DETAIL_ID}
+      role="region"
     >
       <div className="tw:flex tw:items-baseline tw:gap-2 tw:border-b tw:border-border tw:bg-muted/30 tw:px-3 tw:py-2">
         <h2
           className="tw:min-w-0 tw:truncate tw:text-base tw:font-semibold"
           data-testid="catalog-row-detail-form"
+          id={CATALOG_DETAIL_TITLE_ID}
         >
           {row.surfaceText}
         </h2>
@@ -265,7 +275,10 @@ export default function CatalogRowDetail({
           )}
         </span>
       </div>
-      <div className="tw:flex tw:flex-col tw:gap-2 tw:flex-1 tw:min-h-0 tw:overflow-y-auto tw:px-3 tw:py-2">
+      <div
+        className="tw:flex tw:flex-col tw:gap-2 tw:flex-1 tw:min-h-0 tw:overflow-y-auto tw:px-3 tw:py-2"
+        ref={scrollRef}
+      >
         <CatalogRowEditor
           analysisId={row.analysisId}
           analysisLanguage={analysisLanguage}
@@ -296,7 +309,7 @@ export default function CatalogRowDetail({
         )}
         {row.usageCount > 0 && (
           <div className="tw:flex tw:flex-wrap tw:gap-1">
-            {usages.map((usage) => (
+            {visibleUsages.map((usage) => (
               <Button
                 className="tw:h-auto tw:px-1 tw:py-0 tw:text-xs"
                 data-testid="catalog-usage"
@@ -309,6 +322,7 @@ export default function CatalogRowDetail({
                 {usageLabel(usage)}
               </Button>
             ))}
+            <span aria-hidden data-testid="catalog-usages-sentinel" ref={sentinelRef} />
           </div>
         )}
 

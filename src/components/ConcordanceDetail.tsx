@@ -9,7 +9,11 @@ import {
   type ConcordanceAnalysisTally,
   type ConcordanceOccurrence,
 } from '../utils/concordance';
-import { CONCORDANCE_STATUS_STRING_KEYS, ConcordanceStatusIcon } from './ConcordanceRowView';
+import {
+  CONCORDANCE_DETAIL_ID,
+  CONCORDANCE_STATUS_STRING_KEYS,
+  ConcordanceStatusIcon,
+} from './ConcordanceRowView';
 import { useDisplayedGloss } from './LexiconSenses';
 
 /** Localized string keys the detail renders. */
@@ -30,6 +34,8 @@ const OCCURRENCE_FETCH_STEP = 200;
 
 /** How far past the occurrences that have arrived the window may grow while it waits for more. */
 const FETCH_AHEAD_COUNT = 40;
+
+const CONCORDANCE_DETAIL_TITLE_ID = 'concordance-detail-title';
 
 /** Props for {@link ConcordanceDetail}. */
 type ConcordanceDetailProps = Readonly<{
@@ -146,13 +152,20 @@ export default function ConcordanceDetail({
   const unanalyzedCount = row.occurrenceCount - row.analyzedCount;
 
   return (
-    <div className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0" data-testid="concordance-detail">
+    <div
+      aria-labelledby={CONCORDANCE_DETAIL_TITLE_ID}
+      className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0"
+      data-testid="concordance-detail"
+      id={CONCORDANCE_DETAIL_ID}
+      role="region"
+    >
       <div className="tw:border-b tw:border-border tw:bg-muted/30 tw:px-3 tw:py-2">
         <div className="tw:flex tw:items-baseline tw:gap-2">
           <ConcordanceStatusIcon localizedStrings={localizedStrings} status={row.status} />
           <h2
             className="tw:min-w-0 tw:truncate tw:text-base tw:font-semibold"
             data-testid="concordance-detail-form"
+            id={CONCORDANCE_DETAIL_TITLE_ID}
             dir="auto"
             lang={sourceLanguageTag}
           >

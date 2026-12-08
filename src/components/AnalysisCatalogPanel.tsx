@@ -197,7 +197,10 @@ export type AnalysisCatalogPanelHandle = Readonly<{
    * catalog edits would be lost.
    */
   requestShowConcordance: () => void;
-  /** Scrolls to the row for `analysisId` and shows its detail, when the listing holds that row. */
+  /**
+   * Scrolls to the row for `analysisId` and shows its detail, when the listing holds that row.
+   * Otherwise the detail shown stays as it is.
+   */
   revealRow: (analysisId: string) => void;
   /** Narrows the listing to exactly `filters`, clearing the search so nothing else hides a row. */
   filterTo: (filters: CatalogFilters) => void;
@@ -403,18 +406,20 @@ export default function AnalysisCatalogPanel({
    * The row to bring into view once, not again each time it remounts: the one a merge notice names,
    * or the one an undo or redo acted on.
    */
-  const [rowToReveal, setRowToReveal] = useState<Readonly<{ analysisId: string }> | undefined>(
-    undefined,
-  );
+  const [rowToReveal, setRowToReveal] = useState<
+    | Readonly<{
+        analysisId: string;
+        /**
+         * Makes the row the pick once the host sends it, leaving the pick alone when the listing
+         * does not hold the row.
+         */
+        picks?: boolean;
+      }>
+    | undefined
+  >(undefined);
 
   /** The rows the host has sent, by id. */
   const sentRows = useMemo(() => new Map(view?.rows.map((row) => [row.analysisId, row])), [view]);
-
-  // The reveal request holds until the host sends its row, because a row past the fetched page
-  // mounts only once the larger page arrives.
-  useEffect(() => {
-    if (rowToReveal && sentRows.has(rowToReveal.analysisId)) setRowToReveal(undefined);
-  }, [rowToReveal, sentRows]);
 
   /** The analysis picked to show below the list, or `undefined` while none is picked. */
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | undefined>(undefined);
@@ -473,6 +478,16 @@ export default function AnalysisCatalogPanel({
    */
   const revealPositions = useCatalogPositions(request, rowToReveal && [rowToReveal.analysisId]);
   const revealedRowIndex = rowToReveal && revealPositions?.get(rowToReveal.analysisId);
+
+  // The reveal request holds until the host sends its row, because a row past the fetched page
+  // mounts only once the larger page arrives. A row the listing does not hold drops the request.
+  useEffect(() => {
+    if (!rowToReveal) return;
+    if (sentRows.has(rowToReveal.analysisId)) {
+      if (rowToReveal.picks) setSelectedAnalysisId(rowToReveal.analysisId);
+      setRowToReveal(undefined);
+    } else if (revealPositions && revealedRowIndex === undefined) setRowToReveal(undefined);
+  }, [rowToReveal, sentRows, revealPositions, revealedRowIndex]);
 
   // Capped at FETCH_AHEAD_COUNT past the rows that have arrived, but long enough to reach a revealed
   // row. Without the cap, a sentinel that stays in reach keeps growing the window while rows are
@@ -745,8 +760,7 @@ export default function AnalysisCatalogPanel({
   // A merge notice describes the latest edit, which an undo or redo has just moved past.
   const revealRow = useCallback((analysisId: string) => {
     setMergeNotice(undefined);
-    setRowToReveal({ analysisId });
-    setSelectedAnalysisId(analysisId);
+    setRowToReveal({ analysisId, picks: true });
   }, []);
 
   const filterTo = useCallback((narrowedTo: CatalogFilters) => {

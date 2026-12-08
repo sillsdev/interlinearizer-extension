@@ -5355,20 +5355,26 @@ describe('AnalysisCatalogPanel', () => {
   });
 
   describe('revealing a row', () => {
+    /**
+     * Unlinked analyses whose glosses sort in index order, so that filler-99 ranks past the first
+     * page.
+     */
+    const FILLERS: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
+        ...FIXTURE_STAMPS,
+        id: `filler-${index}`,
+        surfaceText: `word${index}`,
+        gloss: { en: `g${String(index).padStart(3, '0')}` },
+      })),
+      tokenAnalysisLinks: [],
+    };
+
     it('mounts a row asked for that the window would otherwise leave off', async () => {
       const ref = createRef<AnalysisCatalogPanelHandle>();
       await renderPanel({
         ref,
-        analysis: {
-          ...emptyAnalysis(),
-          tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
-            ...FIXTURE_STAMPS,
-            id: `filler-${index}`,
-            surfaceText: `word${index}`,
-            gloss: { en: `g${String(index).padStart(3, '0')}` },
-          })),
-          tokenAnalysisLinks: [],
-        },
+        analysis: FILLERS,
       });
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
       expect(listedAnalysisIds()).not.toContain('filler-99');
@@ -5399,6 +5405,43 @@ describe('AnalysisCatalogPanel', () => {
       expect(detailFor('ta-2')).toBeInTheDocument();
     });
 
+    it('shows the detail of a row asked for past the fetched page', async () => {
+      const ref = createRef<AnalysisCatalogPanelHandle>();
+      await renderPanel({
+        ref,
+        analysis: FILLERS,
+      });
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+
+      act(() => ref.current?.revealRow('filler-99'));
+      await settle();
+
+      expect(detailFor('filler-99')).toBeInTheDocument();
+    });
+
+    it('keeps the pick when the listing does not hold the row asked for', async () => {
+      const ref = createRef<AnalysisCatalogPanelHandle>();
+      await renderPanel({
+        ref,
+        analysis: {
+          ...emptyAnalysis(),
+          tokenAnalyses: [
+            { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' },
+            // Lists ahead of ta-1, so a dropped pick moves the detail off ta-1.
+            { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'λίθος' },
+            { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'ἀρχῇ' },
+          ],
+        },
+      });
+      await userEvent.type(searchBox(), 'λ');
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+
+      act(() => ref.current?.revealRow('ta-3'));
+      await settle();
+
+      expect(detailFor('ta-1')).toBeInTheDocument();
+    });
+
     it('scrolls to a row asked for once the host sends it', async () => {
       const scrollIntoView = jest.fn();
       // jsdom implements no scrollIntoView.
@@ -5407,16 +5450,7 @@ describe('AnalysisCatalogPanel', () => {
         const ref = createRef<AnalysisCatalogPanelHandle>();
         await renderPanel({
           ref,
-          analysis: {
-            ...emptyAnalysis(),
-            tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
-              ...FIXTURE_STAMPS,
-              id: `filler-${index}`,
-              surfaceText: `word${index}`,
-              gloss: { en: `g${String(index).padStart(3, '0')}` },
-            })),
-            tokenAnalysisLinks: [],
-          },
+          analysis: FILLERS,
         });
         await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
 
@@ -5433,16 +5467,7 @@ describe('AnalysisCatalogPanel', () => {
       const ref = createRef<AnalysisCatalogPanelHandle>();
       await renderPanel({
         ref,
-        analysis: {
-          ...emptyAnalysis(),
-          tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
-            ...FIXTURE_STAMPS,
-            id: `filler-${index}`,
-            surfaceText: `word${index}`,
-            gloss: { en: `g${String(index).padStart(3, '0')}` },
-          })),
-          tokenAnalysisLinks: [],
-        },
+        analysis: FILLERS,
       });
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
       act(() => ref.current?.revealRow('filler-99'));

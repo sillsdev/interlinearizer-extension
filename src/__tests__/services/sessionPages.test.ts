@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 
 import type {
+  PhraseAnalysis,
   SegmentationDelta,
   TextAnalysis,
   TokenAnalysis,
@@ -470,6 +471,13 @@ describe('readSegmentsNeedingAttention', () => {
     };
   };
 
+  /** Approves Gamma and Delta, and Alpha and beta through one phrase carrying `fields`. */
+  const approvingAlphaBetaAsPhrase = (fields: Partial<PhraseAnalysis>) => ({
+    ...approving('Gamma', 'Delta'),
+    phraseAnalyses: [{ id: 'pa-ab', ...FIXTURE_STAMPS, surfaceText: 'Alpha beta', ...fields }],
+    phraseAnalysisLinks: [makePhraseLink('pa-ab', [at('Alpha'), at('beta')])],
+  });
+
   it('lists each segment holding a word with no approved analysis, naming its first such word', async () => {
     const repository = await repositoryOver(approving('Alpha', 'Gamma'));
 
@@ -532,6 +540,28 @@ describe('readSegmentsNeedingAttention', () => {
         surfaceText: 'Delta',
         glossSenseRef: { authority: 'x-test', senseId: 'sense-delta' },
       }),
+    );
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([]);
+  });
+
+  it('takes the words of an approved phrase glossed in the analysis language as needing no attention', async () => {
+    const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ gloss: { en: 'ab' } }));
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([]);
+  });
+
+  it('takes a word of an approved phrase with no gloss in the analysis language as needing attention', async () => {
+    const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ gloss: { fr: 'ab' } }));
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+      { segmentId: 'GEN 29:1', tokenRef: at('Alpha') },
+    ]);
+  });
+
+  it('takes the words of an approved phrase naming a sense and no gloss as needing no attention', async () => {
+    const repository = await repositoryOver(
+      approvingAlphaBetaAsPhrase({ senseRef: { authority: 'x-test', senseId: 'sense-ab' } }),
     );
 
     expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([]);

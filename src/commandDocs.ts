@@ -501,7 +501,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.findSegmentNeedingAttention': {
     summary:
-      "Find the nearest segment needing attention after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs attention when it holds a word with no approved analysis that is glossed in the session's analysis language or names a sense, or when it shows a stale analysis",
+      "Find the nearest segment needing attention after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs attention when it shows a stale analysis. It also needs attention when one of its words has no approved token or phrase analysis that is glossed in the session's analysis language or names a sense",
     params: sessionArgs(
       {
         name: 'bookId',

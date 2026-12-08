@@ -336,9 +336,10 @@ declare module 'papi-shared-types' {
 
     /**
      * Finds the nearest segment of a book, segmented by the session's draft, that needs the
-     * reader's attention after or before their place, without wrapping around. A segment needs it
-     * when it holds a word with no approved analysis that is glossed in the session's analysis
-     * language or names a sense, or shows a stale analysis.
+     * reader's attention after or before their place, without wrapping around. A segment needs
+     * attention when it shows a stale analysis. It also needs attention when one of its words has
+     * no approved token or phrase analysis that is glossed in the session's analysis language or
+     * names a sense.
      *
      * @returns The `AttentionTarget` as a JSON string, or `undefined` when none needs attention
      *   that way or the project has no text for the book.

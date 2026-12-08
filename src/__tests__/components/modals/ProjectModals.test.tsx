@@ -729,6 +729,33 @@ describe('ProjectModals', () => {
       expect(newDraft).not.toHaveBeenCalled();
     });
 
+    it('keeps the active project and the modal open when creation fails on the C# store', async () => {
+      const setModal = jest.fn();
+      const resetActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'create',
+            setModal,
+            projectsOpenOnCSharpStore: true,
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ reset: resetActiveProject }),
+          })}
+        />,
+      );
+
+      await userEvent.click(screen.getByTestId('create-submit'));
+
+      // The default sendCommand mock resolves undefined, which fails to parse as the project.
+      await waitFor(() =>
+        expect(logger.error).toHaveBeenCalledWith(
+          'Interlinearizer: failed to create project from New dialog',
+          expect.anything(),
+        ),
+      );
+      expect(resetActiveProject).not.toHaveBeenCalled();
+      expect(setModal).not.toHaveBeenCalledWith('none');
+    });
+
     it('seeds the draft, calls createProject on the backend, and closes', async () => {
       // createProject returns a FULL project (analysis included); only its summary should be cached.
       jest

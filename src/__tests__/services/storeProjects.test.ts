@@ -220,14 +220,18 @@ function fakeHostCommands({ hostHolds = false } = {}) {
   return { sender, applied };
 }
 
-/** Saved projects holding `project`, if any, recording each project emptied. */
+/** Saved projects holding `project`, if any, recording each read and each emptying. */
 function savedHolding(project?: InterlinearProject) {
+  const getProject = jest.fn<
+    ReturnType<SavedProjects['getProject']>,
+    Parameters<SavedProjects['getProject']>
+  >(async () => project);
   const clearAnalysis = jest.fn<
     ReturnType<SavedProjects['clearAnalysis']>,
     Parameters<SavedProjects['clearAnalysis']>
   >(async () => project);
-  const saved: SavedProjects = { getProject: async () => project, clearAnalysis };
-  return { saved, clearAnalysis };
+  const saved: SavedProjects = { getProject, clearAnalysis };
+  return { saved, getProject, clearAnalysis };
 }
 
 /** `proj-1` as saved, with the analysis of {@link analysisOfBeginning}. */
@@ -285,7 +289,7 @@ describe('openStoreProject', () => {
     expect(clearAnalysis).not.toHaveBeenCalled();
   });
 
-  it('undoes the move and rethrows when emptying the saved project fails', async () => {
+  it('undoes the move and rethrows when emptying the saved project fails and leaves its analysis', async () => {
     const { sender, applied } = fakeHostCommands();
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
     clearAnalysis.mockRejectedValue(new Error('storage refused the write'));
@@ -307,6 +311,34 @@ describe('openStoreProject', () => {
         }),
       }),
     );
+  });
+
+  it('keeps the move and rethrows when emptying the saved project fails after it persisted', async () => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved, getProject, clearAnalysis } = savedHolding(savedWithAnalysis());
+    clearAnalysis.mockImplementation(async () => {
+      getProject.mockResolvedValue(makeStubProject('proj-1'));
+      throw new Error('the reply timed out');
+    });
+
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+      'the reply timed out',
+    );
+    expect(applied).toHaveLength(1);
+  });
+
+  it("keeps the move and rethrows the emptying's error when the saved project cannot be read after emptying it fails", async () => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved, getProject, clearAnalysis } = savedHolding(savedWithAnalysis());
+    clearAnalysis.mockImplementation(async () => {
+      getProject.mockRejectedValue(new Error('storage is unreachable'));
+      throw new Error('storage refused the write');
+    });
+
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+      'storage refused the write',
+    );
+    expect(applied).toHaveLength(1);
   });
 
   it('keeps the saved project when the move fails', async () => {

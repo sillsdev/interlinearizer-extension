@@ -5,10 +5,10 @@ using Interlinearizer.Host.Papi;
 
 namespace Interlinearizer.Host.Services;
 
-/// <summary>What every command on a source names: the open source project it reaches.</summary>
+/// <summary>What every command on a source names: the source project it reaches.</summary>
 public record SourceArgs(string SourceProjectId);
 
-/// <summary>What every command on an interlinear project names: the project, in its open source.</summary>
+/// <summary>What every command on an interlinear project names: the project, in its source.</summary>
 public interface IProjectArgs
 {
     string SourceProjectId { get; }
@@ -43,8 +43,9 @@ public record LinksInBooksArgs(string SourceProjectId, string ProjectId, List<st
 /// <summary>
 /// Serves the C# <see cref="AnalysisRepository"/> and <see cref="InterlinearProjects"/> over the
 /// Platform.Bible network, one command per method, each taking one object of named fields as the
-/// TypeScript session commands do. The first command on a source project opens it, and it stays
-/// open until <c>interlinearizer.repository.closeSource</c>. Commands on one source run one at a
+/// TypeScript session commands do. A repository command opens its source, which then stays open
+/// until <c>interlinearizer.repository.closeSource</c>. A project command leaves its source as open
+/// or closed as it found it. Commands on one source run one at a
 /// time, in the order they arrive, so callers may overlap them.
 /// </summary>
 internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
@@ -149,18 +150,13 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
     private static Guid ParseProjectId(string projectId) =>
         Guid.TryParse(projectId, out var id) ? id : throw new ArgumentException($"Project ids are GUIDs, not {projectId}", nameof(projectId));
 
-    private Task<T> OnProjects<T>(string sourceProjectId, Func<InterlinearProjects, Task<T>> call) =>
-        sources.Exclusive(sourceProjectId, async () =>
-        {
-            await sources.Open(sourceProjectId);
-            return await call(await sources.Projects(sourceProjectId));
-        });
+    private Task<T> OnProjects<T>(string sourceProjectId, Func<InterlinearProjects, Task<T>> call) => sources.OnProjects(sourceProjectId, call);
 
     private Task OnProjects(string sourceProjectId, Func<InterlinearProjects, Task> call) =>
-        sources.Exclusive(sourceProjectId, async () =>
+        sources.OnProjects(sourceProjectId, async p =>
         {
-            await sources.Open(sourceProjectId);
-            await call(await sources.Projects(sourceProjectId));
+            await call(p);
+            return true;
         });
 
     private Task<T> OnRepository<T>(IProjectArgs args, Func<AnalysisRepository, Task<T>> call) =>

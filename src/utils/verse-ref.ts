@@ -1,4 +1,5 @@
 import type { SerializedVerseRef } from '@sillsdev/scripture';
+import { formatScrRef } from 'platform-bible-utils';
 import type { ScriptureRef } from 'interlinearizer';
 import type { OutlineSegment } from '../types/segment-pages';
 import { verseOfTokenRef } from './reanchor-analysis';
@@ -11,6 +12,11 @@ export function isSameVerse(ref: ScriptureRef, scrRef: SerializedVerseRef): bool
   return (
     ref.book === scrRef.book && ref.chapter === scrRef.chapterNum && ref.verse === scrRef.verseNum
   );
+}
+
+/** Renders the verse of `ref` the way scripture references are written, e.g. `GEN 1:1`. */
+export function formatVerseRef(ref: ScriptureRef): string {
+  return formatScrRef({ book: ref.book, chapterNum: ref.chapter, verseNum: ref.verse });
 }
 
 /**

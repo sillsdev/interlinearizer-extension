@@ -74,6 +74,19 @@ export function holding(command: string): () => void {
   return () => release();
 }
 
+/** Makes the host fail the next request of `command`, answering the rest as before. */
+export function failingOnce(command: string): void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  let failNext = true;
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    if (call[0] === command && failNext) {
+      failNext = false;
+      throw new Error('offline');
+    }
+    return serve?.(...call);
+  });
+}
+
 /** Makes the host fail `command` from now on, answering the rest as before. */
 export function failing(command: string): void {
   const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();

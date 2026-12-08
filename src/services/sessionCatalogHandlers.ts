@@ -222,12 +222,14 @@ export function sessionCatalogHandlers({
     sessionId,
     currentBook,
     analysisId,
+    usageCount,
   }: ArgsOf<'interlinearizer.getCatalogPlaces'>): Promise<string> {
     return readSession(sessionId, 'serve catalog places', async (session) => {
       const places = catalogPlacesOf(
         await analysesWithLinks(session.repository, [analysisId]),
         await scopeOf(session, currentBook),
         analysisId,
+        usageCount,
       );
       return places ? JSON.stringify(places) : 'null';
     });

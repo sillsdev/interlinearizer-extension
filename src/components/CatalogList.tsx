@@ -11,13 +11,13 @@ type CatalogListProps = Readonly<{
 }>;
 
 /**
- * Lists the catalog's rows on the columns {@link CatalogRowHeader} fills, so the columns of every
- * row line up.
+ * Lists the catalog's rows on the columns {@link CatalogRowView} fills, so the columns of every row
+ * line up.
  */
 export default function CatalogList({ scrollRef, sentinelRef, children }: CatalogListProps) {
   return (
     <ul
-      className="tw:grid tw:grid-cols-[auto_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_auto_auto_auto] tw:content-start tw:flex-1 tw:min-h-0 tw:overflow-y-auto"
+      className="tw:grid tw:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_auto_auto_auto] tw:content-start tw:flex-1 tw:min-h-0 tw:overflow-y-auto"
       ref={scrollRef}
     >
       {children}

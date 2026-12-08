@@ -39,7 +39,7 @@ export interface CatalogPageRequest {
  * How many of a row's usages, and how many of its stale places, a catalog page carries. The rest
  * are read on demand, because a much-used analysis has thousands of places.
  */
-export const CATALOG_INLINE_PLACES = SUMMARY_PLACE_COUNT;
+export const CATALOG_FIRST_PLACES = SUMMARY_PLACE_COUNT;
 
 /** A catalog row as a page carries it. */
 export interface CatalogPageRow extends Omit<
@@ -47,12 +47,12 @@ export interface CatalogPageRow extends Omit<
   'usages' | 'staleLocations' | 'searchText' | 'firstUsage' | 'staleBooks'
 > {
   /**
-   * The row's first usages in document order, at most {@link CATALOG_INLINE_PLACES}. `usageCount`
+   * The row's first usages in document order, at most {@link CATALOG_FIRST_PLACES}. `usageCount`
    * counts every usage.
    */
   firstUsages: readonly CatalogUsage[];
   /**
-   * The row's first stale places in document order, at most {@link CATALOG_INLINE_PLACES}.
+   * The row's first stale places in document order, at most {@link CATALOG_FIRST_PLACES}.
    * `staleCount` counts every stale place.
    */
   firstStaleLocations: readonly CatalogUsage[];
@@ -159,8 +159,8 @@ export function getCatalogPage(
     if (!summary) throw new Error(`No summary for analysis ${entry.analysisId}`);
     return {
       ...row,
-      firstUsages: placeUsages(summary.firstApprovals, scope).slice(0, CATALOG_INLINE_PLACES),
-      firstStaleLocations: placeUsages(summary.firstStale, scope).slice(0, CATALOG_INLINE_PLACES),
+      firstUsages: placeUsages(summary.firstApprovals, scope).slice(0, CATALOG_FIRST_PLACES),
+      firstStaleLocations: placeUsages(summary.firstStale, scope).slice(0, CATALOG_FIRST_PLACES),
       /* v8 ignore next -- every entry's form is counted */
       hasHomograph: (formCounts.get(entry.form) ?? 0) > 1,
       isNotInText: isFormInText(entry.form) === false,
@@ -224,23 +224,27 @@ export function getRowsByIds(
   return analysisIds.flatMap((id) => rowById.get(id) ?? []);
 }
 
-/** Every place an analysis is applied, and every place it went stale at, in document order. */
+/**
+ * The leading places an analysis is applied at, and every place it went stale at, in document
+ * order.
+ */
 export type CatalogPlaces = Readonly<{
   usages: readonly CatalogUsage[];
   staleLocations: readonly CatalogUsage[];
 }>;
 
 /**
- * Lists the places of the analysis that `analysisId` names, as its catalog row would. Returns
- * `undefined` when no analysis carries the id.
+ * Lists the first `usageCount` usages of the analysis that `analysisId` names, and every place it
+ * went stale at, as its catalog row would. Returns `undefined` when no analysis carries the id.
  */
 export function getCatalogPlaces(
   analysis: Pick<TextAnalysis, 'tokenAnalyses' | 'tokenAnalysisLinks'>,
   scope: CatalogScope,
   analysisId: string,
+  usageCount: number,
 ): CatalogPlaces | undefined {
   const [row] = getRowsByIds(analysis, scope, [analysisId]);
-  return row && { usages: row.usages, staleLocations: row.staleLocations };
+  return row && { usages: row.usages.slice(0, usageCount), staleLocations: row.staleLocations };
 }
 
 /**

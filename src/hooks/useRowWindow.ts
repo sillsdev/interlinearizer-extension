@@ -7,10 +7,10 @@ import useSentinelExtend from './useSentinelExtend';
  * window grows on demand, so this only needs to fill a tall panel plus a little overscan, and a
  * first paint that mounts the whole draft is the cost it exists to avoid.
  */
-const INITIAL_ROW_COUNT = 40;
+export const INITIAL_ROW_COUNT = 40;
 
 /** How many rows each extend appends. */
-const EXTEND_CHUNK = 40;
+export const EXTEND_CHUNK = 40;
 
 /**
  * Distance in pixels beyond the list's own box at which the end-of-list sentinel arms, so the next

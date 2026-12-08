@@ -1244,8 +1244,8 @@ declare module 'papi-shared-types' {
     ) => Promise<string>;
 
     /**
-     * Serves every place that an analysis in a session's draft is applied at, and every place it
-     * went stale at, for the catalog row that lists only the first of them.
+     * Serves the first `usageCount` places that an analysis in a session's draft is applied at, and
+     * every place it went stale at. A catalog row carries only the first few of each.
      *
      * @returns A JSON string of the `CatalogPlaces`; `"null"` when no analysis carries the id.
      * @throws If the session is not open or its analysis cannot be read (logged before rethrowing).
@@ -1254,6 +1254,7 @@ declare module 'papi-shared-types' {
       args: import('interlinearizer').SessionCommandArgs & {
         currentBook: string;
         analysisId: string;
+        usageCount: number;
       },
     ) => Promise<string>;
 

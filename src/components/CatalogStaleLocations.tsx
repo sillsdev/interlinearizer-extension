@@ -1,6 +1,5 @@
 import { Button } from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
-import type { ReactNode } from 'react';
 import { useAnalysisReadOnly } from './AnalysisStore';
 import { usePublishedFocus } from './InterlinearNavContext';
 import type { CatalogUsage } from '../utils/analysis-query';
@@ -11,7 +10,6 @@ export const STALE_LOCATION_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_staleApply%',
   '%interlinearizer_analysisCatalog_staleApplyNoTarget%',
   '%interlinearizer_analysisCatalog_staleDiscard%',
-  '%interlinearizer_analysisCatalog_showAllStale%',
 ] as const satisfies `%${string}%`[];
 
 /** The word a stale analysis would be re-applied to. */
@@ -34,12 +32,6 @@ function reapplyTargetOf(
 type CatalogStaleLocationsProps = Readonly<{
   /** The places listed, in document order. */
   locations: readonly CatalogUsage[];
-  /** How many more places the analysis went stale at than are listed. */
-  hiddenCount: number;
-  /** Asks for every place to be listed. */
-  onShowAll: () => void;
-  /** A notice about the places still being fetched, shown below the list. */
-  children?: ReactNode;
   /** Writes a place the way the row's usages are written. */
   labelFor: (location: CatalogUsage) => string;
   /** Moves the interlinear view to the verse a place sits in. */
@@ -63,9 +55,6 @@ type CatalogStaleLocationsProps = Readonly<{
  */
 export default function CatalogStaleLocations({
   locations,
-  hiddenCount,
-  onShowAll,
-  children,
   labelFor,
   onSelect,
   onDiscard,
@@ -136,21 +125,6 @@ export default function CatalogStaleLocations({
           </li>
         ))}
       </ul>
-      {hiddenCount > 0 && (
-        <Button
-          className="tw:self-start"
-          data-testid="catalog-stale-locations-show-all"
-          onClick={onShowAll}
-          size="sm"
-          variant="link"
-        >
-          {formatReplacementString(
-            localizedStrings['%interlinearizer_analysisCatalog_showAllStale%'],
-            { count: hiddenCount },
-          )}
-        </Button>
-      )}
-      {children}
     </div>
   );
 }

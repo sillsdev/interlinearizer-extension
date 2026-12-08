@@ -147,14 +147,7 @@ export function Split(props: Readonly<{ size?: number; className?: string }>): R
 }
 
 /**
- * Stub for the ChevronRight icon, marking a collapsed catalog row.
- */
-export function ChevronRight(props: Readonly<{ className?: string }>): ReactElement {
-  return <svg data-testid="chevron-right-icon" {...props} />;
-}
-
-/**
- * Stub for the ChevronDown icon, marking an expanded catalog row.
+ * Stub for the ChevronDown icon, marking an analysis-language chip that opens a menu.
  */
 export function ChevronDown(props: Readonly<{ className?: string }>): ReactElement {
   return <svg data-testid="chevron-down-icon" {...props} />;

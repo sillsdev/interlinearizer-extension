@@ -79,16 +79,21 @@ export function useConcordanceView(
  * The first `count` occurrences of `form` in the session's text, with the analyses its occurrences
  * are approved to, glossed in the session's language. Fetched again whenever a change names the
  * concordance or the text's read status, unless the change provably leaves `form` as it was. Kept
- * while the next answer is fetched, until `form` is `undefined`.
+ * while the next answer is fetched, until `form` is `undefined`. A failed fetch keeps the last
+ * answer too.
  *
- * @returns `undefined` while `form` is `undefined`, and until the first answer arrives.
+ * @returns `detail` as `undefined` while `form` is `undefined`, and until the first answer arrives;
+ *   `retry` as `undefined` unless the latest fetch failed.
  */
 export function useConcordanceOccurrences(
   form: string | undefined,
   count: number,
-): ConcordanceOccurrencePage | undefined {
+): Readonly<{
+  detail: ConcordanceOccurrencePage | undefined;
+  retry: (() => void) | undefined;
+}> {
   const { sessionId } = usePageSession();
-  return useNamedFetch(
+  const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     "a form's occurrences",
     form === undefined ? undefined : JSON.stringify([form, count]),
@@ -105,7 +110,10 @@ export function useConcordanceOccurrences(
       /* v8 ignore next -- consulted only for an answer held under a key, which a form gives */
       affects: (change) => mayAlterConcordance(change, new Set(form === undefined ? [] : [form])),
     },
-  )?.value;
+  );
+  const detail = fetched?.value;
+  const retry = fetched?.failed ? fetched.retry : undefined;
+  return useMemo(() => ({ detail, retry }), [detail, retry]);
 }
 
 /**

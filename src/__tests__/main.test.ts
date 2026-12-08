@@ -1811,6 +1811,16 @@ describe('main', () => {
       expect(JSON.parse(result ?? '')).toStrictEqual(toProjectSummary(updated));
     });
 
+    it('updates a project off the C# store while Send/Receive blocks edits on its source', async () => {
+      mockUpdateProjectMetadata.mockResolvedValue(stubProject);
+      jest.spyOn(AnalysisSessions.prototype, 'blocksEditsOn').mockReturnValue(true);
+      const handler = await getUpdateProjectMetadataHandler();
+
+      await expect(handler('proj-id', 'My Name', undefined)).resolves.toBe(
+        JSON.stringify(toProjectSummary(stubProject)),
+      );
+    });
+
     it('returns undefined when the project does not exist', async () => {
       mockUpdateProjectMetadata.mockResolvedValue(undefined);
       const handler = await getUpdateProjectMetadataHandler();
@@ -2876,6 +2886,22 @@ describe('main', () => {
         expect(sentAs('updateProject')).toStrictEqual([
           { sourceProjectId: 'src-project', projectId: 'proj-1', name: 'Renamed' },
         ]);
+      });
+
+      it('refuses a metadata edit while Send/Receive blocks edits on its source', async () => {
+        const { updateProjectMetadata } = await openOnCSharpStore();
+        jest
+          .mocked(projectStorage.getProjectSummary)
+          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
+        jest
+          .spyOn(AnalysisSessions.prototype, 'blocksEditsOn')
+          .mockImplementation((sourceProjectId) => sourceProjectId === 'src-project');
+
+        await expect(updateProjectMetadata('proj-1', 'Renamed', undefined)).rejects.toThrow(
+          'while Send/Receive runs',
+        );
+        expect(projectStorage.updateProjectMetadata).not.toHaveBeenCalled();
+        expect(sentAs('updateProject')).toStrictEqual([]);
       });
 
       it("logs a failed metadata edit on the host, keeping the saved project's", async () => {

@@ -1554,6 +1554,21 @@ describe('ProjectModals', () => {
         expect(screen.getByTestId('metadata-save')).toBeEnabled();
       });
 
+      it('blocks Save while Send/Receive blocks edits on the C# store', () => {
+        render(
+          <ProjectModals
+            {...buildProps({
+              modal: 'metadata',
+              activeProject: MOCK_PROJECT,
+              isSyncLocked: true,
+              projectsOpenOnCSharpStore: true,
+            })}
+          />,
+        );
+
+        expect(screen.getByTestId('metadata-save')).toBeDisabled();
+      });
+
       it("doesn't let the languages of a project that isn't open change, even while the draft loads", async () => {
         await renderOther(true);
 

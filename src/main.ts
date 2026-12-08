@@ -368,6 +368,13 @@ async function updateProjectMetadata(
   targetProjectId?: string,
 ): Promise<string | undefined> {
   try {
+    const stored =
+      sessions.opensOnCSharpStore() &&
+      (await projectStorage.getProjectSummary(executionToken, interlinearProjectId));
+    if (stored && sessions.blocksEditsOn(stored.sourceProjectId))
+      throw new Error(
+        `Interlinearizer: cannot update ${interlinearProjectId} on the C# store while Send/Receive runs`,
+      );
     const updated = await projectStorage.updateProjectMetadata(
       executionToken,
       interlinearProjectId,

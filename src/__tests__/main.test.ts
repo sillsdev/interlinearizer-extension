@@ -2596,12 +2596,14 @@ describe('main', () => {
         const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
         const created = makeStubProject('proj-2');
         jest.mocked(projectStorage.createProject).mockResolvedValue(created);
+        const emptied = { ...created, updatedAt: '2026-03-01T00:00:00.000Z' };
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(emptied);
 
         const saved = JSON.parse(
           await saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
         );
 
-        expect(saved).toStrictEqual({ project: toProjectSummary(created), omittedBooks: [] });
+        expect(saved).toStrictEqual({ project: toProjectSummary(emptied), omittedBooks: [] });
         expect(projectStorage.createProject).toHaveBeenCalledWith(
           expect.anything(),
           'src-project',
@@ -2615,6 +2617,48 @@ describe('main', () => {
         );
         expect(sentAs('apply')).toContainEqual(expect.objectContaining({ projectId: 'proj-2' }));
         expect(projectStorage.saveDraftAsNewProject).not.toHaveBeenCalled();
+      });
+
+      it('deletes the new project from the host and storage when the copy into it fails', async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
+        const reply = jest.mocked(sendRepositoryCommand).getMockImplementation();
+        jest.mocked(sendRepositoryCommand).mockImplementation(async (command, args) => {
+          if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) throw new Error('the host is gone');
+          return reply?.(command, args);
+        });
+
+        await expect(
+          saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+        ).rejects.toThrow('the host is gone');
+        expect(sentAs('deleteProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-2' },
+        ]);
+        expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-2');
+      });
+
+      it("keeps the new project in storage when the host's delete of it fails too", async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
+        jest.mocked(sendRepositoryCommand).mockRejectedValue(new Error('the host is gone'));
+
+        await expect(
+          saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+        ).rejects.toThrow('the host is gone');
+        expect(sentAs('deleteProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-2' },
+        ]);
+        expect(projectStorage.deleteProject).not.toHaveBeenCalled();
+      });
+
+      it('fails the save when the new project is deleted during the copy', async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(undefined);
+
+        await expect(
+          saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+        ).rejects.toThrow('proj-2 was deleted while the copy was saved');
       });
 
       it('saves a copy of its project over another project, emptying that saved project', async () => {

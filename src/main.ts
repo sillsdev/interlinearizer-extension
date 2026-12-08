@@ -524,6 +524,23 @@ async function copyOverStoreProject(
 }
 
 /**
+ * Deletes `project` from the C# store and then from storage, logging any failure rather than
+ * throwing it. When the host's delete fails, the project stays listed, so that deleting it again
+ * finds the host's copy.
+ */
+async function discardStoreProject(project: InterlinearProjectSummary): Promise<void> {
+  try {
+    await sendRepositoryCommand(`${REPOSITORY_COMMAND_PREFIX}deleteProject`, {
+      sourceProjectId: project.sourceProjectId,
+      projectId: project.id,
+    });
+    await projectStorage.deleteProject(executionToken, project.id);
+  } catch (e) {
+    logger.warn(`Interlinearizer: could not delete ${project.id} after its copy failed`, e);
+  }
+}
+
+/**
  * Copies the source's draft into an existing interlinearizer project. A draft that cannot be read
  * for some book is not copied, and the user is told which books and how to recover. A session on
  * the C# store instead copies its project over the one named, on the store and under fresh ids.
@@ -572,7 +589,10 @@ async function saveDraftToProject(
 /**
  * Creates an interlinearizer project holding a copy of the source's draft. A book of the draft that
  * cannot be read is left out, and the user is told which. A session on the C# store instead copies
- * its project into the new one on the store, under fresh ids.
+ * its project into the new one on the store, under fresh ids, and deletes the new project when the
+ * copy fails.
+ *
+ * @throws {Error} If the new project is deleted while the copy is saved.
  */
 async function saveDraftAsProject(
   sessionId: string,
@@ -596,13 +616,21 @@ async function saveDraftAsProject(
             description,
           ),
         );
-        await copyToStoreProject(
-          sendRepositoryCommand,
-          savedProjects(),
-          session.repository,
-          project,
-        );
-        const saved: SavedAsProject = { project, omittedBooks: [] };
+        let copied: InterlinearProject | undefined;
+        try {
+          copied = await copyToStoreProject(
+            sendRepositoryCommand,
+            savedProjects(),
+            session.repository,
+            project,
+          );
+        } catch (e) {
+          await discardStoreProject(project);
+          throw e;
+        }
+        if (!copied)
+          throw new Error(`Interlinearizer: ${project.id} was deleted while the copy was saved`);
+        const saved: SavedAsProject = { project: toProjectSummary(copied), omittedBooks: [] };
         return saved;
       });
       if (onStore) return JSON.stringify(onStore);

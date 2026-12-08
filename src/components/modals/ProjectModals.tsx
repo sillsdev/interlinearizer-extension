@@ -370,11 +370,8 @@ export default function ProjectModals({
    * so that it shows up in the Select interlinear dialog right away. While projects open on the C#
    * store, no draft is seeded. Making the project active then opens it.
    *
-   * `newDraft` is called before the project is created. It settles once the draft is stored, and
-   * the project is created only after, so a draft that can't be stored creates none. This is safe:
-   * when `hasUnsavedWork` is `false` the draft is either already committed to the active project or
-   * empty (nothing to lose); when `hasUnsavedWork` is `true` the {@link DiscardDraftConfirm} dialog
-   * has already obtained consent to discard.
+   * A draft that can't be stored creates no project. When creation fails after the draft was
+   * seeded, the active project is reset, because the draft no longer saves to it.
    *
    * The `interlinearizer.createProject` command sends its own error notification before rethrowing,
    * so the catch around it only needs to log.
@@ -422,7 +419,7 @@ export default function ProjectModals({
       }
       if (created) {
         setActiveProject(created);
-      } else {
+      } else if (!projectsOpenOnCSharpStore) {
         resetActiveProject();
       }
       return created !== undefined;

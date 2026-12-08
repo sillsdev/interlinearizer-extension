@@ -126,9 +126,11 @@ export interface SavedProjects {
  * A repository over the interlinear project that `summary` describes, on the C# host. The host
  * first stores the project when it has none. When the host's project is empty and the saved project
  * holds analysis or boundaries, the analysis and boundaries move to the host under fresh ids. The
- * saved project is then emptied. If the copy or the emptying fails, both projects stay as they
- * were, so the next open tries the move again. If undoing the copy also fails, every later open
- * refuses the project, because both projects then hold the analysis.
+ * saved project is then emptied. If the copy fails, both projects stay as they were, so the next
+ * open tries the move again. A failed emptying works the same way when the saved project still
+ * holds analysis or boundaries afterwards. Any other failed emptying keeps the move, so that the
+ * analysis is never lost. If undoing the copy also fails, every later open refuses the project,
+ * because both projects then hold the analysis.
  *
  * @throws If both the host's project and the saved project hold analysis or boundaries, because
  *   either may hold work that the other lacks. Also whatever opening or reading the host's project,
@@ -150,7 +152,9 @@ export async function openStoreProject(
     try {
       await saved.clearAnalysis(summary.id);
     } catch (error) {
-      await repository.apply(undo);
+      // A write that rejects may still have persisted.
+      const after = await saved.getProject(summary.id).catch(() => undefined);
+      if (after && !isEmptyDraft(after)) await repository.apply(undo);
       throw error;
     }
   }

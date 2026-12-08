@@ -256,13 +256,12 @@ describe('useCatalogRowOf', () => {
   it('reports the analysis as absent when the listing has shrunk past where it sat', async () => {
     const wrapper = await wrapperOver();
     const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-    jest
-      .mocked(papi.commands.sendCommand)
-      .mockImplementation(async (...call) =>
-        call[0] === 'interlinearizer.getCatalogRows'
-          ? JSON.stringify({ ...JSON.parse(await serve?.(...call)), rows: [] })
-          : serve?.(...call),
-      );
+    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+      const reply = await serve?.(...call);
+      return call[0] === 'interlinearizer.getCatalogRows' && typeof reply === 'string'
+        ? JSON.stringify({ ...JSON.parse(reply), rows: [] })
+        : reply;
+    });
 
     const { result } = renderHook(() => useCatalogRowOf(REQUEST, 'ta-journey'), { wrapper });
     await settle();

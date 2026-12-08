@@ -673,13 +673,15 @@ function InterlinearizerLoaderInner({
 
   /**
    * Gives the draft new analysis languages, moving or deleting any text the change names. After a
-   * move, the draft is shown in the language the text moved to.
+   * move, the draft is shown in the language the text moved to; otherwise in the one the change
+   * asks to show, if any.
    */
   const changeDraftAnalysisLanguages = useCallback(
     async (change: AnalysisLanguagesChange) => {
       const outcome = await changeAnalysisLanguages(change);
-      if (change.retag)
-        setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: change.retag.to });
+      const shown = change.retag?.to ?? change.show?.to;
+      if (shown !== undefined)
+        setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: shown });
       return outcome;
     },
     [changeAnalysisLanguages, chosenLanguages, setChosenLanguages],
@@ -758,21 +760,15 @@ function InterlinearizerLoaderInner({
     try {
       await changeDraftAnalysisLanguages({
         analysisLanguages: [...draftLanguages, ...unsharedLexiconLanguages],
+        show: { from: analysisLanguage, to: unsharedLexiconLanguages[0] },
       });
-      setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: unsharedLexiconLanguages[0] });
     } catch (e) {
       logger.error("Interlinearizer: failed to add the lexicon's analysis languages", e);
       await papi.notifications
         .send({ message: '%interlinearizer_error_changeAnalysisLanguages%', severity: 'error' })
         .catch(() => {});
     }
-  }, [
-    changeDraftAnalysisLanguages,
-    chosenLanguages,
-    draftLanguages,
-    setChosenLanguages,
-    unsharedLexiconLanguages,
-  ]);
+  }, [analysisLanguage, changeDraftAnalysisLanguages, draftLanguages, unsharedLexiconLanguages]);
 
   // The view's own copy of the morpheme-box setting, applied in a transition so the switch — which
   // reads the setting directly — paints without waiting on the chip re-render it triggers.
@@ -1026,10 +1022,14 @@ function InterlinearizerLoaderInner({
         navigate(verseOfId(step.location));
       } else if (step?.summary) {
         const { kind, ...replacers } = step.summary;
-        if (step.summary.kind === 'retagGlosses') {
-          const shown = direction === 'undone' ? step.summary.from : step.summary.to;
+        const { summary } = step;
+        let shown: string | undefined;
+        if (summary.kind === 'retagGlosses')
+          shown = direction === 'undone' ? summary.from : summary.to;
+        else if (summary.kind === 'changeAnalysisLanguages')
+          shown = direction === 'undone' ? summary.shownFrom : summary.shownTo;
+        if (shown !== undefined)
           setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: shown });
-        }
         if ('analysisId' in replacers) {
           const row = direction === 'undone' ? replacers.analysisId : replacers.survivingAnalysisId;
           if (row) catalogPanelRef.current?.revealRow(row);

@@ -1086,8 +1086,9 @@ declare module 'papi-shared-types' {
      * Gives a session's draft new analysis languages, primary first, as one undoable step that
      * leaves the draft unsaved. With `retag`, the step also moves the glosses and free translations
      * under `retag.from` to `retag.to`; one that already has different text there stays where it
-     * is. With `deleteTextOf`, it deletes the glosses and free translations under that tag
-     * instead.
+     * is. With `deleteTextOf`, it deletes the glosses and free translations under that tag instead.
+     * Without either, `show` records the language the requesting view showed before and after, so
+     * undo and redo show each again.
      *
      * @returns A JSON string of the `CommandReply`, with `glossRetag` (how many glosses and free
      *   translations moved and how many were skipped) when `retag` was given, and `deletedText`
@@ -1102,6 +1103,7 @@ declare module 'papi-shared-types' {
         analysisLanguages: string[];
         retag?: { from: string; to: string };
         deleteTextOf?: string;
+        show?: { from: string; to: string };
       },
     ) => Promise<string>;
 

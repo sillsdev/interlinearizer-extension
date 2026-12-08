@@ -6515,6 +6515,31 @@ describe('analysis language switch', () => {
       expect(capturedStoreProps?.analysisLanguage).toBe('fr');
     });
 
+    it('returns to the language read before when the addition is undone, and back on redo', async () => {
+      await mockDraftLanguages(['en', 'de']);
+      await act(async () =>
+        renderLoader({
+          useWebViewState: makeWebViewState({ analysisLanguageChoices: { draft: 'de' } }),
+        }),
+      );
+      await flushHost();
+      await userEvent.click(screen.getByTestId('lexicon-languages-add'));
+      await flushHost();
+      expect(capturedStoreProps?.analysisLanguage).toBe('fr');
+
+      await flushHost(async () => {
+        fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+      });
+
+      expect(capturedStoreProps?.analysisLanguage).toBe('de');
+
+      await flushHost(async () => {
+        fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true });
+      });
+
+      expect(capturedStoreProps?.analysisLanguage).toBe('fr');
+    });
+
     it('tells the user when the languages cannot be added, leaving the language read', async () => {
       await mockDraftLanguages(['en']);
       await flushHost(async () => renderLoader());

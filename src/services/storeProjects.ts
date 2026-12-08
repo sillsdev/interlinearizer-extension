@@ -67,13 +67,14 @@ const RECORD_KINDS = [
  * one apply. The target's scope takes `copied`'s analysis languages, target project and boundaries,
  * and keeps its suggested description.
  *
+ * @returns The changes that undo the copy, under `intent`.
  * @throws Whatever reading `target` or applying to it throws; nothing is applied.
  */
 export async function copyAnalysisInto(
   target: AnalysisRepository,
   { analysis, analysisLanguages, targetProjectId, segmentation }: CopiedAnalysis,
   intent: string,
-): Promise<void> {
+): Promise<ChangeSet> {
   const { draft } = await target.exportAll();
   const stored = draft.analysis;
   const scope: ScopeRecord = {
@@ -98,12 +99,15 @@ export async function copyAnalysisInto(
   };
   const copy = withFreshIds(analysis);
   const changes: ChangeSet = { intent, scope: { before: scope, after } };
+  const undo: ChangeSet = { intent, scope: { before: after, after: scope } };
   RECORD_KINDS.forEach((kind) => {
     if (stored[kind].length === 0 && copy[kind].length === 0) return;
     // Each kind's records share its type; the union of kinds does not narrow per key.
     Object.assign(changes, { [kind]: { creates: copy[kind], updates: [], deletes: stored[kind] } });
+    Object.assign(undo, { [kind]: { creates: stored[kind], updates: [], deletes: copy[kind] } });
   });
   await target.apply(changes);
+  return undo;
 }
 
 /** The projects that `papi.storage` saves, as the C# store's projects need them. */
@@ -122,12 +126,13 @@ export interface SavedProjects {
  * A repository over the interlinear project that `summary` describes, on the C# host. The host
  * first stores the project when it has none. When the host's project is empty and the saved project
  * holds analysis or boundaries, the analysis and boundaries move to the host under fresh ids. The
- * saved project is then emptied. A copy that fails leaves both projects as they were, so the next
- * open tries the move again.
+ * saved project is then emptied. If the copy or the emptying fails, both projects stay as they
+ * were, so the next open tries the move again. If undoing the copy also fails, every later open
+ * refuses the project, because both projects then hold the analysis.
  *
  * @throws If both the host's project and the saved project hold analysis or boundaries, because
  *   either may hold work that the other lacks. Also whatever opening or reading the host's project,
- *   reading or emptying the saved project, or the move throws.
+ *   reading or emptying the saved project, the move, or undoing the move throws.
  */
 export async function openStoreProject(
   send: CommandSender,
@@ -141,8 +146,13 @@ export async function openStoreProject(
       throw new Error(
         `Interlinearizer: ${summary.id} holds analysis both on the C# store and in its saved project`,
       );
-    await copyAnalysisInto(repository, project, 'moveSavedProject');
-    await saved.clearAnalysis(summary.id);
+    const undo = await copyAnalysisInto(repository, project, 'moveSavedProject');
+    try {
+      await saved.clearAnalysis(summary.id);
+    } catch (error) {
+      await repository.apply(undo);
+      throw error;
+    }
   }
   return repository;
 }

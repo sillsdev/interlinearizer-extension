@@ -2874,10 +2874,9 @@ describe('main', () => {
       expect(__mockSettingsGet).toHaveBeenCalledWith('platform.interfaceLanguage');
     });
 
-    it('logs the error and rethrows when the session cannot open', async () => {
-      jest
-        .mocked(projectStorage.getProjectSummariesForSource)
-        .mockRejectedValue(new Error('storage is down'));
+    it('logs the error, sends an error notification, and rethrows when the session cannot open', async () => {
+      const failure = new Error('storage is down');
+      jest.mocked(projectStorage.getProjectSummariesForSource).mockRejectedValue(failure);
       const { openSession } = await activateSessionCommands();
 
       await expect(
@@ -2885,8 +2884,12 @@ describe('main', () => {
       ).rejects.toThrow('storage is down');
       expect(__mockLogger.error).toHaveBeenCalledWith(
         'Interlinearizer: failed to open a session on project src-project',
-        expect.any(Error),
+        failure,
       );
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_open_session_failed%',
+        severity: 'error',
+      });
     });
 
     it("closes a session, releasing its draft's repository", async () => {

@@ -59,6 +59,7 @@ export default function useSessionProject(
   }: ProjectViewOptions,
 ): ProjectApi {
   const [opened, setOpened] = useState<OpenedSession>();
+  const [openError, setOpenError] = useState<string>();
   /** Bumped to open a fresh session on the same project. */
   const [openCount, setOpenCount] = useState(0);
   const [draftVersion, setDraftVersion] = useState(0);
@@ -119,14 +120,18 @@ export default function useSessionProject(
       } catch (e) {
         // A view gone meanwhile has nowhere to show the failure. Its cleanup closes any session that
         // opened.
-        if (isCurrent)
+        if (isCurrent) {
           logger.error(`Interlinearizer: failed to open a session on ${sourceProjectId}`, e);
+          /* v8 ignore next -- PAPI rejects a failed command with an Error */
+          setOpenError(e instanceof Error ? e.message : String(e));
+        }
         return sessionId;
       }
     })();
     return () => {
       isCurrent = false;
       setOpened(undefined);
+      setOpenError(undefined);
       // Closed once opened, so a session still opening when the view moves on is not left open.
       opening
         .then((openedId) =>
@@ -461,6 +466,7 @@ export default function useSessionProject(
 
   return {
     isDraftLoading: !opened || !draft,
+    openError,
     draft,
     draftVersion,
     dirty: draft?.dirty ?? false,

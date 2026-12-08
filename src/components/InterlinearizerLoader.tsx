@@ -740,8 +740,7 @@ function InterlinearizerLoaderInner({
 
   const lexiconRegistry = useLexiconRegistry(projectId);
   const { openChooser: openLexiconChooser } = lexiconRegistry;
-  /** The senses an attention jump reads, kept across jumps over the same lexicons. */
-  const attentionSenses = useMemo(
+  const lexiconSenses = useMemo(
     () => createSenseCache(lexiconRegistry.resolveSense),
     [lexiconRegistry],
   );
@@ -1527,7 +1526,7 @@ function InterlinearizerLoaderInner({
       // A book with no text lists nothing, and the find that follows answers nothing for it too.
       /* v8 ignore next */
       const senseRefs: SenseRef[] = senseRefsJson ? JSON.parse(senseRefsJson) : [];
-      const senses = await Promise.all(senseRefs.map(attentionSenses.resolve));
+      const senses = await Promise.all(senseRefs.map(lexiconSenses.resolve));
       const glossedSenseRefs = senseRefs.filter(
         (_, index) => multiStringTextByLanguage(senses[index]?.gloss, analysisLanguage) !== '',
       );
@@ -1599,7 +1598,7 @@ function InterlinearizerLoaderInner({
       cancelFocusRequest,
       requestRecenter,
       navigate,
-      attentionSenses,
+      lexiconSenses,
       analysisLanguage,
     ],
   );
@@ -2178,7 +2177,9 @@ function InterlinearizerLoaderInner({
         )}
 
       <div className="tw:flex tw:flex-1 tw:min-h-0">
-        <LexiconSensesProvider registry={lexiconRegistry}>{viewArea}</LexiconSensesProvider>
+        <LexiconSensesProvider registry={lexiconRegistry} senses={lexiconSenses}>
+          {viewArea}
+        </LexiconSensesProvider>
       </div>
 
       <ProjectModals

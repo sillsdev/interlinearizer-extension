@@ -17,7 +17,7 @@ import { useDisplayedGloss } from './LexiconSenses';
 import LocalizedTooltip from './LocalizedTooltip';
 
 /** The id of the detail pane, which each row of the list names as what it controls. */
-export const CATALOG_DETAIL_ID = 'analysis-catalog-detail';
+export const CATALOG_DETAIL_ID = 'analysis-catalog-row-detail';
 
 /** Localized string keys a row header renders. */
 export const ROW_HEADER_STRING_KEYS = [

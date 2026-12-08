@@ -101,7 +101,7 @@ type CatalogRowDetailProps = Readonly<{
   glossRetry: GlossRetry;
 }>;
 
-const CATALOG_DETAIL_TITLE_ID = 'analysis-catalog-detail-title';
+const CATALOG_DETAIL_TITLE_ID = 'analysis-catalog-row-detail-title';
 
 /**
  * Says that the rest of a row's places are on their way, or offers to ask for them again after a

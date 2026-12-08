@@ -35,7 +35,7 @@ const OCCURRENCE_FETCH_STEP = 200;
 /** How far past the occurrences that have arrived the window may grow while it waits for more. */
 const FETCH_AHEAD_COUNT = 40;
 
-const CONCORDANCE_DETAIL_TITLE_ID = 'concordance-detail-title';
+const CONCORDANCE_DETAIL_TITLE_ID = 'concordance-row-detail-title';
 
 /** Props for {@link ConcordanceDetail}. */
 type ConcordanceDetailProps = Readonly<{

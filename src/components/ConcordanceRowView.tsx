@@ -13,7 +13,7 @@ import type { ConcordanceStatus } from '../utils/concordance';
 import LocalizedTooltip from './LocalizedTooltip';
 
 /** The id of the detail pane, which each row of the list names as what it controls. */
-export const CONCORDANCE_DETAIL_ID = 'concordance-detail';
+export const CONCORDANCE_DETAIL_ID = 'concordance-row-detail';
 
 /** Localized string keys {@link ConcordanceStatusIcon} renders. */
 export const CONCORDANCE_STATUS_STRING_KEYS = [

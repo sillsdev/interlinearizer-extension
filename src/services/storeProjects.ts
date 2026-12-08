@@ -121,13 +121,13 @@ export interface SavedProjects {
 /**
  * A repository over the interlinear project that `summary` describes, on the C# host. The host
  * first stores the project when it has none. When the host's project is empty and the saved project
- * holds analysis or boundaries, they move to the host under fresh ids. A copy that fails leaves
- * both projects as they were, so the next open tries the move again. Whenever the saved project
- * holds analysis or boundaries, it is then emptied, even when the host's project was not empty.
- * Otherwise, a move whose emptying failed would run again once the host's project is emptied.
+ * holds analysis or boundaries, the analysis and boundaries move to the host under fresh ids. The
+ * saved project is then emptied. A copy that fails leaves both projects as they were, so the next
+ * open tries the move again.
  *
- * @throws Whatever opening or reading the host's project, reading or emptying the saved project, or
- *   the move throws.
+ * @throws If both the host's project and the saved project hold analysis or boundaries, because
+ *   either may hold work that the other lacks. Also whatever opening or reading the host's project,
+ *   reading or emptying the saved project, or the move throws.
  */
 export async function openStoreProject(
   send: CommandSender,
@@ -137,8 +137,11 @@ export async function openStoreProject(
   const repository = await openHostProject(send, summary);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
-    if ((await repository.getDraftState()).empty)
-      await copyAnalysisInto(repository, project, 'moveSavedProject');
+    if (!(await repository.getDraftState()).empty)
+      throw new Error(
+        `Interlinearizer: ${summary.id} holds analysis both on the C# store and in its saved project`,
+      );
+    await copyAnalysisInto(repository, project, 'moveSavedProject');
     await saved.clearAnalysis(summary.id);
   }
   return repository;

@@ -321,6 +321,21 @@ describe('openStoreProject', () => {
     );
   });
 
+  it('writes no analysis languages to the saved project while moving it, the undo included', async () => {
+    const { sender, applied } = fakeHostCommands({ hostLanguages: ['en'] });
+    const { saved, clearAnalysis, setAnalysisLanguages } = savedHolding({
+      ...savedWithAnalysis(),
+      analysisLanguages: ['fr'],
+    });
+    clearAnalysis.mockRejectedValue(new Error('storage refused the write'));
+
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+      'storage refused the write',
+    );
+    expect(applied).toHaveLength(2);
+    expect(setAnalysisLanguages).not.toHaveBeenCalled();
+  });
+
   it('keeps the move and rethrows when emptying the saved project fails after it persisted', async () => {
     const { sender, applied } = fakeHostCommands();
     const { saved, getProject, clearAnalysis } = savedHolding(savedWithAnalysis());

@@ -792,7 +792,11 @@ async function openSession({
     );
     return JSON.stringify(opened);
   } catch (e) {
-    logger.error(`Interlinearizer: failed to open a session on project ${sourceProjectId}`, e);
+    await reportFailure(
+      e,
+      `open a session on project ${sourceProjectId}`,
+      '%interlinearizer_error_open_session_failed%',
+    );
     throw e;
   }
 }

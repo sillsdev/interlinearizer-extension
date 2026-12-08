@@ -138,8 +138,8 @@ export interface SavedProjects {
  * analysis is never lost. Every later open refuses the project when both projects end up holding
  * the analysis. That happens when undoing the copy fails, or when the emptying did not persist and
  * the saved project cannot be read afterwards. The saved project takes the host's analysis
- * languages when they differ from the summary's. It takes them again after each apply that changes
- * them, so that the project list shows them.
+ * languages when they differ from the summary's. It takes them again after each later apply that
+ * changes them, so that the project list shows them.
  *
  * @throws If both the host's project and the saved project hold analysis or boundaries, because
  *   either may hold work that the other lacks. Also whatever opening or reading the host's project,
@@ -152,9 +152,14 @@ export async function openStoreProject(
 ): Promise<CSharpRepository> {
   const setLanguages = (analysisLanguages: string[]) =>
     saved.setAnalysisLanguages(summary.id, analysisLanguages);
-  const repository = await openHostProject(send, summary, setLanguages);
+  // Only the reconcile below updates the saved languages after a move. Otherwise, undoing the move would write the host's old languages over a saved project that keeps its analysis.
+  let moving = false;
+  const repository = await openHostProject(send, summary, async (analysisLanguages) => {
+    if (!moving) await setLanguages(analysisLanguages);
+  });
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
+    moving = true;
     if (!(await repository.getState()).empty)
       throw new Error(
         `Interlinearizer: ${summary.id} holds analysis both on the C# store and in its saved project`,
@@ -167,6 +172,8 @@ export async function openStoreProject(
       const after = await saved.getProject(summary.id).catch(() => undefined);
       if (after && !isEmptyDraft(after)) await repository.apply(undo);
       throw error;
+    } finally {
+      moving = false;
     }
   }
   const { analysisLanguages } = await repository.getScope();

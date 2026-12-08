@@ -335,11 +335,27 @@ declare module 'papi-shared-types' {
     }) => Promise<string | undefined>;
 
     /**
+     * Lists once each the senses named by approved analyses in a book that store no gloss in the
+     * session's analysis language. The view shows such an analysis's gloss only where its sense has
+     * one in that language. Only the lexicon can tell which senses do.
+     *
+     * @returns The `SenseRef` array as a JSON string, or `undefined` when the project has no text
+     *   for the book.
+     * @throws If the book cannot be read or segmented, the session is not open, or its analysis
+     *   cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.listSenseRefsToReview': (args: {
+      sessionId: string;
+      bookId: string;
+    }) => Promise<string | undefined>;
+
+    /**
      * Finds the nearest segment of a book, segmented by the session's draft, that needs the
      * reader's attention after or before their place, without wrapping around. A segment needs
      * attention when it shows a stale analysis. It also needs attention when one of its words has
-     * no approved token or phrase analysis that is glossed in the session's analysis language or
-     * names a sense.
+     * no approved token or phrase analysis glossed in the session's analysis language. An analysis
+     * counts as glossed when it names a sense among `glossedSenseRefs`, the senses whose gloss the
+     * view shows in that language.
      *
      * @returns The `AttentionTarget` as a JSON string, or `undefined` when none needs attention
      *   that way or the project has no text for the book.
@@ -350,6 +366,7 @@ declare module 'papi-shared-types' {
       args: {
         sessionId: string;
         bookId: string;
+        glossedSenseRefs: readonly import('interlinearizer').SenseRef[];
       } & import('./segment-pages').AttentionJump,
     ) => Promise<string | undefined>;
 

@@ -1,11 +1,13 @@
 import type {
   DraftEnvelope,
+  MultiString,
   PhraseAnalysisLink,
   ReadonlyBook,
   ReadonlySegment,
   ReadonlyToken,
   SegmentAnalysis,
   SegmentAnalysisLink,
+  SenseRef,
   TokenAnalysis,
   TokenAnalysisLink,
 } from 'interlinearizer';
@@ -32,6 +34,7 @@ import { buildBookOutline } from '../utils/book-outline';
 import { adjacentSegmentAmong } from '../utils/page-indexes';
 import { outlineBoundaries } from '../utils/segmentation';
 import { touched } from '../utils/change-set';
+import { senseRefKey } from '../utils/sense-ref-key';
 import {
   orphanedCardCountAt,
   placedAmong,
@@ -255,22 +258,8 @@ function staleSegmentsOf(
   };
 }
 
-/**
- * Lists the segments of `book` that need the reader's attention, in document order. A segment needs
- * it when one of its word tokens has no approved analysis glossed in `analysisLanguage`, or when
- * the view shows a stale analysis in the segment.
- *
- * A word's approved analysis is its own token analysis or a phrase that holds the word. An approved
- * analysis that names a sense counts as glossed, because the view shows the sense's gloss. An
- * approval counts only where its payload is stored, as the view counts it.
- *
- * @throws Whatever the repository's lookups throw.
- */
-export async function readSegmentsNeedingAttention(
-  repository: AnalysisRepository,
-  book: ReadonlyBook,
-  analysisLanguage: string,
-): Promise<AttentionSegment[]> {
+/** The approved links of `book`, and the payloads they name. */
+async function readApproved(repository: AnalysisRepository, book: ReadonlyBook) {
   const { tokenAnalysisLinks, phraseAnalysisLinks } = await repository.findLinksInBooks(
     [book.bookRef],
     ['approved'],
@@ -278,17 +267,64 @@ export async function readSegmentsNeedingAttention(
   const idsOf = (links: readonly { analysisId: string }[]) => [
     ...new Set(links.map(({ analysisId }) => analysisId)),
   ];
+  return {
+    tokenAnalysisLinks,
+    phraseAnalysisLinks,
+    tokenAnalyses: await repository.getTokenAnalyses(idsOf(tokenAnalysisLinks)),
+    phraseAnalyses: await repository.getPhraseAnalyses(idsOf(phraseAnalysisLinks)),
+  };
+}
+
+/**
+ * Lists once each the senses named by approved analyses in `book` that store no gloss in
+ * `analysisLanguage`. The view shows such an analysis's gloss only where its sense has one in that
+ * language.
+ *
+ * @throws Whatever the repository's lookups throw.
+ */
+export async function readSenseRefsToReview(
+  repository: AnalysisRepository,
+  book: ReadonlyBook,
+  analysisLanguage: string,
+): Promise<SenseRef[]> {
+  const { tokenAnalyses, phraseAnalyses } = await readApproved(repository, book);
+  const senseRefs = [
+    ...tokenAnalyses.map(({ gloss, glossSenseRef }) => ({ gloss, senseRef: glossSenseRef })),
+    ...phraseAnalyses,
+  ].flatMap(({ gloss, senseRef }) => (senseRef && !gloss?.[analysisLanguage] ? [senseRef] : []));
+  return [...new Map(senseRefs.map((senseRef) => [senseRefKey(senseRef), senseRef])).values()];
+}
+
+/**
+ * Lists the segments of `book` that need the reader's attention, in document order. A segment needs
+ * it when one of its word tokens has no approved analysis glossed in `analysisLanguage`, or when
+ * the view shows a stale analysis in the segment.
+ *
+ * A word's approved analysis is its own token analysis or a phrase that holds the word. An approved
+ * analysis with no gloss stored in `analysisLanguage` counts as glossed when it names a sense among
+ * `glossedSenseRefs`, the senses whose gloss the view shows in that language. An approval counts
+ * only where its payload is stored, as the view counts it.
+ *
+ * @throws Whatever the repository's lookups throw.
+ */
+export async function readSegmentsNeedingAttention(
+  repository: AnalysisRepository,
+  book: ReadonlyBook,
+  analysisLanguage: string,
+  glossedSenseRefs: readonly SenseRef[],
+): Promise<AttentionSegment[]> {
+  const { tokenAnalysisLinks, phraseAnalysisLinks, tokenAnalyses, phraseAnalyses } =
+    await readApproved(repository, book);
+  const glossedSenses = new Set(glossedSenseRefs.map(senseRefKey));
+  const isGlossed = (gloss: MultiString | undefined, senseRef: SenseRef | undefined) =>
+    !!gloss?.[analysisLanguage] || (!!senseRef && glossedSenses.has(senseRefKey(senseRef)));
   const glossedTokenAnalyses = new Set(
-    (await repository.getTokenAnalyses(idsOf(tokenAnalysisLinks)))
-      .filter(
-        ({ gloss, glossSenseRef }) => glossSenseRef !== undefined || !!gloss?.[analysisLanguage],
-      )
+    tokenAnalyses
+      .filter(({ gloss, glossSenseRef }) => isGlossed(gloss, glossSenseRef))
       .map(({ id }) => id),
   );
   const glossedPhrases = new Set(
-    (await repository.getPhraseAnalyses(idsOf(phraseAnalysisLinks)))
-      .filter(({ gloss, senseRef }) => senseRef !== undefined || !!gloss?.[analysisLanguage])
-      .map(({ id }) => id),
+    phraseAnalyses.filter(({ gloss, senseRef }) => isGlossed(gloss, senseRef)).map(({ id }) => id),
   );
   const approved = new Set([
     ...tokenAnalysisLinks
@@ -298,15 +334,17 @@ export async function readSegmentsNeedingAttention(
       .filter(({ analysisId }) => glossedPhrases.has(analysisId))
       .flatMap(({ tokens }) => tokens.map(({ tokenRef }) => tokenRef)),
   ]);
-  const { glossTokens, translationSegments } = staleSegmentsOf(
+  const { glossTokens, glossSegments, translationSegments } = staleSegmentsOf(
     book,
     (await readStale(repository, book)).summary,
   );
   return book.segments.flatMap(({ id, tokens }): AttentionSegment[] => {
     const unapproved = tokens.find((token) => isWordToken(token) && !approved.has(token.ref));
     if (unapproved) return [{ segmentId: id, tokenRef: unapproved.ref }];
-    const stale = tokens.find((token) => glossTokens.has(token.ref));
+    // A stale link keeps the ref of a removed token; after a text edit, punctuation can hold that ref.
+    const stale = tokens.find((token) => isWordToken(token) && glossTokens.has(token.ref));
     if (stale) return [{ segmentId: id, tokenRef: stale.ref }];
+    if (glossSegments.has(id)) return [{ segmentId: id }];
     if (translationSegments.has(id)) return [{ segmentId: id, staleFreeTranslationOnly: true }];
     return [];
   });
@@ -316,7 +354,8 @@ export async function readSegmentsNeedingAttention(
  * Finds the nearest segment of `book` that needs the reader's attention after or before the
  * reader's place, as `jump` says, without wrapping around. A segment needs attention when it shows
  * a stale analysis. It also needs attention when one of its words has no approved token or phrase
- * analysis that is glossed in `analysisLanguage` or names a sense.
+ * analysis glossed in `analysisLanguage`. An analysis counts as glossed when it names a sense among
+ * `glossedSenseRefs`, the senses whose gloss the view shows in that language.
  *
  * @returns Where the jump lands, or `undefined` when no segment needs attention that way.
  * @throws Whatever the repository's lookups throw.
@@ -325,10 +364,11 @@ export async function readSegmentNeedingAttention(
   repository: AnalysisRepository,
   book: ReadonlyBook,
   analysisLanguage: string,
+  glossedSenseRefs: readonly SenseRef[],
   jump: AttentionJump,
 ): Promise<AttentionTarget | undefined> {
   const needing = new Map(
-    (await readSegmentsNeedingAttention(repository, book, analysisLanguage)).map(
+    (await readSegmentsNeedingAttention(repository, book, analysisLanguage, glossedSenseRefs)).map(
       ({ segmentId, ...found }) => [segmentId, found],
     ),
   );

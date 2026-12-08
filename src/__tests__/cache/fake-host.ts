@@ -227,6 +227,7 @@ export async function fakeHost(
       case 'interlinearizer.getDraftEnvelope':
       case 'interlinearizer.getBookOutline':
       case 'interlinearizer.getStaleSummary':
+      case 'interlinearizer.listSenseRefsToReview':
       case 'interlinearizer.findSegmentNeedingAttention':
       case 'interlinearizer.getSegments':
       case 'interlinearizer.getPoolAnalyses': {

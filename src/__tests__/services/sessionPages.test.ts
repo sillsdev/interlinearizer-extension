@@ -16,6 +16,7 @@ import {
   readSegmentPage,
   readSegmentNeedingAttention,
   readSegmentsNeedingAttention,
+  readSenseRefsToReview,
   readStaleSummary,
   readTouchedPoolBuckets,
 } from '../../services/sessionPages';
@@ -471,6 +472,15 @@ describe('readSegmentsNeedingAttention', () => {
     };
   };
 
+  const deltaSense = { authority: 'x-test', senseId: 'sense-delta' };
+  const deltaWithSense: TokenAnalysis = {
+    id: 'ta-Delta',
+    ...FIXTURE_STAMPS,
+    surfaceText: 'Delta',
+    glossSenseRef: deltaSense,
+  };
+  const phraseSense = { authority: 'x-test', senseId: 'sense-ab' };
+
   /** Approves Gamma and Delta, and Alpha and beta through one phrase carrying `fields`. */
   const approvingAlphaBetaAsPhrase = (fields: Partial<PhraseAnalysis>) => ({
     ...approving('Gamma', 'Delta'),
@@ -481,7 +491,7 @@ describe('readSegmentsNeedingAttention', () => {
   it('lists each segment holding a word with no approved analysis, naming its first such word', async () => {
     const repository = await repositoryOver(approving('Alpha', 'Gamma'));
 
-    const segments = await readSegmentsNeedingAttention(repository, shortBook, 'en');
+    const segments = await readSegmentsNeedingAttention(repository, shortBook, 'en', []);
 
     expect(segments).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('beta') },
@@ -492,7 +502,7 @@ describe('readSegmentsNeedingAttention', () => {
   it('lists none when every word is approved, punctuation needing no analysis', async () => {
     const repository = await repositoryOver(approving('Alpha', 'beta', 'Gamma', 'Delta'));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([]);
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([]);
   });
 
   it('takes a word whose only link is not approved as needing attention', async () => {
@@ -505,7 +515,7 @@ describe('readSegmentsNeedingAttention', () => {
       ],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
     ]);
   });
@@ -517,7 +527,7 @@ describe('readSegmentsNeedingAttention', () => {
       tokenAnalysisLinks: [...approved.tokenAnalysisLinks, makeTokenLink('ta-gone', at('Delta'))],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
     ]);
   });
@@ -527,44 +537,57 @@ describe('readSegmentsNeedingAttention', () => {
       approvingDeltaWith({ ...payload('ta-Delta', 'Delta'), gloss: { fr: 'delta' } }),
     );
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
     ]);
   });
 
-  it('takes a word approved with a sense and no gloss as needing no attention', async () => {
-    const repository = await repositoryOver(
-      approvingDeltaWith({
-        id: 'ta-Delta',
-        ...FIXTURE_STAMPS,
-        surfaceText: 'Delta',
-        glossSenseRef: { authority: 'x-test', senseId: 'sense-delta' },
-      }),
-    );
+  it('takes a word approved with no gloss of its own and a sense whose gloss the view shows as needing no attention', async () => {
+    const repository = await repositoryOver(approvingDeltaWith(deltaWithSense));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([]);
+    expect(
+      await readSegmentsNeedingAttention(repository, shortBook, 'en', [deltaSense]),
+    ).toStrictEqual([]);
+  });
+
+  it('takes a word approved with no gloss of its own and a sense whose gloss the view does not show as needing attention', async () => {
+    const repository = await repositoryOver(approvingDeltaWith(deltaWithSense));
+
+    expect(
+      await readSegmentsNeedingAttention(repository, shortBook, 'en', [
+        { authority: 'x-test', senseId: 'sense-other' },
+      ]),
+    ).toStrictEqual([{ segmentId: 'GEN 29:3', tokenRef: at('Delta') }]);
   });
 
   it('takes the words of an approved phrase glossed in the analysis language as needing no attention', async () => {
     const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ gloss: { en: 'ab' } }));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([]);
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([]);
   });
 
   it('takes a word of an approved phrase with no gloss in the analysis language as needing attention', async () => {
     const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ gloss: { fr: 'ab' } }));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('Alpha') },
     ]);
   });
 
-  it('takes the words of an approved phrase naming a sense and no gloss as needing no attention', async () => {
-    const repository = await repositoryOver(
-      approvingAlphaBetaAsPhrase({ senseRef: { authority: 'x-test', senseId: 'sense-ab' } }),
-    );
+  it('takes the words of an approved phrase with no gloss of its own and a sense whose gloss the view shows as needing no attention', async () => {
+    const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ senseRef: phraseSense }));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([]);
+    expect(
+      await readSegmentsNeedingAttention(repository, shortBook, 'en', [phraseSense]),
+    ).toStrictEqual([]);
+  });
+
+  it('takes a word of an approved phrase with no gloss of its own and a sense whose gloss the view does not show as needing attention', async () => {
+    const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ senseRef: phraseSense }));
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+      { segmentId: 'GEN 29:1', tokenRef: at('Alpha') },
+    ]);
   });
 
   it('lists an approved segment showing a stale gloss, naming the word showing it', async () => {
@@ -577,8 +600,23 @@ describe('readSegmentsNeedingAttention', () => {
       ],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('beta') },
+    ]);
+  });
+
+  it('lists an approved segment showing a stale gloss only on punctuation, naming no token', async () => {
+    const approved = approving('Alpha', 'beta', 'Gamma', 'Delta');
+    const repository = await repositoryOver({
+      ...approved,
+      tokenAnalysisLinks: [
+        ...approved.tokenAnalysisLinks,
+        makeTokenLink('ta-Gamma', at('.'), { status: 'stale' }),
+      ],
+    });
+
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+      { segmentId: 'GEN 29:1' },
     ]);
   });
 
@@ -588,7 +626,7 @@ describe('readSegmentsNeedingAttention', () => {
       ...stalePhrase('pl-stale', [at('Alpha'), at('beta')]),
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('Alpha') },
     ]);
   });
@@ -603,7 +641,7 @@ describe('readSegmentsNeedingAttention', () => {
       ],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('beta') },
     ]);
   });
@@ -614,7 +652,7 @@ describe('readSegmentsNeedingAttention', () => {
       ...staleTranslation('GEN 29:3'),
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', staleFreeTranslationOnly: true },
     ]);
   });
@@ -630,9 +668,79 @@ describe('readSegmentsNeedingAttention', () => {
       ...staleTranslation('GEN 29:3'),
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en')).toStrictEqual([
+    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
     ]);
+  });
+});
+
+describe('readSenseRefsToReview', () => {
+  const shortBook = makeVerseBook([{ sid: 'GEN 29:1', text: 'Alpha beta gamma' }]);
+  const at = (surfaceText: string) => tokenRefOf(shortBook, surfaceText);
+  const senseA = { authority: 'x-test', senseId: 'sense-a' };
+  const senseB = { authority: 'x-test', senseId: 'sense-b' };
+  const senseG = { authority: 'x-test', senseId: 'sense-g' };
+  const tokenAnalysis = (id: string, surfaceText: string, fields: Partial<TokenAnalysis>) => ({
+    id,
+    ...FIXTURE_STAMPS,
+    surfaceText,
+    ...fields,
+  });
+
+  it('lists the sense of an approved token analysis or phrase storing no gloss in the language', async () => {
+    const repository = await repositoryOver({
+      tokenAnalyses: [
+        tokenAnalysis('ta-Alpha', 'Alpha', { glossSenseRef: senseA }),
+        tokenAnalysis('ta-beta', 'beta', { glossSenseRef: senseB, gloss: { fr: 'b' } }),
+      ],
+      tokenAnalysisLinks: [
+        makeTokenLink('ta-Alpha', at('Alpha')),
+        makeTokenLink('ta-beta', at('beta')),
+      ],
+      phraseAnalyses: [{ id: 'pa-g', ...FIXTURE_STAMPS, surfaceText: 'gamma', senseRef: senseG }],
+      phraseAnalysisLinks: [makePhraseLink('pa-g', [at('gamma')])],
+    });
+
+    expect(await readSenseRefsToReview(repository, shortBook, 'en')).toStrictEqual([
+      senseA,
+      senseB,
+      senseG,
+    ]);
+  });
+
+  it('lists a sense that several approved analyses name once', async () => {
+    const repository = await repositoryOver({
+      tokenAnalyses: [
+        tokenAnalysis('ta-Alpha', 'Alpha', { glossSenseRef: senseA }),
+        tokenAnalysis('ta-beta', 'beta', { glossSenseRef: senseA }),
+      ],
+      tokenAnalysisLinks: [
+        makeTokenLink('ta-Alpha', at('Alpha')),
+        makeTokenLink('ta-beta', at('beta')),
+      ],
+    });
+
+    expect(await readSenseRefsToReview(repository, shortBook, 'en')).toStrictEqual([senseA]);
+  });
+
+  it('passes over a sense whose analysis stores a gloss in the language', async () => {
+    const repository = await repositoryOver({
+      tokenAnalyses: [
+        tokenAnalysis('ta-Alpha', 'Alpha', { glossSenseRef: senseA, gloss: { en: 'a' } }),
+      ],
+      tokenAnalysisLinks: [makeTokenLink('ta-Alpha', at('Alpha'))],
+    });
+
+    expect(await readSenseRefsToReview(repository, shortBook, 'en')).toStrictEqual([]);
+  });
+
+  it('passes over a sense whose analysis is not approved', async () => {
+    const repository = await repositoryOver({
+      tokenAnalyses: [tokenAnalysis('ta-Alpha', 'Alpha', { glossSenseRef: senseA })],
+      tokenAnalysisLinks: [makeTokenLink('ta-Alpha', at('Alpha'), { status: 'suggested' })],
+    });
+
+    expect(await readSenseRefsToReview(repository, shortBook, 'en')).toStrictEqual([]);
   });
 });
 
@@ -656,7 +764,7 @@ describe('readSegmentNeedingAttention', () => {
   it("lands on the nearest segment needing attention after the reader's verse, naming its word", async () => {
     const repository = await approvingGamma();
 
-    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', {
+    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', [], {
       direction: 'next',
       scrRef: verse(2),
     });
@@ -667,7 +775,7 @@ describe('readSegmentNeedingAttention', () => {
   it("lands on the nearest segment needing attention before the reader's verse", async () => {
     const repository = await approvingGamma();
 
-    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', {
+    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', [], {
       direction: 'previous',
       scrRef: verse(2),
     });
@@ -678,7 +786,7 @@ describe('readSegmentNeedingAttention', () => {
   it('starts from the segment the last jump landed on, ahead of the focused token', async () => {
     const repository = await approvingGamma();
 
-    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', {
+    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', [], {
       direction: 'next',
       scrRef: verse(1),
       focusedTokenRef: at('Alpha'),

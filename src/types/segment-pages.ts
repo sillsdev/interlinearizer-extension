@@ -48,7 +48,7 @@ export type AttentionSegment = Readonly<{
   segmentId: Segment['id'];
   /**
    * Ref of the segment's first word token with no approved, glossed analysis, else of its first
-   * token showing a stale gloss; absent when it has neither.
+   * word token showing a stale gloss; absent when it has neither.
    */
   tokenRef?: Token['ref'];
   /** `true` when the segment needs attention only for a stale free translation. Absent otherwise. */

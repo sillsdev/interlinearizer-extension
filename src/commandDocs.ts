@@ -499,15 +499,38 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       schema: { type: 'string' },
     },
   },
+  'interlinearizer.listSenseRefsToReview': {
+    summary:
+      "For a book of a session's source, list once each the senses named by approved analyses that store no gloss in the session's analysis language, as a JSON string",
+    params: sessionArgs({
+      name: 'bookId',
+      required: true,
+      summary: 'Book code, such as GEN',
+      schema: { type: 'string' },
+    }),
+    result: {
+      name: 'return value',
+      summary:
+        'JSON-stringified SenseRef array, or undefined when the project has no text for the book',
+      schema: { type: 'string' },
+    },
+  },
   'interlinearizer.findSegmentNeedingAttention': {
     summary:
-      "Find the nearest segment needing attention after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs attention when it shows a stale analysis. It also needs attention when one of its words has no approved token or phrase analysis that is glossed in the session's analysis language or names a sense",
+      "Find the nearest segment needing attention after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs attention when it shows a stale analysis. It also needs attention when one of its words has no approved token or phrase analysis glossed in the session's analysis language. An analysis counts as glossed when it names a sense among glossedSenseRefs, the senses whose gloss the view shows in that language",
     params: sessionArgs(
       {
         name: 'bookId',
         required: true,
         summary: 'Book code, such as GEN',
         schema: { type: 'string' },
+      },
+      {
+        name: 'glossedSenseRefs',
+        required: true,
+        summary:
+          "SenseRefs of the senses whose gloss the view shows in the session's analysis language",
+        schema: { type: 'array', items: { type: 'object' } },
       },
       {
         name: 'direction',

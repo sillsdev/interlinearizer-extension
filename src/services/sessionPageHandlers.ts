@@ -8,6 +8,7 @@ import {
   readPoolBuckets,
   readSegmentPage,
   readSegmentNeedingAttention,
+  readSenseRefsToReview,
   readStaleSummary,
 } from './sessionPages';
 import { perfTime, perfTimeAsync } from '../utils/perf-marks';
@@ -121,9 +122,37 @@ export function sessionPageHandlers({
     }
   }
 
+  async function listSenseRefsToReview({
+    sessionId,
+    bookId,
+  }: ArgsOf<'interlinearizer.listSenseRefsToReview'>): Promise<string | undefined> {
+    try {
+      return await sessions.run(sessionId, async (session) => {
+        const book = await getOpenBook(
+          session.scope.sourceProjectId,
+          bookId,
+          await sessionBoundaries(session),
+        );
+        return (
+          book &&
+          JSON.stringify(
+            await readSenseRefsToReview(session.repository, book, session.analysisLanguage),
+          )
+        );
+      });
+    } catch (e) {
+      logger.error(
+        `Interlinearizer: failed to list the senses to review in book ${bookId} of session ${sessionId}`,
+        e,
+      );
+      throw e;
+    }
+  }
+
   async function findSegmentNeedingAttention({
     sessionId,
     bookId,
+    glossedSenseRefs,
     ...jump
   }: ArgsOf<'interlinearizer.findSegmentNeedingAttention'>): Promise<string | undefined> {
     try {
@@ -139,6 +168,7 @@ export function sessionPageHandlers({
             session.repository,
             book,
             session.analysisLanguage,
+            glossedSenseRefs,
             jump,
           ));
         return target && JSON.stringify(target);
@@ -204,6 +234,7 @@ export function sessionPageHandlers({
     'interlinearizer.getDraftEnvelope': getDraftEnvelope,
     'interlinearizer.getBookOutline': getBookOutline,
     'interlinearizer.getStaleSummary': getStaleSummary,
+    'interlinearizer.listSenseRefsToReview': listSenseRefsToReview,
     'interlinearizer.findSegmentNeedingAttention': findSegmentNeedingAttention,
     'interlinearizer.getSegments': getSegments,
     'interlinearizer.getPoolAnalyses': getPoolAnalyses,

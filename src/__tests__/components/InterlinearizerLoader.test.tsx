@@ -10,6 +10,7 @@ import {
   useSetting,
 } from '@papi/frontend/react';
 import type { SerializedVerseRef } from '@sillsdev/scripture';
+import type { ResolvedSense } from 'interlinearizer/lexicon';
 import { useEvent } from 'platform-bible-react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -6620,6 +6621,36 @@ describe('jumping to the segments needing attention', () => {
     await pressAlt('PageDown');
 
     expect(probeFocusRequest).toBe('GEN 29:3:0');
+  });
+
+  it('stops at a word whose sense has no gloss in the analysis language, past one whose sense has', async () => {
+    const alphaInEnglish: ResolvedSense = { gloss: { en: 'alpha' } };
+    const betaInFrench: ResolvedSense = { gloss: { fr: 'beta' } };
+    const senseWith = { authority: 'x-test', senseId: 'with-en' };
+    const senseWithout = { authority: 'x-test', senseId: 'fr-only' };
+    jest.mocked(useLexiconRegistry).mockReturnValue({
+      isForeign: () => false,
+      resolverWith: () => undefined,
+      resolveSense: async ({ senseId }) =>
+        senseId === senseWith.senseId ? alphaInEnglish : betaInFrench,
+      listEntrySenses: async () => undefined,
+      openChooser: undefined,
+    });
+    const setScrRef = await renderAtVerse(1, {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-alpha', surfaceText: 'Alpha', glossSenseRef: senseWith },
+        { ...FIXTURE_STAMPS, id: 'ta-beta', surfaceText: 'Beta', glossSenseRef: senseWithout },
+      ],
+      tokenAnalysisLinks: [
+        makeTokenLink('ta-alpha', 'GEN 29:2:0', { surfaceText: 'Alpha' }),
+        makeTokenLink('ta-beta', 'GEN 29:3:0', { surfaceText: 'Beta' }),
+      ],
+    });
+
+    await pressAlt('PageDown');
+
+    expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 3 });
   });
 
   it('takes the reader on Alt+Page Up to the previous segment needing attention', async () => {

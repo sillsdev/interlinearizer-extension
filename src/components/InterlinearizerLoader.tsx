@@ -43,6 +43,7 @@ import {
 } from 'react';
 import type { ComponentProps, ReactNode, RefObject } from 'react';
 import type { Pt9InterlinearProjectManifest } from 'platform-scripture';
+import type { SenseRef } from 'interlinearizer';
 import useLatestRef from '../hooks/useLatestRef';
 import useUndoRedoKeys from '../hooks/useUndoRedoKeys';
 import useAttentionJumpKeys from '../hooks/useAttentionJumpKeys';
@@ -57,6 +58,8 @@ import useSkippedVerseWarning, {
 } from '../hooks/useSkippedVerseWarning';
 import useLexiconRegistry from '../hooks/useLexiconRegistry';
 import { LexiconSensesProvider } from './LexiconSenses';
+import { createSenseCache } from '../utils/sense-cache';
+import { multiStringTextByLanguage } from '../utils/multi-string';
 import useLostBoundaryDismissal from '../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../hooks/useOptimisticBooleanSetting';
 import useProjectBookIds from '../hooks/useProjectBookIds';
@@ -737,6 +740,11 @@ function InterlinearizerLoaderInner({
 
   const lexiconRegistry = useLexiconRegistry(projectId);
   const { openChooser: openLexiconChooser } = lexiconRegistry;
+  /** The senses an attention jump reads, kept across jumps over the same lexicons. */
+  const attentionSenses = useMemo(
+    () => createSenseCache(lexiconRegistry.resolveSense),
+    [lexiconRegistry],
+  );
 
   // The view's own copy of the morpheme-box setting, applied in a transition so the switch — which
   // reads the setting directly — paints without waiting on the chip re-render it triggers.
@@ -1512,6 +1520,17 @@ function InterlinearizerLoaderInner({
   const jumpToSegmentNeedingAttention = useCallback(
     async (direction: 'next' | 'previous') => {
       if (!pages || !session) return;
+      const senseRefsJson = await papi.commands.sendCommand(
+        'interlinearizer.listSenseRefsToReview',
+        { sessionId: session.sessionId, bookId: pages.bookRef },
+      );
+      // A book with no text lists nothing, and the find that follows answers nothing for it too.
+      /* v8 ignore next */
+      const senseRefs: SenseRef[] = senseRefsJson ? JSON.parse(senseRefsJson) : [];
+      const senses = await Promise.all(senseRefs.map(attentionSenses.resolve));
+      const glossedSenseRefs = senseRefs.filter(
+        (_, index) => multiStringTextByLanguage(senses[index]?.gloss, analysisLanguage) !== '',
+      );
       const place = activeScrRefRef.current;
       const focus = publishedFocus.get();
       const lastJump = lastAttentionJumpRef.current;
@@ -1523,6 +1542,7 @@ function InterlinearizerLoaderInner({
       const json = await papi.commands.sendCommand('interlinearizer.findSegmentNeedingAttention', {
         sessionId: session.sessionId,
         bookId: pages.bookRef,
+        glossedSenseRefs,
         direction,
         scrRef: place,
         focusedTokenRef: focus,
@@ -1579,6 +1599,8 @@ function InterlinearizerLoaderInner({
       cancelFocusRequest,
       requestRecenter,
       navigate,
+      attentionSenses,
+      analysisLanguage,
     ],
   );
   /** Whether a jump to a segment needing attention is underway; a press meanwhile is dropped. */

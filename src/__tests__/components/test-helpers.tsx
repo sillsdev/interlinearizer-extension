@@ -54,7 +54,12 @@ export function EmptyAnalysisProvider({
   readOnly,
 }: Readonly<{ children: ReactNode; analysisLanguage?: string; readOnly?: boolean }>) {
   const [client] = useState(
-    () => new PageClient({ getOutline: unreachableHost, getSegments: unreachableHost }),
+    () =>
+      new PageClient({
+        getOutline: unreachableHost,
+        getSegments: unreachableHost,
+        getPool: unreachableHost,
+      }),
   );
   return (
     <SessionAnalysisProvider

@@ -13,6 +13,9 @@ import {
 } from '../../services/sessionPages';
 import type { AppliedChangeSet, ChangeSet } from '../../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
+import { isWordToken } from '../../types/type-guards';
+import { selectResolvedTokenAnalysis } from '../../utils/analysis-selectors';
+import { GLOSSED_SHOWN_UNFOCUSED, glossedSuggestionEntries } from '../../utils/suggestion-engine';
 import {
   creating,
   deleting,
@@ -21,6 +24,7 @@ import {
   makeTokenLink,
   makeVerseBook,
   memoryStorage,
+  rankedPool,
   seedRepository,
   silentLogger,
   tokenRefOf,
@@ -467,7 +471,7 @@ describe('readSegmentPage', () => {
       ],
     });
 
-    const page = await readSegmentPage(repository, book, 1, 2);
+    const page = await readSegmentPage(repository, book, 1, 2, 'en');
 
     expect(page.start).toBe(1);
     expect(page.textVersion).toBe(book.textVersion);
@@ -499,7 +503,7 @@ describe('readSegmentPage', () => {
     });
     const flocks = book.segments[2].tokens.find((token) => token.surfaceText === 'flocks');
 
-    const page = await readSegmentPage(repository, book, 1, 2);
+    const page = await readSegmentPage(repository, book, 1, 2, 'en');
 
     expect(page.analysis?.phraseSpans).toStrictEqual({
       pl: [
@@ -509,10 +513,106 @@ describe('readSegmentPage', () => {
     });
   });
 
+  describe('pool payloads', () => {
+    async function payloadIdsOnPage(
+      analysis: Partial<TextAnalysis>,
+      analysisLanguage = 'en',
+    ): Promise<string[] | undefined> {
+      const repository = await repositoryOver(analysis);
+      const page = await readSegmentPage(repository, book, 1, 2, analysisLanguage);
+      return idsOf(page.analysis?.tokenAnalyses);
+    }
+
+    it('sends a bucket only up to its second payload glossed in the language read', async () => {
+      const ids = await payloadIdsOnPage(rankedPool('looked', { a: 'en', b: 'en', c: 'en' }));
+
+      expect(ids).toStrictEqual(['a', 'b']);
+    });
+
+    it('counts glosses in the language read, not in others', async () => {
+      const ids = await payloadIdsOnPage(
+        rankedPool('looked', { a: 'en', b: 'fr', c: 'en', d: 'fr' }),
+        'fr',
+      );
+
+      expect(ids).toStrictEqual(['a', 'b', 'c', 'd']);
+    });
+
+    it('passes over a payload that the token rejected', async () => {
+      const bucket = rankedPool('looked', { a: 'en', b: 'en', c: 'en' });
+      const ids = await payloadIdsOnPage({
+        ...bucket,
+        tokenAnalysisLinks: [
+          ...bucket.tokenAnalysisLinks,
+          makeTokenLink('a', ref('looked'), { status: 'rejected' }),
+        ],
+      });
+
+      expect(ids).toStrictEqual(['a', 'b', 'c']);
+    });
+
+    it('passes over the payload that the token approved', async () => {
+      // `b`'s approval here ties it with `a`, which keeps its rank by id.
+      const bucket = rankedPool('looked', { a: 'en', b: 'en', c: 'en', d: 'en' });
+      const ids = await payloadIdsOnPage({
+        ...bucket,
+        tokenAnalysisLinks: [...bucket.tokenAnalysisLinks, makeTokenLink('b', ref('looked'))],
+      });
+
+      expect(ids).toStrictEqual(['a', 'b', 'c']);
+    });
+
+    const mixedBucket = rankedPool('looked', { a: 'en', b: 'fr', c: 'en', d: 'en' });
+    it.each<[string, Partial<TextAnalysis>]>([
+      ['a bucket alone', mixedBucket],
+      [
+        'a rejected payload',
+        {
+          ...mixedBucket,
+          tokenAnalysisLinks: [
+            ...mixedBucket.tokenAnalysisLinks,
+            makeTokenLink('a', ref('looked'), { status: 'rejected' }),
+          ],
+        },
+      ],
+      [
+        'an approved payload',
+        {
+          ...mixedBucket,
+          tokenAnalysisLinks: [
+            ...mixedBucket.tokenAnalysisLinks,
+            makeTokenLink('c', ref('looked')),
+          ],
+        },
+      ],
+    ])(
+      'sends each suggestion that the chip shows before focus, given %s',
+      async (_name, analysis) => {
+        const repository = await repositoryOver(analysis);
+        const page = await readSegmentPage(repository, book, 1, 2, 'en');
+        const whole = { analysis: { ...emptyAnalysis(), ...analysis }, analysisLanguage: 'en' };
+        const shown = page.segments
+          .flatMap(({ tokens }) => tokens)
+          .filter(isWordToken)
+          .flatMap(({ ref: tokenRef, surfaceText }) =>
+            glossedSuggestionEntries(
+              selectResolvedTokenAnalysis(whole, tokenRef, surfaceText),
+              'en',
+            )
+              .slice(0, GLOSSED_SHOWN_UNFOCUSED)
+              .map(({ id }) => id),
+          );
+
+        expect(shown).not.toHaveLength(0);
+        expect(idsOf(page.analysis?.tokenAnalyses)).toStrictEqual(expect.arrayContaining(shown));
+      },
+    );
+  });
+
   describe('stale free translations', () => {
     async function pageWith(segmentId: string, start: number) {
       const repository = await repositoryOver(staleTranslation(segmentId));
-      return (await readSegmentPage(repository, book, start, start + 1)).analysis;
+      return (await readSegmentPage(repository, book, start, start + 1, 'en')).analysis;
     }
 
     it('files one whose segment stands under that segment', async () => {
@@ -580,7 +680,7 @@ describe('readSegmentPage', () => {
         ],
       });
 
-      const { analysis } = await readSegmentPage(repository, book, 0, 3);
+      const { analysis } = await readSegmentPage(repository, book, 0, 3, 'en');
 
       expect(analysis?.staleFreeTranslations).toStrictEqual({
         bySegment: { 'GEN 29:1': ['sl GEN 29:1'] },
@@ -603,7 +703,7 @@ describe('readSegmentPage', () => {
         ],
       });
 
-      const { analysis } = await readSegmentPage(repository, book, 0, 1);
+      const { analysis } = await readSegmentPage(repository, book, 0, 1, 'en');
 
       expect(idsOf(analysis?.segmentAnalysisLinks)).toStrictEqual(['sl GEN 29:1']);
     });
@@ -612,7 +712,7 @@ describe('readSegmentPage', () => {
       const { segmentAnalysisLinks } = staleTranslation(ref('he'));
       const repository = await repositoryOver({ segmentAnalysisLinks });
 
-      const page = await readSegmentPage(repository, book, 1, 2);
+      const page = await readSegmentPage(repository, book, 1, 2, 'en');
 
       expect(page.analysis?.staleFreeTranslations.bySegment).toStrictEqual({});
       expect(page.analysis?.segmentAnalysisLinks).toStrictEqual([]);

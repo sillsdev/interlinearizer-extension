@@ -5,6 +5,7 @@ import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { TextAnalysis } from 'interlinearizer';
 import type { ComponentProps, ReactNode } from 'react';
 import { PageClient } from '../../cache/pageClient';
+import type { ChangeBuffer } from '../../services/commands/changeBuffer';
 import * as perfMarks from '../../utils/perf-marks';
 import {
   SessionAnalysisProvider,
@@ -33,6 +34,7 @@ import {
   useGlossDispatch,
   useGlossSenseRef,
   useMorphemeBreakdownDispatch,
+  useAllSuggestions,
   useResolvedTokenAnalysis,
   useSuggestionAfterClearing,
   useMorphemeDeleteDispatch,
@@ -45,7 +47,13 @@ import {
 } from '../../components/AnalysisStore';
 import * as tokenCommands from '../../services/commands/tokenCommands';
 import { sessionEditHandlers } from '../../services/sessionEditHandlers';
-import { FIXTURE_STAMPS, makePhraseLink, makeTokenLink, tokenRefOf } from '../test-helpers';
+import {
+  FIXTURE_STAMPS,
+  makePhraseLink,
+  makeTokenLink,
+  rankedPool,
+  tokenRefOf,
+} from '../test-helpers';
 import { BOOK, NOW, ref, sessionOver } from '../cache/session-source';
 
 const SENSE = { authority: 'fwlite', senseId: 's-jacob' };
@@ -93,16 +101,25 @@ type ProviderProps = Partial<
 
 /**
  * A session over `analysis` and a provider over it, with the segments in `held` loaded, every one
- * by default. The stubbed host runs `interlinearizer.writeGloss` against the session and throws on
- * any other command.
+ * by default. Each pool read waits for `poolsLand` before it lands. The stubbed host runs
+ * `interlinearizer.writeGloss` against the session and throws on any other command.
  */
 async function sessionProviderOver(
   analysis: Partial<TextAnalysis>,
   held: { start: number; end: number } = { start: 0, end: 3 },
+  poolsLand: Promise<void> = Promise.resolve(),
 ) {
   const made = await sessionOver(analysis);
   const client = new PageClient(
-    { getOutline: () => made.fetchOutline(), getSegments: made.fetchPage },
+    {
+      getOutline: () => made.fetchOutline(),
+      getSegments: made.fetchPage,
+      getPool: async (forms) => {
+        const read = await made.fetchPool(forms);
+        await poolsLand;
+        return read;
+      },
+    },
     { pageSize: 1, retryDelaysMs: [0], wait: async () => {} },
   );
   made.onChange((change) => client.hear(change));
@@ -371,6 +388,97 @@ describe('AnalysisStore suggestions', () => {
     });
 
     expect(result.current).toMatchObject({ status: 'suggested', suggested: { id: 'ta-jacob' } });
+  });
+});
+
+describe('AnalysisStore whole suggestion buckets', () => {
+  const LOOKED = rankedPool('looked', { a: 'en', b: 'en', c: 'en' });
+
+  /** The ids that a token offers as candidates beside its suggested pick. */
+  const candidateIds = (resolved: ReturnType<typeof useResolvedTokenAnalysis>) =>
+    resolved?.status === 'suggested' ? resolved.candidates.map(({ id }) => id) : undefined;
+
+  /** The gloss of the candidate `id` that a token offers beside its suggested pick. */
+  const candidateGloss = (resolved: ReturnType<typeof useResolvedTokenAnalysis>, id: string) =>
+    resolved?.status === 'suggested'
+      ? resolved.candidates.find((candidate) => candidate.id === id)?.gloss
+      : undefined;
+
+  const glossC = async (buffer: ChangeBuffer) => {
+    const [before] = await buffer.getTokenAnalyses(['c']);
+    buffer.update('tokenAnalyses', before, { ...before, gloss: { en: 'seen' } });
+  };
+
+  it("offers every suggestion of a token's form once asked to", async () => {
+    const { wrapper } = await sessionProviderOver(LOOKED);
+
+    const { result } = renderHook(
+      () => {
+        useAllSuggestions('looked', true);
+        return useResolvedTokenAnalysis(ref('looked'), 'looked');
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(candidateIds(result.current)).toStrictEqual(['b', 'c']));
+  });
+
+  it('reads a suggestion again once it is reported changed while asked to', async () => {
+    const made = await sessionProviderOver(LOOKED);
+    const { result } = renderHook(
+      () => {
+        useAllSuggestions('looked', true);
+        return useResolvedTokenAnalysis(ref('looked'), 'looked');
+      },
+      { wrapper: made.wrapper },
+    );
+    await waitFor(() => expect(candidateIds(result.current)).toStrictEqual(['b', 'c']));
+
+    await act(async () => {
+      await made.edit('editPayload', glossC);
+      await made.client.settled();
+    });
+
+    expect(candidateGloss(result.current, 'c')).toStrictEqual({ en: 'seen' });
+  });
+
+  it('reads a suggestion again once it is reported changed during the read', async () => {
+    let land = () => {};
+    const poolsLand = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    // Holds only the first segment, so that only a bucket read brings `c`.
+    const made = await sessionProviderOver(LOOKED, { start: 0, end: 1 }, poolsLand);
+    const { result } = renderHook(
+      () => {
+        useAllSuggestions('looked', true);
+        return useResolvedTokenAnalysis(ref('looked'), 'looked');
+      },
+      { wrapper: made.wrapper },
+    );
+
+    await act(async () => {
+      await made.edit('editPayload', glossC);
+      land();
+      await made.client.settled();
+    });
+
+    expect(candidateGloss(result.current, 'c')).toStrictEqual({ en: 'seen' });
+  });
+
+  it('reads no more suggestions while not asked to', async () => {
+    const { wrapper, client } = await sessionProviderOver(LOOKED);
+
+    const { result } = renderHook(
+      () => {
+        useAllSuggestions('looked', false);
+        return useResolvedTokenAnalysis(ref('looked'), 'looked');
+      },
+      { wrapper },
+    );
+    await act(() => client.settled());
+
+    expect(candidateIds(result.current)).toStrictEqual(['b']);
   });
 });
 
@@ -671,6 +779,7 @@ const PROVIDER_HOOKS: [string, () => unknown][] = [
   ['useMorphemes', () => useMorphemes('t')],
   ['useAnalysisReadOnly', () => useAnalysisReadOnly()],
   ['useReportGlossEditing', () => useReportGlossEditing(false, () => {})],
+  ['useAllSuggestions', () => useAllSuggestions('t', false)],
 ];
 
 describe('AnalysisStore hooks outside a provider', () => {

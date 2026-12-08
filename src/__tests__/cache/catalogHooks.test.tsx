@@ -7,7 +7,7 @@ import {
   fetchCatalogPositions,
   useCatalogPlaces,
   useCatalogPositions,
-  useCatalogRowAt,
+  useCatalogRowOf,
   useCatalogRowsByIds,
   useCatalogView,
   useDeletionPreview,
@@ -213,35 +213,95 @@ describe('useCatalogPositions', () => {
   });
 });
 
-describe('useCatalogRowAt', () => {
-  it('serves the row at the index, its books gathered into a set', async () => {
+describe('useCatalogRowOf', () => {
+  it('serves the row of the analysis, its books gathered into a set', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useCatalogRowAt(REQUEST, 0), { wrapper });
+    const { result } = renderHook(() => useCatalogRowOf(REQUEST, 'ta-journey'), { wrapper });
     await settle();
 
-    expect(result.current?.analysisId).toBe('ta-journey');
-    expect(result.current?.books).toStrictEqual(new Set(['GEN']));
+    expect(result.current.row?.analysisId).toBe('ta-journey');
+    expect(result.current.row?.books).toStrictEqual(new Set(['GEN']));
   });
 
-  it('asks the host, and serves nothing past the end of the listing', async () => {
+  it('reports an analysis the listing does not hold as absent', async () => {
     const wrapper = await wrapperOver();
 
-    // The listing holds ta-journey alone.
-    const { result } = renderHook(() => useCatalogRowAt(REQUEST, 1), { wrapper });
+    const { result } = renderHook(() => useCatalogRowOf(REQUEST, 'ta-x'), { wrapper });
     await settle();
 
-    expect(result.current).toBeUndefined();
-    expect(timesSent('interlinearizer.getCatalogRows')).toBe(1);
+    expect(result.current.row).toBeUndefined();
+    expect(result.current.isAbsent).toBe(true);
   });
 
-  it('fetches nothing while no index is given', async () => {
+  it('reports the analysis as absent when the listing has shrunk past where it sat', async () => {
     const wrapper = await wrapperOver();
+    const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+    jest
+      .mocked(papi.commands.sendCommand)
+      .mockImplementation(async (...call) =>
+        call[0] === 'interlinearizer.getCatalogRows'
+          ? JSON.stringify({ rows: [] })
+          : serve?.(...call),
+      );
 
-    const { result } = renderHook(() => useCatalogRowAt(REQUEST, undefined), { wrapper });
+    const { result } = renderHook(() => useCatalogRowOf(REQUEST, 'ta-journey'), { wrapper });
     await settle();
 
-    expect(result.current).toBeUndefined();
+    expect(result.current.row).toBeUndefined();
+    expect(result.current.isAbsent).toBe(true);
+  });
+
+  it('reports nothing yet while the position is fetched', async () => {
+    const wrapper = await wrapperOver();
+    holding('interlinearizer.locateCatalogRows');
+
+    const { result } = renderHook(() => useCatalogRowOf(REQUEST, 'ta-journey'), { wrapper });
+    await settle();
+
+    expect(result.current).toStrictEqual({ row: undefined, isAbsent: false, retry: undefined });
+  });
+
+  it.each(['interlinearizer.locateCatalogRows', 'interlinearizer.getCatalogRows'])(
+    'offers a retry, without reporting the analysis absent, when %s fails',
+    async (command) => {
+      const wrapper = await wrapperOver();
+      failing(command);
+
+      const { result } = renderHook(() => useCatalogRowOf(REQUEST, 'ta-journey'), { wrapper });
+      await settle();
+
+      expect(result.current).toStrictEqual({
+        row: undefined,
+        isAbsent: false,
+        retry: expect.any(Function),
+      });
+    },
+  );
+
+  it.each(['interlinearizer.locateCatalogRows', 'interlinearizer.getCatalogRows'])(
+    'sends %s again from the retry after it fails',
+    async (command) => {
+      const wrapper = await wrapperOver();
+      failing(command);
+      const { result } = renderHook(() => useCatalogRowOf(REQUEST, 'ta-journey'), { wrapper });
+      await settle();
+
+      await act(async () => result.current.retry?.());
+      await settle();
+
+      expect(timesSent(command)).toBe(2);
+    },
+  );
+
+  it('fetches nothing while no analysis is named', async () => {
+    const wrapper = await wrapperOver();
+
+    const { result } = renderHook(() => useCatalogRowOf(REQUEST, undefined), { wrapper });
+    await settle();
+
+    expect(result.current).toStrictEqual({ row: undefined, isAbsent: false, retry: undefined });
+    expect(timesSent('interlinearizer.locateCatalogRows')).toBe(0);
     expect(timesSent('interlinearizer.getCatalogRows')).toBe(0);
   });
 });

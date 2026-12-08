@@ -337,6 +337,21 @@ describe('ConcordanceDetail', () => {
       expect(screen.getAllByTestId('concordance-occurrence').length).toBeGreaterThan(200 + 40);
     });
 
+    it("says when more occurrences couldn't be loaded, keeping those shown", async () => {
+      await renderDetail({ verses: manyVerses(300) });
+      failNextOccurrenceFetch();
+
+      // Six reaches take the window past the 200 occurrences that arrived. A window past them fetches
+      // more.
+      for (let reached = 0; reached < 6; reached += 1) reachEnd();
+      await settle();
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        '%interlinearizer_concordance_occurrencesLoadFailed%',
+      );
+      expect(screen.getAllByTestId('concordance-occurrence')).toHaveLength(200);
+    });
+
     it('fetches again on reaching the end after a fetch of more fails', async () => {
       await renderDetail({ verses: manyVerses(300) });
       failNextOccurrenceFetch();

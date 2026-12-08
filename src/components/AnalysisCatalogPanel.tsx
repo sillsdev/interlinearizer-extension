@@ -35,6 +35,7 @@ import {
   useStaleLocationReclaims,
 } from './AnalysisStore';
 import type { AnalysisEditOutcome } from '../utils/edit-outcome';
+import type { CatalogPageRow } from '../services/catalogPages';
 import type { AnalysisDeletionOutcome } from '../utils/analysis-selectors';
 import { breakdownDraftForms, createGlossRetry } from './CatalogRowEditor';
 import CatalogCloseModal, { CLOSE_STRING_KEYS } from './CatalogCloseModal';
@@ -63,7 +64,7 @@ import { whenSettled, type Settles } from '../utils/settles';
 import {
   useCatalogPositions,
   useCatalogReads,
-  useCatalogRowAt,
+  useCatalogRowOf,
   useCatalogRowsByIds,
   useCatalogView,
   useHomographRows,
@@ -158,6 +159,7 @@ export const ANALYSIS_CATALOG_PANEL_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_mergedEmpty%',
   '%interlinearizer_analysisCatalog_usageCountInBook%',
   '%interlinearizer_analysisCatalog_noMatches%',
+  '%interlinearizer_analysisCatalog_pickLoadFailed%',
   '%interlinearizer_analysisCatalog_retry%',
   ...TEXT_READING_STRING_KEYS,
   ...QUERY_CONTROL_STRING_KEYS,
@@ -425,25 +427,25 @@ export default function AnalysisCatalogPanel({
     selectedAnalysisId !== undefined && !sentRows.has(selectedAnalysisId)
       ? selectedAnalysisId
       : undefined;
-  const unsentPickPositions = useCatalogPositions(
-    request,
-    unsentPickId === undefined ? undefined : [unsentPickId],
-  );
-  const unsentPickRow = useCatalogRowAt(
-    request,
-    unsentPickId === undefined ? undefined : unsentPickPositions?.get(unsentPickId),
-  );
+  const unsentPick = useCatalogRowOf(request, unsentPickId);
+
+  /** The row whose detail showed last, held while the picked row is looked up. */
+  const [shownRow, setShownRow] = useState<CatalogPageRow | undefined>(undefined);
 
   /**
    * The row whose detail shows below the list: the picked row once it has arrived, or else the
-   * first row.
+   * first row. While a re-sort looks up the picked row, the detail stays on it until the listing
+   * proves not to hold it.
    */
   const selectedRow =
     (selectedAnalysisId === undefined
       ? undefined
       : (sentRows.get(selectedAnalysisId) ??
-        (unsentPickRow?.analysisId === selectedAnalysisId ? unsentPickRow : undefined))) ??
-    view?.rows[0];
+        unsentPick.row ??
+        (!unsentPick.isAbsent && shownRow?.analysisId === selectedAnalysisId
+          ? shownRow
+          : undefined))) ?? view?.rows[0];
+  if (selectedRow !== shownRow) setShownRow(selectedRow);
 
   /**
    * Raises a merge notice and reveals the row it names. Shows that row's detail unless a row other
@@ -1315,34 +1317,46 @@ export default function AnalysisCatalogPanel({
             <SidePanelSplit
               detail={
                 selectedRow && (
-                  <CatalogRowDetail
-                    key={selectedRow.analysisId}
-                    analysisLanguage={analysisLanguage}
-                    breakdownDraft={breakdownDrafts.get(selectedRow.analysisId)?.text}
-                    currentBook={currentBook}
-                    currentBookName={currentBookName}
-                    glossRetry={glossRetry}
-                    liveSurfaceText={liveSurfaceText}
-                    localizedStrings={localizedStrings}
-                    onAdoptMorphemeSenseGloss={handleAdoptMorphemeSenseGloss}
-                    onBreakdownDraftChange={handleBreakdownDraftChange}
-                    // No discard prompt follows: the delete confirmation already covers the
-                    // analysis's unsaved breakdown.
-                    onDeleteRequest={deleteAnalysis}
-                    onGlossCommit={handleGlossCommit}
-                    onLinkMorphemeSense={handleLinkMorphemeSense}
-                    onMergeRequest={selectedRow.hasHomograph ? handleMergeRequest : undefined}
-                    onMorphemeGlossCommit={handleMorphemeGlossCommit}
-                    onMorphemesCommit={handleMorphemesCommit}
-                    onMorphemesConfirm={handleMorphemesConfirm}
-                    onStaleDiscard={handleStaleDiscard}
-                    onStaleReapply={handleStaleReapply}
-                    onStaleSelect={handleStaleSelect}
-                    onUnlinkMorphemeSense={handleUnlinkMorphemeSense}
-                    onUsageSelect={handleUsageSelect}
-                    row={selectedRow}
-                    showMorphology={showMorphology}
-                  />
+                  <>
+                    {unsentPick.retry && (
+                      <RetryableErrorView
+                        className="tw:px-3 tw:py-2"
+                        message={
+                          localizedStrings['%interlinearizer_analysisCatalog_pickLoadFailed%']
+                        }
+                        onRetry={unsentPick.retry}
+                        retryLabel={localizedStrings['%interlinearizer_analysisCatalog_retry%']}
+                      />
+                    )}
+                    <CatalogRowDetail
+                      key={selectedRow.analysisId}
+                      analysisLanguage={analysisLanguage}
+                      breakdownDraft={breakdownDrafts.get(selectedRow.analysisId)?.text}
+                      currentBook={currentBook}
+                      currentBookName={currentBookName}
+                      glossRetry={glossRetry}
+                      liveSurfaceText={liveSurfaceText}
+                      localizedStrings={localizedStrings}
+                      onAdoptMorphemeSenseGloss={handleAdoptMorphemeSenseGloss}
+                      onBreakdownDraftChange={handleBreakdownDraftChange}
+                      // No discard prompt follows: the delete confirmation already covers the
+                      // analysis's unsaved breakdown.
+                      onDeleteRequest={deleteAnalysis}
+                      onGlossCommit={handleGlossCommit}
+                      onLinkMorphemeSense={handleLinkMorphemeSense}
+                      onMergeRequest={selectedRow.hasHomograph ? handleMergeRequest : undefined}
+                      onMorphemeGlossCommit={handleMorphemeGlossCommit}
+                      onMorphemesCommit={handleMorphemesCommit}
+                      onMorphemesConfirm={handleMorphemesConfirm}
+                      onStaleDiscard={handleStaleDiscard}
+                      onStaleReapply={handleStaleReapply}
+                      onStaleSelect={handleStaleSelect}
+                      onUnlinkMorphemeSense={handleUnlinkMorphemeSense}
+                      onUsageSelect={handleUsageSelect}
+                      row={selectedRow}
+                      showMorphology={showMorphology}
+                    />
+                  </>
                 )
               }
               idPrefix="analysis-catalog"

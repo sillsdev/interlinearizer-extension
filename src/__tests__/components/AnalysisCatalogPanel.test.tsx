@@ -32,7 +32,7 @@ import AnalysisCatalogPanel, {
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
 import { readText, type FakeText } from '../cache/fake-host';
-import { holding } from '../cache/hook-sessions';
+import { failing, holding } from '../cache/hook-sessions';
 import { CATALOG_INLINE_PLACES } from '../../services/catalogPages';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { normalizeSurfaceForm } from '../../utils/analysis-identity';
@@ -1944,19 +1944,68 @@ describe('AnalysisCatalogPanel', () => {
       expect(detailFor('ta-2')).toBeInTheDocument();
     });
 
-    it('keeps the picked row in the detail when a re-sort ranks it past the rows fetched', async () => {
-      // ta-0 is listed first by form and last by gloss. Last by gloss is past the rows that the panel
-      // first fetches.
-      const analysis: TextAnalysis = {
-        ...emptyAnalysis(),
-        tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
-          ...FIXTURE_STAMPS,
-          id: `ta-${index}`,
-          surfaceText: `word${index}`,
-          gloss: { en: `g${String(99 - index).padStart(3, '0')}` },
-        })),
-      };
-      await renderPanel({ analysis });
+    /**
+     * `ta-0` lists first by form and last by gloss, and `ta-99` lists first by gloss. Last by gloss
+     * is past the rows that the panel first fetches.
+     */
+    const RERANKED: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
+        ...FIXTURE_STAMPS,
+        id: `ta-${index}`,
+        surfaceText: `word${index}`,
+        gloss: { en: `g${String(99 - index).padStart(3, '0')}` },
+      })),
+    };
+
+    it('keeps the picked row in the detail, highlighting no other row, while a re-sort looks for it', async () => {
+      await renderPanel({ analysis: RERANKED });
+      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
+      holding('interlinearizer.locateCatalogRows');
+
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      await settle();
+
+      expect(listedAnalysisIds()).not.toContain('ta-0');
+      expect(detailFor('ta-0')).toBeInTheDocument();
+      expect(rowFor('ta-99')).toHaveAttribute('data-selected', 'false');
+    });
+
+    it("keeps the picked row in the detail, saying it couldn't be loaded, when a re-sort's lookup fails", async () => {
+      await renderPanel({ analysis: RERANKED });
+      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
+      failing('interlinearizer.locateCatalogRows');
+
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      await settle();
+
+      expect(detailFor('ta-0')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        '%interlinearizer_analysisCatalog_pickLoadFailed%',
+      );
+    });
+
+    it("drops the notice that the picked row couldn't be loaded once its retry finds the row", async () => {
+      await renderPanel({ analysis: RERANKED });
+      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
+      const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+      failing('interlinearizer.locateCatalogRows');
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      await settle();
+      jest
+        .mocked(papi.commands.sendCommand)
+        .mockImplementation(async (...call) => serve?.(...call));
+
+      await userEvent.click(
+        screen.getByRole('button', { name: '%interlinearizer_analysisCatalog_retry%' }),
+      );
+      await settle();
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the picked row in the detail, rather than the first row, once a re-sort finds it past the rows fetched', async () => {
+      await renderPanel({ analysis: RERANKED });
       await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
 
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));

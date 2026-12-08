@@ -192,15 +192,6 @@ export default function ConcordanceDetail({
           )}
         </p>
 
-        {!detail && retry && (
-          <RetryableErrorView
-            className="tw:px-3 tw:py-2"
-            message={localizedStrings['%interlinearizer_concordance_occurrencesLoadFailed%']}
-            onRetry={retry}
-            retryLabel={localizedStrings['%interlinearizer_concordance_retry%']}
-          />
-        )}
-
         <ul className="tw:flex tw:flex-col tw:px-2 tw:py-1">
           {visibleOccurrences.map((occurrence) => {
             const { analysisId } = occurrence;
@@ -242,6 +233,16 @@ export default function ConcordanceDetail({
           {/* A list item rather than a bare div, because a `ul` may hold nothing else. */}
           <li aria-hidden data-testid="concordance-occurrences-sentinel" ref={sentinelRef} />
         </ul>
+
+        {/* After the occurrences, because a later page can fail under those already shown. */}
+        {retry && (
+          <RetryableErrorView
+            className="tw:px-3 tw:py-2"
+            message={localizedStrings['%interlinearizer_concordance_occurrencesLoadFailed%']}
+            onRetry={retry}
+            retryLabel={localizedStrings['%interlinearizer_concordance_retry%']}
+          />
+        )}
       </div>
     </div>
   );

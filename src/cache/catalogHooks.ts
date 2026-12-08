@@ -110,27 +110,66 @@ export function useCatalogPositions(
   )?.value;
 }
 
+/** What {@link useCatalogRowOf} has found of one analysis's row. */
+export type CatalogRowLookup = Readonly<{
+  /** The row, once it arrives. */
+  row: CatalogPageRow | undefined;
+  /** Whether the listing turned out not to hold the analysis. */
+  isAbsent: boolean;
+  /** Fetches again after the latest fetch failed, or `undefined` while none has. */
+  retry: (() => void) | undefined;
+}>;
+
 /**
- * The row at `index` in the listing of the session's catalog that `request` asks for. Fetched again
- * whenever a change names the catalog. `undefined` while `index` is `undefined`, until the row
- * arrives, after a fetch of it fails, and while the listing ends before `index`.
+ * The row of `analysisId` in the listing of the session's catalog that `request` asks for, wherever
+ * it ranks. Fetched again whenever a change names the catalog. Nothing is fetched while
+ * `analysisId` is `undefined`.
  */
-export function useCatalogRowAt(
+export function useCatalogRowOf(
   request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
-  index: number | undefined,
-): CatalogPageRow | undefined {
+  analysisId: string | undefined,
+): CatalogRowLookup {
   const { sessionId } = usePageSession();
-  const key = index === undefined ? undefined : JSON.stringify([request, index]);
-  return useNamedFetch('getCatalogRows', 'a catalog row', key, async () => {
-    const page: { rows: WireRow<CatalogPageRow>[] } = JSON.parse(
-      await papi.commands.sendCommand('interlinearizer.getCatalogRows', {
-        sessionId,
-        /* v8 ignore next -- fetched only under a key, which an index gives */
-        request: { ...request, offset: index ?? 0, count: 1 },
-      }),
-    );
-    return page.rows.map(fromWire).at(0);
-  })?.value;
+  const positions = useNamedFetch(
+    'getCatalogRows',
+    'catalog positions',
+    analysisId === undefined ? undefined : JSON.stringify([request, [analysisId]]),
+    async () =>
+      new Map(
+        await fetchCatalogPositions(
+          sessionId,
+          request,
+          /* v8 ignore next -- fetched only under a key, which an id gives */
+          analysisId === undefined ? [] : [analysisId],
+        ),
+      ),
+  );
+  const index = analysisId === undefined ? undefined : positions?.value?.get(analysisId);
+  const fetched = useNamedFetch(
+    'getCatalogRows',
+    'a catalog row',
+    index === undefined ? undefined : JSON.stringify([request, index]),
+    async () => {
+      const page: { rows: WireRow<CatalogPageRow>[] } = JSON.parse(
+        await papi.commands.sendCommand('interlinearizer.getCatalogRows', {
+          sessionId,
+          /* v8 ignore next -- fetched only under a key, which an index gives */
+          request: { ...request, offset: index ?? 0, count: 1 },
+        }),
+      );
+      // Wrapped, so that a listing that has shrunk past the index since its position was read can be
+      // told from an answer yet to arrive.
+      return { found: page.rows.map(fromWire).at(0) };
+    },
+  );
+  const isAbsent =
+    (positions?.value !== undefined && index === undefined) ||
+    (fetched?.value !== undefined && fetched.value.found === undefined);
+  const found = fetched?.value?.found;
+  const row = found?.analysisId === analysisId ? found : undefined;
+  const failedFetch = positions?.failed ? positions : fetched;
+  const retry = failedFetch?.failed ? failedFetch.retry : undefined;
+  return useMemo(() => ({ row, isAbsent, retry }), [row, isAbsent, retry]);
 }
 
 /** The rows of the analyses `analysisIds` names, in that order, leaving out unstored ids. */

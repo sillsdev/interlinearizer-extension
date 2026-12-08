@@ -63,6 +63,7 @@ import { whenSettled, type Settles } from '../utils/settles';
 import {
   useCatalogPositions,
   useCatalogReads,
+  useCatalogRowAt,
   useCatalogRowsByIds,
   useCatalogView,
   useHomographRows,
@@ -417,18 +418,43 @@ export default function AnalysisCatalogPanel({
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | undefined>(undefined);
 
   /**
-   * The row whose detail shows below the list. That is the picked row, or the first row while none
-   * is picked or the listing has dropped the picked one.
+   * The picked analysis while the host has not sent its row, or `undefined`. A re-sort, or a move
+   * to another book, can rank that row past the rows fetched.
+   */
+  const unsentPickId =
+    selectedAnalysisId !== undefined && !sentRows.has(selectedAnalysisId)
+      ? selectedAnalysisId
+      : undefined;
+  const unsentPickPositions = useCatalogPositions(
+    request,
+    unsentPickId === undefined ? undefined : [unsentPickId],
+  );
+  const unsentPickRow = useCatalogRowAt(
+    request,
+    unsentPickId === undefined ? undefined : unsentPickPositions?.get(unsentPickId),
+  );
+
+  /**
+   * The row whose detail shows below the list: the picked row once it has arrived, or else the
+   * first row.
    */
   const selectedRow =
-    (selectedAnalysisId === undefined ? undefined : sentRows.get(selectedAnalysisId)) ??
+    (selectedAnalysisId === undefined
+      ? undefined
+      : (sentRows.get(selectedAnalysisId) ??
+        (unsentPickRow?.analysisId === selectedAnalysisId ? unsentPickRow : undefined))) ??
     view?.rows[0];
 
-  /** Raises a merge notice, revealing the row it names and showing that row's detail. */
-  const showMergeNotice = useCallback((notice: MergeNotice) => {
+  /**
+   * Raises a merge notice and reveals the row it names. Shows that row's detail unless a row other
+   * than `editedId` is picked.
+   */
+  const showMergeNotice = useCallback((notice: MergeNotice, editedId: string) => {
     setMergeNotice(notice);
     setRowToReveal({ analysisId: notice.survivingAnalysisId });
-    setSelectedAnalysisId(notice.survivingAnalysisId);
+    setSelectedAnalysisId((picked) =>
+      picked === undefined || picked === editedId ? notice.survivingAnalysisId : picked,
+    );
   }, []);
 
   /**
@@ -734,18 +760,20 @@ export default function AnalysisCatalogPanel({
 
   /**
    * Records what an edit did, so a collapse is reported rather than left to look like a vanished
-   * row. An ordinary edit clears whatever the last one said, the notice naming the edit just made
-   * rather than an older one.
+   * row. An edit that merges nothing clears the notice, so the notice never names an older edit.
    */
   const reportEditOutcome = useCallback(
-    (outcome: AnalysisEditOutcome, surfaceText: string) => {
+    (outcome: AnalysisEditOutcome, analysisId: string, surfaceText: string) => {
       if (outcome.kind === 'merged')
-        showMergeNotice({
-          survivingAnalysisId: outcome.survivingAnalysisId,
-          survivingGloss: outcome.survivingGloss,
-          surfaceText,
-          usageCount: outcome.survivingUsageCount,
-        });
+        showMergeNotice(
+          {
+            survivingAnalysisId: outcome.survivingAnalysisId,
+            survivingGloss: outcome.survivingGloss,
+            surfaceText,
+            usageCount: outcome.survivingUsageCount,
+          },
+          analysisId,
+        );
       else setMergeNotice(undefined);
     },
     [showMergeNotice],
@@ -768,7 +796,7 @@ export default function AnalysisCatalogPanel({
       const form = surfaceTextOf(analysisId);
       return runRowEdit(
         () => rowDispatch.writeGloss(analysisId, value),
-        (outcome) => reportEditOutcome(outcome, form),
+        (outcome) => reportEditOutcome(outcome, analysisId, form),
       );
     },
     [reportEditOutcome, rowDispatch, runRowEdit, surfaceTextOf],
@@ -779,7 +807,7 @@ export default function AnalysisCatalogPanel({
       const form = surfaceTextOf(analysisId);
       runRowEdit(
         () => rowDispatch.writeMorphemes(analysisId, forms, sourceLanguageTag),
-        (outcome) => reportEditOutcome(outcome, form),
+        (outcome) => reportEditOutcome(outcome, analysisId, form),
       );
     },
     [reportEditOutcome, rowDispatch, runRowEdit, sourceLanguageTag, surfaceTextOf],
@@ -790,7 +818,7 @@ export default function AnalysisCatalogPanel({
       const form = surfaceTextOf(analysisId);
       return runRowEdit(
         () => rowDispatch.writeMorphemeGloss(analysisId, morphemeId, value),
-        (outcome) => reportEditOutcome(outcome, form),
+        (outcome) => reportEditOutcome(outcome, analysisId, form),
       );
     },
     [reportEditOutcome, rowDispatch, runRowEdit, surfaceTextOf],
@@ -803,7 +831,7 @@ export default function AnalysisCatalogPanel({
   const runSenseEdit = useCallback(
     (analysisId: string, edit: () => Settles<AnalysisEditOutcome>) => {
       const form = surfaceTextOf(analysisId);
-      runRowEdit(edit, (outcome) => reportEditOutcome(outcome, form));
+      runRowEdit(edit, (outcome) => reportEditOutcome(outcome, analysisId, form));
     },
     [reportEditOutcome, runRowEdit, surfaceTextOf],
   );

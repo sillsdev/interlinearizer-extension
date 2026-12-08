@@ -7,6 +7,7 @@ import {
   fetchCatalogPositions,
   useCatalogPlaces,
   useCatalogPositions,
+  useCatalogRowAt,
   useCatalogRowsByIds,
   useCatalogView,
   useDeletionPreview,
@@ -209,6 +210,39 @@ describe('useCatalogPositions', () => {
     await settle();
 
     expect(timesSent('interlinearizer.locateCatalogRows')).toBe(before + 1);
+  });
+});
+
+describe('useCatalogRowAt', () => {
+  it('serves the row at the index, its books gathered into a set', async () => {
+    const wrapper = await wrapperOver();
+
+    const { result } = renderHook(() => useCatalogRowAt(REQUEST, 0), { wrapper });
+    await settle();
+
+    expect(result.current?.analysisId).toBe('ta-journey');
+    expect(result.current?.books).toStrictEqual(new Set(['GEN']));
+  });
+
+  it('asks the host, and serves nothing past the end of the listing', async () => {
+    const wrapper = await wrapperOver();
+
+    // The listing holds ta-journey alone.
+    const { result } = renderHook(() => useCatalogRowAt(REQUEST, 1), { wrapper });
+    await settle();
+
+    expect(result.current).toBeUndefined();
+    expect(timesSent('interlinearizer.getCatalogRows')).toBe(1);
+  });
+
+  it('fetches nothing while no index is given', async () => {
+    const wrapper = await wrapperOver();
+
+    const { result } = renderHook(() => useCatalogRowAt(REQUEST, undefined), { wrapper });
+    await settle();
+
+    expect(result.current).toBeUndefined();
+    expect(timesSent('interlinearizer.getCatalogRows')).toBe(0);
   });
 });
 

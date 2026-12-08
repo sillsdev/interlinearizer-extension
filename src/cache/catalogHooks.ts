@@ -110,6 +110,29 @@ export function useCatalogPositions(
   )?.value;
 }
 
+/**
+ * The row at `index` in the listing of the session's catalog that `request` asks for. Fetched again
+ * whenever a change names the catalog. `undefined` while `index` is `undefined`, until the row
+ * arrives, after a fetch of it fails, and while the listing ends before `index`.
+ */
+export function useCatalogRowAt(
+  request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
+  index: number | undefined,
+): CatalogPageRow | undefined {
+  const { sessionId } = usePageSession();
+  const key = index === undefined ? undefined : JSON.stringify([request, index]);
+  return useNamedFetch('getCatalogRows', 'a catalog row', key, async () => {
+    const page: { rows: WireRow<CatalogPageRow>[] } = JSON.parse(
+      await papi.commands.sendCommand('interlinearizer.getCatalogRows', {
+        sessionId,
+        /* v8 ignore next -- fetched only under a key, which an index gives */
+        request: { ...request, offset: index ?? 0, count: 1 },
+      }),
+    );
+    return page.rows.map(fromWire).at(0);
+  })?.value;
+}
+
 /** The rows of the analyses `analysisIds` names, in that order, leaving out unstored ids. */
 async function fetchRowsByIds(
   sessionId: string,

@@ -1,7 +1,8 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, screen, waitFor, within } from '@testing-library/react';
+import papi from '@papi/frontend';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
 import type { ResolvedSense } from 'interlinearizer/lexicon';
@@ -17,7 +18,7 @@ import {
   type ConcordanceOccurrence,
 } from '../../utils/concordance';
 import { readText } from '../cache/fake-host';
-import { renderWithAnalysis, settle } from './analysis-provider';
+import { prepareAnalysis, settle } from './analysis-provider';
 import { FIXTURE_STAMPS, makeVerseBook } from '../test-helpers';
 import { testSenseRef, withLexicon, withTooltipProvider } from './test-helpers';
 
@@ -49,11 +50,26 @@ type RowOptions = Partial<{
   localizedStrings: Record<string, string>;
   /** Senses in the connected lexicon, by sense id. */
   senses: Record<string, ResolvedSense>;
+  /** Has the host fail the first fetch of the occurrences. */
+  failFirstFetch: boolean;
 }>;
+
+/** Has the host fail the next fetch of a form's occurrences. */
+function failNextOccurrenceFetch(): void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  let failNext = true;
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    if (call[0] === 'interlinearizer.getConcordance' && failNext) {
+      failNext = false;
+      throw new Error('offline');
+    }
+    return serve?.(...call);
+  });
+}
 
 /**
  * Renders the detail of the form "light" in the given text, its occurrences served by a fake host
- * over a draft holding `analyses` and `links`, and waits for the first of them.
+ * over a draft holding `analyses` and `links`. Waits for the first fetch of them to settle.
  */
 async function renderDetail(options: RowOptions = {}) {
   const book = makeVerseBook(options.verses ?? [{ sid: 'GEN 1:3', text: 'Let there be light' }]);
@@ -81,7 +97,13 @@ async function renderDetail(options: RowOptions = {}) {
     analyzedCount,
     status,
   };
-  const rendered = await renderWithAnalysis(
+  const Provider = await prepareAnalysis(
+    { ...emptyAnalysis(), tokenAnalyses: analyses, tokenAnalysisLinks: links },
+    book,
+    readText([], [book]),
+  );
+  if (options.failFirstFetch) failNextOccurrenceFetch();
+  const rendered = render(
     withLexicon(
       withTooltipProvider(
         <ConcordanceDetail
@@ -95,11 +117,7 @@ async function renderDetail(options: RowOptions = {}) {
       ),
       options.senses,
     ).ui,
-    {
-      analysis: { ...emptyAnalysis(), tokenAnalyses: analyses, tokenAnalysisLinks: links },
-      book,
-      text: readText([], [book]),
-    },
+    { wrapper: ({ children }) => <Provider>{children}</Provider> },
   );
   await settle();
   return rendered;
@@ -251,6 +269,27 @@ describe('ConcordanceDetail', () => {
     );
   });
 
+  it("says when the occurrences couldn't be loaded", async () => {
+    await renderDetail({ failFirstFetch: true });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '%interlinearizer_concordance_occurrencesLoadFailed%',
+    );
+    expect(screen.queryByTestId('concordance-occurrence')).not.toBeInTheDocument();
+  });
+
+  it('fetches the occurrences again from its retry control', async () => {
+    await renderDetail({ failFirstFetch: true });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '%interlinearizer_concordance_retry%' }),
+    );
+    await settle();
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('concordance-occurrence')).toBeInTheDocument();
+  });
+
   describe('with many occurrences', () => {
     /** "light" once in each of `count` verses. */
     function manyVerses(count: number) {
@@ -296,6 +335,21 @@ describe('ConcordanceDetail', () => {
 
       // The first fetch asks for 200, and the window grows at most 40 past what has arrived.
       expect(screen.getAllByTestId('concordance-occurrence').length).toBeGreaterThan(200 + 40);
+    });
+
+    it('fetches again on reaching the end after a fetch of more fails', async () => {
+      await renderDetail({ verses: manyVerses(300) });
+      failNextOccurrenceFetch();
+      // Six reaches take the window past the 200 occurrences that arrived. A window past them fetches
+      // more.
+      for (let reached = 0; reached < 6; reached += 1) reachEnd();
+      await settle();
+      expect(screen.getAllByTestId('concordance-occurrence')).toHaveLength(200);
+
+      reachEnd();
+      await settle();
+
+      expect(screen.getAllByTestId('concordance-occurrence').length).toBeGreaterThan(200);
     });
   });
 });

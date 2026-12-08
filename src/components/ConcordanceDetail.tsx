@@ -1,4 +1,4 @@
-import { Button } from 'platform-bible-react';
+import { Button, RetryableErrorView } from 'platform-bible-react';
 import { formatReplacementString, formatScrRef, type LanguageStrings } from 'platform-bible-utils';
 import { useMemo, useState } from 'react';
 import { useConcordanceOccurrences } from '../cache/concordanceHooks';
@@ -17,6 +17,8 @@ export const CONCORDANCE_DETAIL_STRING_KEYS = [
   '%interlinearizer_concordance_noGloss%',
   '%interlinearizer_concordance_unanalyzed%',
   '%interlinearizer_concordance_detailCounts%',
+  '%interlinearizer_concordance_occurrencesLoadFailed%',
+  '%interlinearizer_concordance_retry%',
   ...CONCORDANCE_STATUS_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
 
@@ -119,7 +121,7 @@ export default function ConcordanceDetail({
   currentBookName,
 }: ConcordanceDetailProps) {
   const [fetchCount, setFetchCount] = useState(OCCURRENCE_FETCH_STEP);
-  const detail = useConcordanceOccurrences(row.form, fetchCount);
+  const { detail, retry } = useConcordanceOccurrences(row.form, fetchCount);
   const occurrences = useMemo(() => detail?.occurrences ?? [], [detail]);
   const tallies = useMemo(() => detail?.tallies ?? [], [detail]);
   const tallyByAnalysisId = useMemo(
@@ -134,7 +136,8 @@ export default function ConcordanceDetail({
     () => Array.from({ length: slotCount }, (_unused, index) => index),
     [slotCount],
   );
-  const { windowRows, scrollRef, sentinelRef } = useRowWindow(slots);
+  // Reaching the end after a failed fetch fetches again.
+  const { windowRows, scrollRef, sentinelRef } = useRowWindow(slots, undefined, undefined, retry);
   if (windowRows.length > fetchCount) setFetchCount(fetchCount + OCCURRENCE_FETCH_STEP);
   const visibleOccurrences = occurrences.slice(0, windowRows.length);
 
@@ -188,6 +191,15 @@ export default function ConcordanceDetail({
             </span>
           )}
         </p>
+
+        {!detail && retry && (
+          <RetryableErrorView
+            className="tw:px-3 tw:py-2"
+            message={localizedStrings['%interlinearizer_concordance_occurrencesLoadFailed%']}
+            onRetry={retry}
+            retryLabel={localizedStrings['%interlinearizer_concordance_retry%']}
+          />
+        )}
 
         <ul className="tw:flex tw:flex-col tw:px-2 tw:py-1">
           {visibleOccurrences.map((occurrence) => {

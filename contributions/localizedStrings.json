@@ -84,6 +84,7 @@
       "%interlinearizer_concordance_status_partlyAnalyzed%": "Partly analyzed",
       "%interlinearizer_concordance_status_unanalyzed%": "Unanalyzed",
       "%interlinearizer_concordance_noGloss%": "(no gloss)",
+      "%interlinearizer_concordance_occurrencesLoadFailed%": "This word's occurrences couldn't be loaded.",
       "%interlinearizer_concordance_unanalyzed%": "unanalyzed",
       "%interlinearizer_analysisCatalog_title%": "Analysis Catalog",
       "%interlinearizer_analysisCatalog_close%": "Close analysis catalog",

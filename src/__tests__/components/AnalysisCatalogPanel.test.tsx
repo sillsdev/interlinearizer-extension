@@ -1944,6 +1944,28 @@ describe('AnalysisCatalogPanel', () => {
       expect(detailFor('ta-2')).toBeInTheDocument();
     });
 
+    it('keeps the picked row in the detail when a re-sort ranks it past the rows fetched', async () => {
+      // ta-0 is listed first by form and last by gloss. Last by gloss is past the rows that the panel
+      // first fetches.
+      const analysis: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
+          ...FIXTURE_STAMPS,
+          id: `ta-${index}`,
+          surfaceText: `word${index}`,
+          gloss: { en: `g${String(99 - index).padStart(3, '0')}` },
+        })),
+      };
+      await renderPanel({ analysis });
+      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
+
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      await settle();
+
+      expect(listedAnalysisIds()).not.toContain('ta-0');
+      expect(detailFor('ta-0')).toBeInTheDocument();
+    });
+
     it('shows the morpheme breakdown in the detail', async () => {
       await renderPanel({ analysis: ANALYZED });
 
@@ -4386,6 +4408,27 @@ describe('AnalysisCatalogPanel', () => {
       await editIntoEquality();
 
       expect(detailFor('ta-2')).toBeInTheDocument();
+    });
+
+    it('leaves the detail on a row the reader picks while the edit is in flight', async () => {
+      await renderPanel({
+        analysis: {
+          ...TWO_HOMOGRAPHS,
+          tokenAnalyses: [
+            ...TWO_HOMOGRAPHS.tokenAnalyses,
+            { ...FIXTURE_STAMPS, id: 'ta-other', surfaceText: 'λόγος' },
+          ],
+        },
+      });
+      const release = holding('interlinearizer.writeAnalysisGloss');
+      await editIntoEquality();
+
+      await userEvent.click(within(rowFor('ta-other')).getByTestId('catalog-row-button'));
+      release();
+      await settle();
+
+      expect(screen.getByTestId('catalog-merge-notice')).toBeInTheDocument();
+      expect(detailFor('ta-other')).toBeInTheDocument();
     });
 
     it('announces where the edited row went', async () => {

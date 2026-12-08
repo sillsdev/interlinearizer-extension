@@ -120,6 +120,36 @@ describe('copyAnalysisInto', () => {
     ]);
   });
 
+  it('returns the changes that put back what the target stored before the copy', async () => {
+    const target = memoryRepository();
+    const before = {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['en'],
+      analysis: {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ id: 'old', ...FIXTURE_STAMPS, surfaceText: 'earlier' }],
+      },
+    };
+    await seedRepository(target, before);
+    const scopeBefore = await target.getScope();
+
+    const undo = await copyAnalysisInto(
+      target,
+      {
+        analysis: analysisOfBeginning(),
+        analysisLanguages: ['fr'],
+        targetProjectId: 'tgt',
+        segmentation: MOVED_BOUNDARY,
+      },
+      'copy',
+    );
+    await target.apply(undo);
+
+    const { analysis } = await target.getWholeDraft();
+    expect(analysis).toStrictEqual(before.analysis);
+    await expect(target.getScope()).resolves.toStrictEqual(scopeBefore);
+  });
+
   it("gives the target the copy's languages, target project and boundaries, keeping its description", async () => {
     const target = memoryRepository();
     await seedRepository(target, {
@@ -253,6 +283,30 @@ describe('openStoreProject', () => {
 
     expect(applied).toStrictEqual([]);
     expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('undoes the move and rethrows when emptying the saved project fails', async () => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+    clearAnalysis.mockRejectedValue(new Error('storage refused the write'));
+
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+      'storage refused the write',
+    );
+    expect(applied).toHaveLength(2);
+    expect(applied[1]).toStrictEqual(
+      expect.objectContaining({
+        projectId: 'proj-1',
+        changes: expect.objectContaining({
+          intent: 'moveSavedProject',
+          tokenAnalyses: {
+            creates: [],
+            updates: [],
+            deletes: [expect.objectContaining({ surfaceText: 'beginning' })],
+          },
+        }),
+      }),
+    );
   });
 
   it('keeps the saved project when the move fails', async () => {

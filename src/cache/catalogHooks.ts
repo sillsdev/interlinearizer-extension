@@ -23,6 +23,25 @@ function fromWire<T extends Pick<CatalogRow, 'books'>>(
   return { ...row, books: new Set(row.books) };
 }
 
+/**
+ * Fetches up to `count` rows of the session's catalog listing that `request` asks for, starting at
+ * `offset`.
+ */
+async function fetchCatalogPage(
+  sessionId: string,
+  request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
+  offset: number,
+  count: number,
+): Promise<CatalogView> {
+  const page = JSON.parse(
+    await papi.commands.sendCommand('interlinearizer.getCatalogRows', {
+      sessionId,
+      request: { ...request, offset, count },
+    }),
+  );
+  return { ...page, rows: page.rows.map(fromWire), facets: restoreUntagged(page.facets) };
+}
+
 /** A page of the session's catalog, as the panel reads it. */
 export type CatalogView = Readonly<{
   rows: readonly CatalogPageRow[];
@@ -53,18 +72,7 @@ export function useCatalogView(
     'getCatalogRows',
     'the catalog',
     key,
-    async (): Promise<CatalogView> => {
-      const page = JSON.parse(
-        await perfTrack(
-          'catalog-fetch',
-          papi.commands.sendCommand('interlinearizer.getCatalogRows', {
-            sessionId,
-            request: { ...request, offset: 0, count },
-          }),
-        ),
-      );
-      return { ...page, rows: page.rows.map(fromWire), facets: restoreUntagged(page.facets) };
-    },
+    async () => perfTrack('catalog-fetch', fetchCatalogPage(sessionId, request, 0, count)),
     { keepPrevious: true },
   );
   const view = fetched?.value;
@@ -90,24 +98,37 @@ export async function fetchCatalogPositions(
   );
 }
 
+/** What {@link useCatalogPositions} has found. */
+export type CatalogPositions = Readonly<{
+  /**
+   * Each found analysis's index in the listing, by id; `undefined` until the positions arrive, and
+   * after a fetch of them fails.
+   */
+  value: ReadonlyMap<string, number> | undefined;
+  /** Fetches again after the latest fetch failed, or `undefined` while none has. */
+  retry: (() => void) | undefined;
+}>;
+
 /**
  * Where in the listing of the session's catalog that `request` asks for each of `analysisIds` sits,
- * by id, leaving out those the listing does not keep. Fetched again whenever a change names the
- * catalog. `undefined` while `analysisIds` is `undefined`, until the positions arrive, and after a
- * fetch of them fails.
+ * leaving out those the listing does not keep. Fetched again whenever a change names the catalog.
+ * Nothing is fetched while `analysisIds` is `undefined`.
  */
 export function useCatalogPositions(
   request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
   analysisIds: readonly string[] | undefined,
-): ReadonlyMap<string, number> | undefined {
+): CatalogPositions {
   const { sessionId } = usePageSession();
   const key = analysisIds === undefined ? undefined : JSON.stringify([request, analysisIds]);
-  return useNamedFetch(
+  const fetched = useNamedFetch(
     'getCatalogRows',
     'catalog positions',
     key,
     async () => new Map(await fetchCatalogPositions(sessionId, request, analysisIds)),
-  )?.value;
+  );
+  const value = fetched?.value;
+  const retry = fetched?.failed ? fetched.retry : undefined;
+  return useMemo(() => ({ value, retry }), [value, retry]);
 }
 
 /** What {@link useCatalogRowOf} has found of one analysis's row. */
@@ -130,45 +151,36 @@ export function useCatalogRowOf(
   analysisId: string | undefined,
 ): CatalogRowLookup {
   const { sessionId } = usePageSession();
-  const positions = useNamedFetch(
-    'getCatalogRows',
-    'catalog positions',
-    analysisId === undefined ? undefined : JSON.stringify([request, [analysisId]]),
-    async () =>
-      new Map(
-        await fetchCatalogPositions(
-          sessionId,
-          request,
-          /* v8 ignore next -- fetched only under a key, which an id gives */
-          analysisId === undefined ? [] : [analysisId],
-        ),
-      ),
+  const positions = useCatalogPositions(
+    request,
+    useMemo(() => (analysisId === undefined ? undefined : [analysisId]), [analysisId]),
   );
-  const index = analysisId === undefined ? undefined : positions?.value?.get(analysisId);
+  const index = analysisId === undefined ? undefined : positions.value?.get(analysisId);
   const fetched = useNamedFetch(
     'getCatalogRows',
     'a catalog row',
     index === undefined ? undefined : JSON.stringify([request, index]),
-    async () => {
-      const page: { rows: WireRow<CatalogPageRow>[] } = JSON.parse(
-        await papi.commands.sendCommand('interlinearizer.getCatalogRows', {
-          sessionId,
-          /* v8 ignore next -- fetched only under a key, which an index gives */
-          request: { ...request, offset: index ?? 0, count: 1 },
-        }),
-      );
+    async () =>
       // Wrapped, so that a listing that has shrunk past the index since its position was read can be
       // told from an answer yet to arrive.
-      return { found: page.rows.map(fromWire).at(0) };
-    },
+      ({
+        found: (
+          await fetchCatalogPage(
+            sessionId,
+            request,
+            /* v8 ignore next -- fetched only under a key, which an index gives */
+            index ?? 0,
+            1,
+          )
+        ).rows.at(0),
+      }),
   );
   const isAbsent =
-    (positions?.value !== undefined && index === undefined) ||
+    (positions.value !== undefined && index === undefined) ||
     (fetched?.value !== undefined && fetched.value.found === undefined);
   const found = fetched?.value?.found;
   const row = found?.analysisId === analysisId ? found : undefined;
-  const failedFetch = positions?.failed ? positions : fetched;
-  const retry = failedFetch?.failed ? failedFetch.retry : undefined;
+  const retry = positions.retry ?? (fetched?.failed ? fetched.retry : undefined);
   return useMemo(() => ({ row, isAbsent, retry }), [row, isAbsent, retry]);
 }
 
@@ -230,22 +242,29 @@ export function useHomographRows(
 /** What the host has said so far about the places of one catalog row. */
 export type CatalogPlacesState =
   | Readonly<{ status: 'loading' }>
-  /** The host could not say; `retry` asks again. */
-  | Readonly<{ status: 'failed'; retry: () => void }>
+  /**
+   * The latest fetch failed; `retry` asks again. `places` holds what an earlier fetch sent, or
+   * `undefined` when none sent any.
+   */
+  | Readonly<{ status: 'failed'; retry: () => void; places: CatalogPlaces | undefined }>
   /** No analysis carries the id. */
   | Readonly<{ status: 'missing' }>
   | Readonly<{ status: 'ready'; places: CatalogPlaces }>;
 
 /**
- * Every place of the analysis that `analysisId` names, fetched again whenever a change to the
- * session names the catalog. Returns `undefined` while `analysisId` is `undefined`.
+ * The first `usageCount` usages of the analysis that `analysisId` names, and every place it went
+ * stale at. Fetched again whenever a change to the session names the catalog. The last answer
+ * stands while the next one is fetched, and after that fetch fails. Returns `undefined` while
+ * `analysisId` is `undefined`.
  */
 export function useCatalogPlaces(
   analysisId: string | undefined,
   currentBook: string,
+  usageCount: number,
 ): CatalogPlacesState | undefined {
   const { sessionId } = usePageSession();
-  const key = analysisId === undefined ? undefined : JSON.stringify([currentBook, analysisId]);
+  const key =
+    analysisId === undefined ? undefined : JSON.stringify([currentBook, analysisId, usageCount]);
   const fetched = useNamedFetch<CatalogPlaces | 'missing'>(
     'getCatalogRows',
     'catalog places',
@@ -257,17 +276,23 @@ export function useCatalogPlaces(
           currentBook,
           /* v8 ignore next -- fetched only under a key, which an id gives */
           analysisId: analysisId ?? '',
+          usageCount,
         }),
       );
       return places ?? 'missing';
     },
+    { keepPrevious: true },
   );
   if (!fetched) return undefined;
-  if (fetched.value === 'missing') return { status: 'missing' };
-  if (fetched.value) return { status: 'ready', places: fetched.value };
-  return fetched.failed && !fetched.retrying
-    ? { status: 'failed', retry: fetched.retry }
-    : { status: 'loading' };
+  const { value } = fetched;
+  if (fetched.failed && !fetched.retrying)
+    return {
+      status: 'failed',
+      retry: fetched.retry,
+      places: value === 'missing' ? undefined : value,
+    };
+  if (value === 'missing') return { status: 'missing' };
+  return value ? { status: 'ready', places: value } : { status: 'loading' };
 }
 
 /**

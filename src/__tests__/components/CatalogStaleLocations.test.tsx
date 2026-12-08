@@ -13,8 +13,8 @@ import { defaultScrRef, makeScrollGroupHook } from '../test-helpers';
 import { EmptyAnalysisProvider } from './test-helpers';
 
 /**
- * Each key resolving to itself, but for the templates whose filled-in value a case checks: the
- * focused word, and the count of places left unlisted.
+ * Each key resolving to itself, but for the template whose filled-in value a case checks: the
+ * focused word.
  */
 const STRINGS = {
   ...Object.fromEntries(STALE_LOCATION_STRING_KEYS.map((k) => [k, k])),

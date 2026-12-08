@@ -1,7 +1,6 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import papi from '@papi/frontend';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
@@ -9,8 +8,10 @@ import type { ResolvedSense } from 'interlinearizer/lexicon';
 import { Collator } from 'platform-bible-utils';
 import ConcordanceDetail, {
   CONCORDANCE_DETAIL_STRING_KEYS,
+  OCCURRENCE_FETCH_STEP,
 } from '../../components/ConcordanceDetail';
-import { CONCORDANCE_DETAIL_ID } from '../../components/ConcordanceRowView';
+import { FETCH_AHEAD_COUNT } from '../../hooks/useFetchedRowWindow';
+import { EXTEND_CHUNK, INITIAL_ROW_COUNT } from '../../hooks/useRowWindow';
 import { emptyAnalysis } from '../../types/empty-factories';
 import {
   buildConcordanceEntries,
@@ -19,21 +20,16 @@ import {
   type ConcordanceOccurrence,
 } from '../../utils/concordance';
 import { readText } from '../cache/fake-host';
+import { failingOnce } from '../cache/hook-sessions';
 import { prepareAnalysis, settle } from './analysis-provider';
-import { FIXTURE_STAMPS, makeVerseBook } from '../test-helpers';
+import { FIXTURE_STAMPS, makeTokenLink, makeVerseBook } from '../test-helpers';
 import { testSenseRef, withLexicon, withTooltipProvider } from './test-helpers';
 
 const localizedStrings = Object.fromEntries(CONCORDANCE_DETAIL_STRING_KEYS.map((k) => [k, k]));
 
-/** Builds an approved link from `tokenRef` to the analysis. */
+/** Builds an approved link from `tokenRef` to the analysis, on an occurrence of "light". */
 function link(analysisId: string, tokenRef: string): TokenAnalysisLink {
-  return {
-    id: `${tokenRef}:${analysisId}`,
-    ...FIXTURE_STAMPS,
-    analysisId,
-    status: 'approved',
-    token: { tokenRef, surfaceText: 'light' },
-  };
+  return makeTokenLink(analysisId, tokenRef, { surfaceText: 'light' });
 }
 
 /** Builds a token analysis glossed in English, or unglossed when no gloss is given. */
@@ -41,7 +37,7 @@ function analysis(id: string, gloss?: string): TokenAnalysis {
   return { ...FIXTURE_STAMPS, id, surfaceText: 'light', gloss: gloss ? { en: gloss } : undefined };
 }
 
-type RowOptions = Partial<{
+type DetailOptions = Partial<{
   verses: { sid: string; text: string }[];
   links: TokenAnalysisLink[];
   analyses: TokenAnalysis[];
@@ -55,24 +51,11 @@ type RowOptions = Partial<{
   failFirstFetch: boolean;
 }>;
 
-/** Has the host fail the next fetch of a form's occurrences. */
-function failNextOccurrenceFetch(): void {
-  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-  let failNext = true;
-  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-    if (call[0] === 'interlinearizer.getConcordance' && failNext) {
-      failNext = false;
-      throw new Error('offline');
-    }
-    return serve?.(...call);
-  });
-}
-
 /**
  * Renders the detail of the form "light" in the given text, its occurrences served by a fake host
  * over a draft holding `analyses` and `links`. Waits for the first fetch of them to settle.
  */
-async function renderDetail(options: RowOptions = {}) {
+async function renderDetail(options: DetailOptions = {}) {
   const book = makeVerseBook(options.verses ?? [{ sid: 'GEN 1:3', text: 'Let there be light' }]);
   const entries = buildConcordanceEntries([indexBook(book)], new Collator('en'));
   const analyses = options.analyses ?? [];
@@ -103,7 +86,7 @@ async function renderDetail(options: RowOptions = {}) {
     book,
     readText([], [book]),
   );
-  if (options.failFirstFetch) failNextOccurrenceFetch();
+  if (options.failFirstFetch) failingOnce('interlinearizer.getConcordance');
   const rendered = render(
     withLexicon(
       withTooltipProvider(
@@ -135,10 +118,7 @@ describe('ConcordanceDetail', () => {
   it('is a region named by its form', async () => {
     await renderDetail({ verses: [{ sid: 'GEN 1:1', text: 'Light light' }] });
 
-    expect(screen.getByRole('region', { name: 'Light' })).toHaveAttribute(
-      'id',
-      CONCORDANCE_DETAIL_ID,
-    );
+    expect(screen.getByRole('region', { name: 'Light' })).toBeInTheDocument();
   });
 
   it('shows the form by its display spelling, in the source language', async () => {
@@ -316,11 +296,18 @@ describe('ConcordanceDetail', () => {
       });
     }
 
+    /** Grows the window past the occurrences that the first fetch asked for. */
+    async function reachPastFirstFetch(): Promise<void> {
+      // The first window counts as one chunk, so this many reaches pass the step by one chunk.
+      for (let reached = 0; reached <= OCCURRENCE_FETCH_STEP / EXTEND_CHUNK; reached += 1)
+        reachEnd();
+      await settle();
+    }
+
     it('mounts only the first occurrences', async () => {
       await renderDetail({ verses: manyVerses(300) });
 
-      // The window mounts 40 rows at first.
-      expect(screen.getAllByTestId('concordance-occurrence')).toHaveLength(40);
+      expect(screen.getAllByTestId('concordance-occurrence')).toHaveLength(INITIAL_ROW_COUNT);
     });
 
     it('mounts more as the end of what is mounted comes into view', async () => {
@@ -335,46 +322,42 @@ describe('ConcordanceDetail', () => {
 
     it('fetches more once the window grows past the occurrences that have arrived', async () => {
       await renderDetail({ verses: manyVerses(300) });
-      // Each reach grows the window by 40, so six take it past the 200 the first fetch asked for.
-      for (let reached = 0; reached < 6; reached += 1) reachEnd();
-      await settle();
+      await reachPastFirstFetch();
 
       reachEnd();
       reachEnd();
       await settle();
 
-      // The first fetch asks for 200, and the window grows at most 40 past what has arrived.
-      expect(screen.getAllByTestId('concordance-occurrence').length).toBeGreaterThan(200 + 40);
+      // Without a second fetch, the window stops FETCH_AHEAD_COUNT past the first fetch's occurrences.
+      expect(screen.getAllByTestId('concordance-occurrence').length).toBeGreaterThan(
+        OCCURRENCE_FETCH_STEP + FETCH_AHEAD_COUNT,
+      );
     });
 
     it("says when more occurrences couldn't be loaded, keeping those shown", async () => {
       await renderDetail({ verses: manyVerses(300) });
-      failNextOccurrenceFetch();
+      failingOnce('interlinearizer.getConcordance');
 
-      // Six reaches take the window past the 200 occurrences that arrived. A window past them fetches
-      // more.
-      for (let reached = 0; reached < 6; reached += 1) reachEnd();
-      await settle();
+      await reachPastFirstFetch();
 
       expect(screen.getByRole('alert')).toHaveTextContent(
         '%interlinearizer_concordance_occurrencesLoadFailed%',
       );
-      expect(screen.getAllByTestId('concordance-occurrence')).toHaveLength(200);
+      expect(screen.getAllByTestId('concordance-occurrence')).toHaveLength(OCCURRENCE_FETCH_STEP);
     });
 
     it('fetches again on reaching the end after a fetch of more fails', async () => {
       await renderDetail({ verses: manyVerses(300) });
-      failNextOccurrenceFetch();
-      // Six reaches take the window past the 200 occurrences that arrived. A window past them fetches
-      // more.
-      for (let reached = 0; reached < 6; reached += 1) reachEnd();
-      await settle();
-      expect(screen.getAllByTestId('concordance-occurrence')).toHaveLength(200);
+      failingOnce('interlinearizer.getConcordance');
+      await reachPastFirstFetch();
+      expect(screen.getAllByTestId('concordance-occurrence')).toHaveLength(OCCURRENCE_FETCH_STEP);
 
       reachEnd();
       await settle();
 
-      expect(screen.getAllByTestId('concordance-occurrence').length).toBeGreaterThan(200);
+      expect(screen.getAllByTestId('concordance-occurrence').length).toBeGreaterThan(
+        OCCURRENCE_FETCH_STEP,
+      );
     });
   });
 });

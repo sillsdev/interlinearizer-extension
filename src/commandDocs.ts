@@ -1174,13 +1174,22 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.getCatalogPlaces': {
     summary:
-      "Serve every place an analysis in a session's draft is applied at or went stale at, for a catalog row",
-    params: sessionArgs(currentBookParam, {
-      name: 'analysisId',
-      required: true,
-      summary: 'ID of the token analysis',
-      schema: { type: 'string' },
-    }),
+      "Serve the leading places an analysis in a session's draft is applied at, and every place it went stale at, for a catalog row",
+    params: sessionArgs(
+      currentBookParam,
+      {
+        name: 'analysisId',
+        required: true,
+        summary: 'ID of the token analysis',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'usageCount',
+        required: true,
+        summary: 'How many of the usages to serve at most, from the first',
+        schema: { type: 'integer' },
+      },
+    ),
     result: {
       name: 'return value',
       summary: 'JSON-stringified CatalogPlaces; "null" when no analysis carries the id',

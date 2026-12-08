@@ -1,20 +1,18 @@
 import { Button, RetryableErrorView } from 'platform-bible-react';
-import { formatReplacementString, formatScrRef, type LanguageStrings } from 'platform-bible-utils';
+import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
 import { useMemo, useState } from 'react';
 import { useConcordanceOccurrences } from '../cache/concordanceHooks';
-import useRowWindow from '../hooks/useRowWindow';
+import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
 import type { ConcordanceRowSummary } from '../services/sessionConcordanceHandlers';
 import {
   contextLine,
   type ConcordanceAnalysisTally,
   type ConcordanceOccurrence,
 } from '../utils/concordance';
-import {
-  CONCORDANCE_DETAIL_ID,
-  CONCORDANCE_STATUS_STRING_KEYS,
-  ConcordanceStatusIcon,
-} from './ConcordanceRowView';
+import { formatVerseRef } from '../utils/verse-ref';
+import ConcordanceStatusIcon, { CONCORDANCE_STATUS_STRING_KEYS } from './ConcordanceStatusIcon';
 import { useDisplayedGloss } from './LexiconSenses';
+import SidePanelDetailHeading from './SidePanelDetailHeading';
 
 /** Localized string keys the detail renders. */
 export const CONCORDANCE_DETAIL_STRING_KEYS = [
@@ -30,10 +28,7 @@ export const CONCORDANCE_DETAIL_STRING_KEYS = [
  * How many more occurrences each fetch asks the host for. Every fetch starts from the first
  * occurrence, so large steps keep a long scroll from fetching again each time the window grows.
  */
-const OCCURRENCE_FETCH_STEP = 200;
-
-/** How far past the occurrences that have arrived the window may grow while it waits for more. */
-const FETCH_AHEAD_COUNT = 40;
+export const OCCURRENCE_FETCH_STEP = 200;
 
 const CONCORDANCE_DETAIL_TITLE_ID = 'concordance-row-detail-title';
 
@@ -52,15 +47,6 @@ type ConcordanceDetailProps = Readonly<{
   /** What the current book is called, for the header's count of occurrences in it. */
   currentBookName: string;
 }>;
-
-/** Renders an occurrence's location the way scripture references are written, e.g. `GEN 1:1`. */
-function occurrenceLabel(occurrence: ConcordanceOccurrence): string {
-  return formatScrRef({
-    book: occurrence.book,
-    chapterNum: occurrence.chapter,
-    verseNum: occurrence.verse,
-  });
-}
 
 /**
  * The gloss shown for an analysis that occurrences of a form are approved to. Shows `noGloss` when
@@ -135,17 +121,16 @@ export default function ConcordanceDetail({
     [tallies],
   );
 
-  // Capped a little past the occurrences that have arrived. Otherwise a sentinel left in reach during
-  // a fetch would grow the window, and the count fetched, to every occurrence.
-  const slotCount = Math.min(detail?.total ?? 0, occurrences.length + FETCH_AHEAD_COUNT);
-  const slots = useMemo(
-    () => Array.from({ length: slotCount }, (_unused, index) => index),
-    [slotCount],
-  );
-  // Reaching the end after a failed fetch fetches again.
-  const { windowRows, scrollRef, sentinelRef } = useRowWindow(slots, undefined, undefined, retry);
-  if (windowRows.length > fetchCount) setFetchCount(fetchCount + OCCURRENCE_FETCH_STEP);
-  const visibleOccurrences = occurrences.slice(0, windowRows.length);
+  const { windowCount, scrollRef, sentinelRef } = useFetchedRowWindow({
+    total: detail?.total ?? 0,
+    arrived: occurrences.length,
+    fetchCount,
+    setFetchCount,
+    initialFetchCount: OCCURRENCE_FETCH_STEP,
+    step: OCCURRENCE_FETCH_STEP,
+    retry,
+  });
+  const visibleOccurrences = occurrences.slice(0, windowCount);
 
   const noGloss = localizedStrings['%interlinearizer_concordance_noGloss%'];
   const unanalyzedLabel = localizedStrings['%interlinearizer_concordance_unanalyzed%'];
@@ -156,36 +141,19 @@ export default function ConcordanceDetail({
       aria-labelledby={CONCORDANCE_DETAIL_TITLE_ID}
       className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0"
       data-testid="concordance-detail"
-      id={CONCORDANCE_DETAIL_ID}
       role="region"
     >
-      <div className="tw:border-b tw:border-border tw:bg-muted/30 tw:px-3 tw:py-2">
-        <div className="tw:flex tw:items-baseline tw:gap-2">
-          <ConcordanceStatusIcon localizedStrings={localizedStrings} status={row.status} />
-          <h2
-            className="tw:min-w-0 tw:truncate tw:text-base tw:font-semibold"
-            data-testid="concordance-detail-form"
-            id={CONCORDANCE_DETAIL_TITLE_ID}
-            dir="auto"
-            lang={sourceLanguageTag}
-          >
-            {row.displayText}
-          </h2>
-          <span
-            className="tw:ms-auto tw:shrink-0 tw:text-xs tw:tabular-nums tw:text-muted-foreground"
-            data-testid="concordance-detail-counts"
-          >
-            {formatReplacementString(
-              localizedStrings['%interlinearizer_concordance_detailCounts%'],
-              {
-                inBook: row.occurrenceCountInBook,
-                book: currentBookName,
-                total: row.occurrenceCount,
-              },
-            )}
-          </span>
-        </div>
-      </div>
+      <SidePanelDetailHeading
+        counts={formatReplacementString(
+          localizedStrings['%interlinearizer_concordance_detailCounts%'],
+          { inBook: row.occurrenceCountInBook, book: currentBookName, total: row.occurrenceCount },
+        )}
+        icon={<ConcordanceStatusIcon localizedStrings={localizedStrings} status={row.status} />}
+        sourceLanguageTag={sourceLanguageTag}
+        testIdPrefix="concordance-detail"
+        title={row.displayText}
+        titleId={CONCORDANCE_DETAIL_TITLE_ID}
+      />
 
       {/* The tallies scroll with the occurrences, because a form with many analyses can wrap its
           tallies onto enough lines to fill a pane at its minimum size. */}
@@ -219,7 +187,7 @@ export default function ConcordanceDetail({
                   variant="ghost"
                 >
                   <span className="tw:shrink-0 tw:text-muted-foreground">
-                    {occurrenceLabel(occurrence)}
+                    {formatVerseRef(occurrence)}
                   </span>
                   <ContextLineView occurrence={occurrence} sourceLanguageTag={sourceLanguageTag} />
                   <span

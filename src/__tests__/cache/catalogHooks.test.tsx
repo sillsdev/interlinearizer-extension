@@ -14,11 +14,13 @@ import {
   useHomographRows,
   useSelectionSummary,
 } from '../../cache/catalogHooks';
+import { CATALOG_FIRST_PLACES } from '../../services/catalogPages';
 import { settle } from '../components/analysis-provider';
 import { relayChange } from './fake-host';
 import {
   changeNaming,
   failing,
+  failingOnce,
   holding,
   sessionIdOf,
   setLanguage,
@@ -187,7 +189,10 @@ describe('useCatalogPositions', () => {
     });
     await settle();
 
-    expect(result.current).toStrictEqual(new Map([['ta-journey', 0]]));
+    expect(result.current).toStrictEqual({
+      value: new Map([['ta-journey', 0]]),
+      retry: undefined,
+    });
   });
 
   it('fetches nothing while no ids are named', async () => {
@@ -196,8 +201,22 @@ describe('useCatalogPositions', () => {
     const { result } = renderHook(() => useCatalogPositions(REQUEST, undefined), { wrapper });
     await settle();
 
-    expect(result.current).toBeUndefined();
+    expect(result.current.value).toBeUndefined();
     expect(timesSent('interlinearizer.locateCatalogRows')).toBe(0);
+  });
+
+  it('offers a retry after a failed fetch, which fetches again and drops it once that succeeds', async () => {
+    const wrapper = await wrapperOver();
+    failingOnce('interlinearizer.locateCatalogRows');
+    const { result } = renderHook(() => useCatalogPositions(REQUEST, ['ta-journey']), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.retry).toBeInstanceOf(Function));
+
+    act(() => result.current.retry?.());
+
+    await waitFor(() => expect(result.current.value).toStrictEqual(new Map([['ta-journey', 0]])));
+    expect(result.current.retry).toBeUndefined();
   });
 
   it('fetches again when a change to the session names the catalog', async () => {
@@ -241,7 +260,7 @@ describe('useCatalogRowOf', () => {
       .mocked(papi.commands.sendCommand)
       .mockImplementation(async (...call) =>
         call[0] === 'interlinearizer.getCatalogRows'
-          ? JSON.stringify({ rows: [] })
+          ? JSON.stringify({ ...JSON.parse(await serve?.(...call)), rows: [] })
           : serve?.(...call),
       );
 
@@ -478,10 +497,15 @@ describe('useDeletionPreview', () => {
 });
 
 describe('useCatalogPlaces', () => {
+  /** A count of usages past those a catalog page carries. */
+  const MORE_PLACES = CATALOG_FIRST_PLACES + 200;
+
   it('asks nothing without an analysis', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useCatalogPlaces(undefined, 'GEN'), { wrapper });
+    const { result } = renderHook(() => useCatalogPlaces(undefined, 'GEN', CATALOG_FIRST_PLACES), {
+      wrapper,
+    });
     await settle();
 
     expect(result.current).toBeUndefined();
@@ -491,16 +515,22 @@ describe('useCatalogPlaces', () => {
   it('is loading until the host answers', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
+    const { result } = renderHook(
+      () => useCatalogPlaces('ta-journey', 'GEN', CATALOG_FIRST_PLACES),
+      { wrapper },
+    );
 
     expect(result.current).toStrictEqual({ status: 'loading' });
     await settle();
   });
 
-  it('lists every place of the analysis', async () => {
+  it('lists the places of the analysis', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
+    const { result } = renderHook(
+      () => useCatalogPlaces('ta-journey', 'GEN', CATALOG_FIRST_PLACES),
+      { wrapper },
+    );
 
     await waitFor(() => expect(result.current?.status).toBe('ready'));
     const { current } = result;
@@ -513,7 +543,9 @@ describe('useCatalogPlaces', () => {
   it('reports an analysis no longer stored as missing', async () => {
     const wrapper = await wrapperOver();
 
-    const { result } = renderHook(() => useCatalogPlaces('ta-gone', 'GEN'), { wrapper });
+    const { result } = renderHook(() => useCatalogPlaces('ta-gone', 'GEN', CATALOG_FIRST_PLACES), {
+      wrapper,
+    });
 
     await waitFor(() => expect(result.current).toStrictEqual({ status: 'missing' }));
   });
@@ -522,7 +554,10 @@ describe('useCatalogPlaces', () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.getCatalogPlaces');
 
-    const { result } = renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
+    const { result } = renderHook(
+      () => useCatalogPlaces('ta-journey', 'GEN', CATALOG_FIRST_PLACES),
+      { wrapper },
+    );
 
     await waitFor(() => expect(result.current?.status).toBe('failed'));
     expect(logger.warn).toHaveBeenCalledWith(
@@ -534,7 +569,10 @@ describe('useCatalogPlaces', () => {
   it('shows retried places as loading until the host answers', async () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.getCatalogPlaces');
-    const { result } = renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
+    const { result } = renderHook(
+      () => useCatalogPlaces('ta-journey', 'GEN', CATALOG_FIRST_PLACES),
+      { wrapper },
+    );
     await waitFor(() => expect(result.current?.status).toBe('failed'));
 
     const release = holding('interlinearizer.getCatalogPlaces');
@@ -550,13 +588,75 @@ describe('useCatalogPlaces', () => {
 
   it('fetches again when a change to the session names the catalog', async () => {
     const wrapper = await wrapperOver();
-    renderHook(() => useCatalogPlaces('ta-journey', 'GEN'), { wrapper });
+    renderHook(() => useCatalogPlaces('ta-journey', 'GEN', CATALOG_FIRST_PLACES), { wrapper });
     await settle();
 
     relayChange(changeNaming(sessionIdOf('interlinearizer.getCatalogPlaces'), ['getCatalogRows']));
     await settle();
 
     expect(timesSent('interlinearizer.getCatalogPlaces')).toBe(2);
+  });
+
+  it('asks the host for as many usages as it is given', async () => {
+    const wrapper = await wrapperOver();
+
+    renderHook(() => useCatalogPlaces('ta-journey', 'GEN', MORE_PLACES), { wrapper });
+    await settle();
+
+    expect(papi.commands.sendCommand).toHaveBeenCalledWith(
+      'interlinearizer.getCatalogPlaces',
+      expect.objectContaining({ analysisId: 'ta-journey', usageCount: MORE_PLACES }),
+    );
+  });
+
+  it('keeps the places while more are fetched', async () => {
+    const wrapper = await wrapperOver();
+    const { result, rerender } = renderHook(
+      ({ count }) => useCatalogPlaces('ta-journey', 'GEN', count),
+      { wrapper, initialProps: { count: CATALOG_FIRST_PLACES } },
+    );
+    await waitFor(() => expect(result.current?.status).toBe('ready'));
+    const shown = result.current;
+
+    const release = holding('interlinearizer.getCatalogPlaces');
+    rerender({ count: MORE_PLACES });
+
+    expect(result.current).toStrictEqual(shown);
+    release();
+    await settle();
+  });
+
+  it('keeps no places when fetching more fails after the analysis went missing', async () => {
+    const wrapper = await wrapperOver();
+    const { result, rerender } = renderHook(
+      ({ count }) => useCatalogPlaces('ta-gone', 'GEN', count),
+      { wrapper, initialProps: { count: CATALOG_FIRST_PLACES } },
+    );
+    await waitFor(() => expect(result.current?.status).toBe('missing'));
+
+    failing('interlinearizer.getCatalogPlaces');
+    rerender({ count: MORE_PLACES });
+
+    await waitFor(() => expect(result.current?.status).toBe('failed'));
+    const { current } = result;
+    expect(current?.status === 'failed' && current.places).toBeUndefined();
+  });
+
+  it('keeps the places when fetching more fails', async () => {
+    const wrapper = await wrapperOver();
+    const { result, rerender } = renderHook(
+      ({ count }) => useCatalogPlaces('ta-journey', 'GEN', count),
+      { wrapper, initialProps: { count: CATALOG_FIRST_PLACES } },
+    );
+    await waitFor(() => expect(result.current?.status).toBe('ready'));
+    const shown = result.current?.status === 'ready' ? result.current.places : undefined;
+
+    failing('interlinearizer.getCatalogPlaces');
+    rerender({ count: MORE_PLACES });
+
+    await waitFor(() => expect(result.current?.status).toBe('failed'));
+    const { current } = result;
+    expect(current?.status === 'failed' && current.places).toBe(shown);
   });
 });
 

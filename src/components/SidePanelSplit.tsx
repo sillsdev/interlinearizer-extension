@@ -8,10 +8,15 @@ type SidePanelSplitProps = Readonly<{
   /** The list the reader picks a row from. */
   list: ReactNode;
   /** The picked row's detail, or `undefined` while the list holds no row to pick. */
-  detail: ReactNode | undefined;
+  detail: ReactNode;
   /** Accessible name of the handle that resizes the two panes. */
   resizeLabel: string;
 }>;
+
+/** The DOM id of the detail pane of the split that `idPrefix` names, which its rows control. */
+export function sidePanelDetailId(idPrefix: string): string {
+  return `${idPrefix}-detail`;
+}
 
 /**
  * A side panel's list above the detail of the row picked from it, with a handle between them that
@@ -52,7 +57,7 @@ export default function SidePanelSplit({
           <ResizablePanel
             className="tw:flex tw:min-h-0 tw:flex-col"
             defaultSize="58%"
-            id={`${idPrefix}-detail`}
+            id={sidePanelDetailId(idPrefix)}
             minSize="8rem"
           >
             {detail}

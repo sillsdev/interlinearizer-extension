@@ -2,10 +2,10 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import type { SerializedVerseRef } from '@sillsdev/scripture';
+import { logger } from '@papi/frontend';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import papi, { logger } from '@papi/frontend';
-import type { Book, TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
+import type { Book, TextAnalysis } from 'interlinearizer';
 import { useEffect, type ReactNode } from 'react';
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import ConcordancePanel, { CONCORDANCE_PANEL_STRING_KEYS } from '../../components/ConcordancePanel';
@@ -14,9 +14,15 @@ import { emptyAnalysis } from '../../types/empty-factories';
 import type { TextReadStatus } from '../../types/text-read-status';
 import { indexBook } from '../../utils/concordance';
 import { relayChange, type FakeText } from '../cache/fake-host';
-import { changeNaming, sessionIdOf } from '../cache/hook-sessions';
+import { changeNaming, failingOnce, sessionIdOf } from '../cache/hook-sessions';
 import { renderWithAnalysis, settle } from './analysis-provider';
-import { defaultScrRef, FIXTURE_STAMPS, makeScrollGroupHook, makeVerseBook } from '../test-helpers';
+import {
+  defaultScrRef,
+  FIXTURE_STAMPS,
+  makeScrollGroupHook,
+  makeTokenLink,
+  makeVerseBook,
+} from '../test-helpers';
 
 // What the reading status shows is its own concern; these cover only when the panel shows it.
 jest.mock('../../components/TextReadingStatus');
@@ -68,17 +74,6 @@ const UNREAD: FakeText = {
   status: () => ({ booksAttempted: 1, bookCount: 2, failedBookIds: [] }),
   isFormInText: () => undefined,
 };
-
-/** Builds an approved link from `tokenRef` to the analysis. */
-function link(analysisId: string, tokenRef: string): TokenAnalysisLink {
-  return {
-    id: `${tokenRef}:${analysisId}`,
-    ...FIXTURE_STAMPS,
-    analysisId,
-    status: 'approved',
-    token: { tokenRef, surfaceText: 'light' },
-  };
-}
 
 /**
  * The panel's strings as their own keys, except a `{book}` template for the per-book count and any
@@ -285,7 +280,7 @@ describe('ConcordancePanel', () => {
     const analysis: TextAnalysis = {
       ...emptyAnalysis(),
       tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'a1', surfaceText: 'light' }],
-      tokenAnalysisLinks: [link('a1', 'GEN 1:3:13')],
+      tokenAnalysisLinks: [makeTokenLink('a1', 'GEN 1:3:13', { surfaceText: 'light' })],
     };
     await renderPanel({ analysis });
 
@@ -340,22 +335,23 @@ describe('ConcordancePanel', () => {
     it('keeps the row the jump came from picked', async () => {
       await renderPanel();
 
-      await clickOccurrence('light', 'EXO 10:23:4');
+      await clickOccurrence('had', 'EXO 10:23:0');
+      await settle();
 
-      expect(rowFor('light')).toHaveAttribute('data-selected', 'true');
-      expect(rowFor('had')).toHaveAttribute('data-selected', 'false');
+      expect(rowFor('had')).toHaveAttribute('data-selected', 'true');
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('had');
     });
   });
 
   it('shows the detail of the form picked last', async () => {
     await renderPanel();
-    await userEvent.click(within(rowFor('light')).getByTestId('concordance-row-button'));
-
     await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-button'));
+
+    await userEvent.click(within(rowFor('light')).getByTestId('concordance-row-button'));
     await settle();
 
-    expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('had');
-    expect(rowFor('light')).toHaveAttribute('data-selected', 'false');
+    expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('light');
+    expect(rowFor('had')).toHaveAttribute('data-selected', 'false');
   });
 
   it('shows the detail of the first form until one is picked', async () => {
@@ -379,8 +375,8 @@ describe('ConcordancePanel', () => {
     expect(screen.getAllByTestId('concordance-row').map((row) => row.dataset.form)).not.toContain(
       'had',
     );
-    expect(screen.getAllByTestId('concordance-row')[0]).toHaveAttribute('data-selected', 'true');
-    expect(screen.getByTestId('concordance-detail-form')).not.toHaveTextContent('had');
+    expect(rowFor('be')).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('be');
   });
 
   it('keeps the detail showing when its form is picked again', async () => {
@@ -457,15 +453,7 @@ describe('ConcordancePanel', () => {
     it('fetches a failed page again when the end of the list comes back into view', async () => {
       await renderPanel({ text: textOf({ books: [MANY] }) });
       const before = screen.getAllByTestId('concordance-row').length;
-      const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-      let failNext = true;
-      jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-        if (call[0] === 'interlinearizer.getConcordance' && failNext) {
-          failNext = false;
-          throw new Error('offline');
-        }
-        return serve?.(...call);
-      });
+      failingOnce('interlinearizer.getConcordance');
       jest.spyOn(logger, 'warn').mockImplementation(() => {});
       act(() => {
         global.triggerIntersection(screen.getByTestId('concordance-rows-sentinel'), true);

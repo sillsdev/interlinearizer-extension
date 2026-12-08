@@ -1,19 +1,20 @@
 import type { SenseCandidate } from 'interlinearizer/lexicon';
 import { Button } from 'platform-bible-react';
-import { formatReplacementString, formatScrRef, type LanguageStrings } from 'platform-bible-utils';
-import { useCallback } from 'react';
-import useRowWindow from '../hooks/useRowWindow';
+import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
+import { useCallback, useState } from 'react';
+import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
 import CatalogRowEditor, {
   CatalogRowActions,
   type GlossRetry,
   ROW_EDITOR_STRING_KEYS,
 } from './CatalogRowEditor';
-import { CATALOG_DETAIL_ID } from './CatalogRowHeader';
 import CatalogStaleLocations, { STALE_LOCATION_STRING_KEYS } from './CatalogStaleLocations';
+import SidePanelDetailHeading from './SidePanelDetailHeading';
 import { useCatalogPlaces, type CatalogPlacesState } from '../cache/catalogHooks';
 import type { CatalogPageRow } from '../services/catalogPages';
 import type { CatalogUsage } from '../utils/analysis-query';
 import type { Settles } from '../utils/settles';
+import { formatVerseRef } from '../utils/verse-ref';
 
 /** Localized string keys the detail renders. */
 export const ROW_DETAIL_STRING_KEYS = [
@@ -34,6 +35,8 @@ type CatalogRowDetailProps = Readonly<{
   currentBook: string;
   /** What the open book is called, for the header's count of usages in it. */
   currentBookName: string;
+  /** BCP 47 tag of the source text, so the surface form renders as that language. */
+  sourceLanguageTag: string;
   /** Jumps the interlinear view to one of this analysis's usages. */
   onUsageSelect: (analysisId: string, usage: CatalogUsage) => void;
   /** Moves the interlinear view to the verse of a place this analysis went stale at. */
@@ -104,6 +107,12 @@ type CatalogRowDetailProps = Readonly<{
 const CATALOG_DETAIL_TITLE_ID = 'analysis-catalog-row-detail-title';
 
 /**
+ * How many more usages each fetch asks the host for. Every fetch starts from the first usage, so
+ * large steps keep a long scroll from fetching again each time the window grows.
+ */
+export const PLACE_FETCH_STEP = 200;
+
+/**
  * Says that the rest of a row's places are on their way, or offers to ask for them again after a
  * failed fetch. Renders nothing otherwise.
  */
@@ -137,26 +146,20 @@ function PlacesNotice({
   );
 }
 
-/** Renders a place's verse the way scripture references are written, e.g. `GEN 1:1`. */
-function usageLabel(usage: CatalogUsage): string {
-  return formatScrRef({
-    book: usage.book,
-    chapterNum: usage.chapter,
-    verseNum: usage.verse,
-  });
-}
-
 /**
  * The detail of the analysis picked in the catalog: the controls for editing it, every place it is
  * applied and every place it went stale at, and a footer of the actions that remove it.
  *
  * Lists every place, including those beyond the first few that the listing carries, in a pane that
  * scrolls.
+ *
+ * Must be remounted for each analysis it shows.
  */
 export default function CatalogRowDetail({
   row,
   currentBook,
   currentBookName,
+  sourceLanguageTag,
   onUsageSelect,
   onStaleSelect,
   onStaleDiscard,
@@ -178,17 +181,33 @@ export default function CatalogRowDetail({
   onBreakdownDraftChange,
   glossRetry,
 }: CatalogRowDetailProps) {
-  const hasMorePlaces =
-    row.usageCount > row.firstUsages.length || row.staleCount > row.firstStaleLocations.length;
-  const places = useCatalogPlaces(hasMorePlaces ? row.analysisId : undefined, currentBook);
-  const allPlaces = places?.status === 'ready' ? places.places : undefined;
-  const usages = allPlaces?.usages ?? row.firstUsages;
-  const staleLocations = allPlaces?.staleLocations ?? row.firstStaleLocations;
-  // The commonest analyses have thousands of usages, so the usages mount as the detail scrolls.
-  const { windowRows: visibleUsages, scrollRef, sentinelRef } = useRowWindow(usages);
+  // The row carries the first places. The rest of the usages are fetched once the window outgrows
+  // them; the rest of the stale places at once.
+  const [usageFetchCount, setUsageFetchCount] = useState(row.firstUsages.length);
+  const fetchesPlaces =
+    usageFetchCount > row.firstUsages.length || row.staleCount > row.firstStaleLocations.length;
+  const places = useCatalogPlaces(
+    fetchesPlaces ? row.analysisId : undefined,
+    currentBook,
+    usageFetchCount,
+  );
+  const fetchedPlaces =
+    places?.status === 'ready' || places?.status === 'failed' ? places.places : undefined;
+  const usages = fetchedPlaces?.usages ?? row.firstUsages;
+  const staleLocations = fetchedPlaces?.staleLocations ?? row.firstStaleLocations;
+  // The commonest analyses have thousands of usages, so they are fetched and mounted as the detail
+  // scrolls.
+  const { windowCount, scrollRef, sentinelRef } = useFetchedRowWindow({
+    total: row.usageCount,
+    arrived: usages.length,
+    fetchCount: usageFetchCount,
+    setFetchCount: setUsageFetchCount,
+    initialFetchCount: row.firstUsages.length,
+    step: PLACE_FETCH_STEP,
+    retry: places?.status === 'failed' ? places.retry : undefined,
+  });
+  const visibleUsages = usages.slice(0, windowCount);
 
-  // The children are handed callbacks already carrying this analysis's id, so none needs the id
-  // itself to report an edit.
   const { analysisId } = row;
   const handleGlossCommit = useCallback(
     (value: string) => onGlossCommit(analysisId, value),
@@ -254,27 +273,18 @@ export default function CatalogRowDetail({
       className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0"
       data-analysis-id={row.analysisId}
       data-testid="catalog-row-detail"
-      id={CATALOG_DETAIL_ID}
       role="region"
     >
-      <div className="tw:flex tw:items-baseline tw:gap-2 tw:border-b tw:border-border tw:bg-muted/30 tw:px-3 tw:py-2">
-        <h2
-          className="tw:min-w-0 tw:truncate tw:text-base tw:font-semibold"
-          data-testid="catalog-row-detail-form"
-          id={CATALOG_DETAIL_TITLE_ID}
-        >
-          {row.surfaceText}
-        </h2>
-        <span
-          className="tw:ms-auto tw:shrink-0 tw:text-xs tw:tabular-nums tw:text-muted-foreground"
-          data-testid="catalog-row-detail-counts"
-        >
-          {formatReplacementString(
-            localizedStrings['%interlinearizer_analysisCatalog_detailCounts%'],
-            { inBook: row.usageCountInBook, book: currentBookName, total: row.usageCount },
-          )}
-        </span>
-      </div>
+      <SidePanelDetailHeading
+        counts={formatReplacementString(
+          localizedStrings['%interlinearizer_analysisCatalog_detailCounts%'],
+          { inBook: row.usageCountInBook, book: currentBookName, total: row.usageCount },
+        )}
+        sourceLanguageTag={sourceLanguageTag}
+        testIdPrefix="catalog-row-detail"
+        title={row.surfaceText}
+        titleId={CATALOG_DETAIL_TITLE_ID}
+      />
       <div
         className="tw:flex tw:flex-col tw:gap-2 tw:flex-1 tw:min-h-0 tw:overflow-y-auto tw:px-3 tw:py-2"
         ref={scrollRef}
@@ -319,7 +329,7 @@ export default function CatalogRowDetail({
                 size="sm"
                 variant="link"
               >
-                {usageLabel(usage)}
+                {formatVerseRef(usage)}
               </Button>
             ))}
             <span aria-hidden data-testid="catalog-usages-sentinel" ref={sentinelRef} />
@@ -330,7 +340,7 @@ export default function CatalogRowDetail({
 
         {row.staleCount > 0 && (
           <CatalogStaleLocations
-            labelFor={usageLabel}
+            labelFor={formatVerseRef}
             liveSurfaceText={liveSurfaceText}
             localizedStrings={localizedStrings}
             locations={staleLocations}

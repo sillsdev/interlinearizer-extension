@@ -6,11 +6,11 @@ import { useAnalysisLanguage } from './AnalysisStore';
 import ConcordanceDetail, { CONCORDANCE_DETAIL_STRING_KEYS } from './ConcordanceDetail';
 import ConcordanceRowView, { CONCORDANCE_ROW_STRING_KEYS } from './ConcordanceRowView';
 import { useInterlinearNav } from './InterlinearNavContext';
-import SidePanelSplit from './SidePanelSplit';
+import SidePanelSplit, { sidePanelDetailId } from './SidePanelSplit';
 import SidePanelTabs, { SIDE_PANEL_TAB_STRING_KEYS } from './SidePanelTabs';
 import TextReadingStatus, { TEXT_READING_STRING_KEYS } from './TextReadingStatus';
 import { useConcordanceView, useRetryTextRead, useTextReadStatus } from '../cache/concordanceHooks';
-import useRowWindow from '../hooks/useRowWindow';
+import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
 import type { ConcordanceOccurrence } from '../utils/concordance';
 import { perfMark, perfMeasure } from '../utils/perf-marks';
 
@@ -35,8 +35,11 @@ export const CONCORDANCE_PANEL_STRING_KEYS = [
 /** How many rows are asked of the host before the list has been scrolled. */
 const INITIAL_FETCH_COUNT = 40;
 
-/** How far past the rows that have arrived the window may grow while it waits for more. */
-const FETCH_AHEAD_COUNT = 40;
+/** Prefixes the ids of the split between the list and the detail. */
+const SPLIT_ID_PREFIX = 'concordance';
+
+/** The DOM id of the detail pane, which each row controls. */
+const DETAIL_ID = sidePanelDetailId(SPLIT_ID_PREFIX);
 
 /** Props for {@link ConcordancePanel}. */
 type ConcordancePanelProps = Readonly<{
@@ -84,24 +87,16 @@ export default function ConcordancePanel({
     if (hasRows) perfMeasure('concordance-entries', 'concordance-start');
   }, [hasRows]);
   const total = view?.total ?? 0;
-  // Capped past the rows that have arrived. Otherwise a sentinel left in reach while they are
-  // asked for would grow the window, and the count asked for, to the whole concordance.
-  const slotCount = Math.min(total, (view?.rows.length ?? 0) + FETCH_AHEAD_COUNT);
-  const slots = useMemo(
-    () => Array.from({ length: slotCount }, (_unused, index) => index),
-    [slotCount],
-  );
-  // A failed fetch leaves the window at its cap, so reaching the end there fetches the page again.
-  const {
-    windowRows: windowSlots,
-    scrollRef,
-    sentinelRef,
-  } = useRowWindow(slots, undefined, undefined, view?.retry);
-  if (windowSlots.length > fetchCount) setFetchCount(windowSlots.length);
-  const windowRows = useMemo(
-    () => view?.rows.slice(0, windowSlots.length) ?? [],
-    [view, windowSlots.length],
-  );
+  const { windowCount, scrollRef, sentinelRef } = useFetchedRowWindow({
+    total,
+    arrived: view?.rows.length ?? 0,
+    fetchCount,
+    setFetchCount,
+    initialFetchCount: INITIAL_FETCH_COUNT,
+    step: INITIAL_FETCH_COUNT,
+    retry: view?.retry,
+  });
+  const windowRows = useMemo(() => view?.rows.slice(0, windowCount) ?? [], [view, windowCount]);
 
   /** Label every row carries for its per-book occurrence count. */
   const occurrenceCountInBookLabel = useMemo(
@@ -120,7 +115,9 @@ export default function ConcordancePanel({
 
   /**
    * The row whose occurrences show below the list: the one picked, or the first row while none is
-   * picked or the concordance no longer holds the picked one.
+   * picked or the rows fetched no longer hold the picked one. The pick is sought only among the
+   * rows fetched. The first row never becomes the pick, so a picked form that an edit to the text
+   * removes is picked again if it returns.
    */
   const selectedRow = useMemo(
     () => view?.rows.find((row) => row.form === selectedForm) ?? view?.rows[0],
@@ -182,7 +179,7 @@ export default function ConcordancePanel({
             />
           )
         }
-        idPrefix="concordance"
+        idPrefix={SPLIT_ID_PREFIX}
         list={
           <ul
             className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:overflow-y-auto"
@@ -195,6 +192,7 @@ export default function ConcordancePanel({
                 localizedStrings={localizedStrings}
                 occurrenceCountInBookLabel={occurrenceCountInBookLabel}
                 onSelect={setSelectedForm}
+                detailId={DETAIL_ID}
                 row={row}
                 sourceLanguageTag={sourceLanguageTag}
               />

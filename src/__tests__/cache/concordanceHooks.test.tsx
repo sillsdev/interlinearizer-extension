@@ -194,39 +194,33 @@ describe('useConcordanceView', () => {
 });
 
 describe('useConcordanceOccurrences', () => {
-  it("serves the first occurrences of a form, glossed in the session's language", async () => {
+  it("serves the first occurrences of a form, glossed in the session's language, with no retry", async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
     const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
 
     await waitFor(() =>
-      expect(result.current.detail).toStrictEqual({
-        total: 1,
-        tallies: [{ analysisId: 'ta-journey', gloss: 'trip', count: 1 }],
-        occurrences: [
-          {
-            tokenRef: ref('journey'),
-            book: 'GEN',
-            chapter: 29,
-            verse: 1,
-            surfaceText: 'journey',
-            contextText: 'Then Jacob went on his journey',
-            charStart: 23,
-            charEnd: 30,
-            analysisId: 'ta-journey',
-          },
-        ],
+      expect(result.current).toStrictEqual({
+        detail: {
+          total: 1,
+          tallies: [{ analysisId: 'ta-journey', gloss: 'trip', count: 1 }],
+          occurrences: [
+            {
+              tokenRef: ref('journey'),
+              book: 'GEN',
+              chapter: 29,
+              verse: 1,
+              surfaceText: 'journey',
+              contextText: 'Then Jacob went on his journey',
+              charStart: 23,
+              charEnd: 30,
+              analysisId: 'ta-journey',
+            },
+          ],
+        },
+        retry: undefined,
       }),
     );
-  });
-
-  it('offers no retry while the latest fetch succeeded', async () => {
-    const wrapper = await wrapperOver(readText([], [BOOK]));
-
-    const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
-    await waitFor(() => expect(result.current.detail).toBeDefined());
-
-    expect(result.current.retry).toBeUndefined();
   });
 
   it('fetches again when retried after a failure', async () => {

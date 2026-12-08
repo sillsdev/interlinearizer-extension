@@ -11,8 +11,8 @@ type CatalogListProps = Readonly<{
 }>;
 
 /**
- * Lists the catalog's rows on the columns {@link CatalogRowHeader} fills, so the columns of every
- * row line up.
+ * Lists the catalog's rows on the columns {@link CatalogRowView} fills, so the columns of every row
+ * line up.
  */
 export default function CatalogList({ scrollRef, sentinelRef, children }: CatalogListProps) {
   return (

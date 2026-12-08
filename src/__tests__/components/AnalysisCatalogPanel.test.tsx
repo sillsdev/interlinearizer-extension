@@ -13,6 +13,7 @@ import type {
   MorphemeAnalysis,
   SenseRef,
   TextAnalysis,
+  TokenAnalysis,
   TokenAnalysisLink,
 } from 'interlinearizer';
 import type { ResolvedSense, SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
@@ -32,8 +33,8 @@ import AnalysisCatalogPanel, {
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
 import { readText, type FakeText } from '../cache/fake-host';
-import { failing, holding } from '../cache/hook-sessions';
-import { CATALOG_INLINE_PLACES } from '../../services/catalogPages';
+import { failing, failingOnce, holding } from '../cache/hook-sessions';
+import { CATALOG_FIRST_PLACES } from '../../services/catalogPages';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { normalizeSurfaceForm } from '../../utils/analysis-identity';
 import { defaultScrRef, FIXTURE_STAMPS, makeScrollGroupHook, makeVerseBook } from '../test-helpers';
@@ -238,6 +239,19 @@ function PanelProviders({
   );
 }
 
+/**
+ * Unlinked analyses `${prefix}-${index}`, each of the form `word${index}`. The analysis at `index`
+ * is glossed so that it sorts by gloss at `glossRank(index)`.
+ */
+function manyAnalyses(prefix: string, glossRank: (index: number) => number): TokenAnalysis[] {
+  return Array.from({ length: 100 }, (_unused, index) => ({
+    ...FIXTURE_STAMPS,
+    id: `${prefix}-${index}`,
+    surfaceText: `word${index}`,
+    gloss: { en: `g${String(glossRank(index)).padStart(3, '0')}` },
+  }));
+}
+
 /** Renders the panel inside a seeded analysis store and a real navigation provider. */
 function renderPanel(overrides: PanelOptions = {}) {
   const panel = (
@@ -263,6 +277,22 @@ function renderPanel(overrides: PanelOptions = {}) {
       : panel,
     overrides.text,
     overrides.book,
+  );
+}
+
+/** The panel as {@link renderPanel} mounts it by default, but with `currentBook` open. */
+function panelInBook(currentBook: string) {
+  return (
+    <PanelProviders overrides={{}}>
+      <CatalogPanel
+        currentBook={currentBook}
+        liveSurfaceText={undriftedText}
+        onClose={() => {}}
+        onShowConcordance={() => {}}
+        showMorphology
+        sourceLanguageTag="el"
+      />
+    </PanelProviders>
   );
 }
 
@@ -410,19 +440,6 @@ function timesPlacesSent(): number {
   return jest
     .mocked(papi.commands.sendCommand)
     .mock.calls.filter(([command]) => command === 'interlinearizer.getCatalogPlaces').length;
-}
-
-/** Has the host fail the next fetch of a row's places. */
-function failPlacesOnce(): void {
-  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-  let failNext = true;
-  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-    if (call[0] === 'interlinearizer.getCatalogPlaces' && failNext) {
-      failNext = false;
-      throw new Error('offline');
-    }
-    return serve?.(...call);
-  });
 }
 
 /** Has the host hold back a row's places until the returned call releases them. */
@@ -1596,15 +1613,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('fetches a failed page again when the end of the list comes back into view', async () => {
       await renderPanel({ analysis: MANY });
-      const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-      let failNext = true;
-      jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-        if (call[0] === 'interlinearizer.getCatalogRows' && failNext) {
-          failNext = false;
-          throw new Error('offline');
-        }
-        return serve?.(...call);
-      });
+      failingOnce('interlinearizer.getCatalogRows');
       await reachListEnd();
       expect(listedAnalysisIds()).toHaveLength(40);
 
@@ -1616,15 +1625,7 @@ describe('AnalysisCatalogPanel', () => {
     /** Renders the panel over {@link MANY} with the host failing its first catalog page. */
     async function renderPanelFailingFirstPage() {
       await prepare(MANY);
-      const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-      let failNext = true;
-      jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-        if (call[0] === 'interlinearizer.getCatalogRows' && failNext) {
-          failNext = false;
-          throw new Error('offline');
-        }
-        return serve?.(...call);
-      });
+      failingOnce('interlinearizer.getCatalogRows');
       render(
         <PanelProviders overrides={{}}>
           <CatalogPanel
@@ -1951,12 +1952,7 @@ describe('AnalysisCatalogPanel', () => {
      */
     const RERANKED: TextAnalysis = {
       ...emptyAnalysis(),
-      tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
-        ...FIXTURE_STAMPS,
-        id: `ta-${index}`,
-        surfaceText: `word${index}`,
-        gloss: { en: `g${String(99 - index).padStart(3, '0')}` },
-      })),
+      tokenAnalyses: manyAnalyses('ta', (index) => 99 - index),
     };
 
     it("keeps the first row's detail through a re-sort that re-ranks the listing, when the reader picked none", async () => {
@@ -2128,7 +2124,7 @@ describe('AnalysisCatalogPanel', () => {
         await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
 
         expect(within(detailFor('ta-1')).getAllByTestId('catalog-usage')).toHaveLength(
-          CATALOG_INLINE_PLACES,
+          CATALOG_FIRST_PLACES,
         );
         release();
         await settle();
@@ -2171,7 +2167,7 @@ describe('AnalysisCatalogPanel', () => {
 
       it('says when the rest could not be fetched', async () => {
         await renderPanel({ analysis: MANY_USAGES });
-        failPlacesOnce();
+        failingOnce('interlinearizer.getCatalogPlaces');
 
         await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
         await settle();
@@ -2183,7 +2179,7 @@ describe('AnalysisCatalogPanel', () => {
 
       it('lists the rest once a failed fetch of them is tried again', async () => {
         await renderPanel({ analysis: MANY_USAGES });
-        failPlacesOnce();
+        failingOnce('interlinearizer.getCatalogPlaces');
         await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
         await settle();
 
@@ -2220,7 +2216,7 @@ describe('AnalysisCatalogPanel', () => {
         await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
 
         expect(within(detailFor('ta-1')).getAllByTestId('catalog-stale-location')).toHaveLength(
-          CATALOG_INLINE_PLACES,
+          CATALOG_FIRST_PLACES,
         );
         release();
         await settle();
@@ -2406,18 +2402,7 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.click(screen.getByTestId('catalog-sort-usageCountInBook'));
 
       await clickUsage('EXO 3:14:8');
-      rerender(
-        <PanelProviders overrides={{}}>
-          <CatalogPanel
-            currentBook="EXO"
-            liveSurfaceText={undriftedText}
-            onClose={() => {}}
-            onShowConcordance={() => {}}
-            showMorphology
-            sourceLanguageTag="el"
-          />
-        </PanelProviders>,
-      );
+      rerender(panelInBook('EXO'));
       await settle();
 
       expect(listedAnalysisIds()).toEqual(['ta-2', 'ta-1']);
@@ -2558,18 +2543,7 @@ describe('AnalysisCatalogPanel', () => {
       await pickRow();
 
       await userEvent.click(within(stalePlace()).getByTestId('catalog-stale-location-jump'));
-      rerender(
-        <PanelProviders overrides={{}}>
-          <CatalogPanel
-            currentBook="EXO"
-            liveSurfaceText={undriftedText}
-            onClose={() => {}}
-            onShowConcordance={() => {}}
-            showMorphology
-            sourceLanguageTag="el"
-          />
-        </PanelProviders>,
-      );
+      rerender(panelInBook('EXO'));
       await settle();
 
       expect(listedAnalysisIds()).toEqual(['ta-2', 'ta-1']);
@@ -3296,7 +3270,10 @@ describe('AnalysisCatalogPanel', () => {
       expect(saved.tokenAnalyses[0].morphemes?.map((m) => m.form)).toEqual(['λογ']);
     });
 
-    /** {@link SHARED} beside an analysis of another form, picking which unmounts `ta-1`'s detail. */
+    /**
+     * {@link SHARED} beside an analysis of another form. Picking the other analysis unmounts
+     * `ta-1`'s detail.
+     */
     const SHARED_AND_ANOTHER: TextAnalysis = {
       ...SHARED,
       tokenAnalyses: [
@@ -3877,7 +3854,7 @@ describe('AnalysisCatalogPanel', () => {
       tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0'), link('ta-2', 'GEN 1:2:0')],
     };
 
-    /** Expands `ta-1` and returns its detail, where the edit controls would be. */
+    /** Picks `ta-1` and returns its detail, where the edit controls would be. */
     async function pickReadOnlyRow(): Promise<HTMLElement> {
       await renderPanel({ analysis: READ_ONLY, readOnly: true });
       await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
@@ -4004,8 +3981,8 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0')],
       };
 
-      /** Expands `ta-1` under a lexicon holding both senses and returns its detail. */
-      async function expandLinkedRow(): Promise<HTMLElement> {
+      /** Picks `ta-1` under a lexicon holding both senses and returns its detail. */
+      async function pickLinkedRow(): Promise<HTMLElement> {
         await renderPanel({
           analysis: LINKED,
           readOnly: true,
@@ -4016,7 +3993,7 @@ describe('AnalysisCatalogPanel', () => {
       }
 
       it("shows the sense's gloss where the analysis stores none", async () => {
-        const row = await expandLinkedRow();
+        const row = await pickLinkedRow();
 
         await waitFor(() =>
           expect(within(row).getByTestId('readonly-catalog-gloss')).toHaveTextContent('word'),
@@ -4024,7 +4001,7 @@ describe('AnalysisCatalogPanel', () => {
       });
 
       it("marks a morpheme's link under its gloss, without opening anything", async () => {
-        const row = await expandLinkedRow();
+        const row = await pickLinkedRow();
 
         await waitFor(() =>
           expect(within(row).getByTestId('readonly-catalog-morpheme-gloss')).toHaveTextContent(
@@ -4108,7 +4085,7 @@ describe('AnalysisCatalogPanel', () => {
       await settle();
     }
 
-    /** The detail of the expanded row `ta-1`. */
+    /** Picks `ta-1` and returns its detail. */
     async function pickRow(): Promise<HTMLElement> {
       await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
       return detailFor('ta-1');
@@ -4541,12 +4518,7 @@ describe('AnalysisCatalogPanel', () => {
           { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'ἀρχῇ', gloss: { en: 'start' }, morphemes },
           { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'ἀρχῇ', morphemes },
           // Glosses that sort ahead of ta-1's, enough to push it past the rows first fetched.
-          ...Array.from({ length: 100 }, (_unused, index) => ({
-            ...FIXTURE_STAMPS,
-            id: `filler-${index}`,
-            surfaceText: `word${index}`,
-            gloss: { en: `g${String(index).padStart(3, '0')}` },
-          })),
+          ...manyAnalyses('filler', (index) => index),
         ],
         tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0'), link('ta-2', 'GEN 1:3:4')],
       };
@@ -4691,12 +4663,7 @@ describe('AnalysisCatalogPanel', () => {
         ...emptyAnalysis(),
         tokenAnalyses: [
           { ...FIXTURE_STAMPS, id: 'ta-src', surfaceText: 'ἀρχῇ', gloss: { en: 'aaa' } },
-          ...Array.from({ length: 100 }, (_unused, index) => ({
-            ...FIXTURE_STAMPS,
-            id: `filler-${index}`,
-            surfaceText: `word${index}`,
-            gloss: { en: `g${String(index).padStart(3, '0')}` },
-          })),
+          ...manyAnalyses('filler', (index) => index),
           { ...FIXTURE_STAMPS, id: 'ta-dst', surfaceText: 'ἀρχῇ', gloss: { en: 'zzz' } },
         ],
         tokenAnalysisLinks: [],
@@ -5146,7 +5113,7 @@ describe('AnalysisCatalogPanel', () => {
     });
 
     describe('over an unsaved breakdown', () => {
-      /** Expands `ta-1` and types a re-segmentation into it without saving. */
+      /** Picks `ta-1` and types a re-segmentation into it without saving. */
       async function typeUnsavedBreakdown(analysisId = 'ta-1') {
         await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
         await openBreakdown(detailFor(analysisId));
@@ -5361,12 +5328,7 @@ describe('AnalysisCatalogPanel', () => {
      */
     const FILLERS: TextAnalysis = {
       ...emptyAnalysis(),
-      tokenAnalyses: Array.from({ length: 100 }, (_unused, index) => ({
-        ...FIXTURE_STAMPS,
-        id: `filler-${index}`,
-        surfaceText: `word${index}`,
-        gloss: { en: `g${String(index).padStart(3, '0')}` },
-      })),
+      tokenAnalyses: manyAnalyses('filler', (index) => index),
       tokenAnalysisLinks: [],
     };
 
@@ -5512,7 +5474,7 @@ describe('AnalysisCatalogPanel', () => {
     const renderDeleting = (overrides: PanelOptions) =>
       renderPanel({ announceUndoable, book: DELETION_TEXT, ...overrides });
 
-    /** Expands the row and deletes it. */
+    /** Picks the row and deletes it. */
     async function deleteRow(analysisId: string): Promise<void> {
       await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
       await userEvent.click(within(detailFor(analysisId)).getByTestId('catalog-row-delete'));
@@ -5539,21 +5501,31 @@ describe('AnalysisCatalogPanel', () => {
       expect(listedAnalysisIds()).toEqual(['ta-1']);
     });
 
-    it('asks the host about the deleted row no more once it is gone', async () => {
+    it('moves the detail off the deleted row before the listing drops it', async () => {
       await renderDeleting({ analysis: LONE_BESIDE_ANOTHER });
+      holding('interlinearizer.getCatalogRows');
+
       await deleteRow('ta-1');
       await settle();
 
-      const lookups = jest
-        .mocked(papi.commands.sendCommand)
-        .mock.calls.filter(
-          ([command, args]) =>
-            command === 'interlinearizer.locateCatalogRows' &&
-            typeof args === 'object' &&
-            !!args &&
-            JSON.stringify(Reflect.get(args, 'analysisIds')) === JSON.stringify(['ta-1']),
-        );
-      expect(lookups).toEqual([]);
+      expect(listedAnalysisIds()).toContain('ta-1');
+      expect(detailFor('ta-2')).toBeInTheDocument();
+    });
+
+    it('asks the host nothing about the deleted row once the listing drops it', async () => {
+      await renderDeleting({ analysis: LONE_BESIDE_ANOTHER });
+      const release = holding('interlinearizer.getCatalogRows');
+      await deleteRow('ta-1');
+      await settle();
+
+      release();
+      await settle();
+
+      expect(listedAnalysisIds()).not.toContain('ta-1');
+      expect(papi.commands.sendCommand).not.toHaveBeenCalledWith(
+        'interlinearizer.locateCatalogRows',
+        expect.objectContaining({ analysisIds: ['ta-1'] }),
+      );
     });
 
     it('leaves the detail on a row the reader picks while the deletion is in flight', async () => {
@@ -5601,7 +5573,7 @@ describe('AnalysisCatalogPanel', () => {
       });
     }
 
-    /** Expands the row and asks to delete it, leaving the confirmation open. */
+    /** Picks the row and asks to delete it, leaving the confirmation open. */
     async function openDeleteConfirmation(analysisId: string): Promise<void> {
       await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
       await userEvent.click(within(detailFor(analysisId)).getByTestId('catalog-row-delete'));
@@ -5836,7 +5808,7 @@ describe('AnalysisCatalogPanel', () => {
     });
 
     describe('over an unsaved breakdown', () => {
-      /** Expands the row and types a re-segmentation into it without saving. */
+      /** Picks the row and types a re-segmentation into it without saving. */
       async function typeUnsavedBreakdown(analysisId: string) {
         await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
         await openBreakdown(detailFor(analysisId));
@@ -6131,7 +6103,7 @@ describe('AnalysisCatalogPanel', () => {
       };
     }
 
-    /** Expands the row and types a re-segmentation into it without saving. */
+    /** Picks the row and types a re-segmentation into it without saving. */
     async function typeUnsavedBreakdown(analysisId: string) {
       await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
       await openBreakdown(detailFor(analysisId));

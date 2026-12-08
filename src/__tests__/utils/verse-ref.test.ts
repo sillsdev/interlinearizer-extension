@@ -4,6 +4,7 @@ import type { SerializedVerseRef } from '@sillsdev/scripture';
 import type { Segment } from 'interlinearizer';
 import {
   firstVerseNumber,
+  formatVerseRef,
   positionOf,
   segmentContainsVerse,
   verseOfId,
@@ -237,5 +238,11 @@ describe('positionOf', () => {
 
   it('reads a token ref as its verse and offset', () => {
     expect(positionOf('GEN 1:2:14')).toStrictEqual({ verse: 'GEN 1:2', offset: 14 });
+  });
+});
+
+describe('formatVerseRef', () => {
+  it('renders the verse as scripture references are written', () => {
+    expect(formatVerseRef({ book: 'EXO', chapter: 10, verse: 23 })).toBe('EXO 10:23');
   });
 });

@@ -1,13 +1,16 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
+import papi from '@papi/frontend';
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
-import CatalogRowDetail, { ROW_DETAIL_STRING_KEYS } from '../../components/CatalogRowDetail';
+import CatalogRowDetail, {
+  PLACE_FETCH_STEP,
+  ROW_DETAIL_STRING_KEYS,
+} from '../../components/CatalogRowDetail';
 import { createGlossRetry } from '../../components/CatalogRowEditor';
-import { CATALOG_DETAIL_ID } from '../../components/CatalogRowHeader';
-import type { CatalogPageRow } from '../../services/catalogPages';
+import { CATALOG_FIRST_PLACES, type CatalogPageRow } from '../../services/catalogPages';
 import { emptyAnalysis } from '../../types/empty-factories';
 import type { CatalogUsage } from '../../utils/analysis-query';
 import { renderWithAnalysis, settle } from './analysis-provider';
@@ -106,6 +109,7 @@ async function renderDetail(options: DetailOptions = {}) {
         onUsageSelect={options.onUsageSelect ?? jest.fn()}
         row={options.row ?? pageRow(1, [usage(1)])}
         showMorphology
+        sourceLanguageTag="grc"
       />,
     ),
     { analysis: options.analysis ?? draftUsedAt([1]), book, readOnly: options.readOnly },
@@ -130,7 +134,7 @@ describe('CatalogRowDetail', () => {
   it('is a region named by its form', async () => {
     await renderDetail();
 
-    expect(screen.getByRole('region', { name: 'word' })).toHaveAttribute('id', CATALOG_DETAIL_ID);
+    expect(screen.getByRole('region', { name: 'word' })).toBeInTheDocument();
   });
 
   it('mounts only the first usages of an analysis used in many places', async () => {
@@ -149,6 +153,32 @@ describe('CatalogRowDetail', () => {
     await settle();
 
     expect(screen.getAllByTestId('catalog-usage')).toHaveLength(60);
+  });
+
+  it('asks the host for no places while its page carries every one', async () => {
+    await renderDetail();
+
+    expect(papi.commands.sendCommand).not.toHaveBeenCalledWith(
+      'interlinearizer.getCatalogPlaces',
+      expect.anything(),
+    );
+  });
+
+  it('asks the host for a step of usages past those its page carries', async () => {
+    const verses = Array.from({ length: 300 }, (_unused, index) => index + 1);
+    await renderDetail({
+      row: pageRow(
+        300,
+        verses.slice(0, CATALOG_FIRST_PLACES).map((verse) => usage(verse)),
+      ),
+      analysis: draftUsedAt(verses),
+      verseCount: 300,
+    });
+
+    expect(papi.commands.sendCommand).toHaveBeenCalledWith(
+      'interlinearizer.getCatalogPlaces',
+      expect.objectContaining({ usageCount: CATALOG_FIRST_PLACES + PLACE_FETCH_STEP }),
+    );
   });
 
   it('names the analysis by its form', async () => {
@@ -207,7 +237,7 @@ describe('CatalogRowDetail', () => {
     expect(onMergeRequest).toHaveBeenCalledWith('ta-1');
   });
 
-  it('withholds the merge when given no merge request', async () => {
+  it('withholds only the merge when given no merge request', async () => {
     await renderDetail();
 
     expect(screen.queryByTestId('catalog-row-merge')).not.toBeInTheDocument();

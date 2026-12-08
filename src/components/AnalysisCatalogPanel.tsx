@@ -35,7 +35,6 @@ import {
   useStaleLocationReclaims,
 } from './AnalysisStore';
 import type { AnalysisEditOutcome } from '../utils/edit-outcome';
-import type { CatalogPageRow } from '../services/catalogPages';
 import type { AnalysisDeletionOutcome } from '../utils/analysis-selectors';
 import { breakdownDraftForms, createGlossRetry } from './CatalogRowEditor';
 import CatalogCloseModal, { CLOSE_STRING_KEYS } from './CatalogCloseModal';
@@ -53,18 +52,18 @@ import CatalogList from './CatalogList';
 import CatalogRowDetail, { ROW_DETAIL_STRING_KEYS } from './CatalogRowDetail';
 import CatalogRowView, { ROW_STRING_KEYS } from './CatalogRowView';
 import CatalogSelectionBar, { SELECTION_BAR_STRING_KEYS } from './CatalogSelectionBar';
-import SidePanelSplit from './SidePanelSplit';
+import SidePanelSplit, { sidePanelDetailId } from './SidePanelSplit';
 import SidePanelTabs, { SIDE_PANEL_TAB_STRING_KEYS } from './SidePanelTabs';
 import TextReadingStatus, { TEXT_READING_STRING_KEYS } from './TextReadingStatus';
 import { useInterlinearNav } from './InterlinearNavContext';
 import useDraftDiscardGate from '../hooks/useDraftDiscardGate';
 import useRowSelection from '../hooks/useRowSelection';
-import useRowWindow from '../hooks/useRowWindow';
+import useCatalogPick from '../hooks/useCatalogPick';
+import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
 import { whenSettled, type Settles } from '../utils/settles';
 import {
   useCatalogPositions,
   useCatalogReads,
-  useCatalogRowOf,
   useCatalogRowsByIds,
   useCatalogView,
   useHomographRows,
@@ -90,8 +89,11 @@ import { perfMark, perfMeasure } from '../utils/perf-marks';
 /** How many rows the panel first asks the host for, enough to fill the window it first mounts. */
 const INITIAL_FETCH_COUNT = 40;
 
-/** How far past the rows that have arrived the window may grow while it waits for more. */
-const FETCH_AHEAD_COUNT = 40;
+/** Prefixes the ids of the split between the list and the detail. */
+const SPLIT_ID_PREFIX = 'analysis-catalog';
+
+/** The DOM id of the detail pane, which each row controls. */
+const DETAIL_ID = sidePanelDetailId(SPLIT_ID_PREFIX);
 
 /** Tells no one about an edit, having no history to undo it from. */
 const ANNOUNCE_NOTHING = () => {};
@@ -295,9 +297,6 @@ export default function AnalysisCatalogPanel({
   /** How many rows the host is asked for: at least as many as the window has mounted. */
   const [fetchCount, setFetchCount] = useState(INITIAL_FETCH_COUNT);
 
-  /** The listing that {@link fetchCount} grew against, so a new one can be recognized as new. */
-  const [fetchedListing, setFetchedListing] = useState<unknown>(undefined);
-
   /**
    * The filter choices the latest page offered, or `undefined` until a page arrives. Until then the
    * reader's filters stand as chosen.
@@ -421,108 +420,54 @@ export default function AnalysisCatalogPanel({
   /** The rows the host has sent, by id. */
   const sentRows = useMemo(() => new Map(view?.rows.map((row) => [row.analysisId, row])), [view]);
 
-  /** The analysis picked to show below the list, or `undefined` while none is picked. */
-  const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | undefined>(undefined);
-
-  /**
-   * The picked analysis while the host has not sent its row, or `undefined`. A re-sort, or a move
-   * to another book, can rank that row past the rows fetched.
-   */
-  const unsentPickId =
-    selectedAnalysisId !== undefined && !sentRows.has(selectedAnalysisId)
-      ? selectedAnalysisId
-      : undefined;
-  const unsentPick = useCatalogRowOf(request, unsentPickId);
-
-  /** The row whose detail showed last, held while the picked row is looked up. */
-  const [shownRow, setShownRow] = useState<CatalogPageRow | undefined>(undefined);
-
-  /**
-   * The row whose detail shows below the list: the picked row once it has arrived, or else the
-   * first row. While a re-sort looks up the picked row, the detail stays on it until the listing
-   * proves not to hold it.
-   */
-  const selectedRow =
-    (selectedAnalysisId === undefined
-      ? undefined
-      : (sentRows.get(selectedAnalysisId) ??
-        unsentPick.row ??
-        (!unsentPick.isAbsent && shownRow?.analysisId === selectedAnalysisId
-          ? shownRow
-          : undefined))) ?? view?.rows[0];
-  if (selectedRow !== shownRow) setShownRow(selectedRow);
-  // The row the detail falls back to becomes the pick, so that a re-ranking edit or sync leaves the
-  // detail where it is.
-  if (
-    selectedRow &&
-    (selectedAnalysisId === undefined || unsentPick.isAbsent) &&
-    selectedRow.analysisId !== selectedAnalysisId
-  )
-    setSelectedAnalysisId(selectedRow.analysisId);
+  const { selectedRow, pick, unpick, retry: retryPick } = useCatalogPick(request, view?.rows);
 
   /**
    * Raises a merge notice and reveals the row it names. Shows that row's detail unless a row other
    * than `editedId` is picked.
    */
-  const showMergeNotice = useCallback((notice: MergeNotice, editedId: string) => {
-    setMergeNotice(notice);
-    setRowToReveal({ analysisId: notice.survivingAnalysisId });
-    setSelectedAnalysisId((picked) =>
-      picked === undefined || picked === editedId ? notice.survivingAnalysisId : picked,
-    );
-  }, []);
+  const showMergeNotice = useCallback(
+    (notice: MergeNotice, editedId: string) => {
+      setMergeNotice(notice);
+      setRowToReveal({ analysisId: notice.survivingAnalysisId });
+      pick(notice.survivingAnalysisId, editedId);
+    },
+    [pick],
+  );
 
   /**
-   * Where the row to reveal sits in the listing, or `undefined` when there is none or the listing
-   * does not hold it; that row can sit anywhere, so it is not otherwise within the mounted window.
+   * Where the row to reveal sits in the listing, once found. That row can sit anywhere, so the
+   * mounted window may not hold it.
    */
   const revealPositions = useCatalogPositions(request, rowToReveal && [rowToReveal.analysisId]);
-  const revealedRowIndex = rowToReveal && revealPositions?.get(rowToReveal.analysisId);
+  const revealedRowIndex = rowToReveal && revealPositions.value?.get(rowToReveal.analysisId);
 
   // The reveal request holds until the host sends its row, because a row past the fetched page
   // mounts only once the larger page arrives. A row the listing does not hold drops the request.
   useEffect(() => {
     if (!rowToReveal) return;
     if (sentRows.has(rowToReveal.analysisId)) {
-      if (rowToReveal.picks) setSelectedAnalysisId(rowToReveal.analysisId);
+      if (rowToReveal.picks) pick(rowToReveal.analysisId);
       setRowToReveal(undefined);
-    } else if (revealPositions && revealedRowIndex === undefined) setRowToReveal(undefined);
-  }, [rowToReveal, sentRows, revealPositions, revealedRowIndex]);
-
-  // Capped at FETCH_AHEAD_COUNT past the rows that have arrived, but long enough to reach a revealed
-  // row. Without the cap, a sentinel that stays in reach keeps growing the window while rows are
-  // fetched. Each step then asks the host for more rows.
-  const windowedRows = useMemo(
-    () =>
-      Array.from(
-        {
-          length: Math.min(
-            keptCount,
-            Math.max(sentRows.size + FETCH_AHEAD_COUNT, (revealedRowIndex ?? -1) + 1),
-          ),
-        },
-        (_unused, index) => index,
-      ),
-    [keptCount, sentRows, revealedRowIndex],
-  );
+    } else if (revealPositions.value && revealedRowIndex === undefined) setRowToReveal(undefined);
+  }, [rowToReveal, sentRows, revealPositions, revealedRowIndex, pick]);
 
   /**
-   * The slice of the listing that is actually mounted. A draft accumulates analyses without bound,
-   * so the list grows as it is scrolled rather than rendering whole.
-   *
-   * A failed fetch leaves the window at its cap, so reaching the end there fetches the page again.
+   * How many of the listing's leading rows are mounted. A draft accumulates analyses without bound,
+   * so the list grows as it is scrolled rather than rendering whole. The window reaches a revealed
+   * row however far down the listing it ranks.
    */
-  const { windowRows, scrollRef, sentinelRef } = useRowWindow(
-    windowedRows,
+  const { windowCount, scrollRef, sentinelRef } = useFetchedRowWindow({
+    total: keptCount,
+    arrived: sentRows.size,
+    fetchCount,
+    setFetchCount,
+    step: INITIAL_FETCH_COUNT,
+    initialFetchCount: INITIAL_FETCH_COUNT,
     listing,
-    revealedRowIndex,
+    mustMount: revealedRowIndex,
     retry,
-  );
-  // Reset with the window, so a new listing is not fetched at the size an earlier one scrolled to.
-  if (listing !== fetchedListing) {
-    setFetchedListing(listing);
-    setFetchCount(INITIAL_FETCH_COUNT);
-  } else if (windowRows.length > fetchCount) setFetchCount(windowRows.length);
+  });
 
   const { navigate, requestFocusToken, cancelFocusRequest } = useInterlinearNav();
 
@@ -542,11 +487,11 @@ export default function AnalysisCatalogPanel({
    */
   const handleUsageSelect = useCallback(
     (analysisId: string, usage: CatalogUsage) => {
-      setSelectedAnalysisId(analysisId);
+      pick(analysisId);
       requestFocusToken(usage.tokenRef);
       navigate({ book: usage.book, chapterNum: usage.chapter, verseNum: usage.verse });
     },
-    [navigate, requestFocusToken],
+    [navigate, pick, requestFocusToken],
   );
 
   /**
@@ -556,11 +501,11 @@ export default function AnalysisCatalogPanel({
    */
   const handleStaleSelect = useCallback(
     (analysisId: string, location: CatalogUsage) => {
-      setSelectedAnalysisId(analysisId);
+      pick(analysisId);
       cancelFocusRequest();
       navigate({ book: location.book, chapterNum: location.chapter, verseNum: location.verse });
     },
-    [cancelFocusRequest, navigate],
+    [cancelFocusRequest, navigate, pick],
   );
 
   const rowDispatch = useAnalysisRowDispatch();
@@ -611,9 +556,9 @@ export default function AnalysisCatalogPanel({
 
   /**
    * The gloss drafts no field is showing, and the fields showing a draft whose commit failed. Kept
-   * here rather than in the detail because its fields unmount when another row is picked, when the
-   * row is no longer listed, or when the analysis language changes. Kept drafts go with the panel
-   * when it closes; closing asks first for that reason.
+   * here rather than in the detail because the detail's fields unmount when another row is picked,
+   * when the row is no longer listed, or when the analysis language changes. Kept drafts go with
+   * the panel when it closes; closing asks first for that reason.
    */
   const [glossRetry] = useState(() => createGlossRetry(setHoldsUnsavedGloss));
 
@@ -960,7 +905,7 @@ export default function AnalysisCatalogPanel({
           // A deleted row cannot be the one a merge notice points at, and leaving the notice up
           // would send the reader to a row that is no longer there.
           setMergeNotice(undefined);
-          setSelectedAnalysisId((picked) => (picked === analysisId ? undefined : picked));
+          unpick(analysisId);
           afterPreviewing(previewed, (outcome) =>
             announceUndoable(deletionAnnouncement(form, outcome, localizedStrings)),
           );
@@ -975,6 +920,7 @@ export default function AnalysisCatalogPanel({
       rowDispatch,
       runRowEdit,
       surfaceTextOf,
+      unpick,
     ],
   );
 
@@ -1076,10 +1022,10 @@ export default function AnalysisCatalogPanel({
     (notice: MergeNotice) => {
       setMergeNotice(undefined);
       setRowToReveal({ analysisId: notice.survivingAnalysisId });
-      setSelectedAnalysisId(notice.survivingAnalysisId);
+      pick(notice.survivingAnalysisId);
       announceUndoable(mergeNoticeMessage(notice, localizedStrings));
     },
-    [announceUndoable, localizedStrings],
+    [announceUndoable, localizedStrings, pick],
   );
 
   const commitMerge = useCallback(
@@ -1347,13 +1293,13 @@ export default function AnalysisCatalogPanel({
               detail={
                 selectedRow && (
                   <>
-                    {unsentPick.retry && (
+                    {retryPick && (
                       <RetryableErrorView
                         className="tw:px-3 tw:py-2"
                         message={
                           localizedStrings['%interlinearizer_analysisCatalog_pickLoadFailed%']
                         }
-                        onRetry={unsentPick.retry}
+                        onRetry={retryPick}
                         retryLabel={localizedStrings['%interlinearizer_analysisCatalog_retry%']}
                       />
                     )}
@@ -1384,35 +1330,35 @@ export default function AnalysisCatalogPanel({
                       onUsageSelect={handleUsageSelect}
                       row={selectedRow}
                       showMorphology={showMorphology}
+                      sourceLanguageTag={sourceLanguageTag}
                     />
                   </>
                 )
               }
-              idPrefix="analysis-catalog"
+              idPrefix={SPLIT_ID_PREFIX}
               list={
                 <CatalogList scrollRef={scrollRef} sentinelRef={sentinelRef}>
-                  {windowRows
-                    .flatMap((index) => view?.rows[index] ?? [])
-                    .map((row) => (
-                      <CatalogRowView
-                        key={row.analysisId}
-                        analysisLanguage={analysisLanguage}
-                        isChecked={checkedIds.has(row.analysisId)}
-                        isNotInText={row.isNotInText}
-                        isSelected={row.analysisId === selectedRow?.analysisId}
-                        localizedStrings={localizedStrings}
-                        onAdoptSenseGloss={handleAdoptSenseGloss}
-                        onCheckedChange={readOnly ? undefined : setChecked}
-                        onLinkSense={handleLinkSense}
-                        onSelect={setSelectedAnalysisId}
-                        onUnlinkSense={handleUnlinkSense}
-                        revealRequest={
-                          row.analysisId === rowToReveal?.analysisId ? rowToReveal : undefined
-                        }
-                        row={row}
-                        usageCountInBookLabel={usageCountInBookLabel}
-                      />
-                    ))}
+                  {view?.rows.slice(0, windowCount).map((row) => (
+                    <CatalogRowView
+                      key={row.analysisId}
+                      analysisLanguage={analysisLanguage}
+                      detailId={DETAIL_ID}
+                      isChecked={checkedIds.has(row.analysisId)}
+                      isNotInText={row.isNotInText}
+                      isSelected={row.analysisId === selectedRow?.analysisId}
+                      localizedStrings={localizedStrings}
+                      onAdoptSenseGloss={handleAdoptSenseGloss}
+                      onCheckedChange={readOnly ? undefined : setChecked}
+                      onLinkSense={handleLinkSense}
+                      onSelect={pick}
+                      onUnlinkSense={handleUnlinkSense}
+                      revealRequest={
+                        row.analysisId === rowToReveal?.analysisId ? rowToReveal : undefined
+                      }
+                      row={row}
+                      usageCountInBookLabel={usageCountInBookLabel}
+                    />
+                  ))}
                 </CatalogList>
               }
               resizeLabel={localizedStrings['%interlinearizer_analysisCatalog_detailResize%']}

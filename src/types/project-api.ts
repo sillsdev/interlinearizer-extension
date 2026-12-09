@@ -52,6 +52,11 @@ export type ProjectApi = {
   isDraftLoading: boolean;
   /** Whether opening the session failed because a newer build stored a record that opening reads. */
   isDraftNewer: boolean;
+  /**
+   * Why the session failed to open or to read its draft, or `undefined` while it opens, once it has
+   * opened, and when {@link isDraftNewer} explains the failure.
+   */
+  openError: string | undefined;
   /** The draft's envelope as last read from the session, or `undefined` until the first read. */
   draft: DraftEnvelope | undefined;
   /** Bumped each time the draft is replaced wholesale: New, Open, Discard, or an undo of one. */

@@ -335,6 +335,7 @@ const STRING_KEYS = [
   '%interlinearizer_undone_deleteLanguageText%',
   '%interlinearizer_redone_deleteLanguageText%',
   '%interlinearizer_error_load_book_heading%',
+  '%interlinearizer_error_open_heading%',
   '%interlinearizer_loading%',
   '%interlinearizer_error_projectUnavailable%',
   '%interlinearizer_sidePanel_resize%',
@@ -602,6 +603,7 @@ function InterlinearizerLoaderInner({
   // edited. Edits are stored to it (not to the active project); Save / Save As copy it into one.
   const {
     isDraftLoading,
+    openError,
     draft,
     draftVersion,
     dirty,
@@ -902,7 +904,7 @@ function InterlinearizerLoaderInner({
   }, [scrRef, pages]);
 
   const loadError = pagesError;
-  const hasError = isProjectUnavailable || isBookMissing || !!loadError;
+  const hasError = isProjectUnavailable || isBookMissing || !!loadError || !!openError;
   const isSettingLoading =
     isContinuousScrollLoading || isShowMorphologyLoading || isShowFreeTranslationLoading;
   // True during a cross-book swap: the live `scrRef` already names the new book but the held pages are
@@ -1898,6 +1900,18 @@ function InterlinearizerLoaderInner({
         >
           {localizedStrings['%interlinearizer_error_projectUnavailable%']}
         </p>
+      )}
+
+      {openError && (
+        <div className="tw:flex tw:flex-col tw:gap-2">
+          {/* The error text is not localized, so it shows without waiting for the strings. */}
+          {!stringsLoading && (
+            <h2 className="tw:error-heading">
+              {localizedStrings['%interlinearizer_error_open_heading%']}
+            </h2>
+          )}
+          <pre className="tw:error-pre">{openError}</pre>
+        </div>
       )}
 
       {loadError && (

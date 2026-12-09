@@ -786,6 +786,26 @@ describe('useSessionProject starting over', () => {
       ),
     );
   });
+
+  it('reports why a session failed to open', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('no draft'));
+
+    const { result } = renderProject();
+
+    await waitFor(() => expect(result.current.openError).toBe('no draft'));
+  });
+
+  it('clears the open error when the view opens a session again', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('no draft'));
+    const { result, rerender } = renderProject();
+    await waitFor(() => expect(result.current.openError).toBe('no draft'));
+    await fakeHost();
+
+    rerender({ importVersion: 'next' });
+
+    await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
+    expect(result.current.openError).toBeUndefined();
+  });
 });
 
 describe('useSessionProject edits sent to the session', () => {

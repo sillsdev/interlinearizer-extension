@@ -762,6 +762,26 @@ describe('AnalysisCatalogPanel', () => {
       expect(listedAnalysisIds()).toEqual(['twice', 'once', 'thrice']);
     });
 
+    it('drops the reversal when the reversed sort is chosen again from the menu', async () => {
+      await renderPanel({ analysis: THREE });
+      await userEvent.click(screen.getByTestId('catalog-sort-column-usageCount'));
+      expect(listedAnalysisIds()).toEqual(['once', 'twice', 'thrice']);
+
+      await userEvent.click(screen.getByTestId('catalog-sort-usageCount'));
+
+      expect(listedAnalysisIds()).toEqual(['thrice', 'twice', 'once']);
+    });
+
+    it('selects no option in the menu while the listing is reversed', async () => {
+      await renderPanel({ analysis: THREE });
+
+      await userEvent.click(screen.getByTestId('catalog-sort-column-usageCount'));
+
+      expect(
+        within(screen.getByRole('listbox')).queryAllByRole('option', { selected: true }),
+      ).toHaveLength(0);
+    });
+
     it('names the book the per-book sort is taken against rather than showing its code', async () => {
       mockKeyAsValueLocalizedStrings({
         '%interlinearizer_analysisCatalog_sort_usageCountInBook%': 'Most used in {book}',

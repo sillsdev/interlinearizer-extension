@@ -1238,6 +1238,7 @@ export default function AnalysisCatalogPanel({
             onFiltersChange={setFilters}
             onSearchChange={setSearch}
             onSortChange={handleSortChange}
+            reversed={reversed}
             search={search}
             showMorphology={showMorphology}
             sort={sort}

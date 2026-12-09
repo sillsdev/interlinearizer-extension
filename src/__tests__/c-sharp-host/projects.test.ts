@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 
-import { mkdtempSync, readdirSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import type { TokenAnalysis } from 'interlinearizer';
@@ -162,6 +162,31 @@ describe('the host over one source', () => {
     expect(listed.map((p) => p.id)).toStrictEqual([a]);
     await expect(repositoryFor(source, b).findLinkedBooks()).rejects.toThrow('not stored');
     await expect(tokensHeld(repositoryFor(source, a), [tokenA])).resolves.toStrictEqual([tokenA]);
+  });
+
+  it('creates no database for a delete on a source that has none', async () => {
+    await command('deleteProject', {
+      sourceProjectId: 'source-never-stored',
+      projectId: crypto.randomUUID(),
+    });
+
+    expect(existsSync(path.join(dataDirectory, 'sources', 'SOURCE-NEVER-STORED.sqlite'))).toBe(
+      false,
+    );
+  });
+
+  it('deletes a project of a closed source from its database', async () => {
+    const source = 'source-delete-closed';
+    const a = crypto.randomUUID();
+    const b = crypto.randomUUID();
+    await command('createProject', { sourceProjectId: source, projectId: a });
+    await command('createProject', { sourceProjectId: source, projectId: b });
+    await command('closeSource', { sourceProjectId: source });
+
+    await command('deleteProject', { sourceProjectId: source, projectId: b });
+
+    const listed = await command<ListedProject[]>('listProjects', { sourceProjectId: source });
+    expect(listed.map((p) => p.id)).toStrictEqual([a]);
   });
 
   it('keeps its projects and their records across a close, reopening on the next command', async () => {

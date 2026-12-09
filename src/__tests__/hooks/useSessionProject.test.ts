@@ -808,6 +808,15 @@ describe('useSessionProject starting over', () => {
     await waitFor(() => expect(result.current.isDraftNewer).toBe(true));
   });
 
+  it('reports no open error when a newer build stored the draft', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error(NEWER_DRAFT_REFUSAL));
+
+    const { result } = renderProject();
+
+    await waitFor(() => expect(result.current.isDraftNewer).toBe(true));
+    expect(result.current.openError).toBeUndefined();
+  });
+
   it('clears the note of a newer draft once the view moves to another project', async () => {
     jest
       .mocked(papi.commands.sendCommand)
@@ -819,6 +828,26 @@ describe('useSessionProject starting over', () => {
     rerender({ importProjectId: 'import-1' });
 
     await waitFor(() => expect(result.current.isDraftNewer).toBe(false));
+  });
+
+  it('reports why a session failed to open', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('no draft'));
+
+    const { result } = renderProject();
+
+    await waitFor(() => expect(result.current.openError).toBe('no draft'));
+  });
+
+  it('clears the open error when the view opens a session again', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('no draft'));
+    const { result, rerender } = renderProject();
+    await waitFor(() => expect(result.current.openError).toBe('no draft'));
+    await fakeHost();
+
+    rerender({ importVersion: 'next' });
+
+    await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
+    expect(result.current.openError).toBeUndefined();
   });
 });
 

@@ -99,14 +99,16 @@ describe('ConcordanceRowView', () => {
     renderRow({ isSelected: true });
 
     expect(screen.getByTestId('concordance-row')).toHaveAttribute('data-selected', 'true');
-    expect(screen.getByTestId('concordance-row')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('concordance-row')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByTestId('concordance-row')).toHaveAttribute('data-state', 'selected');
   });
 
   it('leaves a row that is not picked unmarked', () => {
     renderRow();
 
     expect(screen.getByTestId('concordance-row')).toHaveAttribute('data-selected', 'false');
-    expect(screen.getByTestId('concordance-row')).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByTestId('concordance-row')).not.toHaveAttribute('aria-current');
+    expect(screen.getByTestId('concordance-row')).not.toHaveAttribute('data-state');
   });
 
   it('reports its form when picked', async () => {

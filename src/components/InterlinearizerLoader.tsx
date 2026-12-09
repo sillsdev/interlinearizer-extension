@@ -633,6 +633,7 @@ function InterlinearizerLoaderInner({
     bookId: isBookMissing ? undefined : scrRef.book,
     scrRef,
     onProjectMissing: resetActiveProject,
+    onProjectCreated: setActiveProject,
   });
 
   /**
@@ -1323,7 +1324,7 @@ function InterlinearizerLoaderInner({
     setModal(pt9Mode === 'import' ? 'select' : 'none');
   }, [pt9Mode]);
 
-  /** Accepts the first-open offer: the conversion runs and becomes the only project created. */
+  /** Accepts the first-open offer and runs the conversion. */
   const handlePt9OfferYes = useCallback(() => {
     setOfferPt9Import(false);
     runPt9Import('offer');
@@ -1331,17 +1332,20 @@ function InterlinearizerLoaderInner({
 
   /**
    * Declines the first-open offer (dismissing the dialog means No): stores the empty draft so the
-   * offer never repeats for this source, then continues into the draft as an open does.
+   * offer never repeats for this source, then continues into the draft as an open does. While
+   * projects open on the C# store, it only closes the offer.
    */
   const handlePt9OfferNo = useCallback(() => {
     setOfferPt9Import(false);
+    // The project that the session created on the C# store already stops the offer repeating.
+    if (projectsOpenOnCSharpStore) return;
     const snapshot = getDraftSnapshot();
     /* v8 ignore next -- the offer only renders once the draft has loaded */
     if (!snapshot) return;
     newDraft({ analysisLanguages: snapshot.analysisLanguages }).catch((e) =>
       logger.error('Interlinearizer: failed to store the draft declining the offer', e),
     );
-  }, [setOfferPt9Import, getDraftSnapshot, newDraft]);
+  }, [setOfferPt9Import, projectsOpenOnCSharpStore, getDraftSnapshot, newDraft]);
 
   /**
    * Creates the editable copy and asks {@link ProjectModals} to open it through the normal

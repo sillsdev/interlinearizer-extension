@@ -3054,6 +3054,20 @@ describe('main', () => {
         ]);
       });
 
+      it("gives the host's project a metadata edit after the store is turned off", async () => {
+        const { updateProjectMetadata, setCSharpStore } = await openOnCSharpStore();
+        await setCSharpStore(false);
+        jest
+          .mocked(projectStorage.updateProjectMetadata)
+          .mockResolvedValue({ ...makeStubProject('proj-1'), name: 'Renamed' });
+
+        await updateProjectMetadata('proj-1', 'Renamed', undefined);
+
+        expect(sentAs('updateProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-1', name: 'Renamed' },
+        ]);
+      });
+
       it('refuses a metadata edit while Send/Receive blocks edits on its source', async () => {
         const { updateProjectMetadata } = await openOnCSharpStore();
         jest

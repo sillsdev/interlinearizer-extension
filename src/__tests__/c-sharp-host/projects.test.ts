@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import type { TokenAnalysis } from 'interlinearizer';
@@ -188,6 +188,34 @@ describe('the host over one source', () => {
     const listed = await command<ListedProject[]>('listProjects', { sourceProjectId: source });
     expect(listed.map((p) => p.id)).toStrictEqual([a]);
   });
+
+  // Windows ignores the mode bits. Root bypasses the permission check.
+  const canRevokeAccess = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+  (canRevokeAccess ? it : it.skip)(
+    'refuses a delete on a closed source whose database it cannot reach',
+    async () => {
+      const source = 'source-delete-unreachable';
+      const a = crypto.randomUUID();
+      await command('createProject', { sourceProjectId: source, projectId: a });
+      await command('closeSource', { sourceProjectId: source });
+      const sourcesDirectory = path.join(dataDirectory, 'sources');
+
+      const { mode } = statSync(sourcesDirectory);
+      // Without the search bit, no path under the directory resolves.
+      chmodSync(sourcesDirectory, 0o600);
+      try {
+        await expect(
+          command('deleteProject', { sourceProjectId: source, projectId: a }),
+        ).rejects.toThrow('denied');
+      } finally {
+        chmodSync(sourcesDirectory, mode);
+      }
+
+      const listed = await command<ListedProject[]>('listProjects', { sourceProjectId: source });
+      expect(listed.map((p) => p.id)).toStrictEqual([a]);
+    },
+  );
 
   it('keeps its projects and their records across a close, reopening on the next command', async () => {
     const source = 'source-reopen';

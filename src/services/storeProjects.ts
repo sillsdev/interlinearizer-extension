@@ -115,6 +115,8 @@ export async function copyAnalysisInto(
 export interface SavedProjects {
   /** The saved project `id`, or `undefined` when none is saved under it. */
   getProject(id: string): Promise<InterlinearProject | undefined>;
+  /** Marks the saved project `id` as one whose analysis the C# store holds. */
+  markStoreProject(id: string): Promise<void>;
   /**
    * Empties the analysis and boundaries of the saved project `id`, giving it `config` when given.
    * Resolves the project as written, or `undefined`, writing nothing, when no project is saved
@@ -129,27 +131,29 @@ export interface SavedProjects {
 }
 
 /**
- * A repository over the interlinear project that `summary` describes, on the C# host. The host
- * first stores the project when it has none. When the host's project is empty and the saved project
- * holds analysis or boundaries, the analysis and boundaries move to the host under fresh ids. The
- * saved project is then emptied. If the copy fails, both projects stay as they were, so the next
- * open tries the move again. A failed emptying works the same way when the saved project still
- * holds analysis or boundaries afterwards. Any other failed emptying keeps the move, so that the
- * analysis is never lost. Every later open refuses the project when both projects end up holding
- * the analysis. That happens when undoing the copy fails, or when the emptying did not persist and
- * the saved project cannot be read afterwards. The saved project takes the host's analysis
- * languages when they differ from the summary's. It takes them again after each later apply that
- * changes them, so that the project list shows them.
+ * A repository over the interlinear project that `summary` describes, on the C# host. The saved
+ * project is first marked as on the store. The host stores the project when it has none. When the
+ * host's project is empty and the saved project holds analysis or boundaries, the analysis and
+ * boundaries move to the host under fresh ids. The saved project is then emptied. If the copy
+ * fails, both projects keep their analysis, so the next open tries the move again. A failed
+ * emptying works the same way when the saved project still holds analysis or boundaries afterwards.
+ * Any other failed emptying keeps the move, so that the analysis is never lost. Every later open
+ * refuses the project when both projects end up holding the analysis. That happens when undoing the
+ * copy fails, or when the emptying did not persist and the saved project cannot be read afterwards.
+ * The saved project takes the host's analysis languages when they differ from the summary's. It
+ * takes them again after each later apply that changes them, so that the project list shows them.
  *
  * @throws If both the host's project and the saved project hold analysis or boundaries, because
- *   either may hold work that the other lacks. Also whatever opening or reading the host's project,
- *   reading or emptying the saved project, the move, or undoing the move throws.
+ *   either may hold work that the other lacks. Also whatever marking the saved project, opening or
+ *   reading the host's project, reading or emptying the saved project, the move, or undoing the
+ *   move throws.
  */
 export async function openStoreProject(
   send: CommandSender,
   saved: SavedProjects,
   summary: InterlinearProjectSummary,
 ): Promise<CSharpRepository> {
+  await saved.markStoreProject(summary.id);
   const setLanguages = (analysisLanguages: string[]) =>
     saved.setAnalysisLanguages(summary.id, analysisLanguages);
   // The move's applies leave the saved languages alone: undoing the move would otherwise write the host's old languages over a saved project that keeps its analysis.
@@ -179,12 +183,13 @@ export async function openStoreProject(
 
 /**
  * Copies everything that `from` stores into the interlinear project that `to` describes on the C#
- * host, replacing what the host stored there, under fresh ids. The saved project is emptied and
- * given the copy's languages and target project, so that it never moves its old analysis over the
- * copy.
+ * host, replacing what the host stored there, under fresh ids. The saved project is marked as on
+ * the store, then emptied and given the copy's languages and target project, so that it never moves
+ * its old analysis over the copy.
  *
  * @returns The saved project as emptied, or `undefined` when it was no longer saved.
- * @throws Whatever reading `from`, opening `to`, the copy, or emptying the saved project throws.
+ * @throws Whatever reading `from`, marking the saved project, opening `to`, the copy, or emptying
+ *   the saved project throws.
  */
 export async function copyToStoreProject(
   send: CommandSender,
@@ -193,6 +198,7 @@ export async function copyToStoreProject(
   to: InterlinearProjectSummary,
 ): Promise<InterlinearProject | undefined> {
   const { draft } = await from.exportAll();
+  await saved.markStoreProject(to.id);
   const repository = await openHostProject(send, to);
   await copyAnalysisInto(repository, draft, 'copyProject');
   return saved.clearAnalysis(to.id, {

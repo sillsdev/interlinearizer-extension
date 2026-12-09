@@ -1994,6 +1994,18 @@ describe('main', () => {
         severity: 'error',
       });
     });
+
+    it('tells the user to use Save As, and rethrows, when the project is on the C# store', async () => {
+      const refusal = new projectStorage.StoreProjectSaveError('on the store');
+      mockSaveDraftToProject.mockRejectedValue(refusal);
+      const handler = await getSaveDraftToProjectHandler();
+
+      await expect(handler('src-project', 'proj-id')).rejects.toBe(refusal);
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_save_storeProject%',
+        severity: 'error',
+      });
+    });
   });
 
   describe('interlinearizer.saveDraftAsProject command', () => {

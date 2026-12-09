@@ -249,6 +249,22 @@ describe('createHostLexicons', () => {
     expect(senseOf(MANGO_2)).toEqual(MANGO_SENSE);
   });
 
+  it('reads through a link reported while its watch is opening', async () => {
+    const { fake, lexicons } = hostOver();
+    jest.mocked(fake.provider.subscribeToLink).mockImplementation(async (_projectId, callback) => {
+      callback('lex-1');
+      return fake.stopLink;
+    });
+    await lexicons.readSenses('src', []);
+    await flush();
+    fake.setAvailable(true);
+    await flush();
+
+    const senseOf = await readThrough(lexicons, [MANGO]);
+
+    expect(senseOf(MANGO)).toEqual(MANGO_SENSE);
+  });
+
   it("watches a later project's link at once while its software is reachable", async () => {
     const { fake, lexicons } = await linkedHost();
     await lexicons.readSenses('other', []);
@@ -398,6 +414,20 @@ describe('createHostLexicons', () => {
         expect(senseOf(MANGO)).toEqual(laterReply);
       },
     );
+
+    it('reports nothing for a project released during the refresh', async () => {
+      const { fake, onChange, lexicons } = await linkedHost();
+      await lexicons.readSenses('src', [MANGO]);
+      const reply = deferred<ResolvedSense | undefined>();
+      fake.resolveSense.mockImplementationOnce(() => reply.promise);
+      const refreshing = lexicons.refreshSenses('src');
+
+      await lexicons.release('src');
+      reply.resolve(RENAMED);
+      await refreshing;
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
 
     it('reads nothing for a project whose senses were never read', async () => {
       const { fake, lexicons } = await linkedHost();

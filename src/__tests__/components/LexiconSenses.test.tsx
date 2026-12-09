@@ -371,7 +371,7 @@ describe('LexiconSensesProvider on the window regaining focus', () => {
     const { result, senses } = await renderShowingSense();
     senses['s-1'] = { gloss: { en: 'river' } };
 
-    act(() => {
+    await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
 
@@ -382,7 +382,7 @@ describe('LexiconSensesProvider on the window regaining focus', () => {
     const onRefresh = jest.fn();
     await renderShowingSense(onRefresh);
 
-    act(() => {
+    await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
 

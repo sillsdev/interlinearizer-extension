@@ -218,11 +218,17 @@ describe('createSenseCache', () => {
     }
 
     it('keeps the old answer until the refreshed one arrives', async () => {
-      const { cache } = await holdingWater(jest.fn(async () => RIVER));
+      const reply = deferred();
+      const { cache } = await holdingWater(jest.fn(() => reply.promise));
 
       cache.refresh();
+      await flush();
+      const whilePending = cache.peek(ref('s-1'));
+      reply.resolve(RIVER);
+      await flush();
 
-      expect(cache.peek(ref('s-1'))).toBe(WATER);
+      expect(whilePending).toBe(WATER);
+      expect(cache.peek(ref('s-1'))).toBe(RIVER);
     });
 
     it('holds a sense that now reads differently, and tells its watchers', async () => {

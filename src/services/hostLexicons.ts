@@ -33,7 +33,8 @@ export type HostLexicons = Readonly<{
   /**
    * Reads again every sense read for `projectId`, and every one whose read failed, and reports the
    * project when any reads differently. A sense that cannot be read again keeps what was read
-   * before. A reply is ignored once a reply to a later read has been kept.
+   * before. A reply is ignored once a reply to a later read has been kept. A release or reconnect
+   * during the refresh drops what the refresh reads, unreported.
    */
   refreshSenses: (projectId: string) => Promise<void>;
   /**
@@ -62,10 +63,16 @@ function senseKey({ authority, projectId, senseId }: SenseRef): string {
 /** What the host holds for one project whose senses it reads. */
 type ProjectLexicons = {
   links: Record<LexiconAuthority, string>;
-  linkWatches: Map<LexiconProvider, Promise<UnsubscriberAsync | undefined>>;
+  linkWatches: Map<LexiconProvider, LinkWatch>;
   registry: LexiconRegistry;
   senses: ProjectSenses;
 };
+
+/**
+ * A watch of a project's link. Each is a distinct object, so a report through a replaced or closed
+ * watch can be told apart.
+ */
+type LinkWatch = { opening: Promise<UnsubscriberAsync | undefined> };
 
 /** The senses read for one project, by key. */
 type ProjectSenses = Readonly<{
@@ -139,17 +146,19 @@ export function createHostLexicons({
   }
 
   function watchLink(projectId: string, project: ProjectLexicons, provider: LexiconProvider) {
-    const opening = watch(() =>
+    // The watch is set before subscribing, because a provider may report while subscribing.
+    const linkWatch: LinkWatch = { opening: Promise.resolve(undefined) };
+    project.linkWatches.set(provider, linkWatch);
+    linkWatch.opening = watch(() =>
       provider.subscribeToLink(projectId, (lexiconId) => {
         // A watch that a later one replaced, or that was closed, may still report.
-        if (disposed || project.linkWatches.get(provider) !== opening) return;
+        if (disposed || project.linkWatches.get(provider) !== linkWatch) return;
         if (project.links[provider.authority] === lexiconId) return;
         if (lexiconId) project.links[provider.authority] = lexiconId;
         else delete project.links[provider.authority];
         reconnect(projectId, project);
       }),
     );
-    project.linkWatches.set(provider, opening);
   }
 
   function setAvailable(provider: LexiconProvider, isAvailable: boolean): void {
@@ -159,9 +168,9 @@ export function createHostLexicons({
     projects.forEach((project, projectId) => {
       if (isAvailable) watchLink(projectId, project, provider);
       else {
-        const opening = project.linkWatches.get(provider);
+        const linkWatch = project.linkWatches.get(provider);
         project.linkWatches.delete(provider);
-        if (opening) close(opening);
+        if (linkWatch) close(linkWatch.opening);
         delete project.links[provider.authority];
       }
       reconnect(projectId, project);
@@ -219,8 +228,11 @@ export function createHostLexicons({
   return {
     readSenses: async (projectId, refs) => {
       const { registry, senses } = projectFor(projectId);
-      const unread = new Map(refs.map((ref) => [senseKey(ref), ref]));
-      senses.read.forEach((_, key) => unread.delete(key));
+      const unread = new Map<string, SenseRef>();
+      refs.forEach((ref) => {
+        const key = senseKey(ref);
+        if (!senses.read.has(key)) unread.set(key, ref);
+      });
       // A reconnect or release during the read discards `senses`, so what this read finds is dropped.
       await Promise.all([...unread].map(([key, ref]) => readInto(registry, senses, key, ref)));
     },
@@ -244,16 +256,16 @@ export function createHostLexicons({
       const changes = await Promise.all(
         refs.map(([key, ref]) => readInto(registry, senses, key, ref)),
       );
-      if (changes.includes(true)) onChange(projectId);
+      if (changes.includes(true) && projects.get(projectId)?.senses === senses) onChange(projectId);
     },
 
     release: async (projectId) => {
       const project = projects.get(projectId);
       if (!project) return;
       projects.delete(projectId);
-      const openings = [...project.linkWatches.values()];
+      const linkWatches = [...project.linkWatches.values()];
       project.linkWatches.clear();
-      await Promise.all(openings.map(close));
+      await Promise.all(linkWatches.map(({ opening }) => close(opening)));
     },
 
     dispose: async () => {
@@ -261,7 +273,7 @@ export function createHostLexicons({
       await Promise.all([
         ...(availabilityWatches ?? []).map(close),
         ...[...projects.values()].flatMap((project) =>
-          [...project.linkWatches.values()].map(close),
+          [...project.linkWatches.values()].map(({ opening }) => close(opening)),
         ),
       ]);
       return true;

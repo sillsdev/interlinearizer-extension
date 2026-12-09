@@ -51,8 +51,9 @@ function readingMango(answering: Promise<unknown> = Promise.resolve()) {
 }
 
 /** Holds no sense and reads none. */
-const NO_SENSES: Pick<SessionCatalogHost, 'readSenses' | 'heldSenses'> = {
+const NO_SENSES: Pick<SessionCatalogHost, 'readSenses' | 'heldSenses' | 'refreshSenses'> = {
   readSenses: async () => {},
+  refreshSenses: async () => {},
   heldSenses: () => ({ senseOf: () => undefined, unread: [] }),
 };
 
@@ -156,7 +157,6 @@ describe('getCatalogRows', () => {
       getVerseBook: async () => undefined,
       isFormInText: () => true,
       ...NO_SENSES,
-      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.getCatalogRows']({
@@ -179,7 +179,6 @@ describe('getCatalogRows', () => {
       getVerseBook: async () => undefined,
       isFormInText: () => true,
       ...NO_SENSES,
-      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.getCatalogRows']({
@@ -242,7 +241,7 @@ describe('getCatalogRows over lexicon senses', () => {
     expect(lexicon.readSenses).not.toHaveBeenCalled();
   });
 
-  it("lets the session's edits run while the lexicon is read", async () => {
+  it('lets an edit run while the lexicon is read, and lists the rows as the edit left them', async () => {
     let answer: (value?: unknown) => void = () => {};
     const lexicon = readingMango(
       new Promise((resolve) => {
@@ -263,6 +262,7 @@ describe('getCatalogRows over lexicon senses', () => {
 
   // Closing the session releases the senses only once its turn ends. A read started after the
   // turn would outlive the release.
+  // The second turn lists the rows once the senses are read.
   it("starts reading the senses before the session's turn ends", async () => {
     const order: string[] = [];
     const lexicon = {
@@ -549,7 +549,6 @@ describe('previewDeletion', () => {
       getVerseBook: async (_source, bookId) => (bookId === 'EXO' ? EXODUS : BOOK),
       isFormInText: () => true,
       ...NO_SENSES,
-      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.previewDeletion']({
@@ -587,7 +586,6 @@ describe('previewDeletion', () => {
       },
       isFormInText: () => true,
       ...NO_SENSES,
-      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.previewDeletion']({
@@ -618,7 +616,6 @@ describe('previewDeletion', () => {
       getVerseBook: async () => EXODUS,
       isFormInText: () => true,
       ...NO_SENSES,
-      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.previewDeletion']({
@@ -706,7 +703,6 @@ describe('a session not open', () => {
       getVerseBook: async () => BOOK,
       isFormInText: () => true,
       ...NO_SENSES,
-      refreshSenses: async () => {},
     });
 
     await expect(query(handlers)).rejects.toThrow(`no session ${sessionId} is open`);

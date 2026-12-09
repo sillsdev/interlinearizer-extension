@@ -153,7 +153,7 @@ function scopeFreeOf(
  * @param isFormInText Whether the text holds a normalized word form, `undefined` until the whole
  *   text has been read.
  * @param senseOf Reads the senses that rows with no gloss of their own display. Absent, those rows
- *   sort by gloss as rows with none.
+ *   sort as rows with no gloss.
  */
 export function getCatalogPage(
   summaries: readonly TokenAnalysisSummary[],
@@ -206,8 +206,8 @@ export function getCatalogPage(
 /**
  * Where in the listing that `request` asks for each kept analysis sits, in listing order: those of
  * `analysisIds`, or every kept one when `analysisIds` is absent. An analysis the request does not
- * keep is left out. Rows with no gloss of their own are ordered by the senses that `senseOf` reads,
- * as in {@link getCatalogPage}.
+ * keep is left out. Under the gloss sort, a row with no gloss of its own is ordered by the gloss of
+ * the sense that `senseOf` reads, as in {@link getCatalogPage}.
  */
 export function locateCatalogRows(
   summaries: readonly TokenAnalysisSummary[],

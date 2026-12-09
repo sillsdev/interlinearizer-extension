@@ -26,7 +26,7 @@ const LOCALIZED: Record<string, string> = {
   '%interlinearizer_languageChips_add%': 'Add',
   '%interlinearizer_lexiconLanguages_button%': 'Lexicon analysis languages',
   '%interlinearizer_lexiconLanguages_button_warning%':
-    "Lexicon analysis languages: the primary language isn't one of them",
+    "Lexicon doesn't gloss in the primary language",
   '%interlinearizer_lexiconLanguages_heading%': 'The linked lexicon glosses in:',
   '%interlinearizer_lexiconLanguages_primaryMissing%':
     "The primary language, {language}, isn't one of these, so lexicon glosses don't show in it.",
@@ -179,7 +179,7 @@ describe('ProjectMetadataModal', () => {
     expect(within(items[items.length - 2]).getByRole('button', { name: 'Add' })).toBeVisible();
     expect(
       within(items[items.length - 1]).getByRole('button', {
-        name: "Lexicon analysis languages: the primary language isn't one of them",
+        name: "Lexicon doesn't gloss in the primary language",
       }),
     ).toBeVisible();
   });

@@ -10,7 +10,7 @@ import type { AnalysisLanguagesChange } from '../../../types/analysis-languages-
 const LOCALIZED: Record<string, string> = {
   '%interlinearizer_lexiconLanguages_button%': 'Lexicon analysis languages',
   '%interlinearizer_lexiconLanguages_button_warning%':
-    "Lexicon analysis languages: the primary language isn't one of them",
+    "Lexicon doesn't gloss in the primary language",
   '%interlinearizer_lexiconLanguages_heading%': 'The linked lexicon glosses in:',
   '%interlinearizer_lexiconLanguages_primaryMissing%':
     "The primary language, {language}, isn't one of these, so lexicon glosses don't show in it.",
@@ -22,7 +22,7 @@ const LOCALIZED: Record<string, string> = {
   '%interlinearizer_languageChips_makePrimary%': 'Make primary',
 };
 
-const WARNING = "Lexicon analysis languages: the primary language isn't one of them";
+const WARNING = "Lexicon doesn't gloss in the primary language";
 
 /**
  * Renders the popover for `languages` against a lexicon glossing in `lexiconLanguages`, and opens

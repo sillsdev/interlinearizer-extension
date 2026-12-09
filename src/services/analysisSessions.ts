@@ -6,7 +6,13 @@ import type {
   SegmentationDelta,
   SessionAnalysisChange,
 } from 'interlinearizer';
-import type { AnalysisRepository, ChangeSet } from '../types/analysis-repository';
+import {
+  isDraftRepository,
+  type AnalysisRepository,
+  type ChangeSet,
+  type DraftAnalysisRepository,
+  type DraftState,
+} from '../types/analysis-repository';
 import { ReadOnlyAnalysisError } from '../types/read-only-analysis-error';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import type { CommandReply } from '../types/command-reply';
@@ -354,19 +360,30 @@ async function applyStaged(
 }
 
 /**
- * Refuses a draft-only action, named by `act` in the error.
+ * The session's draft repository, for a draft-only action that `act` names in the error.
  *
- * @throws {Error} If the session edits a project on the C# store.
+ * @throws {Error} If the session keeps no draft, as on the C# store.
  */
-export function assertOnDraft({ id, scope }: Session, act: string): void {
-  if (scope.kind === 'csharp')
+export function assertOnDraft(
+  { id, scope, repository }: Session,
+  act: string,
+): DraftAnalysisRepository {
+  if (scope.kind === 'csharp' || !isDraftRepository(repository))
     throw new Error(
       `Interlinearizer: session ${id} edits ${scope.interlinearProjectId} on the C# store, which keeps no draft to ${act}`,
     );
+  return repository;
+}
+
+/** The state of the repository's draft; a repository with no draft reads as saved and whole. */
+async function draftStateOf(repository: AnalysisRepository): Promise<DraftState> {
+  return isDraftRepository(repository)
+    ? repository.getDraftState()
+    : { ...(await repository.getState()), dirty: false, unreadableBooks: [] };
 }
 
 async function noteIfEmpty(session: Session): Promise<void> {
-  if ((await session.repository.getDraftState()).empty) session.history.noteEmpty();
+  if ((await session.repository.getState()).empty) session.history.noteEmpty();
 }
 
 /** Runs `step`, calling `markApplied` when the session's history applied anything meanwhile. */
@@ -525,7 +542,7 @@ export class AnalysisSessions {
         );
       const projectMissing = named !== undefined && !project;
       const { scope, repository } = await this.openScope(sourceProjectId, project);
-      const opened = await repository.getDraftState();
+      const opened = await draftStateOf(repository);
       // Kept unsaved, because the draft is all that is left of the missing project's work.
       if (projectMissing && importProjectId === undefined && !opened.empty && !opened.dirty)
         await repository.apply({ intent: 'detachFromProject' });
@@ -730,8 +747,7 @@ export class AnalysisSessions {
           const freeTranslations = async () =>
             reportsFreeTranslations
               ? {
-                  hasFreeTranslations: (await session.repository.getDraftState())
-                    .hasFreeTranslations,
+                  hasFreeTranslations: (await session.repository.getState()).hasFreeTranslations,
                 }
               : {};
           const staged = buffer.toChangeSet(intent);
@@ -898,11 +914,11 @@ export class AnalysisSessions {
    */
   detachFromProject(sessionId: string): Promise<void> {
     return this.runEdit(sessionId, async (session) => {
-      assertOnDraft(session, 'detach from its project');
+      const draft = assertOnDraft(session, 'detach from its project');
       session.scope = { kind: 'draft', sourceProjectId: session.scope.sourceProjectId };
-      const { empty, dirty } = await session.repository.getDraftState();
+      const { empty, dirty } = await draft.getDraftState();
       session.history.forgetSaves(empty && !dirty);
-      if (!empty && !dirty) await session.repository.apply({ intent: 'detachFromProject' });
+      if (!empty && !dirty) await draft.apply({ intent: 'detachFromProject' });
     });
   }
 

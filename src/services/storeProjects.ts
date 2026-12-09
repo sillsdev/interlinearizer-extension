@@ -6,6 +6,7 @@ import type {
 } from 'interlinearizer';
 import type { AnalysisRepository, ChangeSet, ScopeRecord } from '../types/analysis-repository';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
+import { deepEqual } from '../utils/analysis-identity';
 import { isEmptyDraft } from '../utils/empty-draft';
 import { type CommandSender, type CSharpRepository, openHostProject } from './csharpRepository';
 
@@ -120,6 +121,11 @@ export interface SavedProjects {
    * under `id`.
    */
   clearAnalysis(id: string, config?: ProjectConfig): Promise<InterlinearProject | undefined>;
+  /**
+   * Sets the analysis languages of the saved project `id` to `analysisLanguages`. Never rejects; a
+   * failed write is logged.
+   */
+  setAnalysisLanguages(id: string, analysisLanguages: string[]): Promise<void>;
 }
 
 /**
@@ -131,7 +137,9 @@ export interface SavedProjects {
  * holds analysis or boundaries afterwards. Any other failed emptying keeps the move, so that the
  * analysis is never lost. Every later open refuses the project when both projects end up holding
  * the analysis. That happens when undoing the copy fails, or when the emptying did not persist and
- * the saved project cannot be read afterwards.
+ * the saved project cannot be read afterwards. The saved project takes the host's analysis
+ * languages when they differ from the summary's. It takes them again after each apply that changes
+ * them, so that the project list shows them.
  *
  * @throws If both the host's project and the saved project hold analysis or boundaries, because
  *   either may hold work that the other lacks. Also whatever opening or reading the host's project,
@@ -142,10 +150,12 @@ export async function openStoreProject(
   saved: SavedProjects,
   summary: InterlinearProjectSummary,
 ): Promise<CSharpRepository> {
-  const repository = await openHostProject(send, summary);
+  const setLanguages = (analysisLanguages: string[]) =>
+    saved.setAnalysisLanguages(summary.id, analysisLanguages);
+  const repository = await openHostProject(send, summary, setLanguages);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
-    if (!(await repository.getDraftState()).empty)
+    if (!(await repository.getState()).empty)
       throw new Error(
         `Interlinearizer: ${summary.id} holds analysis both on the C# store and in its saved project`,
       );
@@ -159,6 +169,9 @@ export async function openStoreProject(
       throw error;
     }
   }
+  const { analysisLanguages } = await repository.getScope();
+  if (!deepEqual(analysisLanguages, summary.analysisLanguages))
+    await setLanguages(analysisLanguages);
   return repository;
 }
 

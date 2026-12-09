@@ -44,16 +44,14 @@ export interface PartialLexiconEntry {
 export type LexiconEntryField = 'lexemeForm' | 'citationForm' | 'gloss' | 'definition';
 
 /**
- * Matches entries by the text of chosen fields, ignoring case and diacritics as FieldWorks Lite's
- * search does. An entry matches if any of the fields matches in any writing system of the field's
- * kind: vernacular for forms, analysis for gloss and definition. A blank `text` or empty `fields`
- * means no filter.
+ * Matches entries holding the text within any of the chosen fields, ignoring case and diacritics as
+ * FieldWorks Lite's search does. An entry matches if any of the fields matches in any writing
+ * system of the field's kind: vernacular for forms, analysis for gloss and definition. A blank
+ * `text` or empty `fields` means no filter.
  */
 export interface LexiconEntryFieldFilter {
   readonly text: string;
   readonly fields: readonly LexiconEntryField[];
-  /** Defaults to `'contains'`. */
-  readonly match?: 'contains' | 'exact' | 'startsWith' | 'endsWith';
 }
 
 /**

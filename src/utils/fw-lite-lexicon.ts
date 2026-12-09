@@ -199,19 +199,23 @@ const LEXICON_FIELDS = {
   gloss: ['gloss'],
 } as const satisfies Record<SenseQuery['field'], readonly LexiconEntryField[]>;
 
-/** The field filter that asks the lexicon for the entries `query` matches in its field. */
+/** The field filter that asks the lexicon for the entries holding `query`'s text in its field. */
 function toFieldFilter(query: SenseQuery): LexiconEntryFieldFilter {
   return {
     text: query.field === 'form' ? searchableForm(query.text) : query.text.trim(),
     fields: LEXICON_FIELDS[query.field],
-    match: query.exact ? 'exact' : 'contains',
   };
 }
 
-/** The forms `entry` is listed and cited under in `writingSystem`. */
-function entryForms(entry: LexiconEntry, writingSystem: string): string[] {
+/**
+ * The forms `entry` is listed and cited under in `writingSystem`, or in every writing system when
+ * `writingSystem` is absent.
+ */
+function entryForms(entry: LexiconEntry, writingSystem: string | undefined): string[] {
   return [entry.lexemeForm, entry.citationForm].flatMap((forms) => {
-    const form = forms?.[writingSystem];
+    if (!forms) return [];
+    if (writingSystem === undefined) return Object.values(forms);
+    const form = forms[writingSystem];
     return form === undefined ? [] : [form];
   });
 }
@@ -257,14 +261,18 @@ function toCandidates(
  * entry whose form matches, or each sense whose own gloss matches.
  *
  * The lexicon is asked for no writing system, because `query` names one by the project's tag. The
- * lexicon may key the same language under another tag (`en` for `en-US`). So the writing system
- * narrows here, and so do the senses of an entry matched by a gloss. An entry matched by a form in
- * any writing system needs no second look.
+ * lexicon may key the same language under another tag (`en` for `en-US`).
+ *
+ * The lexicon is asked for any part of a field, even by an exact query. Its whole-value match does
+ * not trim surrounding spaces, so it would miss a value stored with spaces no one sees.
+ *
+ * So the writing system and exactness narrow here, and so do the senses of an entry matched by a
+ * gloss. An entry matched by part of a form in any writing system needs no second look.
  */
 function matchingSenses(entry: LexiconEntry, query: SenseQuery): LexiconSense[] {
   const senses = entry.senses ?? [];
   if (query.field === 'form') {
-    if (query.writingSystem === undefined) return senses;
+    if (query.writingSystem === undefined && !query.exact) return senses;
     const stripped = withoutAffixMarkers(query.text);
     const matches = textMatcher({ ...query, text: searchableForm(query.text) });
     const forms = entryForms(entry, query.writingSystem);

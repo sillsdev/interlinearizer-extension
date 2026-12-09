@@ -84,9 +84,9 @@ function glossQuery(text: string, overrides: Partial<SenseQuery> = {}): SenseQue
   return { text, field: 'gloss', exact: false, ...overrides };
 }
 
-/** What a search for forms holding `text`, or matching it whole for `'exact'`, asks the lexicon for. */
-function formFilter(text: string, match: 'contains' | 'exact' = 'contains') {
-  return { fieldFilter: { text, fields: ['lexemeForm', 'citationForm'], match } };
+/** What a search for forms holding `text` asks the lexicon for. */
+function formFilter(text: string) {
+  return { fieldFilter: { text, fields: ['lexemeForm', 'citationForm'] } };
 }
 
 function entryRef(projectId?: string): EntryRef {
@@ -700,13 +700,22 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
     expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-1']);
   });
 
-  it('asks the lexicon for whole forms when the search is exact', async () => {
-    const service = stubService({ getEntries: jest.fn(async () => [entry()]) });
+  it('keeps only an entry whose whole form matches, ignoring case and surrounding spaces, when the search is exact', async () => {
+    const service = stubService({
+      getEntries: jest.fn(async () => [
+        entry({ id: 'e-long', lexemeForm: { hbo: 'hammayim' } }),
+        entry({ id: 'e-whole', lexemeForm: { hbo: ' Mayim ' } }),
+      ]),
+    });
     serve(service);
 
-    await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery('mayim', { exact: true }));
+    const candidates = await fwLiteLexiconProvider
+      .connect(LEXICON)
+      .searchSenses(formQuery('mayim', { exact: true }));
 
-    expect(service.getEntries).toHaveBeenCalledWith(LEXICON, formFilter('mayim', 'exact'));
+    // The lexicon's whole-value match would miss the padded form.
+    expect(service.getEntries).toHaveBeenCalledWith(LEXICON, formFilter('mayim'));
+    expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-whole']);
   });
 
   it('keeps only an entry whose whole form in the writing system asked for matches, ignoring case, when the search is exact', async () => {
@@ -748,7 +757,7 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
 
     await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery(' -un- ', { exact: true }));
 
-    expect(service.getEntries).toHaveBeenCalledWith(LEXICON, formFilter('un', 'exact'));
+    expect(service.getEntries).toHaveBeenCalledWith(LEXICON, formFilter('un'));
   });
 
   it('matches a form written with affix markers to the entry listed under the bare form', async () => {
@@ -853,18 +862,21 @@ describe('fwLiteLexiconProvider searchSenses by gloss', () => {
   });
 
   it('matches a whole gloss stored with surrounding spaces when the search is exact', async () => {
-    serve(
-      stubService({
-        getEntries: jest.fn(async () => [
-          entry({ senses: [{ id: 's-padded', entryId: 'e-1', gloss: { en: ' water ' } }] }),
-        ]),
-      }),
-    );
+    const service = stubService({
+      getEntries: jest.fn(async () => [
+        entry({ senses: [{ id: 's-padded', entryId: 'e-1', gloss: { en: ' water ' } }] }),
+      ]),
+    });
+    serve(service);
 
     const candidates = await fwLiteLexiconProvider
       .connect(LEXICON)
       .searchSenses(glossQuery('water', { exact: true }));
 
+    // The lexicon's whole-value match would miss the padded gloss.
+    expect(service.getEntries).toHaveBeenCalledWith(LEXICON, {
+      fieldFilter: { text: 'water', fields: ['gloss'] },
+    });
     expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-padded']);
   });
 
@@ -896,7 +908,7 @@ describe('fwLiteLexiconProvider searchSenses by gloss', () => {
 
     expect(getEntries).toHaveBeenCalledTimes(1);
     expect(getEntries).toHaveBeenCalledWith(LEXICON, {
-      fieldFilter: { text: 'côte', fields: ['gloss'], match: 'exact' },
+      fieldFilter: { text: 'côte', fields: ['gloss'] },
     });
     expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-cote']);
   });

@@ -471,6 +471,11 @@ export class AnalysisSessions {
     this.syncLockedProjectIds = projectIds;
   }
 
+  /** Whether Send/Receive blocks edits on `sourceProjectId`. */
+  blocksEditsOn(sourceProjectId: string): boolean {
+    return isSyncLocked(this.syncLockedProjectIds, sourceProjectId);
+  }
+
   /**
    * Turns on or off opening each later session's interlinear project, other than a Paratext 9
    * import, on the C# store. A session there edits the project itself rather than a draft. Off

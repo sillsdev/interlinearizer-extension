@@ -146,6 +146,11 @@ function rowFor(form: string): HTMLElement {
   return row;
 }
 
+/** The forms the list shows, in order. */
+function listedForms(): (string | undefined)[] {
+  return screen.getAllByTestId('concordance-row').map((r) => r.dataset.form);
+}
+
 beforeEach(() => {
   claimedFocusRequest = undefined;
 });
@@ -292,6 +297,33 @@ describe('ConcordancePanel', () => {
     expect(
       screen.getByRole('columnheader', { name: '%interlinearizer_concordance_column_word%' }),
     ).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('says the concordance could not be loaded when a re-sort fails, keeping the rows', async () => {
+    await renderPanel();
+    const before = listedForms();
+    failingOnce('interlinearizer.getConcordance');
+
+    await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
+    await settle();
+
+    expect(listedForms()).toEqual(before);
+    expect(screen.getByRole('alert')).toHaveTextContent('%interlinearizer_concordance_loadFailed%');
+  });
+
+  it('applies a failed re-sort once it is tried again', async () => {
+    await renderPanel();
+    failingOnce('interlinearizer.getConcordance');
+    await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
+    await settle();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '%interlinearizer_concordance_retry%' }),
+    );
+    await settle();
+
+    expect(listedForms()).toEqual(['be', 'had', 'let', 'light', 'there']);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it("reverses the order when the sorted column's header is clicked again", async () => {

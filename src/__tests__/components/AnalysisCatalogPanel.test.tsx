@@ -731,6 +731,35 @@ describe('AnalysisCatalogPanel', () => {
       expect(listedAnalysisIds()).toEqual(['once', 'twice', 'thrice']);
     });
 
+    it('says the catalog could not be loaded when a re-sort fails, keeping the rows', async () => {
+      await renderPanel({ analysis: THREE });
+      const before = listedAnalysisIds();
+      failingOnce('interlinearizer.getCatalogRows');
+
+      await userEvent.click(screen.getByTestId('catalog-sort-column-gloss'));
+      await settle();
+
+      expect(listedAnalysisIds()).toEqual(before);
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        '%interlinearizer_analysisCatalog_loadFailed%',
+      );
+    });
+
+    it('applies a failed re-sort once it is tried again', async () => {
+      await renderPanel({ analysis: THREE });
+      failingOnce('interlinearizer.getCatalogRows');
+      await userEvent.click(screen.getByTestId('catalog-sort-column-gloss'));
+      await settle();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: '%interlinearizer_analysisCatalog_retry%' }),
+      );
+      await settle();
+
+      expect(listedAnalysisIds()).toEqual(['once', 'twice', 'thrice']);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it("shows a clicked column header's sort as chosen in the menu", async () => {
       await renderPanel({ analysis: THREE });
 

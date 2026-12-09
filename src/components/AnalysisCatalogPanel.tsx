@@ -1294,7 +1294,7 @@ export default function AnalysisCatalogPanel({
           </p>
         )}
 
-        {!view && retry && !isAwaitingText && (
+        {retry && !isAwaitingText && (
           <RetryableErrorView
             className="tw:px-3 tw:py-2"
             message={localizedStrings['%interlinearizer_analysisCatalog_loadFailed%']}

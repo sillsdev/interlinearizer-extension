@@ -232,46 +232,11 @@ export function createFwLiteLexiconProvider(
         { id: ENTRY_SERVICE_ID },
         AVAILABILITY_TIMEOUT_MS,
       );
-<<<<<<< HEAD
-      const entries = uniqueEntries(results.flatMap((result) => result ?? []));
-      // The backend matches the text within any form or gloss, in every writing system, and cannot
-      // be told otherwise. So the query's field, exactness, and writing system narrow its results
-      // here instead.
-      const candidates = entries.flatMap((entry) =>
-        toCandidates(entry, matchingSenses(entry, query), lexiconCode),
-      );
-      // Clamped, since a negative end offset would trim candidates off the end rather than cap
-      // them: a caller asking for at most -1 gets none, not all but one.
-      return query.limit === undefined ? candidates : candidates.slice(0, Math.max(0, query.limit));
-    },
-
-    listAnalysisLanguages: async () => {
-      if (!lexiconCode) return undefined;
-      const writingSystems = await (await getEntryService())?.getWritingSystems(lexiconCode);
-      if (!writingSystems) return undefined;
-      // No gloss is typed in a writing system that records speech.
-      return (writingSystems.analysis ?? [])
-        .filter((writingSystem) => !writingSystem.isAudio)
-        .map((writingSystem) => writingSystem.wsId);
-    },
-
-    createEntry: async (draft) => {
-      if (!lexiconCode) throw new Error('No lexicon is connected to create an entry in.');
-      const service = await getEntryService();
-      if (!service) throw new Error('The lexicon is unreachable, so no entry was created.');
-
-      // One sense always, gloss or none: a created entry is only useful here if a gloss can link to
-      // a sense of it.
-      const entry = await service.addEntry(lexiconCode, {
-        lexemeForm: { [draft.writingSystem]: draft.form },
-        senses: [{ gloss: draft.gloss ?? {} }],
-=======
       const service = await papi.networkObjects.get<LexiconEntryService>(ENTRY_SERVICE_ID);
       // The proxy is revoked as soon as this returns, so the handler only drops a reference. It
       // clears its own service, not whatever is cached, so a late fire cannot evict a replacement.
       service?.onDidDispose(() => {
         if (entryService === service) setEntryService(undefined);
->>>>>>> 4d0f734e (Build the FW Lite lexicon provider over a given PAPI and logger)
       });
       if (service) setEntryService(service);
     } catch (e) {
@@ -383,6 +348,16 @@ export function createFwLiteLexiconProvider(
         return query.limit === undefined
           ? candidates
           : candidates.slice(0, Math.max(0, query.limit));
+      },
+
+      listAnalysisLanguages: async () => {
+        if (!lexiconCode) return undefined;
+        const writingSystems = await (await getEntryService())?.getWritingSystems(lexiconCode);
+        if (!writingSystems) return undefined;
+        // No gloss is typed in a writing system that records speech.
+        return (writingSystems.analysis ?? [])
+          .filter((writingSystem) => !writingSystem.isAudio)
+          .map((writingSystem) => writingSystem.wsId);
       },
 
       createEntry: async (draft) => {

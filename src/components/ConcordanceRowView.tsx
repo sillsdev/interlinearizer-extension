@@ -53,7 +53,7 @@ function ConcordanceRowView({
   return (
     <TableRow
       aria-controls={detailId}
-      aria-selected={isSelected}
+      aria-current={isSelected || undefined}
       className="tw:cursor-pointer"
       data-form={row.form}
       data-selected={String(isSelected)}

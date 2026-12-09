@@ -26,7 +26,7 @@ import { collatorForTag } from '../utils/language-tags';
 export interface CatalogPageRequest {
   search: string;
   sort: CatalogSort;
-  /** Reverses the order that `sort` sets. */
+  /** Reverses the order that `sort` sets, as {@link CatalogQuery.reversed} describes. */
   reversed?: boolean;
   filters: CatalogFilters;
   /** BCP 47 tag of the source text, whose collation orders surface forms. */

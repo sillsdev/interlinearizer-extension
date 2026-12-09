@@ -127,7 +127,7 @@ function CatalogRowView({
     <TableRow
       ref={revealRef}
       aria-controls={detailId}
-      aria-selected={isSelected}
+      aria-current={isSelected || undefined}
       className="tw:cursor-pointer"
       data-analysis-id={row.analysisId}
       data-selected={String(isSelected)}

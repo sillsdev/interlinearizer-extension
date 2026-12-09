@@ -869,6 +869,24 @@ describe('applyCatalogQuery sort', () => {
       .toEqual(['ta-3', 'ta-1', 'ta-2']);
   });
 
+  it('keeps a row with no gloss in the scope language last when the gloss sort is reversed', () => {
+    const partlyGlossed: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'a', gloss: { en: 'zebra' } },
+        { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'b', gloss: { fr: 'parole' } },
+        { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'c', gloss: { en: 'apple' } },
+      ],
+    };
+    const rows = buildCatalogRows(partlyGlossed, scope);
+
+    expect(
+      applyCatalogQuery(rows, makeQuery({ sort: 'gloss', reversed: true })).map(
+        (r) => r.analysisId,
+      ),
+    ).toEqual(['ta-1', 'ta-3', 'ta-2']);
+  });
+
   it('orders two rows that both lack a gloss by surface form', () => {
     const unglossed: TextAnalysis = {
       ...emptyAnalysis(),

@@ -162,14 +162,14 @@ describe('CatalogRowView', () => {
   it('leaves a row that is not picked unmarked', () => {
     renderRow();
 
-    expect(screen.getByTestId('catalog-row')).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByTestId('catalog-row')).not.toHaveAttribute('aria-current');
     expect(screen.getByTestId('catalog-row')).not.toHaveAttribute('data-state');
   });
 
   it('marks the picked row as selected', () => {
     renderRow({ isSelected: true });
 
-    expect(screen.getByTestId('catalog-row')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('catalog-row')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByTestId('catalog-row')).toHaveAttribute('data-state', 'selected');
   });
 

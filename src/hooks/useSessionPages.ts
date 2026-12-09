@@ -11,6 +11,9 @@ import type {
 import useLatestRef from './useLatestRef';
 import useSessionChange from './useSessionChange';
 import { EXTEND_CHUNK, INITIAL_WINDOW_HALF, findAnchorIndex } from './useSegmentWindow';
+import { decodeBookOutline } from '../utils/outline-wire';
+import { decodeSegmentPage } from '../utils/page-wire';
+import { perfTimeAsync } from '../utils/perf-marks';
 
 /** Arguments for {@link useSessionPages}. */
 export interface UseSessionPagesArgs {
@@ -67,9 +70,9 @@ function segmentPagesOf(client: PageClient, outline: BookOutline, version: numbe
   };
 }
 
-/** Parses a page query's reply, `undefined` meaning the source has no text for the book. */
-function parsed(json: string | undefined) {
-  return json === undefined ? undefined : JSON.parse(json);
+/** Decodes a page query's reply, `undefined` meaning the source has no text for the book. */
+function decoded<T>(json: string | undefined, decode: (json: string) => T): T | undefined {
+  return json === undefined ? undefined : decode(json);
 }
 
 /**
@@ -103,16 +106,26 @@ export default function useSessionPages({
     const address = { sessionId };
     const client = new PageClient({
       getOutline: async () =>
-        parsed(await papi.commands.sendCommand('interlinearizer.getBookOutline', address, bookId)),
-      getSegments: async (start, end) =>
-        parsed(
-          await papi.commands.sendCommand(
-            'interlinearizer.getSegments',
-            address,
-            bookId,
-            start,
-            end,
+        decoded(
+          await papi.commands.sendCommand('interlinearizer.getBookOutline', address, bookId),
+          decodeBookOutline,
+        ),
+      getSegments: (start, end) =>
+        perfTimeAsync('page-fetch', async () =>
+          decoded(
+            await papi.commands.sendCommand(
+              'interlinearizer.getSegments',
+              address,
+              bookId,
+              start,
+              end,
+            ),
+            decodeSegmentPage,
           ),
+        ),
+      getPool: async (forms) =>
+        JSON.parse(
+          await papi.commands.sendCommand('interlinearizer.getPoolAnalyses', address, [...forms]),
         ),
     });
     activeClientRef.current = client;

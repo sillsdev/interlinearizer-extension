@@ -8,6 +8,7 @@ import type {
   HeldRun,
   PageFailure,
   PlacedFreeTranslations,
+  PoolRead,
   SegmentPage,
 } from '../types/segment-pages';
 import { RecordCache, type PageRequest, type Refetch } from './recordCache';
@@ -51,6 +52,8 @@ export type PageSource = Readonly<{
   getOutline: () => Promise<BookOutline | undefined>;
   /** Resolves `undefined` when the source has no text for the book. */
   getSegments: (start: number, end: number) => Promise<SegmentPage | undefined>;
+  /** Reads the whole pool bucket of each of the normalized surface `forms`. */
+  getPool: (forms: readonly string[]) => Promise<PoolRead>;
 }>;
 
 /** How a client fetches. */
@@ -149,6 +152,9 @@ export class PageClient {
   private readonly ranges = new Map<PageCaller, { start: number; end: number }>();
 
   private readonly pages = new Map<number, PageState>();
+
+  /** The forms whose whole pool bucket is being read. */
+  private readonly poolReads = new Set<string>();
 
   /** The outline reads under way, settling once no read is wanted. */
   private outlineReading?: Promise<void>;
@@ -256,8 +262,9 @@ export class PageClient {
   }
 
   /**
-   * The suggestion pool of the forms held, with the payloads that its buckets name; empty before
-   * the outline loads. The same map until {@link PageClient.loadedVersion} changes.
+   * The suggestion pool of the forms held, with only the held payloads that its buckets name; empty
+   * before the outline loads. {@link PageClient.loadPool} reads the rest of a form's bucket. The
+   * same map until {@link PageClient.loadedVersion} changes.
    */
   poolIndex(): PoolIndex {
     if (this.poolSnapshot.version !== this.version) {
@@ -266,7 +273,7 @@ export class PageClient {
       this.cacheHeld?.poolBucketsHeld().forEach((bucket, form) => {
         const entries = bucket.flatMap(({ analysisId, frequency }) => {
           const analysis = byId.get(analysisId);
-          /* v8 ignore next -- a page or reply brings the payloads its buckets name */
+          // A page brings only the payloads that its tokens offer before they are focused.
           return analysis ? [{ analysis, frequency }] : [];
         });
         if (entries.length > 0) pool.set(form, entries);
@@ -274,6 +281,31 @@ export class PageClient {
       this.poolSnapshot = { version: this.version, pool };
     }
     return this.poolSnapshot.pool;
+  }
+
+  /**
+   * Reads the whole pool bucket of the normalized surface `form`, unless the outline has not
+   * loaded, {@link RecordCache.holdsPool} holds the bucket, or a read of it is under way. A page
+   * brings only the payloads that its tokens offer before they are focused.
+   *
+   * @returns Resolves at once when it reads nothing, otherwise once the read lands. Rejects when
+   *   the read fails, and the next call reads again.
+   */
+  loadPool(form: string): Promise<void> {
+    const cache = this.cacheHeld;
+    if (!cache || this.poolReads.has(form) || cache.holdsPool(form)) return Promise.resolve();
+    const request = cache.beginFetch();
+    this.poolReads.add(form);
+    const loading = (async () => {
+      try {
+        cache.absorbPool(await this.source.getPool([form]), request);
+      } finally {
+        this.poolReads.delete(form);
+      }
+      this.changed();
+    })();
+    this.track(loading.catch(() => {}));
+    return loading;
   }
 
   /** A number that changes whenever what the client holds changes. */
@@ -513,11 +545,19 @@ export class PageClient {
   private hearNow(change: HeardChange): void {
     this.heardListeners.forEach((listener) => listener(change));
     const { books, analysisIds, forms } = change;
-    // A change naming only queries touches no page, so it leaves nothing to fetch.
-    if (books.length === 0 && analysisIds.length === 0 && forms.length === 0) return;
+    const outdatesPages = change.queries.includes('getSegments');
+    // A change naming only other queries touches no page, so it leaves nothing to fetch.
+    if (books.length === 0 && analysisIds.length === 0 && forms.length === 0 && !outdatesPages)
+      return;
     const cache = this.cacheHeld;
     if (!cache) {
       if (this.outlineReading) this.readOutlineAgain('outline');
+      return;
+    }
+    // A page brings only the payloads that its tokens offer, and a bucket read brings the others.
+    if (cache.outdate(analysisIds, this.poolReads.size > 0)) this.changed();
+    if (outdatesPages) {
+      this.refetch('pages');
       return;
     }
     const book = change.books.find(({ bookId }) => bookId === cache.outline.bookRef);

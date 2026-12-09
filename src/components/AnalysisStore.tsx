@@ -42,6 +42,7 @@ import {
   PageClientProvider,
   usePagePlacementSelector,
   usePagePoolSelector,
+  useWholePool,
   useRepliesApplied,
   usePageSelector,
 } from '../cache/pageHooks';
@@ -52,6 +53,7 @@ import {
 } from '../cache/sessionEdits';
 import type { BreakdownPreview } from '../services/commands/morphemeCommands';
 import type { PlacedFreeTranslations } from '../types/segment-pages';
+import { normalizeSurfaceForm } from '../utils/analysis-identity';
 import { resolvePlaced, type PlacedStaleFreeTranslations } from '../utils/stale-free-translations';
 import { resolvedTokenAnalysisEqual, type ResolvedTokenAnalysis } from '../utils/suggestion-engine';
 
@@ -303,6 +305,18 @@ export function useResolvedTokenAnalysis(
       enabled ? selectResolvedTokenAnalysis(state, tokenRef, surfaceText, pool) : undefined,
     resolvedTokenAnalysisEqual,
   );
+}
+
+/**
+ * Keeps every suggestion for `surfaceText` read into the page client while `enabled`, because a
+ * page brings only the suggestions that its tokens offer before those tokens are focused. A failed
+ * read is logged.
+ *
+ * @throws When called outside a {@link SessionAnalysisProvider}.
+ */
+export function useAllSuggestions(surfaceText: string, enabled: boolean): void {
+  useRequiredCallbacks('useAllSuggestions');
+  useWholePool(enabled ? normalizeSurfaceForm(surfaceText) : undefined);
 }
 
 /**

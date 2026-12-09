@@ -117,8 +117,8 @@ type RejectedGloss = Readonly<{ draft: string; typedOver: string }>;
  * Keeps the gloss drafts that no field is showing, for each field to show again when it next
  * mounts. Also tracks the mounted fields showing a draft whose commit failed.
  *
- * A field unmounts when its row is collapsed or no longer listed, or when the analysis language
- * changes. An unmounted field cannot send its draft itself.
+ * A field unmounts when another row is picked or its row is no longer listed, or when the analysis
+ * language changes. An unmounted field cannot send its draft itself.
  */
 export type GlossRetry = Readonly<{
   /**
@@ -442,10 +442,10 @@ function MorphemeGlossField({
 }
 
 /**
- * The editable half of an expanded catalog row: the analysis's gloss, its morpheme breakdown and
- * each morpheme's gloss. A gloss field shows the gloss of its linked lexicon sense as a
- * placeholder, and each morpheme's link control sits under its gloss in the breakdown box. The
- * controls acting on the analysis as a whole are {@link CatalogRowActions}.
+ * The editable half of the catalog's detail: the analysis's gloss, its morpheme breakdown and each
+ * morpheme's gloss. A gloss field shows the gloss of its linked lexicon sense as a placeholder, and
+ * each morpheme's link control sits under its gloss in the breakdown box. The controls acting on
+ * the analysis as a whole are {@link CatalogRowActions}.
  *
  * Every write here is keyed by the analysis rather than by a token, so it changes what the record
  * says everywhere it is used — which the note above the fields says outright once more than one

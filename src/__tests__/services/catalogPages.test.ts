@@ -5,7 +5,7 @@ import { AnalysisIndex } from '../../services/analysisIndex';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { FIXTURE_STAMPS } from '../test-helpers';
 import {
-  CATALOG_INLINE_PLACES,
+  CATALOG_FIRST_PLACES,
   countUsages,
   getCatalogPage,
   getCatalogPlaces,
@@ -53,7 +53,7 @@ function link(
  * from verse 1 in document order.
  */
 function muchUsed(): TextAnalysis {
-  const verses = Array.from({ length: CATALOG_INLINE_PLACES + 3 }, (_unused, index) => index + 1);
+  const verses = Array.from({ length: CATALOG_FIRST_PLACES + 3 }, (_unused, index) => index + 1);
   return {
     ...emptyAnalysis(),
     tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'word' }],
@@ -186,18 +186,18 @@ describe('getCatalogPage', () => {
     const [row] = pageOf(muchUsed(), scope, makeRequest(), formInText).rows;
 
     expect(row.firstUsages.map((usage) => usage.tokenRef)).toEqual(
-      Array.from({ length: CATALOG_INLINE_PLACES }, (_unused, index) => `GEN 1:${index + 1}:0`),
+      Array.from({ length: CATALOG_FIRST_PLACES }, (_unused, index) => `GEN 1:${index + 1}:0`),
     );
-    expect(row.usageCount).toBe(CATALOG_INLINE_PLACES + 3);
+    expect(row.usageCount).toBe(CATALOG_FIRST_PLACES + 3);
   });
 
   it("carries only a row's first stale places, counting them all", () => {
     const [row] = pageOf(muchUsed(), scope, makeRequest(), formInText).rows;
 
     expect(row.firstStaleLocations.map((place) => place.tokenRef)).toEqual(
-      Array.from({ length: CATALOG_INLINE_PLACES }, (_unused, index) => `GEN 2:${index + 1}:0`),
+      Array.from({ length: CATALOG_FIRST_PLACES }, (_unused, index) => `GEN 2:${index + 1}:0`),
     );
-    expect(row.staleCount).toBe(CATALOG_INLINE_PLACES + 3);
+    expect(row.staleCount).toBe(CATALOG_FIRST_PLACES + 3);
   });
 
   it("leaves out each row's search text, which only the query reads", () => {
@@ -331,10 +331,10 @@ describe('getRowsByIds', () => {
 });
 
 describe('getCatalogPlaces', () => {
-  it('lists every usage and every stale place of the analysis, in document order', () => {
-    const verses = Array.from({ length: CATALOG_INLINE_PLACES + 3 }, (_unused, index) => index + 1);
+  const verses = Array.from({ length: CATALOG_FIRST_PLACES + 3 }, (_unused, index) => index + 1);
 
-    const places = getCatalogPlaces(muchUsed(), scope, 'ta-1');
+  it('lists every usage, when asked for as many, and every stale place, in document order', () => {
+    const places = getCatalogPlaces(muchUsed(), scope, 'ta-1', verses.length);
 
     expect(places?.usages.map((usage) => usage.tokenRef)).toEqual(
       verses.map((verse) => `GEN 1:${verse}:0`),
@@ -344,8 +344,15 @@ describe('getCatalogPlaces', () => {
     );
   });
 
+  it('lists only the first usages it is asked for, but every stale place', () => {
+    const places = getCatalogPlaces(muchUsed(), scope, 'ta-1', 2);
+
+    expect(places?.usages.map((usage) => usage.tokenRef)).toEqual(['GEN 1:1:0', 'GEN 1:2:0']);
+    expect(places?.staleLocations).toHaveLength(verses.length);
+  });
+
   it('lists nothing for an id no analysis carries', () => {
-    expect(getCatalogPlaces(muchUsed(), scope, 'ta-gone')).toBeUndefined();
+    expect(getCatalogPlaces(muchUsed(), scope, 'ta-gone', verses.length)).toBeUndefined();
   });
 });
 

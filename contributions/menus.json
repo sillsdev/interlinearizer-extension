@@ -27,10 +27,15 @@
             "localizeNotes": "Interlinearizer top menu column for undoing and redoing edits",
             "order": 2
           },
+          "interlinearizer.navigate": {
+            "label": "%interlinearizer_menu_column_navigate%",
+            "localizeNotes": "Interlinearizer top menu column for moving through the text",
+            "order": 3
+          },
           "interlinearizer.view": {
             "label": "%interlinearizer_menu_column_view%",
             "localizeNotes": "Interlinearizer top menu column for opening views of the analysis",
-            "order": 3
+            "order": 4
           }
         },
         "groups": {
@@ -60,6 +65,10 @@
           },
           "interlinearizer.viewOptionToggles": {
             "menuItem": "interlinearizer.viewOptions",
+            "order": 1
+          },
+          "interlinearizer.navigateActions": {
+            "column": "interlinearizer.navigate",
             "order": 1
           }
         },
@@ -186,6 +195,20 @@
             "order": 3,
             "command": "interlinearizer.toggleShowFreeTranslation",
             "checkedWhen": "interlinearizer.webView.{webViewId}.showFreeTranslation"
+          },
+          {
+            "label": "%interlinearizer_previousSegmentToReview%",
+            "localizeNotes": "Interlinearizer top menu > Navigate > Go to the book's previous segment to review. A segment needs review when it holds a word with no approved gloss or shows a stale analysis. Its shortcut is Alt+Page Up. Leave the key names in the shortcut untranslated",
+            "group": "interlinearizer.navigateActions",
+            "order": 1,
+            "command": "interlinearizer.previousSegmentToReview"
+          },
+          {
+            "label": "%interlinearizer_nextSegmentToReview%",
+            "localizeNotes": "Interlinearizer top menu > Navigate > Go to the book's next segment to review. A segment needs review when it holds a word with no approved gloss or shows a stale analysis. Its shortcut is Alt+Page Down. Leave the key names in the shortcut untranslated",
+            "group": "interlinearizer.navigateActions",
+            "order": 2,
+            "command": "interlinearizer.nextSegmentToReview"
           }
         ]
       }

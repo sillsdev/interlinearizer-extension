@@ -27,9 +27,19 @@ const LexiconRegistryContext = createContext<LexiconRegistry>(createLexiconRegis
  */
 export function LexiconSensesProvider({
   registry,
+  senses: givenSenses,
   children,
-}: Readonly<{ registry: LexiconRegistry; children: ReactNode }>) {
-  const senses = useMemo(() => createSenseCache(registry.resolveSense), [registry]);
+}: Readonly<{
+  registry: LexiconRegistry;
+  /**
+   * A cache over `registry`, which code outside this tree can share so that it reads the answers
+   * the tree shows. Absent, the provider keeps a cache of its own.
+   */
+  senses?: SenseCache;
+  children: ReactNode;
+}>) {
+  const ownSenses = useMemo(() => createSenseCache(registry.resolveSense), [registry]);
+  const senses = givenSenses ?? ownSenses;
   return (
     <LexiconRegistryContext.Provider value={registry}>
       <LexiconSensesContext.Provider value={senses}>{children}</LexiconSensesContext.Provider>

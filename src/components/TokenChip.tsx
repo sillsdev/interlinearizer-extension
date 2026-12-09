@@ -21,7 +21,7 @@ import {
 } from 'react';
 import { STATUS_TEXT_COLOR_CLASS } from '../types/status-colors';
 import { resolvedOrEmpty, tooltipContentOrUndefined } from '../utils/localized-strings';
-import { glossedSuggestionEntries } from '../utils/suggestion-engine';
+import { GLOSSED_SHOWN_UNFOCUSED, glossedSuggestionEntries } from '../utils/suggestion-engine';
 import {
   useAnalysisLanguage,
   useAnalysisReadOnly,
@@ -35,6 +35,7 @@ import {
   useMorphemeDeleteDispatch,
   useMorphemes,
   useReportGlossEditing,
+  useAllSuggestions,
   useResolvedTokenAnalysis,
   useStaleMorphemesAnalysisId,
   useSuggestionAfterClearing,
@@ -164,6 +165,7 @@ export function TokenChip({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [inputFocused, setInputFocused] = useState(false);
+  useAllSuggestions(token.surfaceText, inputFocused && !readOnly);
   const [chipHovered, setChipHovered] = useState(false);
   // Tracks whether the X button itself is hovered, so only that button hover reddens the border.
   const [isRemoveHovered, setIsRemoveHovered] = useState(false);
@@ -263,10 +265,10 @@ export function TokenChip({
     [suggestionSource, analysisLanguage],
   );
   const hasSuggestions = !disabled && glossedRanked.length > 0;
-  // The "+" button is offered only when there is a real choice — more than one suggestion. With a
-  // single suggestion the ghost placeholder already advertises it and focusing the gloss opens the
-  // dropdown to accept it, so a button would be redundant.
-  const hasMultipleSuggestions = hasSuggestions && glossedRanked.length > 1;
+  // The "+" button is offered only when there is a real choice. With a single suggestion the ghost
+  // placeholder already advertises it and focusing the gloss opens the dropdown to accept it, so a
+  // button would be redundant.
+  const hasMultipleSuggestions = hasSuggestions && glossedRanked.length >= GLOSSED_SHOWN_UNFOCUSED;
   // Top pick (row 0, the blue "suggested") shown as ghost placeholder text so the row reveals
   // which tokens have a suggestion at a glance — without focus or hover. Once the user types, the
   // typed value replaces it.

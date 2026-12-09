@@ -5,10 +5,15 @@ import type * as bookService from './bookService';
 import {
   readBookOutline,
   readDraftEnvelope,
+  readPoolBuckets,
   readSegmentPage,
+  readSegmentToReview,
+  readSenseRefsToReview,
   readStaleSummary,
 } from './sessionPages';
 import { perfTime, perfTimeAsync } from '../utils/perf-marks';
+import { encodeBookOutline } from '../utils/outline-wire';
+import { encodeSegmentPage } from '../utils/page-wire';
 
 /** What the page handlers reach beyond the sessions' analysis. */
 export type SessionPageHost = Readonly<{
@@ -33,8 +38,8 @@ async function sessionBoundaries(session: Session): Promise<SegmentationDelta | 
 }
 
 /**
- * The handlers of the commands that read a session's draft envelope, book outlines, segment pages
- * and stale summaries, keyed by command name.
+ * The handlers of the commands that read a session's draft envelope and the pages and lookups
+ * derived from it, keyed by command name.
  */
 export function sessionPageHandlers({
   sessions,
@@ -86,7 +91,7 @@ export function sessionPageHandlers({
           const verseBook = await getOpenVerseBook(session.scope.sourceProjectId, bookId);
           if (!book || !verseBook) return undefined;
           const outline = await readBookOutline(session.repository, book, verseBook);
-          return perfTime('getBookOutline:serialize', () => JSON.stringify(outline));
+          return perfTime('getBookOutline:serialize', () => encodeBookOutline(outline));
         });
       });
     } catch (e) {
@@ -117,6 +122,66 @@ export function sessionPageHandlers({
     }
   }
 
+  async function listSenseRefsToReview({
+    sessionId,
+    bookId,
+  }: ArgsOf<'interlinearizer.listSenseRefsToReview'>): Promise<string | undefined> {
+    try {
+      return await sessions.run(sessionId, async (session) => {
+        const book = await getOpenBook(
+          session.scope.sourceProjectId,
+          bookId,
+          await sessionBoundaries(session),
+        );
+        return (
+          book &&
+          JSON.stringify(
+            await readSenseRefsToReview(session.repository, book, session.analysisLanguage),
+          )
+        );
+      });
+    } catch (e) {
+      logger.error(
+        `Interlinearizer: failed to list the senses to review in book ${bookId} of session ${sessionId}`,
+        e,
+      );
+      throw e;
+    }
+  }
+
+  async function findSegmentToReview({
+    sessionId,
+    bookId,
+    glossedSenseRefs,
+    ...jump
+  }: ArgsOf<'interlinearizer.findSegmentToReview'>): Promise<string | undefined> {
+    try {
+      return await sessions.run(sessionId, async (session) => {
+        const book = await getOpenBook(
+          session.scope.sourceProjectId,
+          bookId,
+          await sessionBoundaries(session),
+        );
+        const target =
+          book &&
+          (await readSegmentToReview(
+            session.repository,
+            book,
+            session.analysisLanguage,
+            glossedSenseRefs,
+            jump,
+          ));
+        return target && JSON.stringify(target);
+      });
+    } catch (e) {
+      logger.error(
+        `Interlinearizer: failed to find the segment to review in book ${bookId} of session ${sessionId}`,
+        e,
+      );
+      throw e;
+    }
+  }
+
   async function getSegments(
     { sessionId }: SessionAddress,
     bookId: string,
@@ -132,8 +197,14 @@ export function sessionPageHandlers({
             await sessionBoundaries(session),
           );
           if (!book) return undefined;
-          const page = await readSegmentPage(session.repository, book, start, end);
-          return perfTime('getSegments:serialize', () => JSON.stringify(page));
+          const page = await readSegmentPage(
+            session.repository,
+            book,
+            start,
+            end,
+            session.analysisLanguage,
+          );
+          return perfTime('getSegments:serialize', () => encodeSegmentPage(page));
         }),
       );
     } catch (e) {
@@ -145,10 +216,27 @@ export function sessionPageHandlers({
     }
   }
 
+  async function getPoolAnalyses({ sessionId }: SessionAddress, forms: string[]): Promise<string> {
+    try {
+      return await sessions.run(sessionId, async (session) =>
+        JSON.stringify(await readPoolBuckets(session.repository, forms)),
+      );
+    } catch (e) {
+      logger.error(
+        `Interlinearizer: failed to read the pool buckets of ${forms.join(', ')} for session ${sessionId}`,
+        e,
+      );
+      throw e;
+    }
+  }
+
   return {
     'interlinearizer.getDraftEnvelope': getDraftEnvelope,
     'interlinearizer.getBookOutline': getBookOutline,
     'interlinearizer.getStaleSummary': getStaleSummary,
+    'interlinearizer.listSenseRefsToReview': listSenseRefsToReview,
+    'interlinearizer.findSegmentToReview': findSegmentToReview,
     'interlinearizer.getSegments': getSegments,
+    'interlinearizer.getPoolAnalyses': getPoolAnalyses,
   } satisfies Partial<CommandHandlers>;
 }

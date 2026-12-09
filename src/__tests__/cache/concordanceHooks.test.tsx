@@ -194,30 +194,45 @@ describe('useConcordanceView', () => {
 });
 
 describe('useConcordanceOccurrences', () => {
-  it("serves the first occurrences of a form, glossed in the session's language", async () => {
+  it("serves the first occurrences of a form, glossed in the session's language, with no retry", async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
     const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
-        total: 1,
-        tallies: [{ analysisId: 'ta-journey', gloss: 'trip', count: 1 }],
-        occurrences: [
-          {
-            tokenRef: ref('journey'),
-            book: 'GEN',
-            chapter: 29,
-            verse: 1,
-            surfaceText: 'journey',
-            contextText: 'Then Jacob went on his journey',
-            charStart: 23,
-            charEnd: 30,
-            analysisId: 'ta-journey',
-          },
-        ],
+        detail: {
+          total: 1,
+          tallies: [{ analysisId: 'ta-journey', gloss: 'trip', count: 1 }],
+          occurrences: [
+            {
+              tokenRef: ref('journey'),
+              book: 'GEN',
+              chapter: 29,
+              verse: 1,
+              surfaceText: 'journey',
+              contextText: 'Then Jacob went on his journey',
+              charStart: 23,
+              charEnd: 30,
+              analysisId: 'ta-journey',
+            },
+          ],
+        },
+        retry: undefined,
       }),
     );
+  });
+
+  it('fetches again when retried after a failure', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+    jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
+    await waitFor(() => expect(result.current.retry).toBeDefined());
+
+    act(() => result.current.retry?.());
+
+    await waitFor(() => expect(result.current.detail?.total).toBe(1));
+    expect(result.current.retry).toBeUndefined();
   });
 
   it('fetches nothing while no form is given', async () => {
@@ -226,18 +241,18 @@ describe('useConcordanceOccurrences', () => {
     const { result } = renderHook(() => useConcordanceOccurrences(undefined, 1), { wrapper });
     await settle();
 
-    expect(result.current).toBeUndefined();
+    expect(result.current.detail).toBeUndefined();
     expect(timesSent('interlinearizer.getConcordance')).toBe(0);
   });
 
   it('glosses the tallies in the language that the session switches to', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
-    await waitFor(() => expect(result.current?.tallies[0].gloss).toBe('trip'));
+    await waitFor(() => expect(result.current.detail?.tallies[0].gloss).toBe('trip'));
 
     await setLanguage('interlinearizer.getConcordance', 'fr');
 
-    await waitFor(() => expect(result.current?.tallies[0].gloss).toBe(''));
+    await waitFor(() => expect(result.current.detail?.tallies[0].gloss).toBe(''));
   });
 
   it('fetches again when a change names the form', async () => {
@@ -264,7 +279,7 @@ describe('useConcordanceOccurrences', () => {
     expect(timesSent('interlinearizer.getConcordance')).toBe(before);
   });
 
-  it('keeps the last occurrences when a fetch fails', async () => {
+  it('keeps the last occurrences, offering a retry, when a fetch fails', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     const { result } = renderHook(() => useConcordanceOccurrences('journey', 1), { wrapper });
     await settle();
@@ -274,7 +289,8 @@ describe('useConcordanceOccurrences', () => {
     relayChange(changeNaming(sessionIdOf('interlinearizer.getConcordance'), ['getConcordance']));
     await settle();
 
-    expect(result.current?.total).toBe(1);
+    expect(result.current.detail?.total).toBe(1);
+    expect(result.current.retry).toBeInstanceOf(Function);
     expect(warn).toHaveBeenCalledWith(
       "Interlinearizer: could not fetch a form's occurrences",
       expect.any(Error),

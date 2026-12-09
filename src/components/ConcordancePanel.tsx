@@ -3,12 +3,14 @@ import { Button, EmptyState, TooltipProvider } from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
 import { useCallback, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAnalysisLanguage } from './AnalysisStore';
+import ConcordanceDetail, { CONCORDANCE_DETAIL_STRING_KEYS } from './ConcordanceDetail';
 import ConcordanceRowView, { CONCORDANCE_ROW_STRING_KEYS } from './ConcordanceRowView';
 import { useInterlinearNav } from './InterlinearNavContext';
+import SidePanelSplit, { sidePanelDetailId } from './SidePanelSplit';
 import SidePanelTabs, { SIDE_PANEL_TAB_STRING_KEYS } from './SidePanelTabs';
 import TextReadingStatus, { TEXT_READING_STRING_KEYS } from './TextReadingStatus';
 import { useConcordanceView, useRetryTextRead, useTextReadStatus } from '../cache/concordanceHooks';
-import useRowWindow from '../hooks/useRowWindow';
+import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
 import type { ConcordanceOccurrence } from '../utils/concordance';
 import { perfMark, perfMeasure } from '../utils/perf-marks';
 
@@ -23,16 +25,21 @@ export const CONCORDANCE_PANEL_STRING_KEYS = [
   '%interlinearizer_concordance_unreadBooks%',
   '%interlinearizer_concordance_retry%',
   '%interlinearizer_concordance_occurrenceCountInBook%',
+  '%interlinearizer_concordance_detailResize%',
   ...SIDE_PANEL_TAB_STRING_KEYS,
   ...CONCORDANCE_ROW_STRING_KEYS,
+  ...CONCORDANCE_DETAIL_STRING_KEYS,
   ...TEXT_READING_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
 
 /** How many rows are asked of the host before the list has been scrolled. */
 const INITIAL_FETCH_COUNT = 40;
 
-/** How far past the rows that have arrived the window may grow while it waits for more. */
-const FETCH_AHEAD_COUNT = 40;
+/** Prefixes the ids of the split between the list and the detail. */
+const SPLIT_ID_PREFIX = 'concordance';
+
+/** The DOM id of the detail pane, which each row controls. */
+const DETAIL_ID = sidePanelDetailId(SPLIT_ID_PREFIX);
 
 /** Props for {@link ConcordancePanel}. */
 type ConcordancePanelProps = Readonly<{
@@ -52,7 +59,8 @@ type ConcordancePanelProps = Readonly<{
 
 /**
  * The concordance: every word form of the source text, with how often it occurs and how much of it
- * is analyzed, each form's occurrences listed in their verses.
+ * is analyzed. Below the list sit the occurrences of the picked form, or of the first form until
+ * one is picked, each in its verse.
  *
  * Sits beside the interlinear view rather than over it, so a jump to an occurrence can move the
  * view while the list the jump came from stays on screen.
@@ -79,24 +87,16 @@ export default function ConcordancePanel({
     if (hasRows) perfMeasure('concordance-entries', 'concordance-start');
   }, [hasRows]);
   const total = view?.total ?? 0;
-  // Capped past the rows that have arrived. Otherwise a sentinel left in reach while they are
-  // asked for would grow the window, and the count asked for, to the whole concordance.
-  const slotCount = Math.min(total, (view?.rows.length ?? 0) + FETCH_AHEAD_COUNT);
-  const slots = useMemo(
-    () => Array.from({ length: slotCount }, (_unused, index) => index),
-    [slotCount],
-  );
-  // A failed fetch leaves the window at its cap, so reaching the end there fetches the page again.
-  const {
-    windowRows: windowSlots,
-    scrollRef,
-    sentinelRef,
-  } = useRowWindow(slots, undefined, undefined, view?.retry);
-  if (windowSlots.length > fetchCount) setFetchCount(windowSlots.length);
-  const windowRows = useMemo(
-    () => view?.rows.slice(0, windowSlots.length) ?? [],
-    [view, windowSlots.length],
-  );
+  const { windowCount, scrollRef, sentinelRef } = useFetchedRowWindow({
+    total,
+    arrived: view?.rows.length ?? 0,
+    fetchCount,
+    setFetchCount,
+    initialFetchCount: INITIAL_FETCH_COUNT,
+    step: INITIAL_FETCH_COUNT,
+    retry: view?.retry,
+  });
+  const windowRows = useMemo(() => view?.rows.slice(0, windowCount) ?? [], [view, windowCount]);
 
   /** Label every row carries for its per-book occurrence count. */
   const occurrenceCountInBookLabel = useMemo(
@@ -110,19 +110,26 @@ export default function ConcordancePanel({
 
   const { navigate, requestFocusToken } = useInterlinearNav();
 
-  /**
-   * The form whose occurrence was last jumped to. Marks where in the list the view came from, so a
-   * jump that scrolls the text away does not also lose the reader's place in the concordance.
-   */
+  /** The form the reader picked to show below the list, or `undefined` before any pick. */
   const [selectedForm, setSelectedForm] = useState<string | undefined>(undefined);
+
+  /**
+   * The row whose occurrences show below the list: the one picked, or the first row while none is
+   * picked or the rows fetched no longer hold the picked one. The pick is sought only among the
+   * rows fetched. The first row never becomes the pick, so a picked form that an edit to the text
+   * removes is picked again if it returns.
+   */
+  const selectedRow = useMemo(
+    () => view?.rows.find((row) => row.form === selectedForm) ?? view?.rows[0],
+    [view, selectedForm],
+  );
 
   /**
    * Moves the interlinear view to an occurrence: the verse it sits in, then the token itself. The
    * focus request goes first, so it is already waiting when a jump into another book lands there.
    */
   const handleOccurrenceSelect = useCallback(
-    (form: string, occurrence: ConcordanceOccurrence) => {
-      setSelectedForm(form);
+    (occurrence: ConcordanceOccurrence) => {
       requestFocusToken(occurrence.tokenRef);
       navigate({
         book: occurrence.book,
@@ -158,22 +165,44 @@ export default function ConcordancePanel({
     );
   } else {
     body = (
-      <ul className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:overflow-y-auto" ref={scrollRef}>
-        {windowRows.map((row) => (
-          <ConcordanceRowView
-            key={row.form}
-            analysisLanguage={analysisLanguage}
-            isSelected={row.form === selectedForm}
-            localizedStrings={localizedStrings}
-            occurrenceCountInBookLabel={occurrenceCountInBookLabel}
-            onOccurrenceSelect={handleOccurrenceSelect}
-            row={row}
-            sourceLanguageTag={sourceLanguageTag}
-          />
-        ))}
-        {/* A list item rather than a bare div, since a `ul` may hold nothing else. */}
-        <li aria-hidden data-testid="concordance-rows-sentinel" ref={sentinelRef} />
-      </ul>
+      <SidePanelSplit
+        detail={
+          selectedRow && (
+            <ConcordanceDetail
+              key={selectedRow.form}
+              analysisLanguage={analysisLanguage}
+              currentBookName={currentBookName}
+              localizedStrings={localizedStrings}
+              onOccurrenceSelect={handleOccurrenceSelect}
+              row={selectedRow}
+              sourceLanguageTag={sourceLanguageTag}
+            />
+          )
+        }
+        idPrefix={SPLIT_ID_PREFIX}
+        list={
+          <ul
+            className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:overflow-y-auto"
+            ref={scrollRef}
+          >
+            {windowRows.map((row) => (
+              <ConcordanceRowView
+                key={row.form}
+                isSelected={row.form === selectedRow?.form}
+                localizedStrings={localizedStrings}
+                occurrenceCountInBookLabel={occurrenceCountInBookLabel}
+                onSelect={setSelectedForm}
+                detailId={DETAIL_ID}
+                row={row}
+                sourceLanguageTag={sourceLanguageTag}
+              />
+            ))}
+            {/* A list item rather than a bare div, since a `ul` may hold nothing else. */}
+            <li aria-hidden data-testid="concordance-rows-sentinel" ref={sentinelRef} />
+          </ul>
+        }
+        resizeLabel={localizedStrings['%interlinearizer_concordance_detailResize%']}
+      />
     );
   }
 

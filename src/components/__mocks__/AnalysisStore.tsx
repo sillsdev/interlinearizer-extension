@@ -179,6 +179,9 @@ export function useSuggestionAfterClearing(
   return undefined;
 }
 
+/** Reads nothing in mock context, whose pool is empty. */
+export function useAllSuggestions(_surfaceText: string, _enabled: boolean): void {}
+
 /** Reports no unapproved record in mock context; tests covering one mock this module member directly. */
 export function useUnapprovedTokenAnalysis(
   _tokenRef: string,

@@ -199,6 +199,20 @@ declare module 'papi-shared-types' {
     'interlinearizer.toggleShowFreeTranslation': () => Promise<void>;
 
     /**
+     * Takes the Interlinearizer WebView to the next segment to review in its book. Registered in
+     * the backend only to make it visible to the platform menu system; all logic executes in the
+     * WebView.
+     */
+    'interlinearizer.nextSegmentToReview': () => Promise<void>;
+
+    /**
+     * Takes the Interlinearizer WebView to the previous segment to review in its book. Registered
+     * in the backend only to make it visible to the platform menu system; all logic executes in the
+     * WebView.
+     */
+    'interlinearizer.previousSegmentToReview': () => Promise<void>;
+
+    /**
      * Undoes the latest edit to the draft in the Interlinearizer WebView. The backend registers
      * this command to make it visible to the platform menu system; all logic executes in the
      * WebView.
@@ -297,8 +311,8 @@ declare module 'papi-shared-types' {
      * stale gloss, phrase, or free translation. Before the session's first outline of a book, the
      * session re-anchors its draft to the book's text.
      *
-     * @returns The `BookOutline` as a JSON string, or `undefined` when the project has no text for
-     *   the book.
+     * @returns The `BookOutline` as `encodeBookOutline` writes it, or `undefined` when the project
+     *   has no text for the book.
      * @throws If the book cannot be read or segmented, the session is not open, or its analysis
      *   cannot be read (logged before rethrowing).
      */
@@ -321,11 +335,47 @@ declare module 'papi-shared-types' {
     }) => Promise<string | undefined>;
 
     /**
+     * Lists once each the senses named by approved analyses in a book that store no gloss in the
+     * session's analysis language. The view shows such an analysis's gloss only where its sense has
+     * one in that language. Only the lexicon can tell which senses do.
+     *
+     * @returns The `SenseRef` array as a JSON string, or `undefined` when the project has no text
+     *   for the book.
+     * @throws If the book cannot be read or segmented, the session is not open, or its analysis
+     *   cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.listSenseRefsToReview': (args: {
+      sessionId: string;
+      bookId: string;
+    }) => Promise<string | undefined>;
+
+    /**
+     * Finds the nearest segment of a book, segmented by the session's draft, that needs review,
+     * searching after or before the reader's place without wrapping around. A segment needs review
+     * when it shows a stale analysis. It also needs review when one of its words has no approved
+     * token or phrase analysis glossed in the session's analysis language. An analysis counts as
+     * glossed when it names a sense among `glossedSenseRefs`, the senses whose gloss the view shows
+     * in that language.
+     *
+     * @returns The `ReviewTarget` as a JSON string, or `undefined` when none needs review that way
+     *   or the project has no text for the book.
+     * @throws If the book cannot be read or segmented, the session is not open, or its analysis
+     *   cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.findSegmentToReview': (
+      args: {
+        sessionId: string;
+        bookId: string;
+        glossedSenseRefs: readonly import('interlinearizer').SenseRef[];
+      } & import('./segment-pages').ReviewJump,
+    ) => Promise<string | undefined>;
+
+    /**
      * Serves the segments at indexes `[start, end)` of the book's outline, with the analysis the
      * session's draft holds for them; the range is clamped to the outline.
      *
-     * @returns The `SegmentPage` as a JSON string, or `undefined` when the project has no text for
-     *   the book.
+     * @returns The `SegmentPage` as `encodeSegmentPage` writes it, or `undefined` when the project
+     *   has no text for the book.
      * @throws If the book cannot be read or segmented, the session is not open, or its analysis
      *   cannot be read (logged before rethrowing).
      */
@@ -335,6 +385,19 @@ declare module 'papi-shared-types' {
       start: number,
       end: number,
     ) => Promise<string | undefined>;
+
+    /**
+     * Reads the pool bucket of each of the normalized surface `forms`, with every payload that the
+     * buckets name. A page sends only the payloads that its tokens offer before they are focused.
+     *
+     * @returns The `PoolRead` as a JSON string.
+     * @throws If the session is not open, or its analysis cannot be read (logged before
+     *   rethrowing).
+     */
+    'interlinearizer.getPoolAnalyses': (
+      address: { sessionId: string },
+      forms: string[],
+    ) => Promise<string>;
 
     /**
      * Reports how far reading the whole text of the session's source has got, starting the
@@ -423,7 +486,7 @@ declare module 'papi-shared-types' {
 
     /**
      * Sets the language a session's glosses are read and written in. A new language is reported as
-     * a change that names the catalog and the concordance.
+     * a change that names every query that reads the session's language.
      *
      * @throws If the session is not open (logged before rethrowing).
      */
@@ -1233,8 +1296,8 @@ declare module 'papi-shared-types' {
     ) => Promise<string>;
 
     /**
-     * Serves every place that an analysis in a session's draft is applied at, and every place it
-     * went stale at, for the catalog row that lists only the first of them.
+     * Serves the first `usageCount` places that an analysis in a session's draft is applied at, and
+     * every place it went stale at. A catalog row carries only the first few of each.
      *
      * @returns A JSON string of the `CatalogPlaces`; `"null"` when no analysis carries the id.
      * @throws If the session is not open or its analysis cannot be read (logged before rethrowing).
@@ -1243,6 +1306,7 @@ declare module 'papi-shared-types' {
       args: import('interlinearizer').SessionCommandArgs & {
         currentBook: string;
         analysisId: string;
+        usageCount: number;
       },
     ) => Promise<string>;
 
@@ -2687,9 +2751,12 @@ declare module 'interlinearizer' {
     changeId?: ChangeId;
   };
 
-  /** A host query whose answer spans books, which a view keeps and refetches when a change names it. */
+  /**
+   * A host query whose answer a change can alter beyond the books, analyses and forms that the
+   * change names. A view refetches the query when a change names it.
+   */
   export type AnalysisQuery =
-    'getCatalogRows' | 'getConcordance' | 'getStaleSummary' | 'getTextReadStatus';
+    'getCatalogRows' | 'getConcordance' | 'getSegments' | 'getStaleSummary' | 'getTextReadStatus';
 
   /** Outline indexes `[start, end)` of a book's segments. */
   export type SegmentRange = { start: number; end: number };
@@ -2725,7 +2792,7 @@ declare module 'interlinearizer' {
      * changed.
      */
     forms: string[];
-    /** The cross-book queries whose answers the change may have changed. */
+    /** The queries whose answers the change may have changed. */
     queries: AnalysisQuery[];
   };
 

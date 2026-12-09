@@ -5,6 +5,7 @@ import {
   sessionCatalogHandlers,
   type CatalogRowsRequest,
 } from '../../services/sessionCatalogHandlers';
+import { CATALOG_FIRST_PLACES } from '../../services/catalogPages';
 import { FIXTURE_STAMPS, makeTokenLink, makeVerseBook, tokenRefOf } from '../test-helpers';
 import { BOOK, glossing, ref, sessionOver } from '../cache/session-source';
 
@@ -248,6 +249,7 @@ describe('getCatalogPlaces', () => {
       sessionId,
       currentBook: 'GEN',
       analysisId: 'ta-said',
+      usageCount: CATALOG_FIRST_PLACES,
     });
 
     expect(JSON.parse(json)).toEqual({
@@ -263,6 +265,7 @@ describe('getCatalogPlaces', () => {
       sessionId,
       currentBook: 'GEN',
       analysisId: 'ta-gone',
+      usageCount: CATALOG_FIRST_PLACES,
     });
 
     expect(json).toBe('null');
@@ -477,6 +480,7 @@ describe('a session not open', () => {
           sessionId,
           currentBook: 'GEN',
           analysisId: 'ta-said',
+          usageCount: CATALOG_FIRST_PLACES,
         }),
     ],
     [

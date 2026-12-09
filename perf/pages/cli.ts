@@ -36,10 +36,19 @@ import * as tokenCommands from '../../src/services/commands/tokenCommands';
 import { DraftRepository } from '../../src/services/draftRepository';
 import {
   readBookOutline,
+  readPoolBuckets,
   readSegmentPage,
   readStaleSummary,
 } from '../../src/services/sessionPages';
-import { selectPoolIndex, selectStaleFreeTranslations } from '../../src/utils/analysis-selectors';
+import {
+  selectPoolIndex,
+  selectResolvedTokenAnalysis,
+  selectStaleFreeTranslations,
+} from '../../src/utils/analysis-selectors';
+import {
+  GLOSSED_SHOWN_UNFOCUSED,
+  glossedSuggestionEntries,
+} from '../../src/utils/suggestion-engine';
 import type {
   AppliedChangeSet,
   KeyValueStorage,
@@ -55,6 +64,8 @@ import { bookIndexesOf, buildBookIndexes } from '../../src/utils/book-indexes';
 import { buildPageIndexes, outlineRangeOf } from '../../src/utils/page-indexes';
 import { computeSplitFreeRefs, sortByDocOrder } from '../../src/utils/phrase-arc';
 import { phraseSurfaceForm } from '../../src/utils/phrase-text';
+import { decodeBookOutline, encodeBookOutline } from '../../src/utils/outline-wire';
+import { decodeSegmentPage, encodeSegmentPage } from '../../src/utils/page-wire';
 import { reanchorSegmentation, segmentationForBook } from '../../src/utils/segmentation';
 import {
   orphanedCardCountAt,
@@ -114,7 +125,7 @@ function memoryStorage(): KeyValueStorage {
 
 /** A page sent through JSON, as the host sends one, so that its holder owns its segments. */
 async function served(page: Promise<SegmentPage<ReadonlySegment>>): Promise<SegmentPage> {
-  return JSON.parse(JSON.stringify(await page));
+  return decodeSegmentPage(encodeSegmentPage(await page));
 }
 
 function pick<T>(rng: Rng, items: readonly T[]): T {
@@ -239,11 +250,23 @@ function expectedPages(analysis: TextAnalysis, book: Book) {
         .flat()
         .map((e) => e.analysisId),
     ]);
+    const shownIds = new Set([
+      ...tokenLinks.map((l) => l.analysisId),
+      ...tokens.filter(isWordToken).flatMap(({ ref, surfaceText }) =>
+        glossedSuggestionEntries(
+          selectResolvedTokenAnalysis(state, ref, surfaceText, pool),
+          state.analysisLanguage,
+        )
+          .slice(0, GLOSSED_SHOWN_UNFOCUSED)
+          .map(({ id }) => id),
+      ),
+    ]);
     return {
       tokenAnalysisLinks: tokenLinks,
       phraseAnalysisLinks: phraseLinks,
       segmentAnalysisLinks: segmentLinks,
       tokenAnalyses: [...tokenPayloadIds].flatMap((id) => tokenAnalysisById.get(id) ?? []),
+      shownTokenAnalysisIds: shownIds,
       phraseAnalyses: [...new Set(phraseLinks.map((l) => l.analysisId))].flatMap(
         (id) => phraseAnalysisById.get(id) ?? [],
       ),
@@ -352,9 +375,11 @@ async function checkPages(
       mismatches.push(`${book.bookRef} stale summary free translations`);
     for (let start = 0; start < book.segments.length; start += PAGE_SIZE) {
       // eslint-disable-next-line no-await-in-loop -- calls for one draft must not overlap
-      const page = await readSegmentPage(repository, book, start, start + PAGE_SIZE);
+      const page = await readSegmentPage(repository, book, start, start + PAGE_SIZE, 'en');
       const expected = expectedFor(start, start + PAGE_SIZE);
       const got = page.analysis;
+      const gotPayloadIds = new Set(got?.tokenAnalyses.map(({ id }) => id));
+      const expectedPayloadIds = new Set(expected.tokenAnalyses.map(({ id }) => id));
       pages += 1;
       const differing = [
         [
@@ -372,7 +397,23 @@ async function checkPages(
           canonical(got?.segmentAnalysisLinks ?? []),
           canonical(expected.segmentAnalysisLinks),
         ],
-        ['token payloads', canonical(got?.tokenAnalyses ?? []), canonical(expected.tokenAnalyses)],
+        [
+          'token payloads',
+          canonical(got?.tokenAnalyses ?? []),
+          canonical(expected.tokenAnalyses.filter(({ id }) => gotPayloadIds.has(id))),
+        ],
+        [
+          'token payloads outside the links and buckets',
+          JSON.stringify([...gotPayloadIds].filter((id) => !expectedPayloadIds.has(id))),
+          '[]',
+        ],
+        [
+          'token payloads shown before focus',
+          JSON.stringify(
+            [...expected.shownTokenAnalysisIds].filter((id) => !gotPayloadIds.has(id)),
+          ),
+          '[]',
+        ],
         [
           'phrase payloads',
           canonical(got?.phraseAnalyses ?? []),
@@ -405,7 +446,7 @@ async function checkPages(
       const held: SegmentPage[] = [];
       for (let index = 0; index < book.segments.length; index += 2) {
         // eslint-disable-next-line no-await-in-loop -- calls for one draft must not overlap
-        held.push(await served(readSegmentPage(repository, book, index, index + 1)));
+        held.push(await served(readSegmentPage(repository, book, index, index + 1, 'en')));
       }
       const bookPhrases = analysis.phraseAnalysisLinks.filter(
         ({ tokens }) => bookOfRef(tokens[0].tokenRef) === book.bookRef,
@@ -422,7 +463,7 @@ async function checkPages(
           const page =
             range &&
             // eslint-disable-next-line no-await-in-loop -- calls for one draft must not overlap
-            (await served(readSegmentPage(repository, book, range.start, range.end)));
+            (await served(readSegmentPage(repository, book, range.start, range.end, 'en')));
           const landed = page && buildPageIndexes(outline.segments, [...held, page]);
           const holds =
             target === segment.id
@@ -897,13 +938,33 @@ async function checkEvents(
   };
   const fetchPage = (start: number, end: number) =>
     sessions.run(sessionId, async (session) =>
-      served(readSegmentPage(session.repository, await sessionBook(session), start, end)),
+      served(
+        readSegmentPage(
+          session.repository,
+          await sessionBook(session),
+          start,
+          end,
+          session.analysisLanguage,
+        ),
+      ),
     );
   const fetchOutline = () =>
     sessions.run(sessionId, async (session) =>
-      readBookOutline(session.repository, await sessionBook(session), viewBook),
+      decodeBookOutline(
+        encodeBookOutline(
+          await readBookOutline(session.repository, await sessionBook(session), viewBook),
+        ),
+      ),
     );
-  const client = new PageClient({ getOutline: fetchOutline, getSegments: fetchPage });
+  const fetchPool = (forms: readonly string[]) =>
+    sessions.run(sessionId, async (session) =>
+      JSON.parse(JSON.stringify(await readPoolBuckets(session.repository, forms))),
+    );
+  const client = new PageClient({
+    getOutline: fetchOutline,
+    getSegments: fetchPage,
+    getPool: fetchPool,
+  });
   hear = (change) => client.hear(change);
   await client.open();
   client.load(0, Number.MAX_SAFE_INTEGER, 'list');
@@ -920,6 +981,11 @@ async function checkEvents(
         ? Math.floor((rng() * viewBook.segments.length) / PAGE_SIZE) * PAGE_SIZE
         : undefined;
     const fetch = client.beginFetch();
+    // A focused token reads its whole bucket, racing the change.
+    if (rng() < 0.3)
+      client.loadPool(normalizeSurfaceForm(pick(rng, words).surfaceText)).catch((e) => {
+        mismatches.push(`pool read failed: ${e}`);
+      });
     const stalePage =
       racing === undefined
         ? undefined
@@ -968,14 +1034,29 @@ async function checkEvents(
     const outline = await fetchOutline();
     if (JSON.stringify(client.outline) !== JSON.stringify(outline))
       mismatches.push(`${name} (${changeId}): cached outline differs`);
+    // eslint-disable-next-line no-await-in-loop -- each change builds on the one before
+    const after = await read();
+    const storedPayloads = new Map(
+      after.analysis.tokenAnalyses.map((analysis) => [analysis.id, JSON.stringify(analysis)]),
+    );
     for (let start = 0; start < outline.segments.length; start += PAGE_SIZE) {
       // eslint-disable-next-line no-await-in-loop -- calls for one draft must not overlap
       const fresh = await fetchPage(start, start + PAGE_SIZE);
-      if (canonicalPage(client.pageAt(start, start + PAGE_SIZE)) !== canonicalPage(fresh))
+      const cached = client.pageAt(start, start + PAGE_SIZE);
+      if (canonicalPage(cached) !== canonicalPage(fresh))
         mismatches.push(`${name} (${changeId}): cached page ${start} differs`);
+      // A cached page may hold more payloads than a fresh one, because a focused token's read or a
+      // reply adds them. Each must still be as stored.
+      const cachedPayloads = cached?.analysis?.tokenAnalyses ?? [];
+      const cachedIds = new Set(cachedPayloads.map(({ id }) => id));
+      if (
+        fresh.analysis?.tokenAnalyses.some(({ id }) => !cachedIds.has(id)) ||
+        cachedPayloads.some(
+          (analysis) => storedPayloads.get(analysis.id) !== JSON.stringify(analysis),
+        )
+      )
+        mismatches.push(`${name} (${changeId}): cached page ${start} payloads differ`);
     }
-    // eslint-disable-next-line no-await-in-loop -- each change builds on the one before
-    const after = await read();
     const expected =
       applied && Object.keys(applied).length > 1
         ? expectedChange(applied, before, after, segmented)
@@ -991,7 +1072,10 @@ async function checkEvents(
   return { changes, mismatches, races };
 }
 
-/** A page with every list in id order and every map in key order, serialized. */
+/**
+ * A page without its token payloads, with every list in id order and every map in key order,
+ * serialized.
+ */
 function canonicalPage(page: SegmentPage | undefined): string {
   if (!page?.analysis) return JSON.stringify(page);
   const { analysis, ...rest } = page;
@@ -1000,7 +1084,6 @@ function canonicalPage(page: SegmentPage | undefined): string {
     tokenAnalysisLinks: canonical(analysis.tokenAnalysisLinks),
     phraseAnalysisLinks: canonical(analysis.phraseAnalysisLinks),
     segmentAnalysisLinks: canonical(analysis.segmentAnalysisLinks),
-    tokenAnalyses: canonical(analysis.tokenAnalyses),
     phraseAnalyses: canonical(analysis.phraseAnalyses),
     segmentAnalyses: canonical(analysis.segmentAnalyses),
     poolBuckets: canonicalMap(analysis.poolBuckets),
@@ -1035,7 +1118,7 @@ async function timeFirstRequest(
   const open = performance.now() - started;
   const page = (start: number) =>
     sessions.run(sessionId, ({ repository }) =>
-      readSegmentPage(repository, viewBook, start, start + PAGE_SIZE),
+      readSegmentPage(repository, viewBook, start, start + PAGE_SIZE, 'en'),
     );
   started = performance.now();
   await page(0);

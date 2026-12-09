@@ -394,7 +394,25 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified BookOutline, or undefined when the project has no text for the book',
+        'BookOutline as encodeBookOutline writes it, or undefined when the project has no text for the book',
+      schema: { type: 'string' },
+    },
+  },
+  'interlinearizer.getPoolAnalyses': {
+    summary:
+      "Return the pool bucket of each of the given normalized surface forms in a session's draft, with the payloads that the buckets name, as a JSON string",
+    params: [
+      sessionAddressParam,
+      {
+        name: 'forms',
+        required: true,
+        summary: 'Normalized surface forms whose buckets to read',
+        schema: { type: 'array', items: { type: 'string' } },
+      },
+    ],
+    result: {
+      name: 'return value',
+      summary: 'JSON-stringified PoolRead',
       schema: { type: 'string' },
     },
   },
@@ -419,7 +437,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified SegmentPage, or undefined when the project has no text for the book',
+        'SegmentPage as encodeSegmentPage writes it, or undefined when the project has no text for the book',
       schema: { type: 'string' },
     },
   },
@@ -478,6 +496,72 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       name: 'return value',
       summary:
         'JSON-stringified StaleSummary, or undefined when the project has no text for the book',
+      schema: { type: 'string' },
+    },
+  },
+  'interlinearizer.listSenseRefsToReview': {
+    summary:
+      "For a book of a session's source, list once each the senses named by approved analyses that store no gloss in the session's analysis language, as a JSON string",
+    params: sessionArgs({
+      name: 'bookId',
+      required: true,
+      summary: 'Book code, such as GEN',
+      schema: { type: 'string' },
+    }),
+    result: {
+      name: 'return value',
+      summary:
+        'JSON-stringified SenseRef array, or undefined when the project has no text for the book',
+      schema: { type: 'string' },
+    },
+  },
+  'interlinearizer.findSegmentToReview': {
+    summary:
+      "Find the nearest segment to review, searching after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs review when it shows a stale analysis. It also needs review when one of its words has no approved token or phrase analysis glossed in the session's analysis language. An analysis counts as glossed when it names a sense among glossedSenseRefs, the senses whose gloss the view shows in that language",
+    params: sessionArgs(
+      {
+        name: 'bookId',
+        required: true,
+        summary: 'Book code, such as GEN',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'glossedSenseRefs',
+        required: true,
+        summary:
+          "SenseRefs of the senses whose gloss the view shows in the session's analysis language",
+        schema: { type: 'array', items: { type: 'object' } },
+      },
+      {
+        name: 'direction',
+        required: true,
+        summary: 'Whether to look after or before the reader',
+        schema: { type: 'string', enum: ['next', 'previous'] },
+      },
+      {
+        name: 'scrRef',
+        required: true,
+        summary: 'SerializedVerseRef of the verse the reader is in',
+        schema: { type: 'object' },
+      },
+      {
+        name: 'focusedTokenRef',
+        required: false,
+        summary: 'Token.ref of the token the reader focuses; omit when they focus none',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'landedSegmentId',
+        required: false,
+        summary:
+          "Segment.id of the segment that the reader's last jump landed on, while they have not moved from it; when given, the reader's place is this segment, whatever focusedTokenRef and scrRef say",
+        schema: { type: 'string' },
+      },
+    ),
+    result: {
+      name: 'return value',
+      summary:
+        'JSON-stringified ReviewTarget, or undefined when no segment needs review that way or the project has no text for the book',
       schema: { type: 'string' },
     },
   },
@@ -1185,13 +1269,22 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.getCatalogPlaces': {
     summary:
-      "Serve every place an analysis in a session's draft is applied at or went stale at, for a catalog row",
-    params: sessionArgs(currentBookParam, {
-      name: 'analysisId',
-      required: true,
-      summary: 'ID of the token analysis',
-      schema: { type: 'string' },
-    }),
+      "Serve the leading places an analysis in a session's draft is applied at, and every place it went stale at, for a catalog row",
+    params: sessionArgs(
+      currentBookParam,
+      {
+        name: 'analysisId',
+        required: true,
+        summary: 'ID of the token analysis',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'usageCount',
+        required: true,
+        summary: 'How many of the usages to serve at most, from the first',
+        schema: { type: 'integer' },
+      },
+    ),
     result: {
       name: 'return value',
       summary: 'JSON-stringified CatalogPlaces; "null" when no analysis carries the id',
@@ -1459,6 +1552,16 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.toggleShowFreeTranslation': {
     summary: 'Show or hide free translation in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.nextSegmentToReview': {
+    summary: 'Go to the next segment to review in the book open in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.previousSegmentToReview': {
+    summary: 'Go to the previous segment to review in the book open in the Interlinearizer WebView',
     params: [],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },

@@ -42,6 +42,14 @@ describe('useLexiconLanguageMismatch', () => {
     expect(result.current.unsharedLanguages).toEqual([]);
   });
 
+  it("gives the lexicon's languages whether or not the project shares them, and after a dismissal", async () => {
+    const { result } = renderMismatch(registryGlossingIn(['fr', 'en']), ['en']);
+
+    await waitFor(() => expect(result.current.lexiconLanguages).toEqual(['fr', 'en']));
+    act(() => result.current.onDismiss());
+    expect(result.current.lexiconLanguages).toEqual(['fr', 'en']);
+  });
+
   it('treats a regional variant as a different language', async () => {
     const { result } = renderMismatch(registryGlossingIn(['en-US']), ['en']);
 

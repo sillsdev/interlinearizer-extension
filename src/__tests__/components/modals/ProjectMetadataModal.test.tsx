@@ -24,6 +24,16 @@ const LOCALIZED: Record<string, string> = {
   '%interlinearizer_languageChips_makePrimary%': 'Make primary',
   '%interlinearizer_languageChips_remove%': 'Remove',
   '%interlinearizer_languageChips_add%': 'Add',
+  '%interlinearizer_lexiconLanguages_button%': 'Lexicon analysis languages',
+  '%interlinearizer_lexiconLanguages_button_warning%':
+    "Lexicon analysis languages: the primary language isn't one of them",
+  '%interlinearizer_lexiconLanguages_heading%': 'The linked lexicon glosses in:',
+  '%interlinearizer_lexiconLanguages_primaryMissing%':
+    "The primary language, {language}, isn't one of these, so lexicon glosses don't show in it.",
+  '%interlinearizer_lexiconLanguages_isPrimary%': 'Primary',
+  '%interlinearizer_lexiconLanguages_addLanguage%': 'Add {language}',
+  '%interlinearizer_lexiconLanguages_makePrimaryLanguage%': 'Make {language} primary',
+  '%interlinearizer_lexiconLanguages_addAll%': 'Add all',
   '%interlinearizer_modal_metadata_created_label%': 'Created',
   '%interlinearizer_modal_metadata_modified_label%': 'Modified',
   '%interlinearizer_modal_metadata_save%': 'Save',
@@ -152,6 +162,49 @@ describe('ProjectMetadataModal', () => {
     expect(mockSendCommand.mock.calls.map(([command]) => command)).not.toContain(
       'interlinearizer.updateProjectMetadata',
     );
+  });
+
+  it("puts the lexicon icon after Add, warning while the primary isn't a lexicon language", () => {
+    render(
+      <ProjectMetadataModal
+        {...testProps}
+        lexiconLanguages={['fr']}
+        onChangeLanguages={jest.fn(async () => {})}
+      />,
+    );
+
+    const items = within(screen.getByRole('list', { name: 'Analysis Language' })).getAllByRole(
+      'listitem',
+    );
+    expect(within(items[items.length - 2]).getByRole('button', { name: 'Add' })).toBeVisible();
+    expect(
+      within(items[items.length - 1]).getByRole('button', {
+        name: "Lexicon analysis languages: the primary language isn't one of them",
+      }),
+    ).toBeVisible();
+  });
+
+  it('leaves the lexicon icon out while no lexicon languages are known', () => {
+    render(<ProjectMetadataModal {...testProps} onChangeLanguages={jest.fn(async () => {})} />);
+
+    expect(screen.queryByTestId('lexicon-languages-button')).toBeNull();
+  });
+
+  it('makes a lexicon language primary from the lexicon icon, at once', async () => {
+    const onChangeLanguages = jest.fn(async () => {});
+    render(
+      <ProjectMetadataModal
+        {...testProps}
+        lexiconLanguages={['fr']}
+        locales={['en']}
+        onChangeLanguages={onChangeLanguages}
+      />,
+    );
+
+    await userEvent.click(screen.getByTestId('lexicon-languages-button'));
+    await userEvent.click(screen.getByRole('button', { name: 'Make French primary' }));
+
+    expect(onChangeLanguages).toHaveBeenCalledWith({ analysisLanguages: ['fr', 'en'] });
   });
 
   it('displays the locale-formatted modified date', () => {
@@ -435,6 +488,16 @@ describe('ProjectMetadataModal read-only (Paratext 9 import)', () => {
 
     expect(screen.getByTestId('metadata-readonly-fields')).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it("lists the lexicon's languages without offering to change the import's", async () => {
+    render(<ProjectMetadataModal {...importProps} lexiconLanguages={['fr']} />);
+
+    await userEvent.click(screen.getByTestId('lexicon-languages-button'));
+
+    const panel = screen.getByTestId('lexicon-languages-panel');
+    expect(within(panel).getByTestId('lexicon-language-fr')).toBeInTheDocument();
+    expect(within(panel).queryAllByRole('button')).toEqual([]);
   });
 
   it('shows the last-synced time', () => {

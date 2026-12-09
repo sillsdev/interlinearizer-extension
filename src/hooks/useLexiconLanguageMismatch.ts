@@ -9,6 +9,8 @@ type LexiconLanguagesRead = { registry: LexiconRegistry; languages: readonly str
 const NONE: readonly string[] = [];
 
 type LexiconLanguageMismatch = {
+  /** The connected lexicon's analysis languages, in the lexicon's order. Empty while unknown. */
+  lexiconLanguages: readonly string[];
   /**
    * The connected lexicon's analysis languages, in the lexicon's order, when the project has none
    * of them and the user has not dismissed the notice saying so. Empty otherwise.
@@ -75,6 +77,7 @@ export default function useLexiconLanguageMismatch(
   const onDismiss = useCallback(() => setDismissedFor(mismatchKey), [mismatchKey, setDismissedFor]);
 
   return {
+    lexiconLanguages,
     unsharedLanguages: isMismatch && dismissedFor !== mismatchKey ? lexiconLanguages : NONE,
     onDismiss,
   };

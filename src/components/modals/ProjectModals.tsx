@@ -116,6 +116,9 @@ function retagMessage(
  *   analysis languages come from the draft.
  * @param props.isSyncLocked - Whether Send/Receive blocks edits on the source. Project Info
  *   disables the open project's language actions meanwhile, because the session refuses them.
+ * @param props.lexiconLanguages - The linked lexicon's analysis languages, which Project Info lists
+ *   and offers to add. Empty while no lexicon is linked or its languages are unknown.
+ * @param props.locales - Interface languages that Project Info names languages in.
  * @param props.hasUnsavedWork - Whether the draft has unsaved work — either committed-but-unsaved
  *   changes or uncommitted text still sitting in a gloss input (matching the tab's unsaved marker).
  *   When true, New / Open are gated behind the discard confirmation so neither kind of unsaved work
@@ -160,6 +163,8 @@ export default function ProjectModals({
   defaultAnalysisLanguage,
   isDraftLoading,
   isSyncLocked,
+  lexiconLanguages,
+  locales,
   hasUnsavedWork,
   getDraftSnapshot,
   detachFromProject,
@@ -185,6 +190,8 @@ export default function ProjectModals({
   defaultAnalysisLanguage?: string;
   isDraftLoading: boolean;
   isSyncLocked: boolean;
+  lexiconLanguages: readonly string[];
+  locales: readonly string[] | undefined;
   hasUnsavedWork: boolean;
   getDraftSnapshot: () => DraftEnvelope | undefined;
   detachFromProject: () => void;
@@ -691,6 +698,8 @@ export default function ProjectModals({
           description={resolvedMetadataProject.description}
           targetProjectId={resolvedMetadataProject.targetProjectId}
           analysisLanguages={metadataLanguages}
+          lexiconLanguages={lexiconLanguages}
+          locales={locales}
           createdAt={resolvedMetadataProject.createdAt}
           updatedAt={resolvedMetadataProject.updatedAt}
           pt9ImportedAt={resolvedMetadataProject.pt9Import?.importedAt}

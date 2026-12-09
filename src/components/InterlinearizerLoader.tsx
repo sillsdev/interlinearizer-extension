@@ -748,8 +748,11 @@ function InterlinearizerLoaderInner({
   const { openChooser: openLexiconChooser } = lexiconRegistry;
 
   const draftLanguages = draft?.analysisLanguages ?? NO_LANGUAGES;
-  const { unsharedLanguages: unsharedLexiconLanguages, onDismiss: handleDismissLexiconLanguages } =
-    useLexiconLanguageMismatch(lexiconRegistry, draftLanguages, useWebViewState);
+  const {
+    lexiconLanguages,
+    unsharedLanguages: unsharedLexiconLanguages,
+    onDismiss: handleDismissLexiconLanguages,
+  } = useLexiconLanguageMismatch(lexiconRegistry, draftLanguages, useWebViewState);
 
   /**
    * Adds the lexicon's analysis languages to the draft as one undoable step, and shows the draft in
@@ -2087,6 +2090,8 @@ function InterlinearizerLoaderInner({
         hasUnsavedWork={hasUnsavedChanges}
         isDraftLoading={isDraftLoading}
         isSyncLocked={isSyncLocked}
+        lexiconLanguages={lexiconLanguages}
+        locales={interfaceLocales}
         getDraftSnapshot={getDraftSnapshot}
         detachFromProject={detachFromProject}
         commitDraft={commitDraft}

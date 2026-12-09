@@ -124,6 +124,27 @@ public sealed class OpenSources(IServiceProvider rootServices, SourcesDirectory 
     /// <exception cref="InvalidOperationException">If the source is not open.</exception>
     public async Task<InterlinearProjects> Projects(string sourceProjectId) => Projects(await Get(sourceProjectId));
 
+    /// <summary>
+    /// Runs <paramref name="call"/> on the interlinear projects of <paramref name="sourceProjectId"/>
+    /// once no other work on that source is running. A source that was not open before the call is
+    /// opened for it and closed once it ends. Work on that source must not call this.
+    /// </summary>
+    /// <exception cref="ArgumentException">If the source's id cannot name a file.</exception>
+    /// <exception cref="ObjectDisposedException">If this is disposed before <paramref name="call"/> starts.</exception>
+    public Task<T> OnProjects<T>(string sourceProjectId, Func<InterlinearProjects, Task<T>> call) =>
+        Exclusive(sourceProjectId, async () =>
+        {
+            var wasOpen = IsOpen(sourceProjectId);
+            try
+            {
+                return await call(Projects(await Open(sourceProjectId)));
+            }
+            finally
+            {
+                if (!wasOpen) await Close(sourceProjectId);
+            }
+        });
+
     /// <exception cref="ArgumentException">If the source's id cannot name a file.</exception>
     public bool IsOpen(string sourceProjectId) => _scopes.ContainsKey(Key(sourceProjectId));
 

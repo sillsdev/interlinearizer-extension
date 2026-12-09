@@ -68,9 +68,10 @@ type HostAppliedChangeSet = Omit<AppliedChangeSet, 'scope'> & { scope?: HostScop
  * The scope's record is the interlinear project's own fields. The host stores no model version, so
  * a scope read carries this build's. There is no unsaved mark, because every apply is stored at
  * once: an apply reports the draft as clean, and marking it clean does nothing. Nor does the host
- * record anchor versions, so an apply ignores its options. What an apply reports as applied carries
- * each record as the host stored it, timestamps included. Copying the draft whole, and finding the
- * payloads that no link names, throw.
+ * record anchor versions: an apply ignores its options, and the draft state reports none. An apply
+ * that changes nothing commits nothing. What an apply reports as applied carries each record as the
+ * host stored it, timestamps included. Copying the draft whole, and finding the payloads that no
+ * link names, throw.
  */
 export class CSharpRepository implements AnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: false };

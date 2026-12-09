@@ -144,6 +144,9 @@ function CatalogRowView({
               { form: row.surfaceText, gloss: glossLabel },
             )}
             checked={isChecked}
+            // Narrowed because the platform's hit area reaches past this cell, which would make a
+            // click on the form a check.
+            className="tw:after:-inset-x-1"
             data-testid="catalog-row-check"
             onCheckedChange={(checked: boolean) => onCheckedChange(row.analysisId, checked)}
           />

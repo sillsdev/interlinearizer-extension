@@ -1276,11 +1276,12 @@ export function SelectTrigger({
  * Stub select value. The real component renders the selected {@link SelectItem}'s own children,
  * which it reads from the root's internal item registry; this stub has no registry, so it renders
  * the selected **value** instead — enough to tell one selection from another, but not the label a
- * reader would see. Assert on an item's `aria-selected` when the label matters.
+ * reader would see. Assert on an item's `aria-selected` when the label matters. Like the real
+ * component, it renders `placeholder` while the value is `''`.
  */
 export function SelectValue({ placeholder }: Readonly<{ placeholder?: string }>): ReactElement {
   const { value } = useContext(SelectContext);
-  return <>{value ?? placeholder}</>;
+  return <>{value || placeholder}</>;
 }
 
 /**
@@ -1304,8 +1305,9 @@ export function SelectContent({
 }
 
 /**
- * Stub select item rendered as the `<button role="option">` the real component produces, reporting
- * its own value on click and marking itself selected when it matches the root's.
+ * Stub select item rendered as the `<button role="option">` the real component produces, marked
+ * selected when its value is the root's. Like the real component, a click reports the item's value
+ * only when that value is not already the root's.
  */
 export function SelectItem({
   children,
@@ -1327,7 +1329,9 @@ export function SelectItem({
       className={className}
       data-testid={testId}
       disabled={disabled}
-      onClick={() => onValueChange?.(value)}
+      onClick={() => {
+        if (value !== selectedValue) onValueChange?.(value);
+      }}
       role="option"
       type="button"
     >

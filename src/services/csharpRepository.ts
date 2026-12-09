@@ -253,15 +253,13 @@ export class CSharpRepository implements AnalysisRepository {
  * A repository over the interlinear project that the summary describes, on the C# host. When the
  * host does not store that project, the summary's fields first create it there. When the host
  * stores it with another name, description or target project, the summary's values replace the
- * host's. The returned repository calls `onLanguagesApplied` after each apply that changes the
- * analysis languages.
+ * host's.
  *
  * @throws If the host cannot list, store or update the source's projects.
  */
 export async function openHostProject(
   send: CommandSender,
   summary: InterlinearProjectSummary,
-  onLanguagesApplied?: (analysisLanguages: string[]) => Promise<void>,
 ): Promise<CSharpRepository> {
   const { id, sourceProjectId, name, description, targetProjectId, analysisLanguages } = summary;
   const hosted = await findHostProject(send, summary);
@@ -275,7 +273,7 @@ export async function openHostProject(
       targetProjectId,
       analysisLanguages,
     });
-  return new CSharpRepository(send, sourceProjectId, id, onLanguagesApplied);
+  return new CSharpRepository(send, sourceProjectId, id);
 }
 
 /**

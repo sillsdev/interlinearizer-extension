@@ -8,7 +8,7 @@ import type { AnalysisRepository, ChangeSet, ScopeRecord } from '../types/analys
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import { deepEqual } from '../utils/analysis-identity';
 import { isEmptyDraft } from '../utils/empty-draft';
-import { type CommandSender, type CSharpRepository, openHostProject } from './csharpRepository';
+import { type CommandSender, CSharpRepository, openHostProject } from './csharpRepository';
 
 /** What {@link copyAnalysisInto} copies: an analysis and the fields of a scope that go with it. */
 export type CopiedAnalysis = Pick<
@@ -152,30 +152,25 @@ export async function openStoreProject(
 ): Promise<CSharpRepository> {
   const setLanguages = (analysisLanguages: string[]) =>
     saved.setAnalysisLanguages(summary.id, analysisLanguages);
-  // Only the reconcile below updates the saved languages after a move. Otherwise, undoing the move would write the host's old languages over a saved project that keeps its analysis.
-  let moving = false;
-  const repository = await openHostProject(send, summary, async (analysisLanguages) => {
-    if (!moving) await setLanguages(analysisLanguages);
-  });
+  // The move's applies leave the saved languages alone: undoing the move would otherwise write the host's old languages over a saved project that keeps its analysis.
+  const moving = await openHostProject(send, summary);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
-    moving = true;
-    if (!(await repository.getState()).empty)
+    if (!(await moving.getState()).empty)
       throw new Error(
         `Interlinearizer: ${summary.id} holds analysis both on the C# store and in its saved project`,
       );
-    const undo = await copyAnalysisInto(repository, project, 'moveSavedProject');
+    const undo = await copyAnalysisInto(moving, project, 'moveSavedProject');
     try {
       await saved.clearAnalysis(summary.id);
     } catch (error) {
       // A write that rejects may still have persisted.
       const after = await saved.getProject(summary.id).catch(() => undefined);
-      if (after && !isEmptyDraft(after)) await repository.apply(undo);
+      if (after && !isEmptyDraft(after)) await moving.apply(undo);
       throw error;
-    } finally {
-      moving = false;
     }
   }
+  const repository = new CSharpRepository(send, summary.sourceProjectId, summary.id, setLanguages);
   const { analysisLanguages } = await repository.getScope();
   if (!deepEqual(analysisLanguages, summary.analysisLanguages))
     await setLanguages(analysisLanguages);

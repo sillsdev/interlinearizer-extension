@@ -17,7 +17,6 @@ export interface KeyValueStorage {
   /** Resolves `undefined` when nothing is stored at `key`. */
   read(key: string): Promise<string | undefined>;
   write(key: string, data: string): Promise<void>;
-
   /** Succeeds as well when nothing is stored at `key`. */
   delete(key: string): Promise<void>;
 }
@@ -52,7 +51,6 @@ export class UnreadableBooksError extends Error {
 export type DraftExport = {
   /** The draft, holding no analysis for the books in `unreadableBooks`. */
   draft: DraftProject;
-
   /**
    * Book codes whose stored analysis could not be read, so the draft carries none for them. A copy
    * must not take that absence for the book having been wiped.
@@ -112,10 +110,8 @@ export type RecordChanges<T> = {
    * under the id writes the fields that differ from that record, then brings the record back.
    */
   creates: T[];
-
   /** Edits to stored records; an edit of a record not stored is skipped. */
   updates: RecordUpdate<T>[];
-
   /**
    * Records to remove, whole as read; a record not stored is skipped. Only the id reaches the
    * store.
@@ -130,7 +126,6 @@ export type RecordChanges<T> = {
 export type ChangeSet = {
   /** Names the command that made the changes. */
   intent: string;
-
   /** The draft's record apart from its analysis, such as its boundaries; absent when left alone. */
   scope?: RecordUpdate<ScopeRecord>;
 } & {
@@ -141,13 +136,10 @@ export type ChangeSet = {
 export type AppliedRecords<T> = {
   /** Records the apply created or updated, as stored. */
   puts: T[];
-
   /** Ids of the records the apply removed. */
   deletes: string[];
-
   /** The records that `deletes` names, as stored before the apply; absent when there are none. */
   removed?: T[];
-
   /**
    * The links among `deletes` that a deleted analysis took with it, as stored before the apply;
    * absent when there are none.
@@ -159,7 +151,6 @@ export type AppliedRecords<T> = {
 export type AppliedChangeSet = {
   /** The intent of the changes applied. */
   intent: string;
-
   /** The scope's record as the apply left it; absent when the changes carry no scope update. */
   scope?: ScopeRecord;
 } & {
@@ -229,16 +220,13 @@ export const SUMMARY_PLACE_COUNT = 12;
  */
 export type TokenAnalysisSummary = Readonly<{
   analysis: Readonly<TokenAnalysis>;
-
   /**
    * How many tokens hold an approved link to the analysis, by book code, leaving out books with
    * none.
    */
   approvalsByBook: Readonly<Record<string, number>>;
-
   /** How many tokens hold a stale link to the analysis, by book code, leaving out books with none. */
   staleByBook: Readonly<Record<string, number>>;
-
   /**
    * The refs of the tokens approving the analysis in its first verses, in canonical order: whole
    * verses, as few as hold {@link SUMMARY_PLACE_COUNT} tokens, or every verse when all of them
@@ -246,7 +234,6 @@ export type TokenAnalysisSummary = Readonly<{
    * the order of the verse's tokens.
    */
   firstApprovals: readonly string[];
-
   /** As {@link firstApprovals}, for the tokens holding a stale link to the analysis. */
   firstStale: readonly string[];
 }>;
@@ -261,17 +248,14 @@ export type IndexDifference = {
    * stored shard.
    */
   index: string;
-
   /** The record id, the key whose entries differ in a derived index, or a shard's book code. */
   key: string;
-
   /**
    * Ids filed under `key` in the fresh index and not the kept one; where `index` names a record
    * kind, also the id of a record whose kept copy differs. For a shard, the ids of the records it
    * lacks or holds a different copy of.
    */
   missing: string[];
-
   /**
    * Ids filed under `key` in the kept index and not the fresh one; where `index` names a record
    * kind, also the id of a record whose kept copy differs. For a shard, the ids of the records it
@@ -285,13 +269,13 @@ export type IndexDifference = {
  * read-only repository only reads, as for a Paratext 9 import. Every repository returns the
  * analysis in a draft's shape. Every call is async and takes and returns only JSON-plain values, so
  * an implementation may sit behind a network boundary or another language. Once a call settles, the
- * caller may change a draft or records it passed in or got back without changing what is stored.
- * Lists of records come back in no promised order, and a lookup by several keys returns each record
- * once.
+ * caller may change an analysis or records it passed in or got back without changing what is
+ * stored. Lists of records come back in no promised order, and a lookup by several keys returns
+ * each record once.
  *
- * Calls for one draft must not overlap, whether on one repository or several. After one repository
- * saves a draft, any other that had already loaded or saved it must load it again through
- * {@link exportAll} before its next save or lookup; {@link DraftAnalysisRepository.exportForCopy}
+ * Calls for one stored analysis must not overlap, whether on one repository or several. After one
+ * repository writes it, any other that had already loaded or written it must load it again through
+ * {@link exportAll} before its next write or lookup; {@link DraftAnalysisRepository.exportForCopy}
  * does not count.
  */
 export interface AnalysisRepository {
@@ -299,22 +283,22 @@ export interface AnalysisRepository {
   readonly capabilities: RepositoryCapabilities;
 
   /**
-   * Loads the whole stored draft, or, from a writable repository, an empty one for the source
-   * project when none is stored. Stored content that cannot be read loads as empty, so one damaged
-   * record never hides the rest.
+   * Loads the whole stored analysis with its project's own record. When nothing is stored, a
+   * writable repository loads an empty one for the source project. A repository that cannot read
+   * part of what is stored loads that part as empty, so one damaged record never hides the rest.
    *
    * @throws {Error} If the repository is read-only and nothing is stored for it to read.
-   * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
-   * @throws {Error} If the stored draft was written by a newer build.
+   * @throws {SyntaxError} If a stored value contains invalid JSON.
+   * @throws {Error} If what is stored was written by a newer build.
    * @throws If storage rejects a read.
    */
   exportAll(): Promise<DraftExport>;
 
   /**
-   * Applies `changes` to the stored draft whole or not at all. A draft never saved counts as an
-   * empty one. Deleting an analysis also deletes each stored link that names it and that the
-   * changes leave alone. A repository that stores the draft's envelope stamps the envelope with
-   * this build's model version.
+   * Applies `changes` to the stored analysis whole or not at all. Nothing stored counts as an empty
+   * analysis. Deleting an analysis also deletes each stored link that names it and that the changes
+   * leave alone. A repository that stores the draft's envelope stamps the envelope with this
+   * build's model version.
    *
    * @throws {ReadOnlyAnalysisError} If the repository is read-only; nothing is applied.
    * @throws {Error} If an id appears more than once in one record kind's changes, an update's
@@ -326,22 +310,22 @@ export interface AnalysisRepository {
    *   delete; nothing is applied.
    * @throws {Error} If the changes create or update a link that names an analysis not stored, in an
    *   implementation that refuses such a link rather than storing it; nothing is applied.
-   * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
-   * @throws {Error} If the stored draft was written by a newer build; nothing is applied.
-   * @throws If storage rejects a read or a write. The draft as this repository holds it is
-   *   unchanged, though storage may hold some of the changes until a later save.
+   * @throws {SyntaxError} If a stored value contains invalid JSON.
+   * @throws {Error} If what is stored was written by a newer build; nothing is applied.
+   * @throws If storage rejects a read or a write. The analysis as this repository holds it is
+   *   unchanged, though storage may hold some of the changes.
    */
   apply(changes: ChangeSet, options?: ApplyOptions): Promise<ApplyResult>;
 
   /**
-   * The whole draft, read from the records that the lookups answer from, not loaded afresh.
+   * The whole analysis and its project's own record, as the lookups read them.
    *
    * @throws Whatever {@link AnalysisRepository.exportAll} throws.
    */
   getWholeDraft(): Promise<DraftProject>;
 
   /**
-   * The draft's own record, as {@link AnalysisRepository.exportAll} would load it.
+   * The project's own record, as {@link AnalysisRepository.exportAll} would load it.
    *
    * @throws Whatever {@link AnalysisRepository.exportAll} throws.
    */
@@ -477,7 +461,7 @@ export interface AnalysisRepository {
    * nothing. A repository that stores its records in shards also reports where a stored shard
    * differs from the records it should hold.
    *
-   * @throws If storage rejects a read, or a sharded repository's stored draft is not valid JSON.
+   * @throws If storage rejects a read, or a sharded repository's stored value is not valid JSON.
    */
   checkIndexes(): Promise<IndexDifference[]>;
 }

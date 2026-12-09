@@ -362,8 +362,8 @@ export class DraftRepository extends IndexedRepository implements DraftAnalysisR
    * Recovery survives a restart. The next load finds a shard the envelope never came to name, and a
    * later save retries a failed deletion. A book dropped from the analysis leaves no shard behind.
    *
-   * Starting over is not part of {@link DraftAnalysisRepository}, because what starting a draft over
-   * from New or Open means for another backend is undecided.
+   * Starting over is not part of {@link DraftAnalysisRepository}: the host calls it on
+   * `DraftRepository` directly.
    *
    * A save that fails leaves no storage call of its own in flight. Once the draft has landed, a
    * wiped book's shard that could not be deleted, or a shard journal that could not be updated, is

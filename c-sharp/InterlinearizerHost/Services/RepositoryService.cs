@@ -115,7 +115,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
                 await (await sources.Projects(args.SourceProjectId)).Delete(id);
                 return;
             }
-            if (!File.Exists(sources.DbPath(args.SourceProjectId))) return;
+            if (!DatabaseExists(args.SourceProjectId)) return;
             await sources.Open(args.SourceProjectId);
             try
             {
@@ -126,6 +126,21 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
                 await sources.Close(args.SourceProjectId);
             }
         });
+
+    // Lets access errors through, whereas File.Exists answers false for a path it cannot reach.
+    // That false answer would report success for a delete that never touched the database.
+    private bool DatabaseExists(string sourceProjectId)
+    {
+        try
+        {
+            File.GetAttributes(sources.DbPath(sourceProjectId));
+            return true;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
 
     private Task<AppliedChangeSet> Apply(ApplyArgs args) => OnRepository(args, r => r.Apply(args.Changes));
 

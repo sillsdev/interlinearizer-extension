@@ -1,11 +1,11 @@
 import { expect, test } from '../../fixtures/cdp.fixture';
 import {
+  clearTokenGloss,
   ensureE2eProjectActive,
   ensureInterlinearizerOpenOnWeb,
   getInterlinearizerFrame,
   navigateToScriptureRef,
   waitForAppAndInterlinearizerReady,
-  discardAllChanges,
 } from '../../fixtures/helpers';
 
 test.describe('Gloss round-trip', () => {
@@ -19,15 +19,13 @@ test.describe('Gloss round-trip', () => {
     await ensureInterlinearizerOpenOnWeb(mainPage);
     await ensureE2eProjectActive(mainPage);
     await navigateToScriptureRef(mainPage, 'GEN 1:1');
-    await discardAllChanges(mainPage);
+    await clearTokenGloss(mainPage, 'beginning');
 
     const frame = getInterlinearizerFrame(mainPage);
 
     // WEB Genesis 1:1 opens with "In the beginning".
     const glossInput = frame.getByLabel('Gloss for beginning', { exact: true }).first();
     await expect(glossInput).toBeVisible({ timeout: 30_000 });
-    // The discard just emptied the draft, so the field must start empty.
-    await expect(glossInput).toHaveValue('');
 
     // Unique per run so a leftover value from a previous run can never false-pass.
     const gloss = `e2e-gloss-${Date.now()}`;
@@ -37,8 +35,6 @@ test.describe('Gloss round-trip', () => {
 
     await expect(glossInput).toHaveValue(gloss);
 
-    // Discard this test's leftover gloss (reload the e2e project into the draft) so the next run
-    // starts clean instead of triggering the dirty-draft rescue.
-    await ensureE2eProjectActive(mainPage, { rescueDirtyDraft: false });
+    await clearTokenGloss(mainPage, 'beginning');
   });
 });

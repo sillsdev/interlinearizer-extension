@@ -1,18 +1,16 @@
 import { expect, test } from '../../fixtures/cdp.fixture';
 import {
+  clearTokenGloss,
   closeInterlinearizerTab,
   ensureE2eProjectActive,
   ensureInterlinearizerOpenOnWeb,
   getInterlinearizerFrame,
   navigateToScriptureRef,
   waitForAppAndInterlinearizerReady,
-  discardAllChanges,
 } from '../../fixtures/helpers';
 
-test.describe('Draft persistence', () => {
-  test('a glossed draft survives closing and reopening the interlinearizer', async ({
-    mainPage,
-  }) => {
+test.describe('Analysis persistence', () => {
+  test('a gloss survives closing and reopening the interlinearizer', async ({ mainPage }) => {
     // Two full open cycles (plus first-use project creation and book loading) exceed the 120 s
     // default. test.slow() triples the overall test timeout, not the readiness wait below.
     test.slow();
@@ -21,11 +19,10 @@ test.describe('Draft persistence', () => {
     await ensureInterlinearizerOpenOnWeb(mainPage);
     await ensureE2eProjectActive(mainPage);
     await navigateToScriptureRef(mainPage, 'GEN 1:1');
-    await discardAllChanges(mainPage);
+    await clearTokenGloss(mainPage, 'beginning');
 
     const frame = getInterlinearizerFrame(mainPage);
     const glossInput = frame.getByLabel('Gloss for beginning', { exact: true }).first();
-    await expect(glossInput).toBeVisible({ timeout: 30_000 });
 
     // Unique per run so a leftover value from a previous run can never false-pass.
     const gloss = `e2e-persist-${Date.now()}`;
@@ -34,9 +31,8 @@ test.describe('Draft persistence', () => {
     await glossInput.press('Tab');
     await expect(glossInput).toHaveValue(gloss);
 
-    // The gloss command saves the draft on the host, with no UI signal that the save has landed (the
-    // tab's dirty marker tracks draft-vs-project, not draft-vs-storage). This fixed wait gives the
-    // command time to reach the host and save before the tab closes.
+    // The gloss command writes to the C# store, with no UI signal that the write has landed. This
+    // fixed wait gives the write time to land before the tab closes.
     await mainPage.waitForTimeout(1_000);
 
     await closeInterlinearizerTab(mainPage);
@@ -51,10 +47,6 @@ test.describe('Draft persistence', () => {
     await expect(reopenedGlossInput).toBeVisible({ timeout: 30_000 });
     await expect(reopenedGlossInput).toHaveValue(gloss);
 
-    // Discard this test's leftover gloss (reload the e2e project into the draft) so the next run
-    // starts clean instead of triggering the dirty-draft rescue. Rescue must stay off here: the
-    // close/reopen dropped the active-project WebView state, so the dirty draft would otherwise
-    // look like developer work.
-    await ensureE2eProjectActive(mainPage, { rescueDirtyDraft: false });
+    await clearTokenGloss(mainPage, 'beginning');
   });
 });

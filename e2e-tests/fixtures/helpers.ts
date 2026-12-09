@@ -1651,20 +1651,16 @@ async function rescueDraftToNewProject(page: Page): Promise<void> {
 
 /**
  * Make the dedicated e2e project ({@link E2E_PROJECT_NAME}) the active project, creating it if it
- * does not exist yet, so mutating tests never touch a developer's own projects. Opening a project
- * replaces the draft (the single per-source working buffer), so when the draft is dirty and the
- * active project is NOT the e2e project — i.e. the unsaved work may be a developer's, not leftover
- * test data — it is first rescued into a new `e2e-rescued-work-*` project instead of being
- * discarded. Dirty state left while the e2e project is active is treated as leftover test data and
- * discarded via the confirm dialog.
- *
- * Mutating tests call this at the START (with rescue on) to establish their precondition, and again
- * at the END (with rescue off) to discard their own leftovers so the next run starts clean.
+ * does not exist yet, so mutating tests never touch a developer's own projects. On the draft
+ * backend, opening a project replaces the draft (the single per-source working buffer), so when the
+ * draft is dirty and the active project is NOT the e2e project — i.e. the unsaved work may be a
+ * developer's, not leftover test data — it is first rescued into a new `e2e-rescued-work-*` project
+ * instead of being discarded. Dirty state left while the e2e project is active is treated as
+ * leftover test data and discarded via the confirm dialog.
  *
  * @param page - The renderer page whose modals and draft state are driven.
  * @param opts.rescueDirtyDraft - Whether a dirty draft not owned by the e2e project is rescued
- *   before being replaced (default `true`). Pass `false` only at the end of a test, where the dirty
- *   state is known to be the test's own leftovers.
+ *   before being replaced (default `true`).
  * @throws If the modals do not open/close or the project cannot be selected or created within the
  *   timeouts.
  */
@@ -1730,32 +1726,22 @@ export async function ensureE2eProjectActive(
 }
 
 /**
- * Discard the entire draft's unsaved changes via the visible UI (Project menu → Discard Unsaved
- * Changes… → "Entire draft" → Discard). With the e2e project active, the discard empties the draft,
- * because no test saves to that project. Standard reset step for mutating feature tests on the
- * shared CDP instance: run it at the START of a test (never at the end) so a previously failed run
- * self-heals instead of poisoning the next one.
+ * Clear the gloss of the first token labeled `token`, doing nothing when it is already empty.
+ * Mutating feature tests run it at the start, because the store keeps any gloss that a failed run
+ * left.
  *
- * @throws If the discard dialog does not open or does not close after confirming.
+ * @throws If the gloss field does not appear, or does not read empty after the clear.
  */
-export async function discardAllChanges(page: Page): Promise<void> {
-  const frame = await openInterlinearizerProjectMenu(page);
-  await frame
-    .getByRole('menuitem', { name: /Discard Unsaved Changes/i })
-    .first()
-    .click();
-
-  const dialogTitle = frame.getByTestId('discard-changes-modal-title');
-  await expect(dialogTitle).toBeVisible({ timeout: 5_000 });
-  const scopeAll = frame.getByTestId('discard-changes-scope-all');
-  // `force`: on a slow/software-rendered CI display the just-opened modal overlay hasn't won the
-  // hit-test yet, so a normal click is intercepted by the iframe's `#root` for a few frames and
-  // times out. We've asserted the modal is open and target an element inside it by a unique test id,
-  // so skipping the hit-test check is safe.
-  await expect(scopeAll).toBeEnabled({ timeout: 5_000 });
-  await scopeAll.check({ force: true });
-  await frame.getByTestId('discard-changes-confirm').click({ force: true });
-  await expect(dialogTitle).not.toBeVisible({ timeout: 10_000 });
+export async function clearTokenGloss(page: Page, token: string): Promise<void> {
+  const glossInput = getInterlinearizerFrame(page)
+    .getByLabel(`Gloss for ${token}`, { exact: true })
+    .first();
+  await expect(glossInput).toBeVisible({ timeout: 30_000 });
+  if ((await glossInput.inputValue()) === '') return;
+  await glossInput.click();
+  await glossInput.fill('');
+  await glossInput.press('Tab');
+  await expect(glossInput).toHaveValue('');
 }
 
 /**

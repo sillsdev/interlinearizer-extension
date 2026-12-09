@@ -79,7 +79,7 @@ export interface CatalogPage {
   facets: CatalogFacets;
 }
 
-/** Reads the lexicon sense that a ref names, `undefined` when it is not known. */
+/** Reads the lexicon sense that a ref names, `undefined` when the sense is not known. */
 export type SenseLookup = (ref: SenseRef) => ResolvedSense | undefined;
 
 /** How a {@link CatalogPageRequest} narrows and orders the entries. */

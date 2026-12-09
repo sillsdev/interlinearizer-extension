@@ -4,6 +4,7 @@ import type { SenseRef } from 'interlinearizer';
 import type { LexiconProvider, LexiconResolver, ResolvedSense } from 'interlinearizer/lexicon';
 import { createHostLexicons, type HostLexicons } from '../../services/hostLexicons';
 import { FW_LITE_AUTHORITY } from '../../utils/lexicon-authorities';
+import { nullLexiconResolver } from '../test-helpers';
 
 const MANGO: SenseRef = { authority: FW_LITE_AUTHORITY, projectId: 'lex-1', senseId: 'mango' };
 const MANGO_SENSE: ResolvedSense = { gloss: { en: 'mango' } };
@@ -33,14 +34,9 @@ function fakeProvider() {
       },
     ),
     connect: (lexiconCode?: string): LexiconResolver => ({
+      ...nullLexiconResolver,
       authorities: [FW_LITE_AUTHORITY],
-      capabilities: { search: false, create: false, allomorphs: false, msas: false },
       resolveSense: (ref) => resolveSense(ref, lexiconCode),
-      listEntrySenses: async () => undefined,
-      searchSenses: async () => [],
-      createEntry: async () => {
-        throw new Error('not offered');
-      },
     }),
   };
   return {
@@ -163,13 +159,20 @@ describe('createHostLexicons', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('reports the project when its link is dropped, its senses then unknown', async () => {
-    const { fake, onChange, lexicons } = await linkedHost();
+  it('reports the project when its link is dropped', async () => {
+    const { fake, onChange } = await linkedHost();
+
+    fake.link('src', undefined);
+
+    expect(onChange).toHaveBeenCalledWith('src');
+  });
+
+  it('reads senses as unknown once its link is dropped', async () => {
+    const { fake, lexicons } = await linkedHost();
 
     fake.link('src', undefined);
     const senseOf = await readThrough(lexicons, [MANGO]);
 
-    expect(onChange).toHaveBeenCalledWith('src');
     expect(senseOf(MANGO)).toBeUndefined();
   });
 
@@ -193,13 +196,20 @@ describe('createHostLexicons', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('reports the project when its lexicon software leaves, its senses then unknown', async () => {
-    const { fake, onChange, lexicons } = await linkedHost();
+  it('reports the project when its lexicon software leaves', async () => {
+    const { fake, onChange } = await linkedHost();
+
+    fake.setAvailable(false);
+
+    expect(onChange).toHaveBeenCalledWith('src');
+  });
+
+  it('reads senses as unknown once its lexicon software leaves', async () => {
+    const { fake, lexicons } = await linkedHost();
 
     fake.setAvailable(false);
     const senseOf = await readThrough(lexicons, [MANGO]);
 
-    expect(onChange).toHaveBeenCalledWith('src');
     expect(senseOf(MANGO)).toBeUndefined();
   });
 
@@ -364,38 +374,30 @@ describe('createHostLexicons', () => {
       expect(lexicons.heldSenses('src', [MANGO]).senseOf(MANGO)).toEqual(MANGO_SENSE);
     });
 
-    it("ignores a reply that arrives after a later refresh's reply", async () => {
-      const { fake, lexicons } = await linkedHost();
-      const senseOf = await readThrough(lexicons, [MANGO]);
-      const earlier = deferred<ResolvedSense | undefined>();
-      const later = deferred<ResolvedSense | undefined>();
-      fake.resolveSense
-        .mockImplementationOnce(() => earlier.promise)
-        .mockImplementationOnce(() => later.promise);
-      const refreshingEarlier = lexicons.refreshSenses('src');
-      const refreshingLater = lexicons.refreshSenses('src');
+    it.each([
+      ['reads differently', RETITLED],
+      ['reads as before', MANGO_SENSE],
+    ])(
+      "ignores a reply that arrives after a later refresh's reply that %s",
+      async (_case, laterReply) => {
+        const { fake, lexicons } = await linkedHost();
+        const senseOf = await readThrough(lexicons, [MANGO]);
+        const earlier = deferred<ResolvedSense | undefined>();
+        const later = deferred<ResolvedSense | undefined>();
+        fake.resolveSense
+          .mockImplementationOnce(() => earlier.promise)
+          .mockImplementationOnce(() => later.promise);
+        const refreshingEarlier = lexicons.refreshSenses('src');
+        const refreshingLater = lexicons.refreshSenses('src');
 
-      later.resolve(RETITLED);
-      await refreshingLater;
-      earlier.resolve(RENAMED);
-      await refreshingEarlier;
+        later.resolve(laterReply);
+        await refreshingLater;
+        earlier.resolve(RENAMED);
+        await refreshingEarlier;
 
-      expect(senseOf(MANGO)).toEqual(RETITLED);
-    });
-
-    it("ignores a reply that arrives after a later refresh's reply that read as before", async () => {
-      const { fake, lexicons } = await linkedHost();
-      const senseOf = await readThrough(lexicons, [MANGO]);
-      const earlier = deferred<ResolvedSense | undefined>();
-      fake.resolveSense.mockImplementationOnce(() => earlier.promise);
-      const refreshingEarlier = lexicons.refreshSenses('src');
-      await lexicons.refreshSenses('src');
-
-      earlier.resolve(RENAMED);
-      await refreshingEarlier;
-
-      expect(senseOf(MANGO)).toEqual(MANGO_SENSE);
-    });
+        expect(senseOf(MANGO)).toEqual(laterReply);
+      },
+    );
 
     it('reads nothing for a project whose senses were never read', async () => {
       const { fake, lexicons } = await linkedHost();

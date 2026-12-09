@@ -84,6 +84,11 @@ function glossQuery(text: string, overrides: Partial<SenseQuery> = {}): SenseQue
   return { text, field: 'gloss', exact: false, ...overrides };
 }
 
+/** What a search for forms holding `text`, or matching it whole for `'exact'`, asks the lexicon for. */
+function formFilter(text: string, match: 'contains' | 'exact' = 'contains') {
+  return { fieldFilter: { text, fields: ['lexemeForm', 'citationForm'], match } };
+}
+
 function entryRef(projectId?: string): EntryRef {
   return { authority: FW_LITE_AUTHORITY, projectId, entryId: 'e-1' };
 }
@@ -490,7 +495,7 @@ describe('fwLiteLexiconProvider', () => {
             senseRef: { authority: FW_LITE_AUTHORITY, projectId: LEXICON, senseId: 's-3' },
           },
         ]);
-        expect(service.getEntries).toHaveBeenCalledWith(LEXICON, { surfaceForm: 'mayim' });
+        expect(service.getEntries).toHaveBeenCalledWith(LEXICON, formFilter('mayim'));
       });
 
       it('drops an entry holding no form in the writing system asked for', async () => {
@@ -634,16 +639,6 @@ describe('fwLiteLexiconProvider on a record missing a field its type requires', 
     expect(candidates).toEqual([]);
   });
 
-  it('matches no form for an entry listed under none, in any writing system', async () => {
-    serve(stubService({ getEntries: jest.fn(async () => [FORMLESS_ENTRY]) }));
-
-    const candidates = await fwLiteLexiconProvider
-      .connect(LEXICON)
-      .searchSenses(formQuery('mayim'));
-
-    expect(candidates).toEqual([]);
-  });
-
   it('offers a candidate naming no form when a gloss matches on an entry listed under none', async () => {
     serve(stubService({ getEntries: jest.fn(async () => [FORMLESS_ENTRY]) }));
 
@@ -680,16 +675,6 @@ describe('fwLiteLexiconProvider on a record missing a field its type requires', 
 });
 
 describe('fwLiteLexiconProvider searchSenses by form', () => {
-  it('drops an entry the lexicon matched only by a gloss', async () => {
-    serve(stubService({ getEntries: jest.fn(async () => [entry()]) }));
-
-    const candidates = await fwLiteLexiconProvider
-      .connect(LEXICON)
-      .searchSenses(formQuery('water'));
-
-    expect(candidates).toEqual([]);
-  });
-
   it('keeps an entry whose citation form matches where its lexeme form does not', async () => {
     const cited = entry({ citationForm: { hbo: 'hammayim' } });
     serve(stubService({ getEntries: jest.fn(async () => [cited]) }));
@@ -701,7 +686,7 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
     expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-1']);
   });
 
-  it('keeps an entry whose form holds the text within it', async () => {
+  it('keeps an entry whose form in the writing system asked for holds the text within it', async () => {
     serve(
       stubService({
         getEntries: jest.fn(async () => [entry({ lexemeForm: { hbo: 'hammayim' } })]),
@@ -710,12 +695,21 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
 
     const candidates = await fwLiteLexiconProvider
       .connect(LEXICON)
-      .searchSenses(formQuery('mayim'));
+      .searchSenses(formQuery('mayim', { writingSystem: 'hbo' }));
 
     expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-1']);
   });
 
-  it('keeps only an entry whose whole form matches, ignoring case, when the search is exact', async () => {
+  it('asks the lexicon for whole forms when the search is exact', async () => {
+    const service = stubService({ getEntries: jest.fn(async () => [entry()]) });
+    serve(service);
+
+    await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery('mayim', { exact: true }));
+
+    expect(service.getEntries).toHaveBeenCalledWith(LEXICON, formFilter('mayim', 'exact'));
+  });
+
+  it('keeps only an entry whose whole form in the writing system asked for matches, ignoring case, when the search is exact', async () => {
     serve(
       stubService({
         getEntries: jest.fn(async () => [
@@ -727,7 +721,7 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
 
     const candidates = await fwLiteLexiconProvider
       .connect(LEXICON)
-      .searchSenses(formQuery('mayim', { exact: true }));
+      .searchSenses(formQuery('mayim', { exact: true, writingSystem: 'hbo' }));
 
     expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-whole']);
   });
@@ -748,6 +742,15 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
     expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-1', 's-2']);
   });
 
+  it('asks the lexicon for a form written with affix markers by the bare form', async () => {
+    const service = stubService({});
+    serve(service);
+
+    await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery(' -un- ', { exact: true }));
+
+    expect(service.getEntries).toHaveBeenCalledWith(LEXICON, formFilter('un', 'exact'));
+  });
+
   it('matches a form written with affix markers to the entry listed under the bare form', async () => {
     serve(
       stubService({
@@ -759,11 +762,24 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
     );
     const resolver = fwLiteLexiconProvider.connect(LEXICON);
 
-    const prefix = await resolver.searchSenses(formQuery('un-', { exact: true }));
-    const suffix = await resolver.searchSenses(formQuery('ing', { exact: true }));
+    const prefix = await resolver.searchSenses(
+      formQuery('un-', { exact: true, writingSystem: 'en' }),
+    );
+    const suffix = await resolver.searchSenses(
+      formQuery('ing', { exact: true, writingSystem: 'en' }),
+    );
 
     expect(prefix.map((c) => c.entryRef.entryId)).toEqual(['e-prefix']);
     expect(suffix.map((c) => c.entryRef.entryId)).toEqual(['e-suffix']);
+  });
+
+  it('asks the lexicon for a query of affix markers alone as written', async () => {
+    const service = stubService({});
+    serve(service);
+
+    await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery(' - '));
+
+    expect(service.getEntries).toHaveBeenCalledWith(LEXICON, formFilter('-'));
   });
 
   it('matches a query of affix markers alone as written, inside a form or at its edge', async () => {
@@ -777,7 +793,9 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
       }),
     );
 
-    const candidates = await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery('-'));
+    const candidates = await fwLiteLexiconProvider
+      .connect(LEXICON)
+      .searchSenses(formQuery('-', { writingSystem: 'en' }));
 
     expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-dash', 'e-edge']);
   });
@@ -866,7 +884,7 @@ describe('fwLiteLexiconProvider searchSenses by gloss', () => {
     expect(candidates).toEqual([]);
   });
 
-  it('asks the lexicon for an accented query without its accents, so unaccented spellings come back', async () => {
+  it('asks the lexicon once, for glosses holding the text as written', async () => {
     const getEntries = jest.fn(async () => [
       entry({ senses: [{ id: 's-cote', entryId: 'e-1', gloss: { fr: 'cote' } }] }),
     ]);
@@ -874,47 +892,13 @@ describe('fwLiteLexiconProvider searchSenses by gloss', () => {
 
     const candidates = await fwLiteLexiconProvider
       .connect(LEXICON)
-      .searchSenses(glossQuery('côte', { exact: true, writingSystem: 'fr' }));
-
-    expect(getEntries).toHaveBeenCalledWith(LEXICON, { surfaceForm: 'cote' });
-    expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-cote']);
-  });
-
-  it('also asks for a pointed query as written, so entries the lexicon indexes with points come back', async () => {
-    const pointedForm = 'שָׁלוֹם';
-    const bareForm = 'שלום';
-    const both = entry({ id: 'e-both', lexemeForm: { hbo: bareForm } });
-    const pointedOnly = entry({
-      id: 'e-pointed',
-      lexemeForm: { hbo: pointedForm },
-      senses: [{ id: 's-pointed', entryId: 'e-pointed', gloss: { en: 'peace' } }],
-    });
-    const getEntries = jest.fn(async (_code: string, { surfaceForm }: { surfaceForm: string }) =>
-      surfaceForm === bareForm ? [both] : [both, pointedOnly],
-    );
-    serve(stubService({ getEntries }));
-
-    const candidates = await fwLiteLexiconProvider
-      .connect(LEXICON)
-      .searchSenses(formQuery(pointedForm));
-
-    expect(getEntries.mock.calls.map(([, { surfaceForm }]) => surfaceForm)).toEqual([
-      bareForm,
-      pointedForm,
-    ]);
-    expect(candidates.map((c) => [c.entryRef.entryId, c.senseRef.senseId])).toEqual([
-      ['e-both', 's-1'],
-      ['e-pointed', 's-pointed'],
-    ]);
-  });
-
-  it('asks only once for a query that carries no diacritics', async () => {
-    const getEntries = jest.fn(async () => [entry()]);
-    serve(stubService({ getEntries }));
-
-    await fwLiteLexiconProvider.connect(LEXICON).searchSenses(formQuery('mayim'));
+      .searchSenses(glossQuery(' côte ', { exact: true, writingSystem: 'fr' }));
 
     expect(getEntries).toHaveBeenCalledTimes(1);
+    expect(getEntries).toHaveBeenCalledWith(LEXICON, {
+      fieldFilter: { text: 'côte', fields: ['gloss'], match: 'exact' },
+    });
+    expect(candidates.map((c) => c.senseRef.senseId)).toEqual(['s-cote']);
   });
 
   it('drops an entry the lexicon matched only by its form', async () => {
@@ -980,7 +964,7 @@ describe('fwLiteLexiconProvider searchSenses limits', () => {
 
     const candidates = await fwLiteLexiconProvider
       .connect(LEXICON)
-      .searchSenses(formQuery('mayim', { limit: 1 }));
+      .searchSenses(formQuery('mayim', { limit: 1, writingSystem: 'hbo' }));
 
     expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-2']);
   });

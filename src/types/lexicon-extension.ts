@@ -51,7 +51,10 @@ export interface LexiconEntryQuery {
   readonly semanticDomain?: string;
 }
 
-/** One writing system of a lexicon, narrowed to what tells a project whether it shares it. */
+/**
+ * One writing system of a lexicon, narrowed to what tells a project whether it shares the writing
+ * system.
+ */
 export interface LexiconWritingSystem {
   /** BCP 47 tag of the writing system. */
   wsId: string;

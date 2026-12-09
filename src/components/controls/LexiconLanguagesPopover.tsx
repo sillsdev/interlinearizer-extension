@@ -27,6 +27,11 @@ type LexiconLanguagesPopoverProps = Readonly<{
   languages: readonly string[];
   /** Interface languages to name languages in, most preferred first. */
   locales?: readonly string[];
+  /**
+   * The language the view shows glosses in. Making a lexicon language primary shows it instead,
+   * since the warning promises lexicon glosses in the view.
+   */
+  viewLanguage?: string;
   /** Applies a change. Absent to list the lexicon's languages without offering to change any. */
   onChange?: (change: AnalysisLanguagesChange) => Promise<void>;
   /** Whether the actions are unavailable for a reason outside the popover. */
@@ -43,6 +48,7 @@ export default function LexiconLanguagesPopover({
   lexiconLanguages,
   languages,
   locales,
+  viewLanguage,
   onChange,
   disabled = false,
 }: LexiconLanguagesPopoverProps) {
@@ -55,9 +61,9 @@ export default function LexiconLanguagesPopover({
   const missing = lexiconLanguages.filter((tag) => !languages.includes(tag));
   const isBusy = disabled || isSubmitting;
 
-  const apply = (analysisLanguages: string[]) =>
+  const apply = (change: AnalysisLanguagesChange) =>
     runGuarded(async () => {
-      await onChange?.({ analysisLanguages });
+      await onChange?.(change);
     });
 
   const label =
@@ -124,7 +130,7 @@ export default function LexiconLanguagesPopover({
                                 localizedStrings['%interlinearizer_lexiconLanguages_addLanguage%'],
                                 { language: name },
                               )}
-                              onClick={() => apply([...languages, tag])}
+                              onClick={() => apply({ analysisLanguages: [...languages, tag] })}
                             >
                               {localizedStrings['%interlinearizer_languageChips_add%']}
                             </Button>
@@ -141,7 +147,15 @@ export default function LexiconLanguagesPopover({
                               { language: name },
                             )}
                             onClick={() =>
-                              apply([tag, ...languages.filter((other) => other !== tag)])
+                              apply({
+                                analysisLanguages: [
+                                  tag,
+                                  ...languages.filter((other) => other !== tag),
+                                ],
+                                ...(viewLanguage !== undefined && {
+                                  show: { from: viewLanguage, to: tag },
+                                }),
+                              })
                             }
                           >
                             {localizedStrings['%interlinearizer_languageChips_makePrimary%']}
@@ -171,7 +185,7 @@ export default function LexiconLanguagesPopover({
               size="sm"
               className="tw:self-end"
               disabled={isBusy}
-              onClick={() => apply([...languages, ...missing])}
+              onClick={() => apply({ analysisLanguages: [...languages, ...missing] })}
             >
               {localizedStrings['%interlinearizer_lexiconLanguages_addAll%']}
             </Button>

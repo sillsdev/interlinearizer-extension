@@ -47,6 +47,8 @@ type ProjectMetadataModalProps = Readonly<{
   lexiconLanguages?: readonly string[];
   /** Interface languages to name languages in, most preferred first. */
   locales?: readonly string[];
+  /** The language the view shows glosses in, which making a lexicon language primary changes. */
+  viewLanguage?: string;
   /** ISO 8601 creation timestamp. */
   createdAt: string;
   /** ISO 8601 timestamp of the most recent modification. */
@@ -94,6 +96,7 @@ export function ProjectMetadataModal({
   analysisLanguages,
   lexiconLanguages = [],
   locales,
+  viewLanguage,
   createdAt,
   updatedAt,
   pt9ImportedAt,
@@ -177,6 +180,7 @@ export function ProjectMetadataModal({
       lexiconLanguages={lexiconLanguages}
       languages={analysisLanguages}
       locales={locales}
+      viewLanguage={viewLanguage}
       onChange={handleChangeLanguages}
       disabled={languagesDisabled}
     />

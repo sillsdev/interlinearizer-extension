@@ -76,8 +76,8 @@ export function languageNameForTag(tag: string, locales?: readonly string[]): st
 }
 
 /**
- * The languages `tags` name, each named as {@link languageNameForTag} names it and listed as prose
- * in the most preferred of `locales` the host can use, such as "English, French, and Spanish".
+ * Lists the languages of `tags` by name as prose, such as "English, French, and Spanish", in the
+ * most preferred of `locales` the host can use.
  */
 export function languageListForTags(tags: readonly string[], locales?: readonly string[]): string {
   return new Intl.ListFormat(usableLocales(locales), { type: 'conjunction' }).format(

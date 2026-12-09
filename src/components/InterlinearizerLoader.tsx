@@ -2092,6 +2092,7 @@ function InterlinearizerLoaderInner({
         isSyncLocked={isSyncLocked}
         lexiconLanguages={lexiconLanguages}
         locales={interfaceLocales}
+        draftViewLanguage={isImportView ? undefined : analysisLanguage}
         getDraftSnapshot={getDraftSnapshot}
         detachFromProject={detachFromProject}
         commitDraft={commitDraft}

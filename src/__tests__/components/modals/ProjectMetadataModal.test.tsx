@@ -197,6 +197,7 @@ describe('ProjectMetadataModal', () => {
         {...testProps}
         lexiconLanguages={['fr']}
         locales={['en']}
+        viewLanguage="en"
         onChangeLanguages={onChangeLanguages}
       />,
     );
@@ -204,7 +205,10 @@ describe('ProjectMetadataModal', () => {
     await userEvent.click(screen.getByTestId('lexicon-languages-button'));
     await userEvent.click(screen.getByRole('button', { name: 'Make French primary' }));
 
-    expect(onChangeLanguages).toHaveBeenCalledWith({ analysisLanguages: ['fr', 'en'] });
+    expect(onChangeLanguages).toHaveBeenCalledWith({
+      analysisLanguages: ['fr', 'en'],
+      show: { from: 'en', to: 'fr' },
+    });
   });
 
   it('displays the locale-formatted modified date', () => {

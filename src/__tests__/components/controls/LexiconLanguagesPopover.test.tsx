@@ -33,7 +33,11 @@ const WARNING = "Lexicon doesn't gloss in the primary language";
 async function openPopover(
   lexiconLanguages: string[],
   languages: string[],
-  { editable = true, disabled = false } = {},
+  {
+    editable = true,
+    disabled = false,
+    viewLanguage,
+  }: { editable?: boolean; disabled?: boolean; viewLanguage?: string } = {},
 ) {
   const onChange = editable
     ? jest.fn<Promise<void>, [AnalysisLanguagesChange]>(async () => {})
@@ -43,6 +47,7 @@ async function openPopover(
       lexiconLanguages={lexiconLanguages}
       languages={languages}
       locales={['en']}
+      viewLanguage={viewLanguage}
       onChange={onChange}
       disabled={disabled}
     />,
@@ -112,6 +117,27 @@ describe('LexiconLanguagesPopover', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Make French primary' }));
 
     expect(onChange).toHaveBeenCalledWith({ analysisLanguages: ['fr', 'en', 'de'] });
+  });
+
+  it('shows the new primary in the view, so undoing shows the earlier language again', async () => {
+    const onChange = await openPopover(['fr'], ['en', 'de'], { viewLanguage: 'de' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Make French primary' }));
+
+    expect(onChange).toHaveBeenCalledWith({
+      analysisLanguages: ['fr', 'en', 'de'],
+      show: { from: 'de', to: 'fr' },
+    });
+  });
+
+  it("adds a language without changing the view's language", async () => {
+    const onChange = await openPopover(['fr', 'en', 'es'], ['en'], { viewLanguage: 'en' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add French' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add all' }));
+
+    expect(onChange).toHaveBeenNthCalledWith(1, { analysisLanguages: ['en', 'fr'] });
+    expect(onChange).toHaveBeenNthCalledWith(2, { analysisLanguages: ['en', 'fr', 'es'] });
   });
 
   it('adds every missing language at once, in the lexicon order', async () => {

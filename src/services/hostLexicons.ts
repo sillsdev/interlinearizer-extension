@@ -8,14 +8,14 @@ import { connectLexiconRegistry, type LexiconRegistry } from '../utils/lexicon-r
  * The lexicon senses the host reads, for each source project, through the lexicons linked to it.
  *
  * Each project's senses are read through the reachable lexicon software, connected to the lexicon
- * that the project is linked to. When software arrives or leaves, or a project's link changes, the
- * senses read for that project are dropped. The project is then reported, so that whatever was
- * ordered by them is ordered again. The lexicon reports no edit to a sense, so a caller asks for
+ * that the project is linked to. When software arrives or leaves, every project's senses are
+ * dropped and each project is reported. When a project's link changes, that project's senses are
+ * dropped and the project is reported. The lexicon reports no edit to a sense, so a caller asks for
  * the senses to be read again when one may have been edited.
  */
 export type HostLexicons = Readonly<{
   /**
-   * Asks the lexicon for the senses that `refs` names for `projectId` and that have not been read,
+   * Asks the lexicon for the senses named in `refs` for `projectId` that have not been read,
    * including those whose read failed. The first call for a project, or the first after its
    * release, starts watching its link.
    */
@@ -91,7 +91,7 @@ function sameSense(a: ResolvedSense | undefined, b: ResolvedSense | undefined): 
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Starts reading senses through `providers`; nothing is watched until a project's first read. */
+/** Host lexicons reading through `providers`; nothing is watched until a project's first read. */
 export function createHostLexicons({
   providers,
   onChange,

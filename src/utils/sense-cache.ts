@@ -4,9 +4,9 @@ import type { ResolvedSense } from 'interlinearizer/lexicon';
 import { senseRefKey } from './sense-ref-key';
 
 /**
- * The senses resolved through one set of connected lexicons. A sense is asked for only when
- * requested, resolved or refreshed, never in bulk. It is asked for again after a look-up for it
- * rejects, and when refreshed.
+ * The senses resolved through one set of connected lexicons. A sense is first asked for only when
+ * requested or resolved. It is asked for again after a look-up for it rejects, and on each
+ * refresh.
  *
  * The answers hold only for the lexicons the cache was created over, so a change of lexicon calls
  * for a fresh cache.

@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from 'platform-bible-react';
 import { formatReplacementString } from 'platform-bible-utils';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import useSubmitGuard from '../../hooks/useSubmitGuard';
 import type { AnalysisLanguagesChange } from '../../types/analysis-languages-change';
 import type { TextCountsByTag } from '../../utils/text-counts';
@@ -49,6 +49,8 @@ type AnalysisLanguageChipsProps = Readonly<{
   onChange?: (change: AnalysisLanguagesChange) => Promise<void>;
   /** Whether the actions are unavailable for a reason outside the row. */
   disabled?: boolean;
+  /** Shown at the end of the row, after the add button when there is one. */
+  trailing?: ReactNode;
 }>;
 
 /** The counts used while none are known: before the first arrives, or after a count fails. */
@@ -78,6 +80,7 @@ export default function AnalysisLanguageChips({
   subscribeToEdits,
   onChange,
   disabled = false,
+  trailing,
 }: AnalysisLanguageChipsProps) {
   const [localizedStrings] = useLocalizedStrings(STRING_KEYS);
   const { isSubmitting, runGuarded } = useSubmitGuard();
@@ -174,7 +177,7 @@ export default function AnalysisLanguageChips({
 
   if (!onChange)
     return (
-      <ul aria-labelledby={labelledBy} className="tw:flex tw:flex-wrap tw:gap-1.5">
+      <ul aria-labelledby={labelledBy} className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
         {languages.map((tag, index) => (
           <li
             key={tag}
@@ -185,6 +188,7 @@ export default function AnalysisLanguageChips({
             {tag}
           </li>
         ))}
+        {trailing && <li>{trailing}</li>}
       </ul>
     );
 
@@ -268,6 +272,7 @@ export default function AnalysisLanguageChips({
             {localizedStrings['%interlinearizer_languageChips_add%']}
           </Button>
         </li>
+        {trailing && <li>{trailing}</li>}
       </ul>
 
       {picker && (

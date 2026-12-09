@@ -37,7 +37,13 @@ export type StepSummary = Readonly<
     }
   | { kind: 'discardBook'; book: string }
   | { kind: 'discardAll' }
-  | { kind: 'changeAnalysisLanguages' }
+  | {
+      kind: 'changeAnalysisLanguages';
+      /** The language the view showed before the change, when the change switched it. */
+      shownFrom?: string;
+      /** The language the view switched to, given with `shownFrom`. */
+      shownTo?: string;
+    }
   | {
       kind: 'retagGlosses';
       /** The tag the glosses and free translations moved from. */

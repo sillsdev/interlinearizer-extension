@@ -164,6 +164,22 @@ describe('sessionEditHandlers', () => {
     expect(draft.dirty).toBe(true);
   });
 
+  it('records the languages a change switched the view between in its step', async () => {
+    const { edits, sessionId } = await handlersOver();
+
+    const reply = JSON.parse(
+      await edits['interlinearizer.changeAnalysisLanguages']({
+        sessionId,
+        analysisLanguages: ['en', 'fr'],
+        show: { from: 'en', to: 'fr' },
+      }),
+    );
+
+    expect(reply.step).toStrictEqual({
+      summary: { kind: 'changeAnalysisLanguages', shownFrom: 'en', shownTo: 'fr' },
+    });
+  });
+
   it("moves a tag's glosses with the languages as one step that marks the draft unsaved", async () => {
     const { edits, sessionId, sessions } = await handlersOver();
 

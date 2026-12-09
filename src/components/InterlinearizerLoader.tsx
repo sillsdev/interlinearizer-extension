@@ -56,7 +56,11 @@ import useSkippedVerseWarning, {
   DUPLICATE_VERSES,
   INVALID_VERSES,
 } from '../hooks/useSkippedVerseWarning';
+import useLexiconLanguageMismatch from '../hooks/useLexiconLanguageMismatch';
 import useLexiconRegistry from '../hooks/useLexiconRegistry';
+import LexiconLanguageNotice, {
+  LEXICON_LANGUAGE_NOTICE_STRING_KEYS,
+} from './LexiconLanguageNotice';
 import { LexiconSensesProvider } from './LexiconSenses';
 import { createSenseCache } from '../utils/sense-cache';
 import { multiStringTextByLanguage } from '../utils/multi-string';
@@ -353,7 +357,11 @@ const STRING_KEYS = [
   '%interlinearizer_tabTitle%',
   ...ANALYSIS_CATALOG_PANEL_STRING_KEYS,
   ...CONCORDANCE_PANEL_STRING_KEYS,
+  ...LEXICON_LANGUAGE_NOTICE_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
+
+/** Shared so a draft yet to load keeps one language list identity across renders. */
+const NO_LANGUAGES: readonly string[] = [];
 
 /** The full-width strip every banner above the view area shares. */
 const BANNER_STRIP_CLASS =
@@ -669,13 +677,15 @@ function InterlinearizerLoaderInner({
 
   /**
    * Gives the draft new analysis languages, moving or deleting any text the change names. After a
-   * move, the draft is shown in the language the text moved to.
+   * move, the draft is shown in the language the text moved to; otherwise in the one the change
+   * asks to show, if any.
    */
   const changeDraftAnalysisLanguages = useCallback(
     async (change: AnalysisLanguagesChange) => {
       const outcome = await changeAnalysisLanguages(change);
-      if (change.retag)
-        setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: change.retag.to });
+      const shown = change.retag?.to ?? change.show?.to;
+      if (shown !== undefined)
+        setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: shown });
       return outcome;
     },
     [changeAnalysisLanguages, chosenLanguages, setChosenLanguages],
@@ -744,6 +754,32 @@ function InterlinearizerLoaderInner({
     () => createSenseCache(lexiconRegistry.resolveSense),
     [lexiconRegistry],
   );
+
+  const draftLanguages = draft?.analysisLanguages ?? NO_LANGUAGES;
+  const {
+    lexiconLanguages,
+    unsharedLanguages: unsharedLexiconLanguages,
+    onDismiss: handleDismissLexiconLanguages,
+  } = useLexiconLanguageMismatch(lexiconRegistry, draftLanguages, useWebViewState);
+
+  /**
+   * Adds the lexicon's analysis languages to the draft as one undoable step, and shows the draft in
+   * the lexicon's first, so lexicon glosses match the language the view glosses in. A failure is
+   * logged, and the reader is told.
+   */
+  const addLexiconLanguages = useCallback(async () => {
+    try {
+      await changeDraftAnalysisLanguages({
+        analysisLanguages: [...draftLanguages, ...unsharedLexiconLanguages],
+        show: { from: analysisLanguage, to: unsharedLexiconLanguages[0] },
+      });
+    } catch (e) {
+      logger.error("Interlinearizer: failed to add the lexicon's analysis languages", e);
+      await papi.notifications
+        .send({ message: '%interlinearizer_error_changeAnalysisLanguages%', severity: 'error' })
+        .catch(() => {});
+    }
+  }, [analysisLanguage, changeDraftAnalysisLanguages, draftLanguages, unsharedLexiconLanguages]);
 
   // The view's own copy of the morpheme-box setting, applied in a transition so the switch — which
   // reads the setting directly — paints without waiting on the chip re-render it triggers.
@@ -997,10 +1033,14 @@ function InterlinearizerLoaderInner({
         navigate(verseOfId(step.location));
       } else if (step?.summary) {
         const { kind, ...replacers } = step.summary;
-        if (step.summary.kind === 'retagGlosses') {
-          const shown = direction === 'undone' ? step.summary.from : step.summary.to;
+        const { summary } = step;
+        let shown: string | undefined;
+        if (summary.kind === 'retagGlosses')
+          shown = direction === 'undone' ? summary.from : summary.to;
+        else if (summary.kind === 'changeAnalysisLanguages')
+          shown = direction === 'undone' ? summary.shownFrom : summary.shownTo;
+        if (shown !== undefined)
           setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: shown });
-        }
         if ('analysisId' in replacers) {
           const row = direction === 'undone' ? replacers.analysisId : replacers.survivingAnalysisId;
           if (row) catalogPanelRef.current?.revealRow(row);
@@ -2173,6 +2213,17 @@ function InterlinearizerLoaderInner({
           </div>
         )}
 
+      {isLoaded && !editsBlocked && unsharedLexiconLanguages.length > 0 && !stringsLoading && (
+        <LexiconLanguageNotice
+          className={BANNER_STRIP_CLASS}
+          languages={unsharedLexiconLanguages}
+          locales={interfaceLocales}
+          localizedStrings={localizedStrings}
+          onAdd={addLexiconLanguages}
+          onDismiss={handleDismissLexiconLanguages}
+        />
+      )}
+
       <div className="tw:flex tw:flex-1 tw:min-h-0">
         <LexiconSensesProvider registry={lexiconRegistry} senses={lexiconSenses}>
           {viewArea}
@@ -2189,6 +2240,9 @@ function InterlinearizerLoaderInner({
         hasUnsavedWork={hasUnsavedChanges}
         isDraftLoading={isDraftLoading}
         isSyncLocked={isSyncLocked}
+        lexiconLanguages={lexiconLanguages}
+        locales={interfaceLocales}
+        draftViewLanguage={isImportView ? undefined : analysisLanguage}
         getDraftSnapshot={getDraftSnapshot}
         detachFromProject={detachFromProject}
         commitDraft={commitDraft}

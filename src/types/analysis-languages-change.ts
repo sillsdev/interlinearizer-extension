@@ -9,6 +9,11 @@ export type AnalysisLanguagesChange = Readonly<{
   retag?: Readonly<{ from: string; to: string }>;
   /** The tag whose glosses and free translations are deleted. Never given with `retag`. */
   deleteTextOf?: string;
+  /**
+   * The language the view showed before the change and shows after it, so undo and redo show each
+   * again. Unused with `retag`, whose undo and redo show the tag the text is on.
+   */
+  show?: Readonly<{ from: string; to: string }>;
 }>;
 
 /** What a change of analysis languages did to the draft's text. */

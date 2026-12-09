@@ -1130,6 +1130,17 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
         summary: 'The tag whose glosses and free translations are deleted',
         schema: { type: 'string' },
       },
+      {
+        name: 'show',
+        required: false,
+        summary:
+          'The language the requesting view showed before and after the change, shown again on undo and redo; unused with retag or deleteTextOf',
+        schema: {
+          type: 'object',
+          properties: { from: { type: 'string' }, to: { type: 'string' } },
+          required: ['from', 'to'],
+        },
+      },
       changeIdParam,
     ),
     result: editResult,

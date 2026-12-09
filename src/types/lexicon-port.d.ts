@@ -184,6 +184,17 @@ declare module 'interlinearizer/lexicon' {
     searchSenses: (query: SenseQuery) => Promise<SenseCandidate[]>;
 
     /**
+     * Lists the languages the lexicon glosses senses in, as BCP 47 tags in the lexicon's own order.
+     * A project that shares none of them finds no gloss in its own language when it searches or
+     * picks a sense.
+     *
+     * @returns The tags, or `undefined` when no lexicon is connected or no software is there to
+     *   ask.
+     * @throws When asking the lexicon's software fails, a lost connection included.
+     */
+    listAnalysisLanguages: () => Promise<string[] | undefined>;
+
+    /**
      * Adds an entry to the lexicon and names it for linking.
      *
      * Creating an entry mints ids, so a lexicon that implements this defines and exports the

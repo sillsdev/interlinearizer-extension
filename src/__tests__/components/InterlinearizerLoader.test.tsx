@@ -489,6 +489,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
     activeProject,
     changeDraftAnalysisLanguages,
     defaultAnalysisLanguage,
+    draftViewLanguage,
     hasUnsavedWork,
     isSyncLocked,
     onImportPt9,
@@ -503,6 +504,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
     activeProject: MockProject | undefined;
     changeDraftAnalysisLanguages: (change: AnalysisLanguagesChange) => Promise<unknown>;
     defaultAnalysisLanguage?: string;
+    draftViewLanguage: string | undefined;
     hasUnsavedWork: boolean;
     isSyncLocked: boolean;
     getDraftSnapshot: () => DraftProject | undefined;
@@ -523,6 +525,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
         data-modal={modal}
         data-source-short-name={sourceShortName}
         data-default-lang={defaultAnalysisLanguage}
+        data-draft-view-language={draftViewLanguage}
         data-has-unsaved-work={hasUnsavedWork}
         data-sync-locked={isSyncLocked}
         data-active-project-name={activeProject?.name}
@@ -902,7 +905,20 @@ function mockLexiconRegistry(openChooser?: () => Promise<boolean>) {
     resolverWith: () => undefined,
     resolveSense: async () => undefined,
     listEntrySenses: async () => undefined,
+    listAnalysisLanguages: async () => undefined,
     openChooser,
+  });
+}
+
+/** Serves a lexicon registry whose connected lexicon glosses in `languages`. */
+function mockLexiconLanguages(languages: string[]) {
+  jest.mocked(useLexiconRegistry).mockReturnValue({
+    isForeign: () => true,
+    resolverWith: () => undefined,
+    resolveSense: async () => undefined,
+    listEntrySenses: async () => undefined,
+    listAnalysisLanguages: async () => languages,
+    openChooser: undefined,
   });
 }
 
@@ -1812,6 +1828,15 @@ describe('InterlinearizerLoader', () => {
     expect(capturedStoreProps?.analysisLanguage).toBe('fr');
   });
 
+  it("tells ProjectModals the language the draft's view shows", async () => {
+    await seedDraft({ ...emptyDraft(testProjectId), analysisLanguages: ['fr', 'en'] });
+    await act(async () =>
+      renderLoader({ useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }) }),
+    );
+
+    expect(screen.getByTestId('project-modals')).toHaveAttribute('data-draft-view-language', 'fr');
+  });
+
   it('passes the platform language to ProjectModals as defaultAnalysisLanguage', async () => {
     mockSettings(['de']);
     await flushHost(async () => {
@@ -1934,6 +1959,12 @@ describe('InterlinearizerLoader', () => {
       );
       return screen.findByTestId('pt9-import-banner');
     }
+
+    it("tells ProjectModals no draft view language over an import, whose language isn't the draft's", async () => {
+      await renderImportView();
+
+      expect(screen.getByTestId('project-modals')).not.toHaveAttribute('data-draft-view-language');
+    });
 
     it('withholds the view options until the import’s analysis arrives', async () => {
       // The import's session never opens, so its analysis never arrives.
@@ -6501,6 +6532,112 @@ describe('analysis language switch', () => {
     expect(capturedStoreProps?.analysisLanguage).toBe('en');
   });
 
+  describe("when the lexicon glosses in none of the draft's languages", () => {
+    beforeEach(() => {
+      mockLexiconLanguages(['fr', 'es']);
+      jest.mocked(papi.notifications.send).mockResolvedValue('notification-id');
+    });
+
+    it("names the lexicon's languages in a notice", async () => {
+      mockKeyAsValueLocalizedStrings({
+        '%interlinearizer_lexiconLanguages_notice%': 'The lexicon glosses in {languages}.',
+      });
+      await mockDraftLanguages(['en']);
+      await flushHost(async () => renderLoader());
+
+      expect(screen.getByTestId('lexicon-languages-banner')).toHaveTextContent(
+        'The lexicon glosses in French and Spanish.',
+      );
+    });
+
+    it("raises no notice when the draft shares one of the lexicon's languages", async () => {
+      await mockDraftLanguages(['en', 'es']);
+      await flushHost(async () => renderLoader());
+
+      expect(screen.queryByTestId('lexicon-languages-banner')).not.toBeInTheDocument();
+    });
+
+    it("adds the lexicon's languages to the draft, reading glosses in the first of them", async () => {
+      await mockDraftLanguages(['en']);
+      await flushHost(async () => renderLoader());
+
+      await userEvent.click(screen.getByTestId('lexicon-languages-add'));
+      await flushHost();
+
+      expect(mockSendCommand).toHaveBeenCalledWith(
+        'interlinearizer.changeAnalysisLanguages',
+        expect.objectContaining({ analysisLanguages: ['en', 'fr', 'es'] }),
+      );
+      expect(capturedStoreProps?.analysisLanguage).toBe('fr');
+    });
+
+    it('returns to the language read before when the addition is undone, and back on redo', async () => {
+      await mockDraftLanguages(['en', 'de']);
+      await act(async () =>
+        renderLoader({
+          useWebViewState: makeWebViewState({ analysisLanguageChoices: { draft: 'de' } }),
+        }),
+      );
+      await flushHost();
+      await userEvent.click(screen.getByTestId('lexicon-languages-add'));
+      await flushHost();
+      expect(capturedStoreProps?.analysisLanguage).toBe('fr');
+
+      await flushHost(async () => {
+        fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+      });
+
+      expect(capturedStoreProps?.analysisLanguage).toBe('de');
+
+      await flushHost(async () => {
+        fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true });
+      });
+
+      expect(capturedStoreProps?.analysisLanguage).toBe('fr');
+    });
+
+    it('tells the user when the languages cannot be added, leaving the language read', async () => {
+      await mockDraftLanguages(['en']);
+      await flushHost(async () => renderLoader());
+      const answer = mockSendCommand.getMockImplementation();
+      mockSendCommand.mockImplementation(async (...call) => {
+        if (call[0] === 'interlinearizer.changeAnalysisLanguages') throw new Error('refused');
+        return answer?.(...call);
+      });
+
+      await userEvent.click(screen.getByTestId('lexicon-languages-add'));
+      await flushHost();
+
+      expect(papi.notifications.send).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_changeAnalysisLanguages%',
+        severity: 'error',
+      });
+      expect(capturedStoreProps?.analysisLanguage).toBe('en');
+    });
+
+    it('raises no notice over an import, which cannot take new languages', async () => {
+      await mockDraftLanguages(['en']);
+      await act(async () =>
+        renderLoader({
+          useWebViewState: makeWebViewState({ activeProject: IMPORT_LISTING_TWO }),
+        }),
+      );
+      await flushHost();
+
+      expect(screen.queryByTestId('lexicon-languages-banner')).not.toBeInTheDocument();
+    });
+
+    it('takes the notice down when it is dismissed', async () => {
+      await mockDraftLanguages(['en']);
+      await flushHost(async () => renderLoader());
+
+      await userEvent.click(screen.getByTestId('lexicon-languages-dismiss'));
+      await flushHost();
+
+      expect(screen.queryByTestId('lexicon-languages-banner')).not.toBeInTheDocument();
+    });
+  });
+
   it("keeps an import's language apart from the draft's", async () => {
     await mockDraftLanguages(['en', 'fr']);
     await act(async () =>
@@ -6637,6 +6774,7 @@ describe('jumping to the segments to review', () => {
       resolveSense: async ({ senseId }) =>
         senseId === senseWith.senseId ? alphaInEnglish : betaInFrench,
       listEntrySenses: async () => undefined,
+      listAnalysisLanguages: async () => undefined,
       openChooser: undefined,
     });
     const setScrRef = await renderAtVerse(1, {

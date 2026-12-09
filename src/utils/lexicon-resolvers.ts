@@ -52,6 +52,15 @@ export type LexiconRegistry = {
   listEntrySenses: (ref: SenseRef) => Promise<SenseCandidate[] | undefined>;
 
   /**
+   * Lists the languages the connected lexicons gloss senses in, each tag once, in the order the
+   * lexicons are connected.
+   *
+   * @returns The tags, or `undefined` when no connected lexicon answers.
+   * @throws When asking any connected lexicon's software fails, a lost connection included.
+   */
+  listAnalysisLanguages: () => Promise<string[] | undefined>;
+
+  /**
    * Opens the way to choose a lexicon for this project, or `undefined` where there is none to
    * offer: no lexicon software that can be reached offers one, or every one that does has already
    * linked this project or has not yet reported whether it has.
@@ -84,6 +93,13 @@ export function createLexiconRegistry(
     resolverWith: (capability) => resolvers.find((resolver) => resolver.capabilities[capability]),
     resolveSense: async (ref) => resolversByAuthority.get(ref.authority)?.resolveSense(ref),
     listEntrySenses: async (ref) => resolversByAuthority.get(ref.authority)?.listEntrySenses(ref),
+    listAnalysisLanguages: async () => {
+      const answers = await Promise.all(
+        resolvers.map((resolver) => resolver.listAnalysisLanguages()),
+      );
+      const answered = answers.filter((tags) => tags !== undefined);
+      return answered.length > 0 ? [...new Set(answered.flat())] : undefined;
+    },
     openChooser,
   };
 }

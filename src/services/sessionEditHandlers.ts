@@ -873,6 +873,7 @@ export function sessionEditHandlers({
     analysisLanguages,
     retag,
     deleteTextOf,
+    show,
     changeId,
   }: ArgsOf<'interlinearizer.changeAnalysisLanguages'>): Promise<string> {
     return runSessionEdit(
@@ -899,7 +900,10 @@ export function sessionEditHandlers({
           now: editStamp().now,
         });
         const { glossRetag, deletedText } = outcome;
-        let summary: StepSummary = { kind: 'changeAnalysisLanguages' };
+        let summary: StepSummary = {
+          kind: 'changeAnalysisLanguages',
+          ...(show && { shownFrom: show.from, shownTo: show.to }),
+        };
         if (retag && glossRetag)
           summary = {
             kind: 'retagGlosses',

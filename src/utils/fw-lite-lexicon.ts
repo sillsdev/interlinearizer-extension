@@ -337,6 +337,16 @@ function createResolver(lexiconCode?: string): LexiconResolver {
       return query.limit === undefined ? candidates : candidates.slice(0, Math.max(0, query.limit));
     },
 
+    listAnalysisLanguages: async () => {
+      if (!lexiconCode) return undefined;
+      const writingSystems = await (await getEntryService())?.getWritingSystems(lexiconCode);
+      if (!writingSystems) return undefined;
+      // No gloss is typed in a writing system that records speech.
+      return (writingSystems.analysis ?? [])
+        .filter((writingSystem) => !writingSystem.isAudio)
+        .map((writingSystem) => writingSystem.wsId);
+    },
+
     createEntry: async (draft) => {
       if (!lexiconCode) throw new Error('No lexicon is connected to create an entry in.');
       const service = await getEntryService();

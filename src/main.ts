@@ -386,9 +386,11 @@ async function updateProjectMetadata(
   targetProjectId?: string,
 ): Promise<string | undefined> {
   try {
+    // A session that opened on the store before the store was turned off still edits the host's copy.
+    const onStore =
+      sessions.opensOnCSharpStore() || sessions.editsOnCSharpStore(interlinearProjectId);
     const stored =
-      sessions.opensOnCSharpStore() &&
-      (await projectStorage.getProjectSummary(executionToken, interlinearProjectId));
+      onStore && (await projectStorage.getProjectSummary(executionToken, interlinearProjectId));
     if (stored && sessions.blocksEditsOn(stored.sourceProjectId))
       throw new Error(
         `Interlinearizer: cannot update ${interlinearProjectId} on the C# store while Send/Receive runs`,
@@ -403,7 +405,7 @@ async function updateProjectMetadata(
     if (!updated) return undefined;
     const summary = toProjectSummary(updated);
     // Because the saved project keeps the metadata, the next open on the store copies it to the host again.
-    if (sessions.opensOnCSharpStore())
+    if (onStore)
       await updateHostMetadata(sendRepositoryCommand, summary).catch((e) =>
         logger.warn(`Interlinearizer: failed to update ${interlinearProjectId} on the C# store`, e),
       );

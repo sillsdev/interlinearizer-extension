@@ -1,8 +1,10 @@
-import type { TextAnalysis, TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
+import type { SenseRef, TextAnalysis, TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
 import type { CommandHandlers } from 'papi-shared-types';
 import type { AnalysisSessions, Session } from './analysisSessions';
 import type * as bookService from './bookService';
+import type { HostLexicons } from './hostLexicons';
 import {
+  displayedSenseRefs,
   getCatalogPage,
   getCatalogPlaces as catalogPlacesOf,
   getHomographRows as homographRowsOf,
@@ -11,11 +13,12 @@ import {
   restoreUntagged,
   summarizeSelection,
   type CatalogPageRequest,
+  type SenseLookup,
 } from './catalogPages';
 import { placeHeadings, type CatalogRow, type CatalogScope } from '../utils/analysis-query';
 import { bookOfRef } from '../utils/analysis-book';
 import { normalizeSurfaceForm } from '../utils/analysis-identity';
-import type { AnalysisRepository } from '../types/analysis-repository';
+import type { AnalysisRepository, TokenAnalysisSummary } from '../types/analysis-repository';
 import { emptyAnalysis } from '../types/empty-factories';
 import { selectAnalysisDeletionOutcome } from '../utils/analysis-selectors';
 import { perfTime, perfTimeAsync } from '../utils/perf-marks';
@@ -37,6 +40,25 @@ export type SessionCatalogHost = Readonly<{
    * been read.
    */
   isFormInText: (sourceProjectId: string, form: string) => boolean | undefined;
+  /** Reads lexicon senses for the source, as {@link HostLexicons.readSenses} does. */
+  readSenses: HostLexicons['readSenses'];
+  /** Reads lexicon senses for the source again, as {@link HostLexicons.refreshSenses} does. */
+  refreshSenses: HostLexicons['refreshSenses'];
+  /** The lexicon senses read for the source so far, as {@link HostLexicons.heldSenses} gives. */
+  heldSenses: HostLexicons['heldSenses'];
+}>;
+
+/** What a listing of the catalog is derived from in a session. */
+type ListingInputs = Readonly<{
+  summaries: readonly TokenAnalysisSummary[];
+  scope: CatalogScope;
+  /** The senses read so far, when rows are ordered by gloss. */
+  senseOf: SenseLookup | undefined;
+  /**
+   * When rows are ordered by gloss, the senses that rows display and that have not been read; `[]`
+   * otherwise.
+   */
+  unread: readonly SenseRef[];
 }>;
 
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
@@ -105,6 +127,9 @@ export function sessionCatalogHandlers({
   getOpenVerseBook,
   getVerseBook,
   isFormInText,
+  readSenses,
+  refreshSenses,
+  heldSenses,
 }: SessionCatalogHost) {
   /**
    * The scope a session's rows are derived in, their usages placed among the book's headings, or
@@ -140,46 +165,96 @@ export function sessionCatalogHandlers({
     }
   }
 
+  /** What `request` lists rows from in the session, without asking the lexicon for any sense. */
+  async function inputsOf(
+    session: Session,
+    request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
+  ): Promise<ListingInputs> {
+    const summaries = await session.repository.summarizeTokenAnalyses();
+    const scope = await scopeOf(session, request.currentBook);
+    const senses =
+      request.sort === 'gloss'
+        ? heldSenses(session.scope.sourceProjectId, displayedSenseRefs(summaries, scope))
+        : undefined;
+    return { summaries, scope, senseOf: senses?.senseOf, unread: senses?.unread ?? [] };
+  }
+
+  /**
+   * Runs `list` on the session over what `request` lists rows from. Senses not read yet are awaited
+   * outside the session's turns, so that its other commands never wait on the lexicon. The read
+   * starts within the first turn, so that closing the session releases what it reads. A sense not
+   * read by the time `list` runs reads as `undefined`.
+   *
+   * @throws If the session is not open, or `list` throws.
+   */
+  async function listing<T>(
+    sessionId: string,
+    what: string,
+    request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
+    list: (session: Session, inputs: ListingInputs) => Promise<T>,
+  ): Promise<T> {
+    const first = await readSession<{ listed: T } | Readonly<{ reading: Promise<void> }>>(
+      sessionId,
+      what,
+      async (session) => {
+        const inputs = await inputsOf(session, request);
+        if (inputs.unread.length === 0) return { listed: await list(session, inputs) };
+        return { reading: readSenses(session.scope.sourceProjectId, inputs.unread) };
+      },
+    );
+    if ('listed' in first) return first.listed;
+    await first.reading;
+    return readSession(sessionId, what, async (session) =>
+      list(session, await inputsOf(session, request)),
+    );
+  }
+
   async function getCatalogRows({
     sessionId,
     request,
   }: ArgsOf<'interlinearizer.getCatalogRows'>): Promise<string> {
     return perfTimeAsync('getCatalogRows', () =>
-      readSession(sessionId, 'serve the catalog', async (session) => {
-        const { sourceProjectId } = session.scope;
-        const summaries = await session.repository.summarizeTokenAnalyses();
-        const scope = await scopeOf(session, request.currentBook);
-        const page = perfTime('getCatalogRows:query', () =>
-          getCatalogPage(
-            summaries,
-            scope,
-            { ...request, filters: restoreUntagged(request.filters) },
-            (form) => isFormInText(sourceProjectId, form),
-          ),
-        );
-        return perfTime('getCatalogRows:serialize', () =>
-          JSON.stringify({ ...page, rows: page.rows.map(wireRow) }),
-        );
-      }),
+      listing(
+        sessionId,
+        'serve the catalog',
+        request,
+        async (session, { summaries, scope, senseOf }) => {
+          const { sourceProjectId } = session.scope;
+          const page = perfTime('getCatalogRows:query', () =>
+            getCatalogPage(
+              summaries,
+              scope,
+              { ...request, filters: restoreUntagged(request.filters) },
+              (form) => isFormInText(sourceProjectId, form),
+              senseOf,
+            ),
+          );
+          return perfTime('getCatalogRows:serialize', () =>
+            JSON.stringify({ ...page, rows: page.rows.map(wireRow) }),
+          );
+        },
+      ),
     );
   }
 
   /**
-   * Where in the listing that `request` asks for each kept analysis sits: those of `analysisIds`,
+   * Where each kept analysis sits in the listing that `request` asks for: those of `analysisIds`,
    * or every kept one when `analysisIds` is absent.
    */
-  async function locate(
+  function locate(
     session: Session,
+    { summaries, scope, senseOf }: ListingInputs,
     request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
     analysisIds?: readonly string[],
-  ): Promise<[analysisId: string, index: number][]> {
+  ): [analysisId: string, index: number][] {
     const { sourceProjectId } = session.scope;
     return locateRows(
-      await session.repository.summarizeTokenAnalyses(),
-      await scopeOf(session, request.currentBook),
+      summaries,
+      scope,
       { ...request, filters: restoreUntagged(request.filters) },
       (form) => isFormInText(sourceProjectId, form),
       analysisIds,
+      senseOf,
     );
   }
 
@@ -188,9 +263,22 @@ export function sessionCatalogHandlers({
     request,
     analysisIds,
   }: ArgsOf<'interlinearizer.locateCatalogRows'>): Promise<string> {
-    return readSession(sessionId, 'locate catalog rows', async (session) =>
-      JSON.stringify(await locate(session, request, analysisIds ?? undefined)),
+    return listing(sessionId, 'locate catalog rows', request, async (session, inputs) =>
+      JSON.stringify(locate(session, inputs, request, analysisIds ?? undefined)),
     );
+  }
+
+  async function refreshLexiconSenses({
+    sessionId,
+  }: ArgsOf<'interlinearizer.refreshLexiconSenses'>): Promise<void> {
+    // The senses are read outside the session's turn, so that the session's other commands never
+    // wait on the lexicon.
+    const sourceProjectId = await readSession(
+      sessionId,
+      'refresh lexicon senses',
+      async (session) => session.scope.sourceProjectId,
+    );
+    await refreshSenses(sourceProjectId);
   }
 
   async function countUsages({
@@ -260,8 +348,8 @@ export function sessionCatalogHandlers({
     request,
     analysisIds,
   }: ArgsOf<'interlinearizer.getSelectionSummary'>): Promise<string> {
-    return readSession(sessionId, 'summarize a selection', async (session) => {
-      const kept = (await locate(session, request, analysisIds)).map(([analysisId]) => analysisId);
+    return listing(sessionId, 'summarize a selection', request, async (session, inputs) => {
+      const kept = locate(session, inputs, request, analysisIds).map(([analysisId]) => analysisId);
       const scope = { analysisLanguage: session.analysisLanguage, currentBook: '' };
       const analysis = await analysesWithLinks(session.repository, kept);
       return JSON.stringify(summarizeSelection(analysis, scope, kept));
@@ -331,6 +419,7 @@ export function sessionCatalogHandlers({
   return {
     'interlinearizer.getCatalogRows': getCatalogRows,
     'interlinearizer.locateCatalogRows': locateCatalogRows,
+    'interlinearizer.refreshLexiconSenses': refreshLexiconSenses,
     'interlinearizer.previewDeletion': previewDeletion,
     'interlinearizer.getSelectionSummary': getSelectionSummary,
     'interlinearizer.countUsages': countUsages,

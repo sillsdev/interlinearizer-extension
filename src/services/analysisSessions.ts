@@ -141,6 +141,11 @@ export interface SessionHost {
   /** Ends the source project's whole-text read. */
   stopTextRead(sourceProjectId: string): Promise<void>;
   /**
+   * Drops the lexicon senses read for the source project and stops watching which lexicon it links
+   * to. Absent where no senses are read.
+   */
+  releaseLexicons?(sourceProjectId: string): Promise<void>;
+  /**
    * Holds the source project's whole-text read from fetching or tokenizing books until `until`
    * settles.
    */
@@ -957,6 +962,28 @@ export class AnalysisSessions {
   }
 
   /**
+   * Reports to the source project's session, in that session's turn, that the lexicon senses read
+   * for the source may now read differently. The report names the catalog, whose gloss order reads
+   * those senses, and keeps the session's unsaved mark as it was. Does nothing when the source has
+   * no session open.
+   *
+   * @throws {Error} If the session is closing.
+   */
+  reportLexiconChange(sourceProjectId: string): Promise<void> {
+    const entry = this.sessionsBySource.get(sourceProjectId);
+    if (!entry) return Promise.resolve();
+    return this.run(entry.session.id, async (session) => {
+      report(
+        this.host,
+        session,
+        { books: [], analysisIds: [], forms: [], queries: ['getCatalogRows'] },
+        crypto.randomUUID(),
+        true,
+      );
+    });
+  }
+
+  /**
    * Re-anchors the draft of the source project's session, as {@link reanchorBook} does, to each book
    * the text lacks. A book the text lacks is a linked book that `textBookIds` does not list. The
    * pass is the whole-text read's, so it waits as {@link reanchorBook} describes. It skips a book
@@ -1121,15 +1148,16 @@ export class AnalysisSessions {
   }
 
   /**
-   * Makes the session unreachable by id or source, then, once the commands sent to it have settled,
-   * ends the source's whole-text read if the session asked for it and, for a draft, releases its
-   * repository.
+   * Makes the session unreachable by id or source, then waits for the commands sent to it to
+   * settle. Then releases the source's lexicon senses, ends the source's whole-text read if the
+   * session asked for it, and releases a draft's repository.
    */
   private async release(entry: OpenSession): Promise<void> {
     const { id, scope } = entry.session;
     this.sessions.delete(id);
     this.sessionsBySource.delete(scope.sourceProjectId);
     await entry.queue;
+    await this.host.releaseLexicons?.(scope.sourceProjectId);
     if (entry.textRead) await this.host.stopTextRead(scope.sourceProjectId);
     if (scope.kind === 'draft') await this.host.releaseDraftRepository(scope.sourceProjectId);
   }

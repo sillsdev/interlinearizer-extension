@@ -2225,7 +2225,11 @@ function InterlinearizerLoaderInner({
       )}
 
       <div className="tw:flex tw:flex-1 tw:min-h-0">
-        <LexiconSensesProvider registry={lexiconRegistry} senses={lexiconSenses}>
+        <LexiconSensesProvider
+          registry={lexiconRegistry}
+          senses={lexiconSenses}
+          onRefresh={session ? session.refreshLexiconSenses : undefined}
+        >
           {viewArea}
         </LexiconSensesProvider>
       </div>

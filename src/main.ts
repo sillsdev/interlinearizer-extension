@@ -337,16 +337,24 @@ async function deleteInterlinearProject(interlinearProjectId: string): Promise<v
       throw new Error(
         `Interlinearizer: cannot delete ${interlinearProjectId} while a session edits it on the C# store`,
       );
-    // The host's copy is deleted first. If that delete fails, the saved project stays listed, with
-    // the source id that a retry needs to find the copy.
-    const summary =
-      sessions.opensOnCSharpStore() &&
-      (await projectStorage.getProjectSummary(executionToken, interlinearProjectId));
-    if (summary && !summary.pt9Import)
-      await sendRepositoryCommand(`${REPOSITORY_COMMAND_PREFIX}deleteProject`, {
+    const summary = await projectStorage.getProjectSummary(executionToken, interlinearProjectId);
+    if (summary && !summary.pt9Import) {
+      sessions.refuseWritesWhileSyncLocked(summary.sourceProjectId);
+      const hostDelete = sendRepositoryCommand(`${REPOSITORY_COMMAND_PREFIX}deleteProject`, {
         sourceProjectId: summary.sourceProjectId,
         projectId: interlinearProjectId,
       });
+      // While sessions open on the C# store, the saved project is deleted only after the host's
+      // copy, so a failed host delete leaves it listed with the source id that a retry needs.
+      // Otherwise the host may not be running, so the delete does not wait for its answer.
+      if (sessions.opensOnCSharpStore()) await hostDelete;
+      else
+        hostDelete.catch(
+          warnOnFailure(
+            `Interlinearizer: could not delete ${interlinearProjectId} on the C# store`,
+          ),
+        );
+    }
     await projectStorage.deleteProject(executionToken, interlinearProjectId);
   } catch (e) {
     await reportFailure(e, 'delete project', '%interlinearizer_error_delete_project_failed%');
@@ -508,6 +516,7 @@ async function savingInSession<T>(
  * @returns The saved project as emptied, or `undefined` when no project is saved under
  *   `interlinearProjectId`.
  * @throws {Error} If `interlinearProjectId` names a Paratext 9 import or the session's own project.
+ * @throws {ReadOnlyAnalysisError} If Send/Receive blocks edits on the session's source.
  * @throws Whatever the copy throws.
  */
 async function copyOverStoreProject(
@@ -520,6 +529,7 @@ async function copyOverStoreProject(
     throw new Error(`Interlinearizer: cannot save over the Paratext 9 import ${target.id}`);
   if (target.id === scope.interlinearProjectId)
     throw new Error(`Interlinearizer: cannot save ${target.id} over itself`);
+  sessions.refuseWritesWhileSyncLocked(scope.sourceProjectId);
   return copyToStoreProject(sendRepositoryCommand, savedProjects(), repository, target);
 }
 
@@ -544,6 +554,11 @@ async function discardStoreProject(project: InterlinearProjectSummary): Promise<
  * Copies the source's draft into an existing interlinearizer project. A draft that cannot be read
  * for some book is not copied, and the user is told which books and how to recover. A session on
  * the C# store instead copies its project over the one named, on the store and under fresh ids.
+ *
+ * @throws {Error} If `interlinearProjectId` names a Paratext 9 import or, on the C# store, the
+ *   session's own project.
+ * @throws {ReadOnlyAnalysisError} If the session is on the C# store and Send/Receive blocks edits
+ *   on its source.
  */
 async function saveDraftToProject(
   sessionId: string,
@@ -593,6 +608,8 @@ async function saveDraftToProject(
  * copy fails.
  *
  * @throws {Error} If the new project is deleted while the copy is saved.
+ * @throws {ReadOnlyAnalysisError} If the session is on the C# store and Send/Receive blocks edits
+ *   on its source.
  */
 async function saveDraftAsProject(
   sessionId: string,
@@ -606,6 +623,7 @@ async function saveDraftAsProject(
     return await perfTimeAsync('saveDraftAsProject', async () => {
       const onStore = await sessions.run(sessionId, async (session) => {
         if (session.scope.kind !== 'csharp') return undefined;
+        sessions.refuseWritesWhileSyncLocked(session.scope.sourceProjectId);
         const project = toProjectSummary(
           await projectStorage.createProject(
             executionToken,
@@ -975,6 +993,12 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
   );
   const activeSessions = createSessions(emitter);
   sessions = activeSessions;
+  activeSessions.setCSharpStore(
+    await projectStorage.getCSharpStore(executionToken).catch((e) => {
+      logger.error('Interlinearizer: could not read whether the C# store is on; it stays off', e);
+      return false;
+    }),
+  );
   context.registrations.add(
     followSyncWriteLock(
       papi.network.getNetworkEvent('paratextBibleSendReceive.onSyncWriteLockChanged'),
@@ -1131,7 +1155,10 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     'interlinearizer.checkIndexes': checkIndexes,
     'interlinearizer.setPerfMarks': async (enabled: boolean) => setHostPerfMarks(enabled),
     'interlinearizer.setSkipSessionReads': async (skip: boolean) => setSessionReadsSkipped(skip),
-    'interlinearizer.setCSharpStore': async (on: boolean) => sessions.setCSharpStore(on),
+    'interlinearizer.setCSharpStore': async (on: boolean) => {
+      await projectStorage.setCSharpStore(executionToken, on);
+      sessions.setCSharpStore(on);
+    },
     'interlinearizer.sessionIdFor': async (sourceProjectId: string) =>
       sessions.sessionIdFor(sourceProjectId),
     'interlinearizer.readPerf': async () => {

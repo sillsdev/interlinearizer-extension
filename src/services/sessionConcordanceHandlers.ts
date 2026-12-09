@@ -1,25 +1,28 @@
 import type { CommandHandlers } from 'papi-shared-types';
+import type { AnalysisRepository } from '../types/analysis-repository';
 import type { AnalysisSessions } from './analysisSessions';
 import type * as bookService from './bookService';
 import {
+  CONCORDANCE_SORTS,
   ConcordanceEntryList,
   approvedAnalysisOf,
   deriveConcordanceRows,
+  type ConcordanceEntry,
   tallyAnalyses,
   type BookConcordance,
   type ConcordanceAnalysisTally,
   type ConcordanceOccurrence,
+  type ConcordanceOrder,
   type ConcordanceStatus,
 } from '../utils/concordance';
 import { collatorForTag } from '../utils/language-tags';
 
-/** A page of a session's concordance rows, counted against one book. */
-export type ConcordanceRowsRequest = Readonly<{
-  /** Book code each row's per-book occurrence count is taken in. */
-  currentBook: string;
-  offset: number;
-  count: number;
-}>;
+/** A page of a session's concordance rows, counted against one book, in the order it asks for. */
+export type ConcordanceRowsRequest = ConcordanceOrder &
+  Readonly<{
+    offset: number;
+    count: number;
+  }>;
 
 /** A page of one form's occurrences. */
 export type ConcordanceOccurrencesRequest = Readonly<{
@@ -29,8 +32,17 @@ export type ConcordanceOccurrencesRequest = Readonly<{
   count: number;
 }>;
 
+/** One form's row, wherever it ranks, counted against one book. */
+export type ConcordanceRowRequest = Readonly<{
+  /** The normalized form whose row is asked for. */
+  rowOf: string;
+  /** Book code that the per-book occurrence count is taken in. */
+  currentBook: string;
+}>;
+
 /** What a view asks of a session's concordance. */
-export type ConcordanceRequest = ConcordanceRowsRequest | ConcordanceOccurrencesRequest;
+export type ConcordanceRequest =
+  ConcordanceRowsRequest | ConcordanceOccurrencesRequest | ConcordanceRowRequest;
 
 /** One word form of the source text as the concordance lists it. */
 export type ConcordanceRowSummary = Readonly<{
@@ -57,6 +69,12 @@ export type ConcordancePage = Readonly<{
   rows: readonly ConcordanceRowSummary[];
 }>;
 
+/** One form's row, wherever it ranks. */
+export type ConcordanceRowAnswer = Readonly<{
+  /** Absent when the text holds no such form. */
+  row?: ConcordanceRowSummary;
+}>;
+
 /** An occurrence as the concordance lists it, with the analysis its token is approved to. */
 export type ConcordanceListedOccurrence = ConcordanceOccurrence &
   Readonly<{
@@ -80,6 +98,25 @@ export type SessionConcordanceHost = Readonly<{
   getConcordanceBooks: typeof bookService.getConcordanceBooks;
   getWritingSystem: typeof bookService.getWritingSystem;
 }>;
+
+/** The rows of `entries`, counted against `currentBook`. */
+async function summarizeRows(
+  repository: AnalysisRepository,
+  entries: readonly ConcordanceEntry[],
+  currentBook: string,
+): Promise<ConcordanceRowSummary[]> {
+  const approved = await repository.findApprovalsByForm(entries.map(({ form }) => form));
+  return deriveConcordanceRows(entries, approved, currentBook).map(
+    ({ entry, occurrenceCountInBook, analyzedCount, status }) => ({
+      form: entry.form,
+      displayText: entry.displayText,
+      occurrenceCount: entry.occurrences.length,
+      occurrenceCountInBook,
+      analyzedCount,
+      status,
+    }),
+  );
+}
 
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
 
@@ -117,7 +154,10 @@ export function sessionConcordanceHandlers({
     request,
   }: ArgsOf<'interlinearizer.getConcordance'>): Promise<string> {
     try {
-      if (![request.offset, request.count].every((n) => Number.isInteger(n) && n >= 0))
+      if (
+        !('rowOf' in request) &&
+        ![request.offset, request.count].every((n) => Number.isInteger(n) && n >= 0)
+      )
         throw new Error(
           `Concordance offset and count must be non-negative integers, not ${request.offset} and ${request.count}`,
         );
@@ -150,18 +190,21 @@ export function sessionConcordanceHandlers({
           };
           return JSON.stringify(page);
         }
-        const pageEntries = entries.slice(request.offset, request.offset + request.count);
-        const approved = await repository.findApprovalsByForm(pageEntries.map(({ form }) => form));
-        const rows = deriveConcordanceRows(pageEntries, approved, request.currentBook).map(
-          ({ entry, occurrenceCountInBook, analyzedCount, status }): ConcordanceRowSummary => ({
-            form: entry.form,
-            displayText: entry.displayText,
-            occurrenceCount: entry.occurrences.length,
-            occurrenceCountInBook,
-            analyzedCount,
-            status,
-          }),
+        if ('rowOf' in request) {
+          const entry = entries.find(request.rowOf);
+          const answer: ConcordanceRowAnswer = entry
+            ? { row: (await summarizeRows(repository, [entry], request.currentBook))[0] }
+            : {};
+          return JSON.stringify(answer);
+        }
+        if (!CONCORDANCE_SORTS.includes(request.sort))
+          throw new Error(`Unknown concordance sort ${request.sort}`);
+        const pageEntries = entries.sliceInOrder(
+          request,
+          request.offset,
+          request.offset + request.count,
         );
+        const rows = await summarizeRows(repository, pageEntries, request.currentBook);
         const page: ConcordancePage = { total: entries.length, bookCount: books.length, rows };
         return JSON.stringify(page);
       });

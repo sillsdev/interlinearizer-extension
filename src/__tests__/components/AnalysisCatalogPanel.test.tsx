@@ -583,39 +583,6 @@ describe('AnalysisCatalogPanel', () => {
       expect(within(rowFor('ta-1')).getByTestId('catalog-row-surface')).toHaveTextContent('λόγος');
     });
 
-    it('leaves the row button unlabeled so that its own content names it', async () => {
-      const analysis: TextAnalysis = {
-        ...emptyAnalysis(),
-        tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
-        tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0')],
-      };
-      await renderPanel({ analysis });
-
-      // An accessible name on a button overrides everything inside it, so labeling the row would
-      // leave every row announced alike and the analysis itself unread.
-      expect(within(rowFor('ta-1')).getByTestId('catalog-row-button')).not.toHaveAttribute(
-        'aria-label',
-      );
-    });
-
-    it('spells out what each usage count means for assistive tech', async () => {
-      const analysis: TextAnalysis = {
-        ...emptyAnalysis(),
-        tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λόγος' }],
-        tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0')],
-      };
-      await renderPanel({ analysis, currentBook: 'GEN' });
-
-      // The counts render as bare numerals, and their `title` is not announced on a span.
-      const row = within(rowFor('ta-1'));
-      expect(row.getByTestId('catalog-row-usage-count')).toHaveTextContent(
-        '%interlinearizer_analysisCatalog_usageCount%',
-      );
-      expect(row.getByTestId('catalog-row-usage-count-in-book')).toHaveTextContent(
-        '%interlinearizer_analysisCatalog_usageCountInBook%',
-      );
-    });
-
     it('names the book the per-book count is taken against rather than showing its code', async () => {
       mockKeyAsValueLocalizedStrings({
         '%interlinearizer_analysisCatalog_usageCountInBook%': 'Uses in {book}',
@@ -627,9 +594,9 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis, currentBook: 'GEN' });
 
-      expect(
-        within(rowFor('ta-1')).getByTestId('catalog-row-usage-count-in-book'),
-      ).toHaveTextContent('Uses in Genesis');
+      expect(screen.getByTestId('catalog-sort-column-usageCountInBook')).toHaveAccessibleName(
+        'Uses in Genesis',
+      );
     });
 
     it('marks an analysis with no gloss in the active language rather than leaving the cell blank', async () => {
@@ -727,8 +694,8 @@ describe('AnalysisCatalogPanel', () => {
 
   describe('sorting', () => {
     /**
-     * Three analyses whose usage order and gloss order disagree at every position, so a reorder
-     * cannot pass by coincidence.
+     * Three analyses whose usage, form and gloss orders all differ. The gloss order is the usage
+     * order reversed, so only a form sort cannot pass as a reversal.
      */
     const THREE: TextAnalysis = {
       ...emptyAnalysis(),
@@ -754,6 +721,94 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
 
       expect(listedAnalysisIds()).toEqual(['once', 'twice', 'thrice']);
+    });
+
+    it('reorders the rows when a column header is clicked', async () => {
+      await renderPanel({ analysis: THREE });
+
+      await userEvent.click(screen.getByTestId('catalog-sort-column-surfaceText'));
+
+      expect(listedAnalysisIds()).toEqual(['twice', 'once', 'thrice']);
+    });
+
+    it('says the catalog could not be loaded when a re-sort fails, keeping the rows', async () => {
+      await renderPanel({ analysis: THREE });
+      const before = listedAnalysisIds();
+      failingOnce('interlinearizer.getCatalogRows');
+
+      await userEvent.click(screen.getByTestId('catalog-sort-column-gloss'));
+      await settle();
+
+      expect(listedAnalysisIds()).toEqual(before);
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        '%interlinearizer_analysisCatalog_loadFailed%',
+      );
+    });
+
+    it('applies a failed re-sort once it is tried again', async () => {
+      await renderPanel({ analysis: THREE });
+      failingOnce('interlinearizer.getCatalogRows');
+      await userEvent.click(screen.getByTestId('catalog-sort-column-surfaceText'));
+      await settle();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: '%interlinearizer_analysisCatalog_retry%' }),
+      );
+      await settle();
+
+      expect(listedAnalysisIds()).toEqual(['twice', 'once', 'thrice']);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it("shows a clicked column header's sort as chosen in the menu", async () => {
+      await renderPanel({ analysis: THREE });
+
+      await userEvent.click(screen.getByTestId('catalog-sort-column-gloss'));
+
+      expect(screen.getByTestId('catalog-sort-gloss')).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it("reverses the rows when the sorted column's header is clicked", async () => {
+      await renderPanel({ analysis: THREE });
+
+      await userEvent.click(screen.getByTestId('catalog-sort-column-usageCount'));
+
+      expect(listedAnalysisIds()).toEqual(['once', 'twice', 'thrice']);
+      expect(
+        screen.getByRole('columnheader', {
+          name: '%interlinearizer_analysisCatalog_column_total%',
+        }),
+      ).toHaveAttribute('aria-sort', 'ascending');
+    });
+
+    it('drops the reversal when a sort is chosen from the menu', async () => {
+      await renderPanel({ analysis: THREE });
+      await userEvent.click(screen.getByTestId('catalog-sort-column-usageCount'));
+
+      await userEvent.click(screen.getByTestId('catalog-sort-surfaceText'));
+
+      // Reversed, the forms would run λόγος, γῆ, ἀρχῇ.
+      expect(listedAnalysisIds()).toEqual(['twice', 'once', 'thrice']);
+    });
+
+    it('drops the reversal when the reversed sort is chosen again from the menu', async () => {
+      await renderPanel({ analysis: THREE });
+      await userEvent.click(screen.getByTestId('catalog-sort-column-usageCount'));
+      expect(listedAnalysisIds()).toEqual(['once', 'twice', 'thrice']);
+
+      await userEvent.click(screen.getByTestId('catalog-sort-usageCount'));
+
+      expect(listedAnalysisIds()).toEqual(['thrice', 'twice', 'once']);
+    });
+
+    it('selects no option in the menu while the listing is reversed', async () => {
+      await renderPanel({ analysis: THREE });
+
+      await userEvent.click(screen.getByTestId('catalog-sort-column-usageCount'));
+
+      expect(
+        within(screen.getByRole('listbox')).queryAllByRole('option', { selected: true }),
+      ).toHaveLength(0);
     });
 
     it('names the book the per-book sort is taken against rather than showing its code', async () => {
@@ -810,6 +865,14 @@ describe('AnalysisCatalogPanel', () => {
           expect(screen.getByTestId(`catalog-sort-${sortKey}`)).toBeDisabled();
         },
       );
+
+      it('disables the usage count column header while the unused-only filter is on', async () => {
+        await renderPanel({ analysis: WITH_UNUSED });
+
+        await keepOnlyUnused();
+
+        expect(screen.getByTestId('catalog-sort-column-usageCount')).toBeDisabled();
+      });
 
       it.each(['surfaceText', 'gloss'])(
         'offers the %s sort while the unused-only filter is on',
@@ -1910,9 +1973,9 @@ describe('AnalysisCatalogPanel', () => {
 
     it('shows the detail of the row picked last', async () => {
       await renderPanel({ analysis: TWO_ROWS });
-      await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-surface'));
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(screen.getAllByTestId('catalog-row-detail')).toHaveLength(1);
       expect(detailFor('ta-1')).toBeInTheDocument();
@@ -1930,16 +1993,16 @@ describe('AnalysisCatalogPanel', () => {
 
     it('keeps the detail showing when its row is picked again', async () => {
       await renderPanel({ analysis: TWO_ROWS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(detailFor('ta-1')).toBeInTheDocument();
     });
 
     it('shows the first remaining row while a search leaves the picked one out', async () => {
       await renderPanel({ analysis: TWO_ROWS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.type(searchBox(), 'ἀρχ');
 
@@ -1967,7 +2030,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('keeps the picked row in the detail, highlighting no other row, while a re-sort looks for it', async () => {
       await renderPanel({ analysis: RERANKED });
-      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-surface'));
       holding('interlinearizer.locateCatalogRows');
 
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
@@ -1980,7 +2043,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it("keeps the picked row in the detail, saying it couldn't be loaded, when a re-sort's lookup fails", async () => {
       await renderPanel({ analysis: RERANKED });
-      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-surface'));
       failing('interlinearizer.locateCatalogRows');
 
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
@@ -1994,7 +2057,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it("drops the notice that the picked row couldn't be loaded once its retry finds the row", async () => {
       await renderPanel({ analysis: RERANKED });
-      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-surface'));
       const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
       failing('interlinearizer.locateCatalogRows');
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
@@ -2013,7 +2076,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('keeps the picked row in the detail, rather than the first row, once a re-sort finds it past the rows fetched', async () => {
       await renderPanel({ analysis: RERANKED });
-      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-0')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
       await settle();
@@ -2025,7 +2088,7 @@ describe('AnalysisCatalogPanel', () => {
     it('shows the morpheme breakdown in the detail', async () => {
       await renderPanel({ analysis: ANALYZED });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       // Each morpheme's gloss is an editable field, so it reads off the input rather than the text.
       const morphemes = within(detailFor('ta-1')).getAllByTestId('catalog-row-morpheme');
@@ -2054,7 +2117,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(within(detailFor('ta-1')).getByTestId('catalog-row-morpheme')).toHaveTextContent(
         'λογ',
@@ -2069,7 +2132,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(
         within(detailFor('ta-1'))
@@ -2085,7 +2148,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(within(detailFor('ta-1')).queryAllByTestId('catalog-usage')).toHaveLength(0);
       expect(detailFor('ta-1')).toHaveTextContent('%interlinearizer_analysisCatalog_noUsages%');
@@ -2094,7 +2157,7 @@ describe('AnalysisCatalogPanel', () => {
     it('fetches no more places for a row its page carries whole', async () => {
       await renderPanel({ analysis: ANALYZED });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(timesPlacesSent()).toBe(0);
     });
@@ -2121,7 +2184,7 @@ describe('AnalysisCatalogPanel', () => {
         await renderPanel({ analysis: MANY_USAGES });
         const release = holdPlaces();
 
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
         expect(within(detailFor('ta-1')).getAllByTestId('catalog-usage')).toHaveLength(
           CATALOG_FIRST_PLACES,
@@ -2134,7 +2197,7 @@ describe('AnalysisCatalogPanel', () => {
         await renderPanel({ analysis: MANY_USAGES });
         const release = holdPlaces();
 
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
         expect(within(detailFor('ta-1')).getByTestId('catalog-places-loading')).toHaveTextContent(
           '%interlinearizer_analysisCatalog_placesLoading%',
@@ -2146,7 +2209,7 @@ describe('AnalysisCatalogPanel', () => {
       it('lists every usage once the rest arrive', async () => {
         await renderPanel({ analysis: MANY_USAGES });
 
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
         await settle();
 
         expect(within(detailFor('ta-1')).getAllByTestId('catalog-usage')).toHaveLength(20);
@@ -2155,7 +2218,7 @@ describe('AnalysisCatalogPanel', () => {
       it('drops the loading notice once the rest arrive', async () => {
         await renderPanel({ analysis: MANY_USAGES });
         const release = holdPlaces();
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
         release();
         await settle();
@@ -2169,7 +2232,7 @@ describe('AnalysisCatalogPanel', () => {
         await renderPanel({ analysis: MANY_USAGES });
         failingOnce('interlinearizer.getCatalogPlaces');
 
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
         await settle();
 
         expect(within(detailFor('ta-1')).getByTestId('catalog-places-failed')).toHaveTextContent(
@@ -2180,7 +2243,7 @@ describe('AnalysisCatalogPanel', () => {
       it('lists the rest once a failed fetch of them is tried again', async () => {
         await renderPanel({ analysis: MANY_USAGES });
         failingOnce('interlinearizer.getCatalogPlaces');
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
         await settle();
 
         await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-places-retry'));
@@ -2213,7 +2276,7 @@ describe('AnalysisCatalogPanel', () => {
         await renderPanel({ analysis: MANY_STALE });
         const release = holdPlaces();
 
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
         expect(within(detailFor('ta-1')).getAllByTestId('catalog-stale-location')).toHaveLength(
           CATALOG_FIRST_PLACES,
@@ -2225,7 +2288,7 @@ describe('AnalysisCatalogPanel', () => {
       it('lists every stale place once the rest arrive', async () => {
         await renderPanel({ analysis: MANY_STALE });
 
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
         await settle();
 
         expect(within(detailFor('ta-1')).getAllByTestId('catalog-stale-location')).toHaveLength(20);
@@ -2243,7 +2306,7 @@ describe('AnalysisCatalogPanel', () => {
 
     /** Picks the row and clicks the usage naming `tokenRef`. */
     async function clickUsage(tokenRef: string): Promise<void> {
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       const usage = within(detailFor('ta-1'))
         .getAllByTestId('catalog-usage')
         .find((candidate) => candidate.dataset.tokenRef === tokenRef);
@@ -2427,7 +2490,7 @@ describe('AnalysisCatalogPanel', () => {
 
     /** Picks the analysis's row. */
     async function pickRow(): Promise<void> {
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
     }
 
     /** The one stale place the detail lists. */
@@ -2767,7 +2830,7 @@ describe('AnalysisCatalogPanel', () => {
           focusedTokenRef: 'GEN 1:2:0',
           liveSurfaceText: () => 'λόγος',
         });
-        await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-surface'));
         await typeUnsavedBreakdown('ta-2');
         await pickRow();
 
@@ -2937,7 +3000,7 @@ describe('AnalysisCatalogPanel', () => {
 
     /** Picks the row and returns its detail, where the edit controls live. */
     async function pickRow(analysisId: string): Promise<HTMLElement> {
-      await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-surface'));
       return detailFor(analysisId);
     }
 
@@ -3292,8 +3355,8 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.clear(input);
       await userEvent.type(input, 'λογ ος');
 
-      await userEvent.click(within(rowFor('ta-other')).getByTestId('catalog-row-button'));
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-other')).getByTestId('catalog-row-surface'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(within(detailFor('ta-1')).getByTestId('morpheme-breakdown-input')).toHaveValue(
         'λογ ος',
@@ -3329,7 +3392,7 @@ describe('AnalysisCatalogPanel', () => {
         within(detailFor('ta-1')).getByTestId('morpheme-breakdown-input'),
         '-ος',
       );
-      await userEvent.click(within(rowFor('ta-other')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-other')).getByTestId('catalog-row-surface'));
 
       expect(onPendingEditsChange).toHaveBeenLastCalledWith(true);
     });
@@ -3857,7 +3920,7 @@ describe('AnalysisCatalogPanel', () => {
     /** Picks `ta-1` and returns its detail, where the edit controls would be. */
     async function pickReadOnlyRow(): Promise<HTMLElement> {
       await renderPanel({ analysis: READ_ONLY, readOnly: true });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       return detailFor('ta-1');
     }
 
@@ -3908,7 +3971,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis: unsegmented, readOnly: true });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(
         within(detailFor('ta-1')).queryByTestId('catalog-row-morpheme'),
@@ -3925,7 +3988,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis: unsegmented, analysisLanguage: 'en', readOnly: true });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(within(detailFor('ta-1')).getByTestId('readonly-catalog-gloss')).toHaveTextContent(
         'word',
@@ -3947,7 +4010,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis: unglossed, readOnly: true });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(
         within(detailFor('ta-1')).getByTestId('readonly-catalog-morpheme-gloss'),
@@ -3955,10 +4018,7 @@ describe('AnalysisCatalogPanel', () => {
     });
 
     describe('linked to a lexicon', () => {
-      /**
-       * An analysis glossed only through its sense, with a morpheme glossed only through its own
-       * sense.
-       */
+      /** An analysis glossed only through its sense. */
       const LINKED: TextAnalysis = {
         ...emptyAnalysis(),
         tokenAnalyses: [
@@ -3967,55 +4027,25 @@ describe('AnalysisCatalogPanel', () => {
             id: 'ta-1',
             surfaceText: 'λόγος',
             glossSenseRef: testSenseRef('s-word'),
-            morphemes: [
-              {
-                ...FIXTURE_STAMPS,
-                id: 'm-1',
-                form: 'λογ',
-                writingSystem: 'el',
-                senseRef: testSenseRef('s-stem'),
-              },
-            ],
           },
         ],
         tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0')],
       };
 
-      /** Picks `ta-1` under a lexicon holding both senses and returns its detail. */
-      async function pickLinkedRow(): Promise<HTMLElement> {
+      it("shows the sense's gloss where the analysis stores none", async () => {
         await renderPanel({
           analysis: LINKED,
           readOnly: true,
-          senses: { 's-word': { gloss: { en: 'word' } }, 's-stem': { gloss: { en: 'speak' } } },
+          senses: { 's-word': { gloss: { en: 'word' } } },
         });
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
-        return detailFor('ta-1');
-      }
 
-      it("shows the sense's gloss where the analysis stores none", async () => {
-        const row = await pickLinkedRow();
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
         await waitFor(() =>
-          expect(within(row).getByTestId('readonly-catalog-gloss')).toHaveTextContent('word'),
-        );
-      });
-
-      it("marks a morpheme's link under its gloss, without opening anything", async () => {
-        const row = await pickLinkedRow();
-
-        await waitFor(() =>
-          expect(within(row).getByTestId('readonly-catalog-morpheme-gloss')).toHaveTextContent(
-            'speak',
+          expect(within(detailFor('ta-1')).getByTestId('readonly-catalog-gloss')).toHaveTextContent(
+            'word',
           ),
         );
-        expect(within(row).queryByTestId('morpheme-lexicon-mark')).not.toBeInTheDocument();
-        expect(within(row).queryByTestId('catalog-sense-control')).not.toBeInTheDocument();
-        // The word's mark in the header, and the morpheme's under its gloss.
-        expect(within(rowFor('ta-1')).getAllByTestId('catalog-sense-link')).toHaveLength(1);
-        expect(within(row).getAllByTestId('catalog-sense-link')).toHaveLength(1);
-        expect(
-          within(row).getByTestId('readonly-catalog-morpheme-gloss-sense-links-row-label'),
-        ).toHaveTextContent('%interlinearizer_analysisCatalog_morphemeSenseLinks%');
       });
     });
 
@@ -4087,11 +4117,11 @@ describe('AnalysisCatalogPanel', () => {
 
     /** Picks `ta-1` and returns its detail. */
     async function pickRow(): Promise<HTMLElement> {
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       return detailFor('ta-1');
     }
 
-    it('offers the control beside the surface form of a linked row', async () => {
+    it("offers the control in the picked row's detail rather than in its row", async () => {
       await renderPanel({
         analysis: draftOf(
           wordAnalysis({ gloss: { en: 'word' }, glossSenseRef: testSenseRef('s-word') }),
@@ -4099,28 +4129,10 @@ describe('AnalysisCatalogPanel', () => {
         senses: SENSES,
       });
 
-      const control = await within(rowFor('ta-1')).findByTestId('catalog-sense-control');
+      const detail = await pickRow();
 
-      expect(within(rowFor('ta-1')).getByTestId('catalog-row-button')).not.toContainElement(
-        control,
-      );
-    });
-
-    it('shows the mark alone on a read-only row, which it opens nothing from', async () => {
-      const { unmount } = await renderPanel({
-        analysis: draftOf(
-          wordAnalysis({ gloss: { en: 'word' }, glossSenseRef: testSenseRef('s-word') }),
-        ),
-        readOnly: true,
-        senses: SENSES,
-        search,
-      });
-
-      expect(within(rowFor('ta-1')).getByTestId('catalog-sense-link')).toBeInTheDocument();
+      expect(await within(detail).findByTestId('catalog-sense-control')).toBeInTheDocument();
       expect(within(rowFor('ta-1')).queryByTestId('catalog-sense-control')).not.toBeInTheDocument();
-      // Nothing marks the lookup landing, because the sense resolves to the gloss already shown.
-      // Closing the panel keeps the lookup from landing after the test.
-      unmount();
     });
 
     it("offers the senses' glosses as placeholders for the gloss inputs, leaving them empty", async () => {
@@ -4158,7 +4170,7 @@ describe('AnalysisCatalogPanel', () => {
     it('links a word to a sense found by searching its form', async () => {
       await renderPanel({ analysis: draftOf(wordAnalysis()), senses: SENSES, search });
 
-      await linkFrom(rowFor('ta-1'));
+      await linkFrom(await pickRow());
 
       expect((await savedAnalysis()).tokenAnalyses[0].glossSenseRef).toEqual(testSenseRef('s-new'));
     });
@@ -4170,8 +4182,12 @@ describe('AnalysisCatalogPanel', () => {
         search,
       });
       const detail = await pickRow();
+      // The word's control sits beside its gloss, ahead of the morpheme's in the breakdown.
+      const [, morphemeControl] = await within(detail).findAllByTestId('catalog-sense-control');
 
-      await linkFrom(detail);
+      await userEvent.click(morphemeControl);
+      await userEvent.click(await screen.findByTestId('catalog-sense-candidate'));
+      await settle();
 
       const [morpheme] = (await savedAnalysis()).tokenAnalyses[0].morphemes ?? [];
       expect(morpheme.senseRef).toEqual(testSenseRef('s-new'));
@@ -4185,7 +4201,7 @@ describe('AnalysisCatalogPanel', () => {
         listEntrySenses: async () => [candidate('s-word'), candidate('s-new')],
       });
 
-      await chooseAction(rowFor('ta-1'), 'senseChangeAction');
+      await chooseAction(await pickRow(), 'senseChangeAction');
       const [, other] = await screen.findAllByTestId('catalog-sense-candidate');
       await userEvent.click(other);
       await settle();
@@ -4203,7 +4219,7 @@ describe('AnalysisCatalogPanel', () => {
         search: async () => [candidate('s-other', 'e-other')],
       });
 
-      await chooseAction(rowFor('ta-1'), 'senseOtherEntryAction');
+      await chooseAction(await pickRow(), 'senseOtherEntryAction');
       await userEvent.click(await screen.findByTestId('catalog-sense-candidate'));
       await settle();
 
@@ -4224,7 +4240,7 @@ describe('AnalysisCatalogPanel', () => {
         senses: SENSES,
       });
 
-      await chooseAction(rowFor('ta-1'), 'senseAdoptGloss');
+      await chooseAction(await pickRow(), 'senseAdoptGloss');
       await settle();
 
       const [saved] = (await savedAnalysis()).tokenAnalyses;
@@ -4240,7 +4256,7 @@ describe('AnalysisCatalogPanel', () => {
         senses: SENSES,
       });
 
-      await chooseAction(rowFor('ta-1'), 'senseAdoptGloss');
+      await chooseAction(await pickRow(), 'senseAdoptGloss');
       await settle();
 
       expect((await savedAnalysis()).tokenAnalyses[0].gloss).toEqual({ en: 'word' });
@@ -4275,7 +4291,7 @@ describe('AnalysisCatalogPanel', () => {
         senses: SENSES,
       });
 
-      await chooseAction(rowFor('ta-1'), 'senseUnlink');
+      await chooseAction(await pickRow(), 'senseUnlink');
       await settle();
 
       const [saved] = (await savedAnalysis()).tokenAnalyses;
@@ -4291,7 +4307,7 @@ describe('AnalysisCatalogPanel', () => {
         senses: SENSES,
       });
 
-      await chooseAction(rowFor('ta-1'), 'senseUnlink');
+      await chooseAction(await pickRow(), 'senseUnlink');
       await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseKeepGloss%'));
       await settle();
 
@@ -4308,7 +4324,7 @@ describe('AnalysisCatalogPanel', () => {
         senses: SENSES,
       });
 
-      await chooseAction(rowFor('ta-1'), 'senseUnlink');
+      await chooseAction(await pickRow(), 'senseUnlink');
       await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseRemoveGloss%'));
       await settle();
 
@@ -4323,7 +4339,7 @@ describe('AnalysisCatalogPanel', () => {
         senses: SENSES,
       });
 
-      await chooseAction(rowFor('ta-1'), 'senseUnlink');
+      await chooseAction(await pickRow(), 'senseUnlink');
       await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseRemoveGloss%'));
       await settle();
 
@@ -4367,7 +4383,7 @@ describe('AnalysisCatalogPanel', () => {
           search: async () => [candidate('s-word')],
         });
 
-        await linkFrom(rowFor('ta-1'));
+        await linkFrom(await pickRow());
 
         expect(listedAnalysisIds()).toHaveLength(1);
         expect(screen.getByTestId('catalog-merge-notice')).toHaveTextContent(
@@ -4378,7 +4394,7 @@ describe('AnalysisCatalogPanel', () => {
       it('folds a row into its twin on unlinking, and says so', async () => {
         await renderPanel({ analysis: twins('first'), senses: SENSES });
 
-        await chooseAction(rowFor('ta-1'), 'senseUnlink');
+        await chooseAction(await pickRow(), 'senseUnlink');
         await settle();
 
         expect(listedAnalysisIds()).toHaveLength(1);
@@ -4406,7 +4422,7 @@ describe('AnalysisCatalogPanel', () => {
 
     /** Edits `ta-1`'s gloss to match `ta-2`'s, which collapses the two onto `ta-2`. */
     async function editIntoEquality(): Promise<void> {
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       const input = within(detailFor('ta-1')).getByTestId('catalog-row-gloss-input');
       await userEvent.clear(input);
       await userEvent.type(input, 'beginning');
@@ -4457,7 +4473,7 @@ describe('AnalysisCatalogPanel', () => {
       const release = holding('interlinearizer.writeAnalysisGloss');
       await editIntoEquality();
 
-      await userEvent.click(within(rowFor('ta-other')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-other')).getByTestId('catalog-row-surface'));
       release();
       await settle();
 
@@ -4498,7 +4514,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.clear(within(detailFor('ta-1')).getByTestId('catalog-row-gloss-input'));
       await userEvent.tab();
 
@@ -4523,7 +4539,7 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0'), link('ta-2', 'GEN 1:3:4')],
       };
       await renderPanel({ analysis });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
       await settle();
       expect(listedAnalysisIds()).not.toContain('ta-1');
@@ -4546,7 +4562,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.clear(within(detailFor('ta-1')).getByTestId('catalog-row-gloss-input'));
       await userEvent.tab();
 
@@ -4568,7 +4584,7 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.clear(within(detailFor('ta-1')).getByTestId('catalog-row-gloss-input'));
       await userEvent.tab();
 
@@ -4599,7 +4615,7 @@ describe('AnalysisCatalogPanel', () => {
     it('leaves no notice when an edit collapses nothing', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       const input = within(detailFor('ta-1')).getByTestId('catalog-row-gloss-input');
       await userEvent.clear(input);
       await userEvent.type(input, 'origin');
@@ -4627,7 +4643,7 @@ describe('AnalysisCatalogPanel', () => {
       await editIntoEquality();
       expect(screen.getByTestId('catalog-merge-notice')).toBeInTheDocument();
 
-      await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-3')).getByTestId('catalog-row-merge'));
       await userEvent.click(mergeCheckFor('ta-2'));
       await userEvent.click(screen.getByTestId('catalog-merge-confirm'));
@@ -4673,7 +4689,7 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
       expect(listedAnalysisIds()).not.toContain('ta-dst');
 
-      await userEvent.click(within(rowFor('ta-src')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-src')).getByTestId('catalog-row-surface'));
       const input = within(detailFor('ta-src')).getByTestId('catalog-row-gloss-input');
       await userEvent.clear(input);
       await userEvent.type(input, 'zzz');
@@ -4710,7 +4726,7 @@ describe('AnalysisCatalogPanel', () => {
     it('offers the merge control to a row with pool peers', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(within(detailFor('ta-1')).getByTestId('catalog-row-merge')).toBeInTheDocument();
     });
@@ -4723,14 +4739,14 @@ describe('AnalysisCatalogPanel', () => {
       };
       await renderPanel({ analysis });
 
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       expect(within(detailFor('ta-1')).queryByTestId('catalog-row-merge')).not.toBeInTheDocument();
     });
 
     it('moves every usage onto the chosen target', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
       await userEvent.click(mergeCheckFor('ta-2'));
@@ -4756,7 +4772,7 @@ describe('AnalysisCatalogPanel', () => {
         ],
       };
       await renderPanel({ analysis });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
       await userEvent.click(mergeCheckFor('ta-2'));
@@ -4769,7 +4785,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('names the surface form both sides share', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -4783,7 +4799,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('starts the row the panel was opened from as the surviving analysis', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS, analysisLanguage: 'en' });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -4793,7 +4809,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('leaves every other analysis out so the merge is not defaulted into', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS, analysisLanguage: 'en' });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -4811,7 +4827,7 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalysisLinks: [...TWO_HOMOGRAPHS.tokenAnalysisLinks, link('ta-3', 'GEN 1:5:2')],
       };
       await renderPanel({ analysis });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -4820,7 +4836,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('makes a promoted analysis the one the rest are merged into', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
       await userEvent.click(mergePromoteFor('ta-2'));
@@ -4832,7 +4848,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('refuses to merge while nothing but the survivor is selected', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -4841,7 +4857,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('offers the merge once another analysis is selected', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
       await userEvent.click(mergeCheckFor('ta-2'));
@@ -4866,7 +4882,7 @@ describe('AnalysisCatalogPanel', () => {
         ],
       };
       await renderPanel({ analysis });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
       // Opened from ta-1, but redirected: promoting ta-3 leaves ta-1 in the merge it was heading.
@@ -4910,7 +4926,7 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0'), link('ta-2', 'GEN 1:3:4')],
       };
       await renderPanel({ analysis, analysisLanguage: 'en' });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -4950,7 +4966,7 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0'), link('ta-2', 'GEN 1:3:4')],
       };
       await renderPanel({ analysis, analysisLanguage: 'en' });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -4961,7 +4977,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('says so outright on a target that carries no breakdown', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS, analysisLanguage: 'en' });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -4974,7 +4990,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('leaves both analyses alone when the picker is canceled', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
       await userEvent.click(screen.getByTestId('catalog-merge-cancel'));
@@ -5000,7 +5016,7 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0'), link('ta-2', 'GEN 1:3:4')],
       };
       await renderPanel({ analysis });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -5013,7 +5029,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('refuses to merge until a target is chosen', async () => {
       await renderPanel({ analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
@@ -5041,7 +5057,7 @@ describe('AnalysisCatalogPanel', () => {
         ],
       };
       await renderPanel({ announceUndoable, analysis, analysisLanguage: 'en' });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
       await userEvent.click(mergeCheckFor('ta-2'));
 
@@ -5063,7 +5079,7 @@ describe('AnalysisCatalogPanel', () => {
       });
       const announceUndoable = jest.fn();
       await renderPanel({ announceUndoable, analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
       await userEvent.click(mergeCheckFor('ta-2'));
 
@@ -5085,7 +5101,7 @@ describe('AnalysisCatalogPanel', () => {
           tokenAnalysisLinks: [...TWO_HOMOGRAPHS.tokenAnalysisLinks, link('ta-2', 'GEN 1:1:0')],
         },
       });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
       await userEvent.click(mergeCheckFor('ta-2'));
 
@@ -5100,7 +5116,7 @@ describe('AnalysisCatalogPanel', () => {
       });
       const announceUndoable = jest.fn();
       await renderPanel({ announceUndoable, analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
       await userEvent.click(mergeCheckFor('ta-2'));
 
@@ -5115,7 +5131,7 @@ describe('AnalysisCatalogPanel', () => {
     describe('over an unsaved breakdown', () => {
       /** Picks `ta-1` and types a re-segmentation into it without saving. */
       async function typeUnsavedBreakdown(analysisId = 'ta-1') {
-        await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-surface'));
         await openBreakdown(detailFor(analysisId));
         const input = within(detailFor(analysisId)).getByTestId('morpheme-breakdown-input');
         await userEvent.clear(input);
@@ -5170,7 +5186,7 @@ describe('AnalysisCatalogPanel', () => {
         await typeUnsavedBreakdown();
 
         // Opened from ta-2, which carries no draft, then made to fold in ta-1, which does.
-        await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-surface'));
         await userEvent.click(within(detailFor('ta-2')).getByTestId('catalog-row-merge'));
         await userEvent.click(mergeCheckFor('ta-1'));
         await userEvent.click(screen.getByTestId('catalog-merge-confirm'));
@@ -5190,7 +5206,7 @@ describe('AnalysisCatalogPanel', () => {
         };
         await renderPanel({ analysis });
         await typeUnsavedBreakdown();
-        await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-surface'));
         await userEvent.click(within(detailFor('ta-2')).getByTestId('catalog-row-merge'));
         await userEvent.click(mergeCheckFor('ta-1'));
         await userEvent.click(screen.getByTestId('catalog-merge-confirm'));
@@ -5217,7 +5233,7 @@ describe('AnalysisCatalogPanel', () => {
       async function confirmMergeOfBothDrafts() {
         await typeUnsavedBreakdown('ta-1');
         await typeUnsavedBreakdown('ta-2');
-        await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-surface'));
         await userEvent.click(within(detailFor('ta-3')).getByTestId('catalog-row-merge'));
         await userEvent.click(mergeCheckFor('ta-1'));
         await userEvent.click(mergeCheckFor('ta-2'));
@@ -5257,7 +5273,7 @@ describe('AnalysisCatalogPanel', () => {
         };
         await renderPanel({ analysis });
         await typeUnsavedBreakdown();
-        await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-2')).getByTestId('catalog-row-surface'));
         await userEvent.click(within(detailFor('ta-2')).getByTestId('catalog-row-merge'));
         await userEvent.click(mergeCheckFor('ta-1'));
         await userEvent.click(screen.getByTestId('catalog-merge-confirm'));
@@ -5295,7 +5311,7 @@ describe('AnalysisCatalogPanel', () => {
         tokenAnalysisLinks: [...TWO_HOMOGRAPHS.tokenAnalysisLinks, link('ta-3', 'GEN 1:5:2')],
       };
       await renderPanelWithGlossEditing({ analysis, analysisLanguage: 'en' });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
       await userEvent.click(mergeCheckFor('ta-2'));
 
@@ -5309,7 +5325,7 @@ describe('AnalysisCatalogPanel', () => {
     // A record left alone in its form has no homograph to merge with, so nothing to choose.
     it('closes the picker once an edit leaves the opened row its form alone', async () => {
       await renderPanelWithGlossEditing({ analysis: TWO_HOMOGRAPHS, analysisLanguage: 'en' });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-merge'));
 
       act(() => editGloss('GEN 1:3:4', 'word', ''));
@@ -5359,7 +5375,7 @@ describe('AnalysisCatalogPanel', () => {
           ],
         },
       });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       act(() => ref.current?.revealRow('ta-2'));
       await settle();
@@ -5396,7 +5412,7 @@ describe('AnalysisCatalogPanel', () => {
         },
       });
       await userEvent.type(searchBox(), 'λ');
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       act(() => ref.current?.revealRow('ta-3'));
       await settle();
@@ -5476,7 +5492,7 @@ describe('AnalysisCatalogPanel', () => {
 
     /** Picks the row and deletes it. */
     async function deleteRow(analysisId: string): Promise<void> {
-      await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor(analysisId)).getByTestId('catalog-row-delete'));
       await userEvent.click(screen.getByTestId('catalog-delete-confirm'));
     }
@@ -5491,7 +5507,7 @@ describe('AnalysisCatalogPanel', () => {
           tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λίθος' }],
         },
       });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-delete'));
 
@@ -5541,7 +5557,7 @@ describe('AnalysisCatalogPanel', () => {
       const release = holding('interlinearizer.deleteAnalyses');
       await deleteRow('ta-1');
 
-      await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-surface'));
       release();
       await settle();
 
@@ -5555,7 +5571,7 @@ describe('AnalysisCatalogPanel', () => {
           tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'λίθος' }],
         },
       });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-delete'));
 
       await userEvent.click(screen.getByTestId('catalog-delete-confirm-cancel'));
@@ -5575,7 +5591,7 @@ describe('AnalysisCatalogPanel', () => {
 
     /** Picks the row and asks to delete it, leaving the confirmation open. */
     async function openDeleteConfirmation(analysisId: string): Promise<void> {
-      await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-surface'));
       await userEvent.click(within(detailFor(analysisId)).getByTestId('catalog-row-delete'));
     }
 
@@ -5691,7 +5707,7 @@ describe('AnalysisCatalogPanel', () => {
         '%interlinearizer_analysisCatalog_deleteConfirmFallback%': '{count} uses go to {gloss}.',
       });
       await renderDeleting({ analysis: TWO_HOMOGRAPHS });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
 
       await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-delete'));
 
@@ -5810,7 +5826,7 @@ describe('AnalysisCatalogPanel', () => {
     describe('over an unsaved breakdown', () => {
       /** Picks the row and types a re-segmentation into it without saving. */
       async function typeUnsavedBreakdown(analysisId: string) {
-        await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-surface'));
         await openBreakdown(detailFor(analysisId));
         const input = within(detailFor(analysisId)).getByTestId('morpheme-breakdown-input');
         await userEvent.clear(input);
@@ -5845,7 +5861,7 @@ describe('AnalysisCatalogPanel', () => {
 
       it('deletes without asking about a draft that re-states the current breakdown', async () => {
         await renderPanel({ announceUndoable, analysis: LONE });
-        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
         await openBreakdown(detailFor('ta-1'));
 
         await userEvent.click(within(detailFor('ta-1')).getByTestId('catalog-row-delete'));
@@ -6105,7 +6121,7 @@ describe('AnalysisCatalogPanel', () => {
 
     /** Picks the row and types a re-segmentation into it without saving. */
     async function typeUnsavedBreakdown(analysisId: string) {
-      await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor(analysisId)).getByTestId('catalog-row-surface'));
       await openBreakdown(detailFor(analysisId));
       const input = within(detailFor(analysisId)).getByTestId('morpheme-breakdown-input');
       await userEvent.clear(input);
@@ -6137,7 +6153,7 @@ describe('AnalysisCatalogPanel', () => {
 
       it('reports no draft stranded by deleting the row it re-stated the breakdown of', async () => {
         await renderPanel({ analysis: THREE_FORMS });
-        await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-surface'));
         await openBreakdown(detailFor('ta-3'));
         await select('ta-1', 'ta-3');
 
@@ -6233,7 +6249,7 @@ describe('AnalysisCatalogPanel', () => {
 
       it('reports no draft stranded by clearing the row it re-stated the breakdown of', async () => {
         await renderPanel({ analysis: THREE_FORMS });
-        await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-button'));
+        await userEvent.click(within(rowFor('ta-3')).getByTestId('catalog-row-surface'));
         await openBreakdown(detailFor('ta-3'));
         await select('ta-1', 'ta-3');
 
@@ -6247,7 +6263,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it('takes down a merge notice when deleting the checked rows', async () => {
       await renderPanel({ analysis: HOMOGRAPHS_AND_ONE_OTHER });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       const input = within(detailFor('ta-1')).getByTestId('catalog-row-gloss-input');
       await userEvent.clear(input);
       await userEvent.type(input, 'beginning');
@@ -6261,7 +6277,7 @@ describe('AnalysisCatalogPanel', () => {
 
     it("takes down a merge notice when clearing the checked rows' glosses", async () => {
       await renderPanel({ analysis: HOMOGRAPHS_AND_ONE_OTHER });
-      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-button'));
+      await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
       const input = within(detailFor('ta-1')).getByTestId('catalog-row-gloss-input');
       await userEvent.clear(input);
       await userEvent.type(input, 'beginning');

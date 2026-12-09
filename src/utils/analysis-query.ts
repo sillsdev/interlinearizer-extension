@@ -154,6 +154,11 @@ export interface CatalogQuery {
    */
   search: string;
   sort: CatalogSort;
+  /**
+   * Reverses the order that {@link CatalogQuery.sort} sets, leaving the rows that it ties in order.
+   * A gloss sort still lists the rows with no gloss in the scope's language last.
+   */
+  reversed?: boolean;
   filters: CatalogFilters;
   /** Collates surface forms, so ordering follows the source language rather than code points. */
   surfaceCollator: Collator;
@@ -503,14 +508,17 @@ function compareFirstUsage(a: CatalogEntry, b: CatalogEntry): number {
   return compareDocumentOrder(a.firstUsage, b.firstUsage);
 }
 
+/** Orders a row with no gloss in the scope's language after one that has one. */
+function compareGlossPresence(a: CatalogEntry, b: CatalogEntry): number {
+  return Number(!a.gloss) - Number(!b.gloss);
+}
+
 /**
  * Orders two rows by gloss, an analysis with none in the scope's language coming after every one
  * that has one.
  */
 function compareGloss(a: CatalogEntry, b: CatalogEntry, glossCollator: Collator): number {
-  if (!a.gloss) return b.gloss ? 1 : 0;
-  if (!b.gloss) return -1;
-  return glossCollator.compare(a.gloss, b.gloss);
+  return compareGlossPresence(a, b) || glossCollator.compare(a.gloss, b.gloss);
 }
 
 /**
@@ -774,12 +782,22 @@ function passesFilters(
 }
 
 /**
- * Orders two rows by the query's sort key: counts descending, so the most used lead; text
- * ascending.
+ * Orders two rows by the query's sort key: counts descending, so the most used lead; text and first
+ * usage ascending. {@link CatalogQuery.reversed} reverses the order, except that a gloss sort keeps
+ * the rows with no gloss in the scope's language last.
+ */
+function compareBySortKey(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
+  const blanksLast = query.sort === 'gloss' ? compareGlossPresence(a, b) : 0;
+  const order = compareByUnreversedKey(a, b, query);
+  return blanksLast || (query.reversed ? -order : order);
+}
+
+/**
+ * Orders two rows by the query's sort key, ignoring {@link CatalogQuery.reversed}.
  *
  * A key added to {@link CatalogSort} fails to compile here until this orders it too.
  */
-function compareBySortKey(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
+function compareByUnreversedKey(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
   switch (query.sort) {
     case 'usageCount':
       return b.usageCount - a.usageCount;

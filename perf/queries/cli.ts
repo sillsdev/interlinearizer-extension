@@ -163,7 +163,7 @@ async function benchTier(tier: TierSpec, books: readonly Book[]) {
     ? JSON.parse(
         await concordance['interlinearizer.getConcordance']({
           sessionId,
-          request: { currentBook: tier.viewBook, offset: 0, count: 40 },
+          request: { sort: 'occurrenceCount', currentBook: tier.viewBook, offset: 0, count: 40 },
         }),
       ).rows.map((r: { form: string }) => r.form)
     : [];

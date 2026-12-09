@@ -4723,7 +4723,7 @@ describe('InterlinearizerLoader', () => {
       });
       await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
       const row = screen.getByTestId('catalog-row');
-      await userEvent.click(within(row).getByTestId('catalog-row-button'));
+      await userEvent.click(within(row).getByTestId('catalog-row-surface'));
       const detail = screen.getByTestId('catalog-row-detail');
       await userEvent.click(within(detail).getByTestId('catalog-row-breakdown-open'));
       await userEvent.type(within(detail).getByTestId('morpheme-breakdown-input'), '-a');
@@ -5906,7 +5906,7 @@ describe('undo and redo', () => {
       });
       await flushHost(async () => renderLoader());
       await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
-      await userEvent.click(screen.getByTestId('catalog-row-button'));
+      await userEvent.click(screen.getByTestId('catalog-row-surface'));
       await userEvent.type(screen.getByTestId('catalog-row-gloss-input'), 'alpha');
       await userEvent.tab();
 
@@ -5981,7 +5981,7 @@ describe('undo and redo', () => {
         });
         await flushHost(async () => renderLoader());
         await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
-        await userEvent.click(screen.getByTestId('catalog-row-button'));
+        await userEvent.click(screen.getByTestId('catalog-row-surface'));
         await userEvent.type(screen.getByTestId('catalog-row-gloss-input'), 'alpha');
         await userEvent.tab();
 
@@ -6028,7 +6028,7 @@ describe('undo and redo', () => {
         await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
         const edited = rowFor('ta-1');
         if (!edited) throw new Error('no catalog row for ta-1');
-        await userEvent.click(within(edited).getByTestId('catalog-row-button'));
+        await userEvent.click(within(edited).getByTestId('catalog-row-surface'));
         const input = within(screen.getByTestId('catalog-row-detail')).getByTestId(
           'catalog-row-gloss-input',
         );
@@ -6065,7 +6065,7 @@ describe('undo and redo', () => {
         });
         await flushHost(async () => renderLoader());
         await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
-        await userEvent.click(screen.getByTestId('catalog-row-button'));
+        await userEvent.click(screen.getByTestId('catalog-row-surface'));
         await userEvent.click(screen.getByTestId('catalog-row-delete'));
         await userEvent.click(screen.getByTestId('catalog-delete-confirm'));
         await flushHost(() => {
@@ -6116,7 +6116,7 @@ describe('undo and redo', () => {
     async function renderAndDelete() {
       const view = await act(async () => renderLoader());
       await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
-      await userEvent.click(screen.getByTestId('catalog-row-button'));
+      await userEvent.click(screen.getByTestId('catalog-row-surface'));
       await userEvent.click(screen.getByTestId('catalog-row-delete'));
       await userEvent.click(screen.getByTestId('catalog-delete-confirm'));
       return view;

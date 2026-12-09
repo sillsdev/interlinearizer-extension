@@ -4,8 +4,11 @@ import { useCallback, useMemo } from 'react';
 import type {
   ConcordanceOccurrencePage,
   ConcordancePage,
+  ConcordanceRowAnswer,
+  ConcordanceRowSummary,
 } from '../services/sessionConcordanceHandlers';
 import type { TextReadStatus } from '../types/text-read-status';
+import type { ConcordanceOrder } from '../utils/concordance';
 import { useNamedFetch } from './namedQueryHooks';
 import { usePageSession } from './pageHooks';
 
@@ -41,27 +44,28 @@ export type ConcordanceView = ConcordancePage &
   }>;
 
 /**
- * The first `count` rows of the session's concordance, counted against `currentBook`. Fetched again
- * whenever a change names the concordance or the text's read status, unless the change provably
- * leaves every row on the page as it was. Keeps the last page while the next is fetched. A failed
- * fetch leaves the last page too, with {@link ConcordanceView.retry} set.
+ * The first `count` rows of the session's concordance in `order`. Fetched again whenever a change
+ * names the concordance or the text's read status, unless the change provably leaves every row on
+ * the page as it was. Keeps the last page while the next is fetched. A failed fetch leaves the last
+ * page too, with {@link ConcordanceView.retry} set.
  *
  * @returns `null` until the whole text has been read; `undefined` until the first answer arrives.
  */
 export function useConcordanceView(
-  currentBook: string,
+  order: ConcordanceOrder,
   count: number,
 ): ConcordanceView | null | undefined {
   const { sessionId } = usePageSession();
+  const { sort, reversed, currentBook } = order;
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     'the concordance',
-    JSON.stringify([currentBook, count]),
+    JSON.stringify([sort, Boolean(reversed), currentBook, count]),
     async (): Promise<ConcordancePage | null> =>
       JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
-          request: { currentBook, offset: 0, count },
+          request: { sort, reversed, currentBook, offset: 0, count },
         }),
       ),
     {
@@ -73,6 +77,50 @@ export function useConcordanceView(
   const page = fetched?.value;
   const retry = fetched?.failed ? fetched.retry : undefined;
   return useMemo(() => page && { ...page, retry }, [page, retry]);
+}
+
+/** What {@link useConcordanceRowOf} has found of one form's row. */
+export type ConcordanceRowLookup = Readonly<{
+  /**
+   * The row; `undefined` until it arrives, after a failed fetch, and while the text is unread or
+   * lacks the form.
+   */
+  row: ConcordanceRowSummary | undefined;
+  /** Whether the text, once read, turned out not to hold the form. */
+  isAbsent: boolean;
+}>;
+
+/**
+ * The row of `form` in the session's concordance, counted against `currentBook`, wherever it ranks.
+ * Fetched again whenever a change names the concordance or the text's read status, unless the
+ * change provably leaves `form` as it was. Nothing is fetched while `form` is `undefined`.
+ */
+export function useConcordanceRowOf(
+  form: string | undefined,
+  currentBook: string,
+): ConcordanceRowLookup {
+  const { sessionId } = usePageSession();
+  const fetched = useNamedFetch(
+    CONCORDANCE_QUERIES,
+    "a form's concordance row",
+    form === undefined ? undefined : JSON.stringify([form, currentBook]),
+    async (): Promise<ConcordanceRowAnswer | null> =>
+      JSON.parse(
+        await papi.commands.sendCommand('interlinearizer.getConcordance', {
+          sessionId,
+          /* v8 ignore next -- fetched only under a key, which a form gives */
+          request: { rowOf: form ?? '', currentBook },
+        }),
+      ),
+    {
+      /* v8 ignore next -- consulted only for an answer held under a key, which a form gives */
+      affects: (change) => mayAlterConcordance(change, new Set(form === undefined ? [] : [form])),
+    },
+  );
+  const answer = fetched?.value;
+  const row = answer?.row;
+  const isAbsent = answer ? !row : false;
+  return useMemo(() => ({ row, isAbsent }), [row, isAbsent]);
 }
 
 /**

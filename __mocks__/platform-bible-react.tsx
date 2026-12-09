@@ -20,6 +20,7 @@ import {
 } from 'react';
 import type {
   AriaRole,
+  ComponentProps,
   ChangeEventHandler,
   FocusEventHandler,
   CSSProperties,
@@ -1311,11 +1312,12 @@ export function SelectTrigger({
  * Stub select value. The real component renders the selected {@link SelectItem}'s own children,
  * which it reads from the root's internal item registry; this stub has no registry, so it renders
  * the selected **value** instead — enough to tell one selection from another, but not the label a
- * reader would see. Assert on an item's `aria-selected` when the label matters.
+ * reader would see. Assert on an item's `aria-selected` when the label matters. Like the real
+ * component, it renders `placeholder` while the value is `''`.
  */
 export function SelectValue({ placeholder }: Readonly<{ placeholder?: string }>): ReactElement {
   const { value } = useContext(SelectContext);
-  return <>{value ?? placeholder}</>;
+  return <>{value || placeholder}</>;
 }
 
 /**
@@ -1339,8 +1341,9 @@ export function SelectContent({
 }
 
 /**
- * Stub select item rendered as the `<button role="option">` the real component produces, reporting
- * its own value on click and marking itself selected when it matches the root's.
+ * Stub select item rendered as the `<button role="option">` the real component produces, marked
+ * selected when its value is the root's. Like the real component, a click reports the item's value
+ * only when that value is not already the root's.
  */
 export function SelectItem({
   children,
@@ -1362,7 +1365,9 @@ export function SelectItem({
       className={className}
       data-testid={testId}
       disabled={disabled}
-      onClick={() => onValueChange?.(value)}
+      onClick={() => {
+        if (value !== selectedValue) onValueChange?.(value);
+      }}
       role="option"
       type="button"
     >
@@ -2459,4 +2464,55 @@ export function ResizableHandle({
       tabIndex={0}
     />
   );
+}
+
+/** Stub for Table: the bare table, its sticky-header flag dropped. */
+export function Table({
+  stickyHeader: _stickyHeader,
+  ...props
+}: ComponentProps<'table'> & { stickyHeader?: boolean }): ReactElement {
+  return <table {...props} />;
+}
+
+/** Stub for TableHeader: the bare header group, its sticky-header flag dropped. */
+export function TableHeader({
+  stickyHeader: _stickyHeader,
+  ...props
+}: ComponentProps<'thead'> & { stickyHeader?: boolean }): ReactElement {
+  return <thead {...props} />;
+}
+
+/** Stub for TableBody. */
+export function TableBody(props: ComponentProps<'tbody'>): ReactElement {
+  return <tbody {...props} />;
+}
+
+/**
+ * Stub for TableRow: a row that takes focus, as the real one does, and runs `onSelect` on focus
+ * when `setFocusAlsoRunsSelect` asks.
+ */
+export function TableRow({
+  onSelect,
+  setFocusAlsoRunsSelect,
+  ...props
+}: ComponentProps<'tr'> & { setFocusAlsoRunsSelect?: boolean }): ReactElement {
+  return (
+    <tr
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (setFocusAlsoRunsSelect) onSelect?.(event);
+      }}
+      {...props}
+    />
+  );
+}
+
+/** Stub for TableHead. */
+export function TableHead(props: ComponentProps<'th'>): ReactElement {
+  return <th {...props} />;
+}
+
+/** Stub for TableCell. */
+export function TableCell(props: ComponentProps<'td'>): ReactElement {
+  return <td {...props} />;
 }

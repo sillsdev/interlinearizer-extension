@@ -82,6 +82,12 @@ type CatalogRowDetailProps = Readonly<{
   onUnlinkMorphemeSense: (analysisId: string, morphemeId: string, keepGloss?: string) => void;
   /** Writes the sense a morpheme links to as its typed gloss. */
   onAdoptMorphemeSenseGloss: (analysisId: string, morphemeId: string, senseGloss: string) => void;
+  /** Links this row's analysis to the picked lexicon sense, replacing any link. */
+  onLinkSense: (analysisId: string, candidate: SenseCandidate) => void;
+  /** Drops this row's sense link; `keepGloss` is the sense gloss to keep as its typed gloss. */
+  onUnlinkSense: (analysisId: string, keepGloss?: string) => void;
+  /** Writes the sense this row links to as its typed gloss. */
+  onAdoptSenseGloss: (analysisId: string, senseGloss: string) => void;
   /**
    * Opens the merge picker for this row. Absent when the analysis shares its form with no other
    * record; the merge control is then withheld.
@@ -175,6 +181,9 @@ export default function CatalogRowDetail({
   onLinkMorphemeSense,
   onUnlinkMorphemeSense,
   onAdoptMorphemeSenseGloss,
+  onLinkSense,
+  onUnlinkSense,
+  onAdoptSenseGloss,
   onMergeRequest,
   onDeleteRequest,
   breakdownDraft,
@@ -240,6 +249,18 @@ export default function CatalogRowDetail({
       onAdoptMorphemeSenseGloss(analysisId, morphemeId, senseGloss),
     [analysisId, onAdoptMorphemeSenseGloss],
   );
+  const handleLinkSense = useCallback(
+    (candidate: SenseCandidate) => onLinkSense(analysisId, candidate),
+    [analysisId, onLinkSense],
+  );
+  const handleUnlinkSense = useCallback(
+    (keepGloss?: string) => onUnlinkSense(analysisId, keepGloss),
+    [analysisId, onUnlinkSense],
+  );
+  const handleAdoptSenseGloss = useCallback(
+    (senseGloss: string) => onAdoptSenseGloss(analysisId, senseGloss),
+    [analysisId, onAdoptSenseGloss],
+  );
   const handleMergeRequest = useCallback(
     () => onMergeRequest?.(analysisId),
     [analysisId, onMergeRequest],
@@ -301,13 +322,16 @@ export default function CatalogRowDetail({
           morphemesStale={row.morphemesStale}
           showMorphology={showMorphology}
           onAdoptMorphemeSenseGloss={handleAdoptMorphemeSenseGloss}
+          onAdoptSenseGloss={handleAdoptSenseGloss}
           onBreakdownDraftChange={handleBreakdownDraftChange}
           onGlossCommit={handleGlossCommit}
           onLinkMorphemeSense={handleLinkMorphemeSense}
+          onLinkSense={handleLinkSense}
           onMorphemeGlossCommit={handleMorphemeGlossCommit}
           onMorphemesCommit={handleMorphemesCommit}
           onMorphemesConfirm={handleMorphemesConfirm}
           onUnlinkMorphemeSense={handleUnlinkMorphemeSense}
+          onUnlinkSense={handleUnlinkSense}
           surfaceText={row.surfaceText}
           usageCount={row.usageCount}
         />

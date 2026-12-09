@@ -1,7 +1,11 @@
 /// <reference types="jest" />
 
 import type { TextAnalysis } from 'interlinearizer';
-import { sessionConcordanceHandlers } from '../../services/sessionConcordanceHandlers';
+import {
+  sessionConcordanceHandlers,
+  type ConcordanceRequest,
+  type ConcordanceRowsRequest,
+} from '../../services/sessionConcordanceHandlers';
 import { indexBook, type BookConcordance } from '../../utils/concordance';
 import * as languageTags from '../../utils/language-tags';
 import { BOOK, GLOSSED, sessionOver } from '../cache/session-source';
@@ -34,13 +38,21 @@ async function handlersOver({
   return { handlers, sessionId, edit, logger };
 }
 
+/** A request for the concordance's first row, most frequent first. */
+const FIRST_ROW: ConcordanceRowsRequest = {
+  sort: 'occurrenceCount',
+  currentBook: 'GEN',
+  offset: 0,
+  count: 1,
+};
+
 describe('getConcordance', () => {
   it('serves a page of the rows, the most frequent forms first', async () => {
     const { handlers, sessionId } = await handlersOver();
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { currentBook: 'GEN', offset: 0, count: 2 },
+      request: { ...FIRST_ROW, count: 2 },
     });
 
     expect(JSON.parse(json)).toEqual({
@@ -67,12 +79,37 @@ describe('getConcordance', () => {
     });
   });
 
+  it('serves a page in the order it asks for', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { sort: 'form', reversed: true, currentBook: 'GEN', offset: 0, count: 1 },
+    });
+
+    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['went']);
+  });
+
+  it('logs and rethrows on an unknown sort', async () => {
+    const { handlers, sessionId, logger } = await handlersOver();
+    // Round-tripped through JSON, as a request arrives over PAPI, to get a sort the type forbids.
+    const request = JSON.parse(JSON.stringify({ ...FIRST_ROW, sort: 'loudest' }));
+
+    await expect(
+      handlers['interlinearizer.getConcordance']({ sessionId, request }),
+    ).rejects.toThrow('Unknown concordance sort loudest');
+    expect(logger.error).toHaveBeenCalledWith(
+      `Interlinearizer: failed to serve the concordance of session ${sessionId}`,
+      expect.any(Error),
+    );
+  });
+
   it('serves null while the source text is still being read', async () => {
     const { handlers, sessionId } = await handlersOver({ books: 'unread' });
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { currentBook: 'GEN', offset: 0, count: 2 },
+      request: { ...FIRST_ROW, count: 2 },
     });
 
     expect(JSON.parse(json)).toBeNull();
@@ -132,7 +169,7 @@ describe('getConcordance', () => {
     await expect(
       handlers['interlinearizer.getConcordance']({
         sessionId: 'closed',
-        request: { currentBook: 'GEN', offset: 0, count: 2 },
+        request: { ...FIRST_ROW, count: 2 },
       }),
     ).rejects.toThrow();
     expect(logger.error).toHaveBeenCalledWith(
@@ -141,10 +178,10 @@ describe('getConcordance', () => {
     );
   });
 
-  it.each([
-    ['a negative offset', { currentBook: 'GEN', offset: -1, count: 2 }],
-    ['a negative count', { currentBook: 'GEN', offset: 0, count: -5 }],
-    ['a fractional count', { currentBook: 'GEN', offset: 0, count: 1.5 }],
+  it.each<[string, ConcordanceRequest]>([
+    ['a negative offset', { sort: 'occurrenceCount', currentBook: 'GEN', offset: -1, count: 2 }],
+    ['a negative count', { sort: 'occurrenceCount', currentBook: 'GEN', offset: 0, count: -5 }],
+    ['a fractional count', { sort: 'occurrenceCount', currentBook: 'GEN', offset: 0, count: 1.5 }],
     ["a negative offset into a form's occurrences", { form: 'and', offset: -1, count: 2 }],
   ])('logs and rethrows on %s', async (_, request) => {
     const { handlers, sessionId, logger } = await handlersOver();
@@ -161,11 +198,13 @@ describe('getConcordance', () => {
   it('serves a book as it was last read', async () => {
     let books = [indexBook(BOOK)];
     const { handlers, sessionId } = await handlersOver({ books: () => books });
-    const request = { currentBook: 'GEN', offset: 0, count: 1 };
-    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await handlers['interlinearizer.getConcordance']({ sessionId, request: FIRST_ROW });
 
     books = [indexBook(makeVerseBook([{ sid: 'GEN 29:1', text: 'light' }]))];
-    const json = await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: FIRST_ROW,
+    });
 
     expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['light']);
   });
@@ -173,10 +212,9 @@ describe('getConcordance', () => {
   it('merges the same books once across pages', async () => {
     const build = jest.spyOn(languageTags, 'collatorForTag');
     const { handlers, sessionId } = await handlersOver();
-    const request = { currentBook: 'GEN', offset: 0, count: 1 };
-    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await handlers['interlinearizer.getConcordance']({ sessionId, request: FIRST_ROW });
 
-    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await handlers['interlinearizer.getConcordance']({ sessionId, request: FIRST_ROW });
 
     expect(build).toHaveBeenCalledTimes(1);
   });
@@ -185,11 +223,10 @@ describe('getConcordance', () => {
     const build = jest.spyOn(languageTags, 'collatorForTag');
     let tag = 'en';
     const { handlers, sessionId } = await handlersOver({ writingSystem: () => tag });
-    const request = { currentBook: 'GEN', offset: 0, count: 1 };
-    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await handlers['interlinearizer.getConcordance']({ sessionId, request: FIRST_ROW });
 
     tag = 'tr';
-    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await handlers['interlinearizer.getConcordance']({ sessionId, request: FIRST_ROW });
 
     expect(build).toHaveBeenCalledTimes(2);
   });

@@ -11,6 +11,7 @@ import {
   useTextReadStatus,
 } from '../../cache/concordanceHooks';
 import { settle } from '../components/analysis-provider';
+import type { ConcordanceOrder } from '../../utils/concordance';
 import { BOOK, ref } from './session-source';
 import { readText, relayChange, unreadText } from './fake-host';
 import {
@@ -71,11 +72,14 @@ describe('mayAlterConcordance', () => {
   });
 });
 
+/** The concordance's default order, counted against Genesis. */
+const MOST_FREQUENT_IN_GEN: ConcordanceOrder = { sort: 'occurrenceCount', currentBook: 'GEN' };
+
 describe('useConcordanceView', () => {
   it('serves the first rows of the concordance, counted against the current book', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
-    const { result } = renderHook(() => useConcordanceView('GEN', 1), { wrapper });
+    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT_IN_GEN, 1), { wrapper });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
@@ -96,10 +100,21 @@ describe('useConcordanceView', () => {
     );
   });
 
+  it('serves the rows in the order asked for', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+
+    const { result } = renderHook(
+      () => useConcordanceView({ sort: 'form', reversed: true, currentBook: 'GEN' }, 1),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current?.rows.map((row) => row.form)).toEqual(['went']));
+  });
+
   it('serves null while the text is still being read', async () => {
     const wrapper = await wrapperOver(unreadText());
 
-    const { result } = renderHook(() => useConcordanceView('GEN', 1), { wrapper });
+    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT_IN_GEN, 1), { wrapper });
     await settle();
 
     expect(result.current).toBeNull();
@@ -112,7 +127,7 @@ describe('useConcordanceView', () => {
       isFormInText: (form) => text.isFormInText(form),
       concordanceBooks: () => text.concordanceBooks?.(),
     });
-    const { result } = renderHook(() => useConcordanceView('GEN', 1), { wrapper });
+    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT_IN_GEN, 1), { wrapper });
     await settle();
 
     text = readText([], [BOOK]);
@@ -124,7 +139,9 @@ describe('useConcordanceView', () => {
 
   it('fetches again when a change names a form on the page', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceView('GEN', 1), { wrapper });
+    renderHook(() => useConcordanceView(MOST_FREQUENT_IN_GEN, 1), {
+      wrapper,
+    });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
@@ -136,7 +153,9 @@ describe('useConcordanceView', () => {
 
   it('skips a change that names only forms off the page', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceView('GEN', 1), { wrapper });
+    renderHook(() => useConcordanceView(MOST_FREQUENT_IN_GEN, 1), {
+      wrapper,
+    });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
@@ -148,7 +167,9 @@ describe('useConcordanceView', () => {
 
   it('fetches again when a change to the session names the concordance but no forms', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceView('GEN', 1), { wrapper });
+    renderHook(() => useConcordanceView(MOST_FREQUENT_IN_GEN, 1), {
+      wrapper,
+    });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
@@ -160,7 +181,7 @@ describe('useConcordanceView', () => {
 
   it('keeps the last rows when a fetch fails', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    const { result } = renderHook(() => useConcordanceView('GEN', 1), { wrapper });
+    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT_IN_GEN, 1), { wrapper });
     await settle();
     const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
@@ -177,7 +198,7 @@ describe('useConcordanceView', () => {
 
   it('offers a retry after a failed fetch that fetches the page again', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    const { result } = renderHook(() => useConcordanceView('GEN', 1), { wrapper });
+    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT_IN_GEN, 1), { wrapper });
     await settle();
     jest.spyOn(logger, 'warn').mockImplementation(() => {});
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));

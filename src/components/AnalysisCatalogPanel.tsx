@@ -48,7 +48,7 @@ import CatalogMergeNotice, {
   type StrandedDraftNotice,
 } from './CatalogMergeNotice';
 import CatalogQueryControls, { QUERY_CONTROL_STRING_KEYS } from './CatalogQueryControls';
-import CatalogList from './CatalogList';
+import CatalogList, { CATALOG_LIST_STRING_KEYS } from './CatalogList';
 import CatalogRowDetail, { ROW_DETAIL_STRING_KEYS } from './CatalogRowDetail';
 import CatalogRowView, { ROW_STRING_KEYS } from './CatalogRowView';
 import CatalogSelectionBar, { SELECTION_BAR_STRING_KEYS } from './CatalogSelectionBar';
@@ -166,6 +166,7 @@ export const ANALYSIS_CATALOG_PANEL_STRING_KEYS = [
   ...TEXT_READING_STRING_KEYS,
   ...QUERY_CONTROL_STRING_KEYS,
   ...ROW_STRING_KEYS,
+  ...CATALOG_LIST_STRING_KEYS,
   ...ROW_DETAIL_STRING_KEYS,
   ...SELECTION_BAR_STRING_KEYS,
   ...MERGE_NOTICE_STRING_KEYS,
@@ -277,6 +278,27 @@ export default function AnalysisCatalogPanel({
   /** How the listing is ordered. Most-used first, the question the catalog is opened to answer. */
   const [sort, setSort] = useState<CatalogSort>('usageCount');
 
+  /** Whether the listing is in reverse of the order that `sort` sets. */
+  const [reversed, setReversed] = useState(false);
+
+  /** Orders the listing by `next`, in the direction that key sets. */
+  const handleSortChange = useCallback((next: CatalogSort) => {
+    setSort(next);
+    setReversed(false);
+  }, []);
+
+  /**
+   * Orders the listing by a column's key, or reverses the listing when it is already ordered by
+   * that key.
+   */
+  const handleColumnSort = useCallback(
+    (column: CatalogSort) => {
+      if (column === sort) setReversed((wasReversed) => !wasReversed);
+      else handleSortChange(column);
+    },
+    [sort, handleSortChange],
+  );
+
   /**
    * Which rows the listing keeps, as the reader last chose them. A choice here can be withdrawn by
    * an edit made beside the panel, so it is the reconciled set below that narrows the listing until
@@ -322,11 +344,11 @@ export default function AnalysisCatalogPanel({
   if (filters !== chosenFilters) setFilters(filters);
 
   // A usage sort would tie every row that the unused-only filter keeps, because none is used.
-  if (filters.zeroUsages && USAGE_SORTS.has(sort)) setSort('surfaceText');
+  if (filters.zeroUsages && USAGE_SORTS.has(sort)) handleSortChange('surfaceText');
 
   const request = useMemo(
-    () => ({ currentBook, search, sort, filters, sourceLanguageTag }),
-    [currentBook, search, sort, filters, sourceLanguageTag],
+    () => ({ currentBook, search, sort, reversed, filters, sourceLanguageTag }),
+    [currentBook, search, sort, reversed, filters, sourceLanguageTag],
   );
 
   const { view, retry } = useCatalogView(request, fetchCount);
@@ -347,9 +369,8 @@ export default function AnalysisCatalogPanel({
   const isAwaitingText = filters.notInText && !isTextRead;
 
   /**
-   * Label every row carries for its per-book usage count, resolved once for the whole list. Names
-   * the book rather than giving its code, because this label reads as prose where the usage links
-   * below it read as references.
+   * Label of the column of each row's per-book usage count. Names the book rather than giving its
+   * code, because this label reads as prose where the usage links below it read as references.
    */
   const usageCountInBookLabel = useMemo(
     () =>
@@ -390,8 +411,16 @@ export default function AnalysisCatalogPanel({
    * by that count, and relabels that column in every other.
    */
   const listing = useMemo(
-    () => ({ search, sort, filters, sourceLanguageTag, listingGlossLanguage, currentBook }),
-    [search, sort, filters, sourceLanguageTag, listingGlossLanguage, currentBook],
+    () => ({
+      search,
+      sort,
+      reversed,
+      filters,
+      sourceLanguageTag,
+      listingGlossLanguage,
+      currentBook,
+    }),
+    [search, sort, reversed, filters, sourceLanguageTag, listingGlossLanguage, currentBook],
   );
 
   /**
@@ -1208,7 +1237,7 @@ export default function AnalysisCatalogPanel({
             localizedStrings={localizedStrings}
             onFiltersChange={setFilters}
             onSearchChange={setSearch}
-            onSortChange={setSort}
+            onSortChange={handleSortChange}
             search={search}
             showMorphology={showMorphology}
             sort={sort}
@@ -1313,6 +1342,9 @@ export default function AnalysisCatalogPanel({
                       liveSurfaceText={liveSurfaceText}
                       localizedStrings={localizedStrings}
                       onAdoptMorphemeSenseGloss={handleAdoptMorphemeSenseGloss}
+                      onAdoptSenseGloss={handleAdoptSenseGloss}
+                      onLinkSense={handleLinkSense}
+                      onUnlinkSense={handleUnlinkSense}
                       onBreakdownDraftChange={handleBreakdownDraftChange}
                       // No discard prompt follows: the delete confirmation already covers the
                       // analysis's unsaved breakdown.
@@ -1337,7 +1369,18 @@ export default function AnalysisCatalogPanel({
               }
               idPrefix={SPLIT_ID_PREFIX}
               list={
-                <CatalogList scrollRef={scrollRef} sentinelRef={sentinelRef}>
+                <CatalogList
+                  hasChecks={!readOnly}
+                  currentBookName={currentBookName}
+                  localizedStrings={localizedStrings}
+                  onSort={handleColumnSort}
+                  reversed={reversed}
+                  scrollRef={scrollRef}
+                  sentinelRef={sentinelRef}
+                  sort={sort}
+                  usageCountInBookLabel={usageCountInBookLabel}
+                  usageSortsDisabled={Boolean(filters.zeroUsages)}
+                >
                   {view?.rows.slice(0, windowCount).map((row) => (
                     <CatalogRowView
                       key={row.analysisId}
@@ -1347,16 +1390,12 @@ export default function AnalysisCatalogPanel({
                       isNotInText={row.isNotInText}
                       isSelected={row.analysisId === selectedRow?.analysisId}
                       localizedStrings={localizedStrings}
-                      onAdoptSenseGloss={handleAdoptSenseGloss}
                       onCheckedChange={readOnly ? undefined : setChecked}
-                      onLinkSense={handleLinkSense}
                       onSelect={pick}
-                      onUnlinkSense={handleUnlinkSense}
                       revealRequest={
                         row.analysisId === rowToReveal?.analysisId ? rowToReveal : undefined
                       }
                       row={row}
-                      usageCountInBookLabel={usageCountInBookLabel}
                     />
                   ))}
                 </CatalogList>

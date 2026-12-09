@@ -1,13 +1,11 @@
 import { logger } from '@papi/frontend';
 import type { SenseRef } from 'interlinearizer';
 import type { ResolvedSense } from 'interlinearizer/lexicon';
-
-/** Holds the place of a sense that has been asked for and not yet answered. */
-const PENDING = Symbol('pending');
+import { senseRefKey } from './sense-ref-key';
 
 /**
  * The senses resolved through one set of connected lexicons. A sense is asked for only when
- * requested, never in bulk. It is asked for again only after a look-up for it rejects.
+ * requested or resolved, never in bulk. It is asked for again only after a look-up for it rejects.
  *
  * The answers hold only for the lexicons the cache was created over, so a change of lexicon calls
  * for a fresh cache.
@@ -37,6 +35,14 @@ export type SenseCache = {
   request: (ref: SenseRef) => void;
 
   /**
+   * Reads `ref`, asking the lexicon for it unless it has answered already. Shares a look-up already
+   * under way.
+   *
+   * @returns The sense, or `undefined` when the lexicon has no such sense or the look-up rejected.
+   */
+  resolve: (ref: SenseRef) => Promise<ResolvedSense | undefined>;
+
+  /**
    * Calls `listener` each time the lexicon answers for a sense, whether it has the sense or not.
    *
    * @returns Stops the calls.
@@ -44,43 +50,47 @@ export type SenseCache = {
   subscribe: (listener: () => void) => () => void;
 };
 
-/** One key per sense, so refs equal in every field share an answer. */
-function senseKey({ authority, projectId, senseId }: SenseRef): string {
-  return JSON.stringify([authority, projectId, senseId]);
-}
-
 /** Creates an empty cache over `resolveSense`. */
 export function createSenseCache(
   resolveSense: (ref: SenseRef) => Promise<ResolvedSense | undefined>,
 ): SenseCache {
-  const senses = new Map<string, ResolvedSense | undefined | typeof PENDING>();
+  const senses = new Map<string, ResolvedSense | undefined>();
+  const pending = new Map<string, Promise<void>>();
   const listeners = new Set<() => void>();
 
-  return {
-    peek: (ref) => {
-      const sense = senses.get(senseKey(ref));
-      return sense === PENDING ? undefined : sense;
-    },
+  /** Asks the lexicon for `ref` unless it has answered or is being asked already. */
+  const load = (ref: SenseRef): Promise<void> => {
+    const key = senseRefKey(ref);
+    if (senses.has(key)) return Promise.resolve();
+    const asking = pending.get(key);
+    if (asking) return asking;
+    const asked = (async () => {
+      try {
+        const sense = await resolveSense(ref);
+        senses.set(key, sense);
+        listeners.forEach((listener) => listener());
+      } catch (e) {
+        logger.debug('Interlinearizer: a lexicon sense could not be resolved', e);
+      } finally {
+        pending.delete(key);
+      }
+    })();
+    pending.set(key, asked);
+    return asked;
+  };
 
-    hasAnswer: (ref) => {
-      const key = senseKey(ref);
-      return senses.has(key) && senses.get(key) !== PENDING;
-    },
+  return {
+    peek: (ref) => senses.get(senseRefKey(ref)),
+
+    hasAnswer: (ref) => senses.has(senseRefKey(ref)),
 
     request: (ref) => {
-      const key = senseKey(ref);
-      if (senses.has(key)) return;
-      senses.set(key, PENDING);
-      (async () => {
-        try {
-          const sense = await resolveSense(ref);
-          senses.set(key, sense);
-          listeners.forEach((listener) => listener());
-        } catch (e) {
-          senses.delete(key);
-          logger.debug('Interlinearizer: a lexicon sense could not be resolved', e);
-        }
-      })();
+      load(ref);
+    },
+
+    resolve: async (ref) => {
+      await load(ref);
+      return senses.get(senseRefKey(ref));
     },
 
     subscribe: (listener) => {

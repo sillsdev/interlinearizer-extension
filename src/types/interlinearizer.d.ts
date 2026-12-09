@@ -199,6 +199,20 @@ declare module 'papi-shared-types' {
     'interlinearizer.toggleShowFreeTranslation': () => Promise<void>;
 
     /**
+     * Takes the Interlinearizer WebView to the next segment to review in its book. Registered in
+     * the backend only to make it visible to the platform menu system; all logic executes in the
+     * WebView.
+     */
+    'interlinearizer.nextSegmentToReview': () => Promise<void>;
+
+    /**
+     * Takes the Interlinearizer WebView to the previous segment to review in its book. Registered
+     * in the backend only to make it visible to the platform menu system; all logic executes in the
+     * WebView.
+     */
+    'interlinearizer.previousSegmentToReview': () => Promise<void>;
+
+    /**
      * Undoes the latest edit to the draft in the Interlinearizer WebView. The backend registers
      * this command to make it visible to the platform menu system; all logic executes in the
      * WebView.
@@ -319,6 +333,42 @@ declare module 'papi-shared-types' {
       sessionId: string;
       bookId: string;
     }) => Promise<string | undefined>;
+
+    /**
+     * Lists once each the senses named by approved analyses in a book that store no gloss in the
+     * session's analysis language. The view shows such an analysis's gloss only where its sense has
+     * one in that language. Only the lexicon can tell which senses do.
+     *
+     * @returns The `SenseRef` array as a JSON string, or `undefined` when the project has no text
+     *   for the book.
+     * @throws If the book cannot be read or segmented, the session is not open, or its analysis
+     *   cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.listSenseRefsToReview': (args: {
+      sessionId: string;
+      bookId: string;
+    }) => Promise<string | undefined>;
+
+    /**
+     * Finds the nearest segment of a book, segmented by the session's draft, that needs review,
+     * searching after or before the reader's place without wrapping around. A segment needs review
+     * when it shows a stale analysis. It also needs review when one of its words has no approved
+     * token or phrase analysis glossed in the session's analysis language. An analysis counts as
+     * glossed when it names a sense among `glossedSenseRefs`, the senses whose gloss the view shows
+     * in that language.
+     *
+     * @returns The `ReviewTarget` as a JSON string, or `undefined` when none needs review that way
+     *   or the project has no text for the book.
+     * @throws If the book cannot be read or segmented, the session is not open, or its analysis
+     *   cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.findSegmentToReview': (
+      args: {
+        sessionId: string;
+        bookId: string;
+        glossedSenseRefs: readonly import('interlinearizer').SenseRef[];
+      } & import('./segment-pages').ReviewJump,
+    ) => Promise<string | undefined>;
 
     /**
      * Serves the segments at indexes `[start, end)` of the book's outline, with the analysis the

@@ -155,4 +155,41 @@ describe('createSenseCache', () => {
 
     expect(listener).not.toHaveBeenCalled();
   });
+
+  describe('resolve', () => {
+    it('reads a sense once the lexicon answers, and holds it', async () => {
+      const cache = createSenseCache(async () => WATER);
+
+      expect(await cache.resolve(ref('s-1'))).toBe(WATER);
+      expect(cache.peek(ref('s-1'))).toBe(WATER);
+    });
+
+    it('shares a look-up already under way', async () => {
+      const resolveSense = jest.fn(async () => WATER);
+      const cache = createSenseCache(resolveSense);
+
+      cache.request(ref('s-1'));
+      const sense = await cache.resolve(ref('s-1'));
+
+      expect(sense).toBe(WATER);
+      expect(resolveSense).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads an answered sense without asking again', async () => {
+      const resolveSense = jest.fn(async () => WATER);
+      const cache = createSenseCache(resolveSense);
+      await cache.resolve(ref('s-1'));
+
+      expect(await cache.resolve(ref('s-1'))).toBe(WATER);
+      expect(resolveSense).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads nothing after a look-up that rejected', async () => {
+      const cache = createSenseCache(async () => {
+        throw new Error('unreachable');
+      });
+
+      expect(await cache.resolve(ref('s-1'))).toBeUndefined();
+    });
+  });
 });

@@ -3,8 +3,8 @@ import type { ReadonlyBook } from 'interlinearizer';
 import type { OutlineSegment, PlacedFreeTranslations } from '../types/segment-pages';
 import { bookOfRef } from './analysis-book';
 import { verseOfTokenRef } from './reanchor-analysis';
-import { outlineRangeOf } from './page-indexes';
-import { positionOf, segmentContainsVerse, verseLabelCovers, verseOfId } from './verse-ref';
+import { readerIndexIn } from './page-indexes';
+import { positionOf, verseLabelCovers, verseOfId } from './verse-ref';
 
 /** A free translation whose segment's text has changed since it was written. */
 export type StaleFreeTranslation = Readonly<{
@@ -304,11 +304,7 @@ export function nextSegmentAmong(
   scrRef: SerializedVerseRef,
   landedSegmentId?: string,
 ): OutlineSegment | undefined {
-  let readerIndex = outline.findIndex((segment) => segment.id === landedSegmentId);
-  if (readerIndex === -1 && focusedTokenRef !== undefined)
-    readerIndex = outlineRangeOf(outline, focusedTokenRef)?.start ?? -1;
-  if (readerIndex === -1)
-    readerIndex = outline.findIndex((segment) => segmentContainsVerse(segment, scrRef));
+  const readerIndex = readerIndexIn(outline, focusedTokenRef, scrRef, landedSegmentId);
   const wanted = new Set(segmentIds);
   return (
     outline.find((segment, index) => index > readerIndex && wanted.has(segment.id)) ??

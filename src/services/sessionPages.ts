@@ -1,17 +1,22 @@
 import type {
   DraftEnvelope,
+  MultiString,
   PhraseAnalysisLink,
   ReadonlyBook,
   ReadonlySegment,
   ReadonlyToken,
   SegmentAnalysis,
   SegmentAnalysisLink,
+  SenseRef,
   TokenAnalysis,
   TokenAnalysisLink,
 } from 'interlinearizer';
 import type { AnalysisRepository } from '../types/analysis-repository';
 import type { AppliedChange } from './analysisChanges';
 import type {
+  ReviewJump,
+  ReviewSegment,
+  ReviewTarget,
   BookOutline,
   PhraseSpanToken,
   PoolBuckets,
@@ -26,8 +31,10 @@ import { envelopeOf } from '../types/draft-envelope';
 import { normalizeSurfaceForm } from '../utils/analysis-identity';
 import { bookIndexesOf } from '../utils/book-indexes';
 import { buildBookOutline } from '../utils/book-outline';
+import { adjacentSegmentAmong } from '../utils/page-indexes';
 import { outlineBoundaries } from '../utils/segmentation';
 import { touched } from '../utils/change-set';
+import { senseRefKey } from '../utils/sense-ref-key';
 import {
   orphanedCardCountAt,
   placedAmong,
@@ -226,6 +233,157 @@ function spansOf(
 }
 
 /**
+ * The refs of the tokens of `book` where the view shows a stale gloss, the ids of the segments
+ * holding them, and the ids of the segments where it shows a stale free translation.
+ */
+function staleSegmentsOf(
+  book: ReadonlyBook,
+  summary: StaleSummary,
+): {
+  glossTokens: ReadonlySet<string>;
+  glossSegments: ReadonlySet<string | undefined>;
+  translationSegments: ReadonlySet<string>;
+} {
+  const { tokenSegmentMap, tokenDocOrder } = bookIndexesOf(book.segments);
+  const glossTokens = new Set(
+    [
+      ...summary.glosses,
+      ...summary.phrases.filter(({ tokenRef }) => tokenDocOrder.has(tokenRef)),
+    ].map(({ tokenRef }) => tokenRef),
+  );
+  return {
+    glossTokens,
+    glossSegments: new Set([...glossTokens].map((tokenRef) => tokenSegmentMap.get(tokenRef))),
+    translationSegments: new Set(summary.freeTranslations.map(({ segmentId }) => segmentId)),
+  };
+}
+
+/** The approved links of `book`, and the payloads they name. */
+async function readApproved(repository: AnalysisRepository, book: ReadonlyBook) {
+  const { tokenAnalysisLinks, phraseAnalysisLinks } = await repository.findLinksInBooks(
+    [book.bookRef],
+    ['approved'],
+  );
+  const idsOf = (links: readonly { analysisId: string }[]) => [
+    ...new Set(links.map(({ analysisId }) => analysisId)),
+  ];
+  return {
+    tokenAnalysisLinks,
+    phraseAnalysisLinks,
+    tokenAnalyses: await repository.getTokenAnalyses(idsOf(tokenAnalysisLinks)),
+    phraseAnalyses: await repository.getPhraseAnalyses(idsOf(phraseAnalysisLinks)),
+  };
+}
+
+/**
+ * Lists once each the senses named by approved analyses in `book` that store no gloss in
+ * `analysisLanguage`. The view shows such an analysis's gloss only where its sense has one in that
+ * language.
+ *
+ * @throws Whatever the repository's lookups throw.
+ */
+export async function readSenseRefsToReview(
+  repository: AnalysisRepository,
+  book: ReadonlyBook,
+  analysisLanguage: string,
+): Promise<SenseRef[]> {
+  const { tokenAnalyses, phraseAnalyses } = await readApproved(repository, book);
+  const senseRefs = [
+    ...tokenAnalyses.map(({ gloss, glossSenseRef }) => ({ gloss, senseRef: glossSenseRef })),
+    ...phraseAnalyses,
+  ].flatMap(({ gloss, senseRef }) => (senseRef && !gloss?.[analysisLanguage] ? [senseRef] : []));
+  return [...new Map(senseRefs.map((senseRef) => [senseRefKey(senseRef), senseRef])).values()];
+}
+
+/**
+ * Lists the segments of `book` that need review, in document order. A segment needs review when one
+ * of its word tokens has no approved analysis glossed in `analysisLanguage`, or when the view shows
+ * a stale analysis in the segment.
+ *
+ * A word's approved analysis is its own token analysis or a phrase that holds the word. An approved
+ * analysis with no gloss stored in `analysisLanguage` counts as glossed when it names a sense among
+ * `glossedSenseRefs`, the senses whose gloss the view shows in that language. An approval counts
+ * only where its payload is stored, as the view counts it.
+ *
+ * @throws Whatever the repository's lookups throw.
+ */
+export async function readSegmentsToReview(
+  repository: AnalysisRepository,
+  book: ReadonlyBook,
+  analysisLanguage: string,
+  glossedSenseRefs: readonly SenseRef[],
+): Promise<ReviewSegment[]> {
+  const { tokenAnalysisLinks, phraseAnalysisLinks, tokenAnalyses, phraseAnalyses } =
+    await readApproved(repository, book);
+  const glossedSenses = new Set(glossedSenseRefs.map(senseRefKey));
+  const isGlossed = (gloss: MultiString | undefined, senseRef: SenseRef | undefined) =>
+    !!gloss?.[analysisLanguage] || (!!senseRef && glossedSenses.has(senseRefKey(senseRef)));
+  const glossedTokenAnalyses = new Set(
+    tokenAnalyses
+      .filter(({ gloss, glossSenseRef }) => isGlossed(gloss, glossSenseRef))
+      .map(({ id }) => id),
+  );
+  const glossedPhrases = new Set(
+    phraseAnalyses.filter(({ gloss, senseRef }) => isGlossed(gloss, senseRef)).map(({ id }) => id),
+  );
+  const approved = new Set([
+    ...tokenAnalysisLinks
+      .filter(({ analysisId }) => glossedTokenAnalyses.has(analysisId))
+      .map(({ token: { tokenRef } }) => tokenRef),
+    ...phraseAnalysisLinks
+      .filter(({ analysisId }) => glossedPhrases.has(analysisId))
+      .flatMap(({ tokens }) => tokens.map(({ tokenRef }) => tokenRef)),
+  ]);
+  const { glossTokens, glossSegments, translationSegments } = staleSegmentsOf(
+    book,
+    (await readStale(repository, book)).summary,
+  );
+  return book.segments.flatMap(({ id, tokens }): ReviewSegment[] => {
+    const unapproved = tokens.find((token) => isWordToken(token) && !approved.has(token.ref));
+    if (unapproved) return [{ segmentId: id, tokenRef: unapproved.ref }];
+    // A stale link keeps the ref of a removed token; after a text edit, punctuation can hold that ref.
+    const stale = tokens.find((token) => isWordToken(token) && glossTokens.has(token.ref));
+    if (stale) return [{ segmentId: id, tokenRef: stale.ref }];
+    if (glossSegments.has(id)) return [{ segmentId: id }];
+    if (translationSegments.has(id)) return [{ segmentId: id, staleFreeTranslationOnly: true }];
+    return [];
+  });
+}
+
+/**
+ * Finds the nearest segment of `book` that needs review, searching from the reader's place in the
+ * direction that `jump` gives, without wrapping around. A segment needs review when it shows a
+ * stale analysis. It also needs review when one of its words has no approved token or phrase
+ * analysis glossed in `analysisLanguage`. An analysis counts as glossed when it names a sense among
+ * `glossedSenseRefs`, the senses whose gloss the view shows in that language.
+ *
+ * @returns Where the jump lands, or `undefined` when no segment needs review that way.
+ * @throws Whatever the repository's lookups throw.
+ */
+export async function readSegmentToReview(
+  repository: AnalysisRepository,
+  book: ReadonlyBook,
+  analysisLanguage: string,
+  glossedSenseRefs: readonly SenseRef[],
+  jump: ReviewJump,
+): Promise<ReviewTarget | undefined> {
+  const needing = new Map(
+    (await readSegmentsToReview(repository, book, analysisLanguage, glossedSenseRefs)).map(
+      ({ segmentId, ...found }) => [segmentId, found],
+    ),
+  );
+  const segment = adjacentSegmentAmong(
+    buildBookOutline(book, book.segments).segments,
+    [...needing.keys()],
+    jump.direction,
+    jump.focusedTokenRef,
+    jump.scrRef,
+    jump.landedSegmentId,
+  );
+  return segment && { segment, ...needing.get(segment.id) };
+}
+
+/**
  * Outlines a book, counting the orphaned free-translation cards that the view shows beside each
  * segment and flagging the segments where it shows a stale analysis. Each count takes in the cards
  * after its segment; the first also takes in those ahead of it. The outline also says what the
@@ -242,14 +400,7 @@ export async function readBookOutline(
   verseBook: ReadonlyBook,
 ): Promise<BookOutline> {
   const { summary, placed } = await readStale(repository, book);
-  const { tokenSegmentMap, tokenDocOrder } = bookIndexesOf(book.segments);
-  const glossSegments = new Set(
-    [
-      ...summary.glosses,
-      ...summary.phrases.filter(({ tokenRef }) => tokenDocOrder.has(tokenRef)),
-    ].map(({ tokenRef }) => tokenSegmentMap.get(tokenRef)),
-  );
-  const translationSegments = new Set(summary.freeTranslations.map(({ segmentId }) => segmentId));
+  const { glossSegments, translationSegments } = staleSegmentsOf(book, summary);
   const outline = buildBookOutline(book, book.segments);
   return {
     ...outline,

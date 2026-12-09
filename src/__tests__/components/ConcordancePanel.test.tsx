@@ -527,6 +527,29 @@ describe('ConcordancePanel', () => {
       expect(screen.getAllByTestId('concordance-row')).toHaveLength(before * 2);
     });
 
+    it('keeps a form picked past the first page when the view moves to another book', async () => {
+      const options = { text: textOf({ books: [MANY] }) };
+      const { rerender } = await renderPanel(options);
+      for (let grown = 0; grown < 3; grown += 1) {
+        act(() => {
+          global.triggerIntersection(screen.getByTestId('concordance-rows-sentinel'), true);
+        });
+        // eslint-disable-next-line no-await-in-loop
+        await settle();
+      }
+      const rows = screen.getAllByTestId('concordance-row');
+      // The size of the panel's first fetch, so the last row mounted came from a later page.
+      expect(rows.length).toBeGreaterThan(40);
+      const picked = rows[rows.length - 1].dataset.form ?? '';
+      await userEvent.click(within(rowFor(picked)).getByTestId('concordance-row-form'));
+
+      rerender(panelTree({ ...options, currentBook: 'EXO', currentBookName: 'Exodus' }));
+      await settle();
+
+      expect(rowFor(picked)).toHaveAttribute('data-selected', 'true');
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent(picked);
+    });
+
     it('fetches a failed page again when the end of the list comes back into view', async () => {
       await renderPanel({ text: textOf({ books: [MANY] }) });
       const before = screen.getAllByTestId('concordance-row').length;

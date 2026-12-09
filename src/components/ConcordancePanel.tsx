@@ -115,6 +115,13 @@ export default function ConcordancePanel({
 
   const order = useMemo(() => ({ sort, reversed, currentBook }), [sort, reversed, currentBook]);
 
+  const orderBook = sort === 'occurrenceCountInBook' ? currentBook : undefined;
+  /**
+   * What the row window starts over on. The book counts only under the per-book sort, so that
+   * moving to another book under any other sort keeps the rows, the scroll and the pick.
+   */
+  const listing = useMemo(() => ({ sort, reversed, orderBook }), [sort, reversed, orderBook]);
+
   // Asked for as many rows as the window mounts, so the window can grow past what has arrived.
   const [fetchCount, setFetchCount] = useState(INITIAL_FETCH_COUNT);
   const view = useConcordanceView(order, fetchCount);
@@ -132,7 +139,7 @@ export default function ConcordancePanel({
     setFetchCount,
     initialFetchCount: INITIAL_FETCH_COUNT,
     step: INITIAL_FETCH_COUNT,
-    listing: order,
+    listing,
     retry: view?.retry,
   });
   const windowRows = useMemo(() => view?.rows.slice(0, windowCount) ?? [], [view, windowCount]);

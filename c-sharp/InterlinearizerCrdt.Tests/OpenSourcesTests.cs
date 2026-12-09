@@ -175,6 +175,44 @@ public class OpenSourcesTests : IAsyncDisposable
     }
 
     [Test]
+    public async Task WorkOnTheProjectsOfASourceAnswersWhatTheCallReturns()
+    {
+        await OpenWithProjects(S1, P1);
+        await _sources.Close(S1);
+
+        var listed = await _sources.OnProjects(S1, projects => projects.List());
+
+        await Assert.That(listed.Select(p => p.Id)).IsEquivalentTo([Guid.Parse(P1)]);
+    }
+
+    [Test]
+    public async Task WorkOnTheProjectsOfASourceNotOpenClosesItAfter()
+    {
+        await _sources.OnProjects(S1, projects => projects.List());
+
+        await Assert.That(_sources.IsOpen(S1)).IsFalse();
+    }
+
+    [Test]
+    public async Task FailedWorkOnTheProjectsOfASourceNotOpenClosesItAfter()
+    {
+        await Assert.That(async () => await _sources.OnProjects<bool>(S1, _ => throw new InvalidOperationException("refused"))).Throws<InvalidOperationException>().WithMessage("refused");
+
+        await Assert.That(_sources.IsOpen(S1)).IsFalse();
+    }
+
+    [Test]
+    public async Task WorkOnTheProjectsOfAnOpenSourceLeavesItOpen()
+    {
+        var scope = await _sources.Open(S1);
+
+        await _sources.OnProjects(S1, projects => projects.List());
+
+        await Assert.That(_sources.IsOpen(S1)).IsTrue();
+        await Assert.That(await _sources.Open(S1)).IsSameReferenceAs(scope);
+    }
+
+    [Test]
     public async Task AReopenedSourceStillHoldsItsProjectsAndTheirAnalysis()
     {
         await OpenWithProjects(S1, P1);

@@ -346,6 +346,11 @@ let host: Awaited<ReturnType<typeof fakeHost>>;
  * `error`, or by never answering when there is none. Outlines `hostBook` while `undefined`.
  */
 let outlineAnswer: { error: string | undefined } | undefined;
+/**
+ * The error that the fake host rejects each `openSession` with, or `undefined` to let sessions
+ * open.
+ */
+let openSessionError: string | undefined;
 
 /** A command that the fake host fails with {@link failingMessage}, in place of serving it. */
 let failingCommand: string | undefined;
@@ -371,6 +376,7 @@ beforeEach(async () => {
   outlineAnswer = undefined;
   failingCommand = undefined;
   failingMessage = 'host offline';
+  openSessionError = undefined;
   otherCommands.mockResolvedValue(undefined);
   host = await fakeHost(
     async (command, args) => {
@@ -379,6 +385,8 @@ beforeEach(async () => {
     },
     (command) => {
       if (command === failingCommand) return Promise.reject(new Error(failingMessage));
+      if (command === 'interlinearizer.openSession' && openSessionError !== undefined)
+        return Promise.reject(new Error(openSessionError));
       if (command !== 'interlinearizer.getBookOutline' || !outlineAnswer) return undefined;
       const { error } = outlineAnswer;
       return error === undefined ? new Promise(() => {}) : Promise.reject(new Error(error));
@@ -1380,6 +1388,20 @@ describe('InterlinearizerLoader', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '%interlinearizer_error_newer_model_version%',
     );
+    expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
+  });
+
+  it('shows why the session failed to open instead of Loading', async () => {
+    const message = 'interlinear-1 holds analysis both on the C# store and in its saved project';
+    openSessionError = message;
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    expect(
+      screen.getByRole('heading', { name: '%interlinearizer_error_open_heading%' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
   });
 

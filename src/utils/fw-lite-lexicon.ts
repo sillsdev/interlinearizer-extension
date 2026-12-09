@@ -284,7 +284,7 @@ export function createFwLiteLexiconProvider(
    * Reaches the Lexicon extension's entry service, waiting for it to be registered in case that
    * extension has not finished activating.
    *
-   * @returns The service, or `undefined` when nothing registers it in time - the shape of running
+   * @returns The service, or `undefined` when it cannot be reached in time - the shape of running
    *   without FieldWorks Lite installed.
    */
   async function getEntryService(): Promise<LexiconEntryService | undefined> {
@@ -409,7 +409,7 @@ export function createFwLiteLexiconProvider(
   }
 
   /**
-   * Watches the Lexicon extension's record of which lexicon this project is linked to.
+   * Watches the Lexicon extension's record of which lexicon `projectId` is linked to.
    *
    * Reading that extension's setting rather than keeping a copy is what keeps the two extensions on
    * one lexicon per project: a lexicon chosen in either is the lexicon both use, and clearing it

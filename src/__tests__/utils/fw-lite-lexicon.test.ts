@@ -95,7 +95,10 @@ function senseRef(projectId?: string): SenseRef {
   return { authority: FW_LITE_AUTHORITY, projectId, senseId: 's-1' };
 }
 
-/** A provider fresh for each test, so no test finds the entry service an earlier one cached. */
+/**
+ * A provider fresh for each test, so that no test finds the entry service that an earlier one
+ * cached.
+ */
 let fwLiteLexiconProvider: LexiconProvider;
 
 /** The handlers the provider registered for network-object creation, in registration order. */

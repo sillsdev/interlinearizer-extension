@@ -58,7 +58,7 @@ export default function CatalogList({
   children,
 }: CatalogListProps) {
   return (
-    <div className="tw:flex-1 tw:min-h-0 tw:overflow-auto" ref={scrollRef}>
+    <div className="tw:flex-1 tw:min-h-0 tw:overflow-auto tw:scroll-pt-8" ref={scrollRef}>
       <Table
         aria-label={localizedStrings['%interlinearizer_analysisCatalog_table%']}
         className="tw:min-w-[26rem] tw:table-fixed"

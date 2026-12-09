@@ -6,6 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   mayAlterConcordance,
   useConcordanceOccurrences,
+  useConcordanceRowOf,
   useConcordanceView,
   useRetryTextRead,
   useTextReadStatus,
@@ -316,6 +317,79 @@ describe('useConcordanceOccurrences', () => {
       "Interlinearizer: could not fetch a form's occurrences",
       expect.any(Error),
     );
+  });
+});
+
+describe('useConcordanceRowOf', () => {
+  it("serves a form's row, counted against the book it names", async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+
+    const { result } = renderHook(() => useConcordanceRowOf('jacob', 'EXO'), { wrapper });
+
+    await waitFor(() =>
+      expect(result.current).toStrictEqual({
+        row: {
+          form: 'jacob',
+          displayText: 'Jacob',
+          occurrenceCount: 2,
+          occurrenceCountInBook: 0,
+          analyzedCount: 0,
+          status: 'unanalyzed',
+        },
+        isAbsent: false,
+      }),
+    );
+  });
+
+  it('reports a form that the text lacks as absent', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+
+    const { result } = renderHook(() => useConcordanceRowOf('light', 'GEN'), { wrapper });
+
+    await waitFor(() => expect(result.current).toStrictEqual({ row: undefined, isAbsent: true }));
+  });
+
+  it('reports no form as absent while the text is still being read', async () => {
+    const wrapper = await wrapperOver(unreadText());
+
+    const { result } = renderHook(() => useConcordanceRowOf('light', 'GEN'), { wrapper });
+    await settle();
+
+    expect(timesSent('interlinearizer.getConcordance')).toBe(1);
+    expect(result.current).toStrictEqual({ row: undefined, isAbsent: false });
+  });
+
+  it('fetches nothing while no form is given', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+
+    renderHook(() => useConcordanceRowOf(undefined, 'GEN'), { wrapper });
+    await settle();
+
+    expect(timesSent('interlinearizer.getConcordance')).toBe(0);
+  });
+
+  it('fetches again when a change names the form', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+    renderHook(() => useConcordanceRowOf('jacob', 'GEN'), { wrapper });
+    await settle();
+    const before = timesSent('interlinearizer.getConcordance');
+
+    relayTo('interlinearizer.getConcordance', ['jacob']);
+    await settle();
+
+    expect(timesSent('interlinearizer.getConcordance')).toBe(before + 1);
+  });
+
+  it('skips a change that names only other forms', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+    renderHook(() => useConcordanceRowOf('jacob', 'GEN'), { wrapper });
+    await settle();
+    const before = timesSent('interlinearizer.getConcordance');
+
+    relayTo('interlinearizer.getConcordance', ['and']);
+    await settle();
+
+    expect(timesSent('interlinearizer.getConcordance')).toBe(before);
   });
 });
 

@@ -21,7 +21,6 @@ function renderHeader(options: HeaderOptions = {}) {
       <thead>
         <tr>
           <SortableColumnHeader
-            data-testid="header"
             direction={options.direction}
             disabled={options.disabled}
             label={options.label}
@@ -89,20 +88,20 @@ describe('SortableColumnHeader', () => {
   it('is named by its visible name', () => {
     renderHeader();
 
-    expect(screen.getByTestId('header')).toHaveAccessibleName('Form');
+    expect(screen.getByRole('button', { name: 'Form' })).toBeInTheDocument();
   });
 
   it('is named by its label where it has one', () => {
     renderHeader({ label: 'Surface form' });
 
-    expect(screen.getByTestId('header')).toHaveAccessibleName('Surface form');
+    expect(screen.getByRole('button', { name: 'Surface form' })).toBeInTheDocument();
   });
 
   it('sorts when clicked', async () => {
     const onSort = jest.fn();
     renderHeader({ onSort });
 
-    await userEvent.click(screen.getByTestId('header'));
+    await userEvent.click(screen.getByRole('button'));
 
     expect(onSort).toHaveBeenCalledTimes(1);
   });
@@ -110,6 +109,6 @@ describe('SortableColumnHeader', () => {
   it('disables its button while the list cannot be sorted by it', () => {
     renderHeader({ disabled: true });
 
-    expect(screen.getByTestId('header')).toBeDisabled();
+    expect(screen.getByRole('button')).toBeDisabled();
   });
 });

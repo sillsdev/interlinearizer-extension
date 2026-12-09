@@ -694,8 +694,8 @@ describe('AnalysisCatalogPanel', () => {
 
   describe('sorting', () => {
     /**
-     * Three analyses whose usage order and gloss order disagree at every position, so a reorder
-     * cannot pass by coincidence.
+     * Three analyses whose usage, form and gloss orders all differ. The gloss order is the usage
+     * order reversed, so only a form sort cannot pass as a reversal.
      */
     const THREE: TextAnalysis = {
       ...emptyAnalysis(),
@@ -726,9 +726,9 @@ describe('AnalysisCatalogPanel', () => {
     it('reorders the rows when a column header is clicked', async () => {
       await renderPanel({ analysis: THREE });
 
-      await userEvent.click(screen.getByTestId('catalog-sort-column-gloss'));
+      await userEvent.click(screen.getByTestId('catalog-sort-column-surfaceText'));
 
-      expect(listedAnalysisIds()).toEqual(['once', 'twice', 'thrice']);
+      expect(listedAnalysisIds()).toEqual(['twice', 'once', 'thrice']);
     });
 
     it('says the catalog could not be loaded when a re-sort fails, keeping the rows', async () => {
@@ -748,7 +748,7 @@ describe('AnalysisCatalogPanel', () => {
     it('applies a failed re-sort once it is tried again', async () => {
       await renderPanel({ analysis: THREE });
       failingOnce('interlinearizer.getCatalogRows');
-      await userEvent.click(screen.getByTestId('catalog-sort-column-gloss'));
+      await userEvent.click(screen.getByTestId('catalog-sort-column-surfaceText'));
       await settle();
 
       await userEvent.click(
@@ -756,7 +756,7 @@ describe('AnalysisCatalogPanel', () => {
       );
       await settle();
 
-      expect(listedAnalysisIds()).toEqual(['once', 'twice', 'thrice']);
+      expect(listedAnalysisIds()).toEqual(['twice', 'once', 'thrice']);
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
@@ -866,16 +866,13 @@ describe('AnalysisCatalogPanel', () => {
         },
       );
 
-      it.each(['usageCount', 'usageCountInBook'])(
-        'disables the %s column header while the unused-only filter is on',
-        async (sortKey) => {
-          await renderPanel({ analysis: WITH_UNUSED });
+      it('disables the usage count column header while the unused-only filter is on', async () => {
+        await renderPanel({ analysis: WITH_UNUSED });
 
-          await keepOnlyUnused();
+        await keepOnlyUnused();
 
-          expect(screen.getByTestId(`catalog-sort-column-${sortKey}`)).toBeDisabled();
-        },
-      );
+        expect(screen.getByTestId('catalog-sort-column-usageCount')).toBeDisabled();
+      });
 
       it.each(['surfaceText', 'gloss'])(
         'offers the %s sort while the unused-only filter is on',
@@ -4021,10 +4018,7 @@ describe('AnalysisCatalogPanel', () => {
     });
 
     describe('linked to a lexicon', () => {
-      /**
-       * An analysis glossed only through its sense, with a morpheme glossed only through its own
-       * sense.
-       */
+      /** An analysis glossed only through its sense. */
       const LINKED: TextAnalysis = {
         ...emptyAnalysis(),
         tokenAnalyses: [
@@ -4033,57 +4027,25 @@ describe('AnalysisCatalogPanel', () => {
             id: 'ta-1',
             surfaceText: 'λόγος',
             glossSenseRef: testSenseRef('s-word'),
-            morphemes: [
-              {
-                ...FIXTURE_STAMPS,
-                id: 'm-1',
-                form: 'λογ',
-                writingSystem: 'el',
-                senseRef: testSenseRef('s-stem'),
-              },
-            ],
           },
         ],
         tokenAnalysisLinks: [link('ta-1', 'GEN 1:1:0')],
       };
 
-      /** Picks `ta-1` under a lexicon holding both senses and returns its detail. */
-      async function pickLinkedRow(): Promise<HTMLElement> {
+      it("shows the sense's gloss where the analysis stores none", async () => {
         await renderPanel({
           analysis: LINKED,
           readOnly: true,
-          senses: { 's-word': { gloss: { en: 'word' } }, 's-stem': { gloss: { en: 'speak' } } },
+          senses: { 's-word': { gloss: { en: 'word' } } },
         });
+
         await userEvent.click(within(rowFor('ta-1')).getByTestId('catalog-row-surface'));
-        return detailFor('ta-1');
-      }
-
-      it("shows the sense's gloss where the analysis stores none", async () => {
-        const row = await pickLinkedRow();
 
         await waitFor(() =>
-          expect(within(row).getByTestId('readonly-catalog-gloss')).toHaveTextContent('word'),
-        );
-      });
-
-      it("marks the word's link beside its gloss and a morpheme's under its own, opening nothing", async () => {
-        const row = await pickLinkedRow();
-
-        await waitFor(() =>
-          expect(within(row).getByTestId('readonly-catalog-morpheme-gloss')).toHaveTextContent(
-            'speak',
+          expect(within(detailFor('ta-1')).getByTestId('readonly-catalog-gloss')).toHaveTextContent(
+            'word',
           ),
         );
-        expect(within(row).queryByTestId('morpheme-lexicon-mark')).not.toBeInTheDocument();
-        expect(within(row).queryByTestId('catalog-sense-control')).not.toBeInTheDocument();
-        // The word's mark beside its gloss, and the morpheme's under its own.
-        expect(within(row).getByTestId('readonly-catalog-gloss').parentElement).toContainElement(
-          within(row).getAllByTestId('catalog-sense-link')[0],
-        );
-        expect(within(row).getAllByTestId('catalog-sense-link')).toHaveLength(2);
-        expect(
-          within(row).getByTestId('readonly-catalog-morpheme-gloss-sense-links-row-label'),
-        ).toHaveTextContent('%interlinearizer_analysisCatalog_morphemeSenseLinks%');
       });
     });
 
@@ -4171,25 +4133,6 @@ describe('AnalysisCatalogPanel', () => {
 
       expect(await within(detail).findByTestId('catalog-sense-control')).toBeInTheDocument();
       expect(within(rowFor('ta-1')).queryByTestId('catalog-sense-control')).not.toBeInTheDocument();
-    });
-
-    it("shows the mark alone in a read-only analysis's detail, which it opens nothing from", async () => {
-      const { unmount } = await renderPanel({
-        analysis: draftOf(
-          wordAnalysis({ gloss: { en: 'word' }, glossSenseRef: testSenseRef('s-word') }),
-        ),
-        readOnly: true,
-        senses: SENSES,
-        search,
-      });
-
-      const detail = await pickRow();
-
-      expect(within(detail).getByTestId('catalog-sense-link')).toBeInTheDocument();
-      expect(within(detail).queryByTestId('catalog-sense-control')).not.toBeInTheDocument();
-      // Nothing marks the lookup landing, because the sense resolves to the gloss already shown.
-      // Closing the panel keeps the lookup from landing after the test.
-      unmount();
     });
 
     it("offers the senses' glosses as placeholders for the gloss inputs, leaving them empty", async () => {

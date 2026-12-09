@@ -670,7 +670,7 @@ export default function CatalogRowEditor({
             </PopoverAnchor>
           ) : (
             // The box has a width it will not go below, which a narrow panel cannot always afford.
-            <div className="tw:overflow-x-auto">
+            <div className="tw:overflow-x-auto" data-testid="catalog-row-breakdown">
               <MorphemeBox
                 analysisLanguage={analysisLanguage}
                 disabled={false}

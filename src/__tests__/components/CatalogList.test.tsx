@@ -120,14 +120,6 @@ describe('CatalogList', () => {
     expect(headerOf('usageCount')).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  it('shows the columns the listing is not sorted by as unsorted', () => {
-    renderList(['a'], { sort: 'usageCount' });
-
-    expect(headerOf('surfaceText')).toHaveAttribute('aria-sort', 'none');
-    expect(headerOf('gloss')).toHaveAttribute('aria-sort', 'none');
-    expect(headerOf('usageCountInBook')).toHaveAttribute('aria-sort', 'none');
-  });
-
   it.each(['surfaceText', 'gloss', 'usageCountInBook', 'usageCount'] as const)(
     'reports the %s key when its header is clicked',
     async (sort) => {

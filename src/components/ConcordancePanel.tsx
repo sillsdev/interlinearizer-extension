@@ -56,7 +56,7 @@ export const CONCORDANCE_PANEL_STRING_KEYS = [
 ] as const satisfies `%${string}%`[];
 
 /** How many rows are asked of the host before the list has been scrolled. */
-const INITIAL_FETCH_COUNT = 40;
+export const INITIAL_FETCH_COUNT = 40;
 
 /** Prefixes the ids of the split between the list and the detail. */
 const SPLIT_ID_PREFIX = 'concordance';

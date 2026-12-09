@@ -84,7 +84,7 @@ describe('getConcordance', () => {
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { sort: 'form', reversed: true, currentBook: 'GEN', offset: 0, count: 1 },
+      request: { ...FIRST_ROW, sort: 'form', reversed: true },
     });
 
     expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['went']);
@@ -210,9 +210,9 @@ describe('getConcordance', () => {
   });
 
   it.each<[string, ConcordanceRequest]>([
-    ['a negative offset', { sort: 'occurrenceCount', currentBook: 'GEN', offset: -1, count: 2 }],
-    ['a negative count', { sort: 'occurrenceCount', currentBook: 'GEN', offset: 0, count: -5 }],
-    ['a fractional count', { sort: 'occurrenceCount', currentBook: 'GEN', offset: 0, count: 1.5 }],
+    ['a negative offset', { ...FIRST_ROW, offset: -1 }],
+    ['a negative count', { ...FIRST_ROW, count: -5 }],
+    ['a fractional count', { ...FIRST_ROW, count: 1.5 }],
     ["a negative offset into a form's occurrences", { form: 'and', offset: -1, count: 2 }],
   ])('logs and rethrows on %s', async (_, request) => {
     const { handlers, sessionId, logger } = await handlersOver();

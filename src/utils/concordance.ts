@@ -46,6 +46,25 @@ export interface ConcordanceEntry {
   countByBook: ReadonlyMap<string, number>;
 }
 
+/** The key a view orders the concordance's rows by. */
+export type ConcordanceSort = 'occurrenceCount' | 'occurrenceCountInBook' | 'form';
+
+/** Every {@link ConcordanceSort}. */
+export const CONCORDANCE_SORTS: readonly ConcordanceSort[] = [
+  'occurrenceCount',
+  'occurrenceCountInBook',
+  'form',
+];
+
+/** How a view orders the concordance's rows. */
+export type ConcordanceOrder = Readonly<{
+  sort: ConcordanceSort;
+  /** Reverses the order that `sort` sets; entries that `sort` ties keep their collated order. */
+  reversed?: boolean;
+  /** Book code that the per-book occurrence count is taken in. */
+  currentBook: string;
+}>;
+
 /** How much of a form's text has been analyzed. */
 export type ConcordanceStatus = 'analyzed' | 'partlyAnalyzed' | 'unanalyzed';
 
@@ -181,9 +200,32 @@ function compareCollated(collator: Collator, a: ConcordanceEntry, b: Concordance
 }
 
 /**
+ * Orders two entries by `sort` alone: counts descending, so the most frequent lead; forms by
+ * `collator`.
+ */
+function compareBySortKey(
+  sort: ConcordanceSort,
+  currentBook: string,
+  collator: Collator,
+  a: ConcordanceEntry,
+  b: ConcordanceEntry,
+): number {
+  switch (sort) {
+    case 'occurrenceCount':
+      return b.occurrences.length - a.occurrences.length;
+    case 'occurrenceCountInBook':
+      return (b.countByBook.get(currentBook) ?? 0) - (a.countByBook.get(currentBook) ?? 0);
+    case 'form':
+      return compareCollated(collator, a, b);
+    // no default
+  }
+}
+
+/**
  * A concordance's entries, most-occurring first, ties ordered by `collator` on their display
  * spelling and then by form, so the order is total and stable. A slice near the top skips ordering
- * the long tail of rare forms.
+ * the long tail of rare forms. {@link ConcordanceEntryList.sliceInOrder} serves them in other orders
+ * too.
  */
 export class ConcordanceEntryList {
   private readonly entries: ConcordanceEntry[];
@@ -197,6 +239,9 @@ export class ConcordanceEntryList {
   private readonly collatedRuns = new Set<number>();
 
   private readonly byForm: ReadonlyMap<string, ConcordanceEntry>;
+
+  /** The entries in each non-default order asked for so far, keyed by {@link orderKey}. */
+  private readonly sorted = new Map<string, readonly ConcordanceEntry[]>();
 
   constructor(books: Iterable<BookConcordance>, collator: Collator) {
     this.collator = collator;
@@ -233,6 +278,31 @@ export class ConcordanceEntryList {
     return this.entries.slice(start, to);
   }
 
+  /**
+   * The entries from `start` up to, not including, `end`, in `order`. The first slice in a
+   * non-default order sorts every entry, and later slices in that order reuse the sort.
+   *
+   * @param order - Its book matters only to the per-book sort.
+   * @param start - Non-negative.
+   * @param end - Non-negative. Past the length, the slice stops after the last entry.
+   */
+  sliceInOrder(order: ConcordanceOrder, start: number, end: number): readonly ConcordanceEntry[] {
+    if (order.sort === 'occurrenceCount' && !order.reversed) return this.slice(start, end);
+    const key = orderKey(order);
+    let entries = this.sorted.get(key);
+    if (!entries) {
+      const { sort, currentBook } = order;
+      const direction = order.reversed ? -1 : 1;
+      entries = [...this.entries].sort(
+        (a, b) =>
+          direction * compareBySortKey(sort, currentBook, this.collator, a, b) ||
+          compareCollated(this.collator, a, b),
+      );
+      this.sorted.set(key, entries);
+    }
+    return entries.slice(start, end);
+  }
+
   /** The index in {@link runStarts} of the run holding entry `index`. */
   private runAt(index: number): number {
     let low = 0;
@@ -257,6 +327,15 @@ export class ConcordanceEntryList {
         this.entries[runStart + offset] = entry;
       });
   }
+}
+
+/** A key that tells orders apart; the book distinguishes only per-book sorts. */
+function orderKey({ sort, reversed, currentBook }: ConcordanceOrder): string {
+  return JSON.stringify([
+    sort,
+    Boolean(reversed),
+    sort === 'occurrenceCountInBook' ? currentBook : '',
+  ]);
 }
 
 /**

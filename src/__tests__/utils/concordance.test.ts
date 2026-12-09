@@ -7,6 +7,7 @@ import { FIXTURE_STAMPS, makeVerseBook } from '../test-helpers';
 import {
   CONTEXT_RADIUS,
   ConcordanceEntryList,
+  type ConcordanceOrder,
   approvedAnalysisOf,
   buildConcordanceEntries,
   contextLine,
@@ -211,6 +212,98 @@ describe('ConcordanceEntryList', () => {
 
     expect(list.find('light')?.displayText).toBe('Light');
     expect(list.find('dark')).toBeUndefined();
+  });
+
+  describe('sliceInOrder', () => {
+    /** "light" thrice in Genesis, "dark" twice in Exodus, "apple" and "zeal" once in Genesis. */
+    function twoBookList() {
+      return new ConcordanceEntryList(
+        [
+          indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light light apple' }])),
+          indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'dark dark' }])),
+        ],
+        collator,
+      );
+    }
+
+    /** The forms of every entry of `list` in `order`. */
+    function formsIn(list: ConcordanceEntryList, order: ConcordanceOrder) {
+      return list.sliceInOrder(order, 0, list.length).map((e) => e.form);
+    }
+
+    it('orders the most frequent first, unreversed', () => {
+      expect(formsIn(twoBookList(), { sort: 'occurrenceCount', currentBook: 'GEN' })).toEqual([
+        'light',
+        'dark',
+        'apple',
+        'zeal',
+      ]);
+    });
+
+    it('orders the least frequent first, ties still collated, when reversed', () => {
+      expect(
+        formsIn(twoBookList(), { sort: 'occurrenceCount', reversed: true, currentBook: 'GEN' }),
+      ).toEqual(['apple', 'zeal', 'dark', 'light']);
+    });
+
+    it('orders by how often each form occurs in the current book', () => {
+      expect(formsIn(twoBookList(), { sort: 'occurrenceCountInBook', currentBook: 'EXO' })).toEqual(
+        ['dark', 'apple', 'light', 'zeal'],
+      );
+    });
+
+    it('orders forms by the collator', () => {
+      expect(formsIn(twoBookList(), { sort: 'form', currentBook: 'GEN' })).toEqual([
+        'apple',
+        'dark',
+        'light',
+        'zeal',
+      ]);
+    });
+
+    it('orders forms in reverse when reversed', () => {
+      expect(formsIn(twoBookList(), { sort: 'form', reversed: true, currentBook: 'GEN' })).toEqual([
+        'zeal',
+        'light',
+        'dark',
+        'apple',
+      ]);
+    });
+
+    it('slices the ordered entries', () => {
+      const list = twoBookList();
+
+      expect(
+        list.sliceInOrder({ sort: 'form', currentBook: 'GEN' }, 1, 3).map((e) => e.form),
+      ).toEqual(['dark', 'light']);
+    });
+
+    it('sorts an order once however often it is sliced', () => {
+      const counting = new Collator('en');
+      const compare = jest.spyOn(counting, 'compare');
+      const list = new ConcordanceEntryList(
+        [indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal apple light' }]))],
+        counting,
+      );
+      list.sliceInOrder({ sort: 'form', currentBook: 'GEN' }, 0, 1);
+      const compared = compare.mock.calls.length;
+
+      list.sliceInOrder({ sort: 'form', currentBook: 'GEN' }, 1, 2);
+
+      expect(compare).toHaveBeenCalledTimes(compared);
+    });
+
+    it('sorts the per-book order afresh for another book', () => {
+      const list = twoBookList();
+      formsIn(list, { sort: 'occurrenceCountInBook', currentBook: 'EXO' });
+
+      expect(formsIn(list, { sort: 'occurrenceCountInBook', currentBook: 'GEN' })).toEqual([
+        'light',
+        'apple',
+        'zeal',
+        'dark',
+      ]);
+    });
   });
 });
 

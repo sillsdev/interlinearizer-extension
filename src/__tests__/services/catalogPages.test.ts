@@ -123,6 +123,17 @@ describe('getCatalogPage', () => {
     expect(page.rows.map((r) => r.surfaceText)).toEqual(['e', 'a', 'b']);
   });
 
+  it('orders the rows in reverse when the request asks', () => {
+    const page = pageOf(
+      fiveWords(),
+      scope,
+      makeRequest({ sort: 'surfaceText', reversed: true, count: 2 }),
+      formInText,
+    );
+
+    expect(page.rows.map((r) => r.surfaceText)).toEqual(['e', 'd']);
+  });
+
   it('counts every row the query keeps, beyond the page', () => {
     const page = pageOf(fiveWords(), scope, makeRequest({ offset: 1, count: 1 }), formInText);
 

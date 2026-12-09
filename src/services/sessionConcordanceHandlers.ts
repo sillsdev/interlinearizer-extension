@@ -2,6 +2,7 @@ import type { CommandHandlers } from 'papi-shared-types';
 import type { AnalysisSessions } from './analysisSessions';
 import type * as bookService from './bookService';
 import {
+  CONCORDANCE_SORTS,
   ConcordanceEntryList,
   approvedAnalysisOf,
   deriveConcordanceRows,
@@ -9,17 +10,17 @@ import {
   type BookConcordance,
   type ConcordanceAnalysisTally,
   type ConcordanceOccurrence,
+  type ConcordanceOrder,
   type ConcordanceStatus,
 } from '../utils/concordance';
 import { collatorForTag } from '../utils/language-tags';
 
-/** A page of a session's concordance rows, counted against one book. */
-export type ConcordanceRowsRequest = Readonly<{
-  /** Book code each row's per-book occurrence count is taken in. */
-  currentBook: string;
-  offset: number;
-  count: number;
-}>;
+/** A page of a session's concordance rows, counted against one book, in the order it asks for. */
+export type ConcordanceRowsRequest = ConcordanceOrder &
+  Readonly<{
+    offset: number;
+    count: number;
+  }>;
 
 /** A page of one form's occurrences. */
 export type ConcordanceOccurrencesRequest = Readonly<{
@@ -150,7 +151,13 @@ export function sessionConcordanceHandlers({
           };
           return JSON.stringify(page);
         }
-        const pageEntries = entries.slice(request.offset, request.offset + request.count);
+        if (!CONCORDANCE_SORTS.includes(request.sort))
+          throw new Error(`Unknown concordance sort ${request.sort}`);
+        const pageEntries = entries.sliceInOrder(
+          request,
+          request.offset,
+          request.offset + request.count,
+        );
         const approved = await repository.findApprovalsByForm(pageEntries.map(({ form }) => form));
         const rows = deriveConcordanceRows(pageEntries, approved, request.currentBook).map(
           ({ entry, occurrenceCountInBook, analyzedCount, status }): ConcordanceRowSummary => ({

@@ -154,6 +154,8 @@ export interface CatalogQuery {
    */
   search: string;
   sort: CatalogSort;
+  /** Reverses the order that {@link CatalogQuery.sort} sets, leaving the rows that it ties in order. */
+  reversed?: boolean;
   filters: CatalogFilters;
   /** Collates surface forms, so ordering follows the source language rather than code points. */
   surfaceCollator: Collator;
@@ -775,11 +777,19 @@ function passesFilters(
 
 /**
  * Orders two rows by the query's sort key: counts descending, so the most used lead; text
- * ascending.
+ * ascending. {@link CatalogQuery.reversed} reverses either.
+ */
+function compareBySortKey(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
+  const order = compareByUnreversedKey(a, b, query);
+  return query.reversed ? -order : order;
+}
+
+/**
+ * Orders two rows by the query's sort key, ignoring {@link CatalogQuery.reversed}.
  *
  * A key added to {@link CatalogSort} fails to compile here until this orders it too.
  */
-function compareBySortKey(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
+function compareByUnreversedKey(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
   switch (query.sort) {
     case 'usageCount':
       return b.usageCount - a.usageCount;

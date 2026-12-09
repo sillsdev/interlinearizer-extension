@@ -1,17 +1,27 @@
 import { X } from 'lucide-react';
-import { Button, EmptyState, TooltipProvider } from 'platform-bible-react';
+import {
+  Button,
+  EmptyState,
+  Table,
+  TableBody,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TooltipProvider,
+} from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
 import { useCallback, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAnalysisLanguage } from './AnalysisStore';
 import ConcordanceDetail, { CONCORDANCE_DETAIL_STRING_KEYS } from './ConcordanceDetail';
 import ConcordanceRowView, { CONCORDANCE_ROW_STRING_KEYS } from './ConcordanceRowView';
 import { useInterlinearNav } from './InterlinearNavContext';
+import SortableColumnHeader, { columnSortDirection } from './SortableColumnHeader';
 import SidePanelSplit, { sidePanelDetailId } from './SidePanelSplit';
 import SidePanelTabs, { SIDE_PANEL_TAB_STRING_KEYS } from './SidePanelTabs';
 import TextReadingStatus, { TEXT_READING_STRING_KEYS } from './TextReadingStatus';
 import { useConcordanceView, useRetryTextRead, useTextReadStatus } from '../cache/concordanceHooks';
 import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
-import type { ConcordanceOccurrence } from '../utils/concordance';
+import type { ConcordanceOccurrence, ConcordanceSort } from '../utils/concordance';
 import { perfMark, perfMeasure } from '../utils/perf-marks';
 
 /**
@@ -26,6 +36,11 @@ export const CONCORDANCE_PANEL_STRING_KEYS = [
   '%interlinearizer_concordance_retry%',
   '%interlinearizer_concordance_occurrenceCountInBook%',
   '%interlinearizer_concordance_detailResize%',
+  '%interlinearizer_concordance_table%',
+  '%interlinearizer_concordance_column_status%',
+  '%interlinearizer_concordance_column_word%',
+  '%interlinearizer_concordance_column_inBook%',
+  '%interlinearizer_concordance_column_total%',
   ...SIDE_PANEL_TAB_STRING_KEYS,
   ...CONCORDANCE_ROW_STRING_KEYS,
   ...CONCORDANCE_DETAIL_STRING_KEYS,
@@ -77,9 +92,32 @@ export default function ConcordancePanel({
   const readStatus = useTextReadStatus(true);
   const analysisLanguage = useAnalysisLanguage();
 
+  /** How the rows are ordered. Most frequent first by default. */
+  const [sort, setSort] = useState<ConcordanceSort>('occurrenceCount');
+
+  /** Whether the rows are in reverse of the order that `sort` sets. */
+  const [reversed, setReversed] = useState(false);
+
+  /**
+   * Orders the rows by a column's key, or reverses the rows when they are already ordered by that
+   * key.
+   */
+  const handleColumnSort = useCallback(
+    (column: ConcordanceSort) => {
+      if (column === sort) setReversed((wasReversed) => !wasReversed);
+      else {
+        setSort(column);
+        setReversed(false);
+      }
+    },
+    [sort],
+  );
+
+  const order = useMemo(() => ({ sort, reversed, currentBook }), [sort, reversed, currentBook]);
+
   // Asked for as many rows as the window mounts, so the window can grow past what has arrived.
   const [fetchCount, setFetchCount] = useState(INITIAL_FETCH_COUNT);
-  const view = useConcordanceView(currentBook, fetchCount);
+  const view = useConcordanceView(order, fetchCount);
   const hasRows = Boolean(view);
   // Times the wait from opening the panel to its first page, including any wait for the whole-text
   // read.
@@ -94,11 +132,12 @@ export default function ConcordancePanel({
     setFetchCount,
     initialFetchCount: INITIAL_FETCH_COUNT,
     step: INITIAL_FETCH_COUNT,
+    listing: order,
     retry: view?.retry,
   });
   const windowRows = useMemo(() => view?.rows.slice(0, windowCount) ?? [], [view, windowCount]);
 
-  /** Label every row carries for its per-book occurrence count. */
+  /** Label of the column of each row's per-book occurrence count. */
   const occurrenceCountInBookLabel = useMemo(
     () =>
       formatReplacementString(
@@ -181,25 +220,71 @@ export default function ConcordancePanel({
         }
         idPrefix={SPLIT_ID_PREFIX}
         list={
-          <ul
-            className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:overflow-y-auto"
-            ref={scrollRef}
-          >
-            {windowRows.map((row) => (
-              <ConcordanceRowView
-                key={row.form}
-                isSelected={row.form === selectedRow?.form}
-                localizedStrings={localizedStrings}
-                occurrenceCountInBookLabel={occurrenceCountInBookLabel}
-                onSelect={setSelectedForm}
-                detailId={DETAIL_ID}
-                row={row}
-                sourceLanguageTag={sourceLanguageTag}
-              />
-            ))}
-            {/* A list item rather than a bare div, since a `ul` may hold nothing else. */}
-            <li aria-hidden data-testid="concordance-rows-sentinel" ref={sentinelRef} />
-          </ul>
+          <div className="tw:flex-1 tw:min-h-0 tw:overflow-auto" ref={scrollRef}>
+            <Table
+              aria-label={localizedStrings['%interlinearizer_concordance_table%']}
+              className="tw:min-w-[22rem] tw:table-fixed"
+              stickyHeader
+            >
+              <TableHeader stickyHeader>
+                <TableRow className="tw:hover:bg-transparent">
+                  <TableHead className="tw:h-8 tw:w-8 tw:px-0">
+                    <span className="tw:sr-only">
+                      {localizedStrings['%interlinearizer_concordance_column_status%']}
+                    </span>
+                  </TableHead>
+                  <SortableColumnHeader
+                    data-testid="concordance-sort-column-form"
+                    direction={columnSortDirection('form', sort, 'ascending', reversed)}
+                    onSort={() => handleColumnSort('form')}
+                  >
+                    {localizedStrings['%interlinearizer_concordance_column_word%']}
+                  </SortableColumnHeader>
+                  <SortableColumnHeader
+                    className="tw:w-28"
+                    data-testid="concordance-sort-column-occurrenceCountInBook"
+                    direction={columnSortDirection(
+                      'occurrenceCountInBook',
+                      sort,
+                      'descending',
+                      reversed,
+                    )}
+                    label={occurrenceCountInBookLabel}
+                    numeric
+                    onSort={() => handleColumnSort('occurrenceCountInBook')}
+                  >
+                    {formatReplacementString(
+                      localizedStrings['%interlinearizer_concordance_column_inBook%'],
+                      { book: currentBookName },
+                    )}
+                  </SortableColumnHeader>
+                  <SortableColumnHeader
+                    className="tw:w-24"
+                    data-testid="concordance-sort-column-occurrenceCount"
+                    direction={columnSortDirection('occurrenceCount', sort, 'descending', reversed)}
+                    numeric
+                    onSort={() => handleColumnSort('occurrenceCount')}
+                  >
+                    {localizedStrings['%interlinearizer_concordance_column_total%']}
+                  </SortableColumnHeader>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {windowRows.map((row) => (
+                  <ConcordanceRowView
+                    key={row.form}
+                    isSelected={row.form === selectedRow?.form}
+                    localizedStrings={localizedStrings}
+                    onSelect={setSelectedForm}
+                    detailId={DETAIL_ID}
+                    row={row}
+                    sourceLanguageTag={sourceLanguageTag}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+            <div aria-hidden data-testid="concordance-rows-sentinel" ref={sentinelRef} />
+          </div>
         }
         resizeLabel={localizedStrings['%interlinearizer_concordance_detailResize%']}
       />

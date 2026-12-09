@@ -43,9 +43,10 @@ public record LinksInBooksArgs(string SourceProjectId, string ProjectId, List<st
 /// <summary>
 /// Serves the C# <see cref="AnalysisRepository"/> and <see cref="InterlinearProjects"/> over the
 /// Platform.Bible network, one command per method, each taking one object of named fields as the
-/// TypeScript session commands do. The first command on a source project opens it, and it stays
-/// open until <c>interlinearizer.repository.closeSource</c>. Commands on one source run one at a
-/// time, in the order they arrive, so callers may overlap them.
+/// TypeScript session commands do. Each command but <c>closeSource</c> and <c>deleteProject</c>
+/// opens its source project, which then stays open until
+/// <c>interlinearizer.repository.closeSource</c>. Commands on one source run one at a time, in the
+/// order they arrive, so callers may overlap them.
 /// </summary>
 internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
 {
@@ -103,7 +104,28 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
 
     private Task UpdateProject(UpdateProjectArgs args) => OnProjects(args.SourceProjectId, p => p.Patch(ParseProjectId(args.ProjectId), args));
 
-    private Task DeleteProject(ProjectArgs args) => OnProjects(args.SourceProjectId, p => p.Delete(ParseProjectId(args.ProjectId)));
+    // Deleting a project that only a draft holds must neither create its source's database nor
+    // leave that database open.
+    private Task DeleteProject(ProjectArgs args) =>
+        sources.Exclusive(args.SourceProjectId, async () =>
+        {
+            var id = ParseProjectId(args.ProjectId);
+            if (sources.IsOpen(args.SourceProjectId))
+            {
+                await (await sources.Projects(args.SourceProjectId)).Delete(id);
+                return;
+            }
+            if (!File.Exists(sources.DbPath(args.SourceProjectId))) return;
+            await sources.Open(args.SourceProjectId);
+            try
+            {
+                await (await sources.Projects(args.SourceProjectId)).Delete(id);
+            }
+            finally
+            {
+                await sources.Close(args.SourceProjectId);
+            }
+        });
 
     private Task<AppliedChangeSet> Apply(ApplyArgs args) => OnRepository(args, r => r.Apply(args.Changes));
 

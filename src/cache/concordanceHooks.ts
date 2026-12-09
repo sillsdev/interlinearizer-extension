@@ -81,7 +81,10 @@ export function useConcordanceView(
 
 /** What {@link useConcordanceRowOf} has found of one form's row. */
 export type ConcordanceRowLookup = Readonly<{
-  /** The row; `undefined` until it arrives, and while the text is unread or lacks the form. */
+  /**
+   * The row; `undefined` until it arrives, after a failed fetch, and while the text is unread or
+   * lacks the form.
+   */
   row: ConcordanceRowSummary | undefined;
   /** Whether the text, once read, turned out not to hold the form. */
   isAbsent: boolean;

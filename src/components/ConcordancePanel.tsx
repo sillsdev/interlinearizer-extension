@@ -171,8 +171,8 @@ export default function ConcordancePanel({
     selectedForm === undefined ? undefined : view?.rows.find((row) => row.form === selectedForm);
 
   /**
-   * The lookup of the picked form's row while the rows fetched lack it, because a move to another
-   * book under the per-book sort can rank the row past them.
+   * The lookup of the picked form's row while the rows fetched lack it, as they can after a re-sort
+   * or a move to another book.
    */
   const unsentPick = useConcordanceRowOf(sentPick ? undefined : selectedForm, currentBook);
 

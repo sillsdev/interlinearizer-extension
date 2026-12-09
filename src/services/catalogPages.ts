@@ -26,6 +26,8 @@ import { collatorForTag } from '../utils/language-tags';
 export interface CatalogPageRequest {
   search: string;
   sort: CatalogSort;
+  /** Reverses the order that `sort` sets. */
+  reversed?: boolean;
   filters: CatalogFilters;
   /** BCP 47 tag of the source text, whose collation orders surface forms. */
   sourceLanguageTag: string;
@@ -85,6 +87,7 @@ function queryOf(
   return {
     search: request.search,
     sort: request.sort,
+    reversed: request.reversed,
     filters: request.filters,
     surfaceCollator: collatorForTag(request.sourceLanguageTag),
     glossCollator: collatorForTag(scope.analysisLanguage),

@@ -49,6 +49,9 @@ function editor(
         onLinkMorphemeSense={() => {}}
         onUnlinkMorphemeSense={() => {}}
         onAdoptMorphemeSenseGloss={() => {}}
+        onLinkSense={() => {}}
+        onUnlinkSense={() => {}}
+        onAdoptSenseGloss={() => {}}
         breakdownDraft={undefined}
         onBreakdownDraftChange={() => {}}
         localizedStrings={STRINGS}
@@ -346,6 +349,9 @@ describe('CatalogRowEditor lexicon links', () => {
       onLinkMorphemeSense: jest.fn(),
       onUnlinkMorphemeSense: jest.fn(),
       onAdoptMorphemeSenseGloss: jest.fn(),
+      onLinkSense: jest.fn(),
+      onUnlinkSense: jest.fn(),
+      onAdoptSenseGloss: jest.fn(),
     };
     const { ui } = withLexicon(
       withTooltipProvider(
@@ -416,7 +422,8 @@ describe('CatalogRowEditor lexicon links', () => {
     await renderEditor();
 
     const [input] = screen.getAllByTestId('catalog-row-morpheme-gloss-input');
-    const [control] = screen.getAllByTestId('catalog-sense-control');
+    // The first control is the whole analysis's, beside its gloss.
+    const [, control] = screen.getAllByTestId('catalog-sense-control');
     expect(input).toHaveStyle({ gridRow: '2', gridColumn: '2' });
     expect(control).toHaveStyle({ gridRow: '3', gridColumn: '2' });
   });
@@ -451,7 +458,8 @@ describe('CatalogRowEditor lexicon links', () => {
   it('links a morpheme to the sense picked from a search', async () => {
     const { onLinkMorphemeSense } = await renderEditor();
 
-    await userEvent.click(screen.getAllByTestId('catalog-sense-control')[1]);
+    // Past the whole analysis's control and the first morpheme's.
+    await userEvent.click(screen.getAllByTestId('catalog-sense-control')[2]);
     await userEvent.click(await screen.findByTestId('catalog-sense-candidate'));
 
     expect(onLinkMorphemeSense).toHaveBeenCalledWith('m-2', candidate('s-other'));
@@ -462,14 +470,56 @@ describe('CatalogRowEditor lexicon links', () => {
       morphemes: [morpheme('m-1', 'λογ', { senseRef: testSenseRef('s-stem') })],
     });
 
-    await userEvent.click(await screen.findByTestId('catalog-sense-control'));
+    const [, morphemeControl] = await screen.findAllByTestId('catalog-sense-control');
+    await userEvent.click(morphemeControl);
     await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseAdoptGloss%'));
-    await userEvent.click(screen.getByTestId('catalog-sense-control'));
+    await userEvent.click(morphemeControl);
     await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseUnlink%'));
     await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseKeepGloss%'));
 
     expect(onAdoptMorphemeSenseGloss).toHaveBeenCalledWith('m-1', 'speak');
     expect(onUnlinkMorphemeSense).toHaveBeenCalledWith('m-1', 'speak');
+  });
+
+  it("offers the analysis's link control beside its gloss input", async () => {
+    await renderEditor({ morphemes: [] });
+
+    const control = screen.getByTestId('catalog-sense-control');
+    expect(control.parentElement).toContainElement(screen.getByTestId('catalog-row-gloss-input'));
+  });
+
+  it('links the analysis to the sense picked from a search', async () => {
+    const { onLinkSense } = await renderEditor({ morphemes: [] });
+
+    await userEvent.click(screen.getByTestId('catalog-sense-control'));
+    await userEvent.click(await screen.findByTestId('catalog-sense-candidate'));
+
+    expect(onLinkSense).toHaveBeenCalledWith(candidate('s-other'));
+  });
+
+  it("adopts the analysis's sense gloss", async () => {
+    const { onAdoptSenseGloss } = await renderEditor({
+      glossSenseRef: testSenseRef('s-word'),
+      morphemes: [],
+    });
+
+    await userEvent.click(await screen.findByTestId('catalog-sense-control'));
+    await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseAdoptGloss%'));
+
+    expect(onAdoptSenseGloss).toHaveBeenCalledWith('word');
+  });
+
+  it("drops the analysis's link, keeping its sense gloss on request", async () => {
+    const { onUnlinkSense } = await renderEditor({
+      glossSenseRef: testSenseRef('s-word'),
+      morphemes: [],
+    });
+
+    await userEvent.click(await screen.findByTestId('catalog-sense-control'));
+    await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseUnlink%'));
+    await userEvent.click(screen.getByText('%interlinearizer_analysisCatalog_senseKeepGloss%'));
+
+    expect(onUnlinkSense).toHaveBeenCalledWith('word');
   });
 
   describe('read-only', () => {
@@ -486,7 +536,7 @@ describe('CatalogRowEditor lexicon links', () => {
         expect(screen.getByTestId('readonly-catalog-gloss')).toHaveTextContent('word'),
       );
       expect(screen.getByTestId('readonly-catalog-morpheme-gloss')).toHaveTextContent('speak');
-      expect(screen.getByTestId('catalog-sense-link')).toBeInTheDocument();
+      expect(screen.getAllByTestId('catalog-sense-link')).toHaveLength(2);
       expect(screen.queryByTestId('catalog-sense-control')).not.toBeInTheDocument();
       expect(screen.getByText(LABEL)).toBeInTheDocument();
     });

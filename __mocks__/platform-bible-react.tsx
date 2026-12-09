@@ -20,6 +20,7 @@ import {
 } from 'react';
 import type {
   AriaRole,
+  ComponentProps,
   ChangeEventHandler,
   FocusEventHandler,
   CSSProperties,
@@ -2459,4 +2460,55 @@ export function ResizableHandle({
       tabIndex={0}
     />
   );
+}
+
+/** Stub for Table: the bare table, its sticky-header flag dropped. */
+export function Table({
+  stickyHeader: _stickyHeader,
+  ...props
+}: ComponentProps<'table'> & { stickyHeader?: boolean }): ReactElement {
+  return <table {...props} />;
+}
+
+/** Stub for TableHeader: the bare header group, its sticky-header flag dropped. */
+export function TableHeader({
+  stickyHeader: _stickyHeader,
+  ...props
+}: ComponentProps<'thead'> & { stickyHeader?: boolean }): ReactElement {
+  return <thead {...props} />;
+}
+
+/** Stub for TableBody. */
+export function TableBody(props: ComponentProps<'tbody'>): ReactElement {
+  return <tbody {...props} />;
+}
+
+/**
+ * Stub for TableRow: a row that takes focus, as the real one does, and runs `onSelect` on focus
+ * when `setFocusAlsoRunsSelect` asks.
+ */
+export function TableRow({
+  onSelect,
+  setFocusAlsoRunsSelect,
+  ...props
+}: ComponentProps<'tr'> & { setFocusAlsoRunsSelect?: boolean }): ReactElement {
+  return (
+    <tr
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (setFocusAlsoRunsSelect) onSelect?.(event);
+      }}
+      {...props}
+    />
+  );
+}
+
+/** Stub for TableHead. */
+export function TableHead(props: ComponentProps<'th'>): ReactElement {
+  return <th {...props} />;
+}
+
+/** Stub for TableCell. */
+export function TableCell(props: ComponentProps<'td'>): ReactElement {
+  return <td {...props} />;
 }

@@ -1,5 +1,6 @@
 import {
-  Button,
+  TableCell,
+  TableRow,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -9,22 +10,18 @@ import type { LanguageStrings } from 'platform-bible-utils';
 import { memo } from 'react';
 import type { ConcordanceRowSummary } from '../services/sessionConcordanceHandlers';
 import ConcordanceStatusIcon, { CONCORDANCE_STATUS_STRING_KEYS } from './ConcordanceStatusIcon';
-import LocalizedTooltip from './LocalizedTooltip';
 
 /**
  * Localized string keys a row renders, resolved above the list and handed down so the list asks
  * once rather than once per form.
  */
 export const CONCORDANCE_ROW_STRING_KEYS = [
-  '%interlinearizer_concordance_occurrenceCount%',
   ...CONCORDANCE_STATUS_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
 
 /** Props for {@link ConcordanceRowView}. */
 type ConcordanceRowViewProps = Readonly<{
   row: ConcordanceRowSummary;
-  /** Finished label for `row.occurrenceCountInBook`, naming the book that count was taken in. */
-  occurrenceCountInBookLabel: string;
   /** Whether this form's detail is showing below the list. */
   isSelected: boolean;
   /** Shows this form's detail below the list. */
@@ -38,50 +35,42 @@ type ConcordanceRowViewProps = Readonly<{
 }>;
 
 /**
- * One form in the concordance: how often it occurs, in the whole text and in the current book, and
- * how much of that is analyzed. Picking it shows its occurrences below the list.
+ * One form in the concordance, as a row of its table: how much of it is analyzed, and how often it
+ * occurs, in the current book and in the whole text. Focusing the row, by a click or from the
+ * keyboard, picks it, showing its occurrences below the list.
  */
 function ConcordanceRowView({
   row,
-  occurrenceCountInBookLabel,
   isSelected,
   onSelect,
   localizedStrings,
   sourceLanguageTag,
   detailId,
 }: ConcordanceRowViewProps) {
-  const occurrenceCountLabel = localizedStrings['%interlinearizer_concordance_occurrenceCount%'];
-
   const formTooltip = useTruncationTooltip<HTMLSpanElement>();
+  const { form } = row;
 
   return (
-    <li
-      className={`tw:flex tw:flex-col tw:border-b tw:border-border ${
-        isSelected ? 'tw:bg-accent/50' : ''
-      }`}
+    <TableRow
+      aria-controls={detailId}
+      aria-selected={isSelected}
+      className="tw:cursor-pointer"
       data-form={row.form}
       data-selected={String(isSelected)}
+      data-state={isSelected ? 'selected' : undefined}
       data-testid="concordance-row"
+      onSelect={() => onSelect(form)}
+      setFocusAlsoRunsSelect
     >
-      {/*
-        Carries no `aria-label`: a name on a button overrides its content, so one here would
-        announce every row alike and suppress the form each lists.
-      */}
-      <Button
-        aria-controls={detailId}
-        aria-current={isSelected || undefined}
-        className="tw:flex tw:h-auto tw:w-full tw:items-baseline tw:justify-start tw:gap-2 tw:rounded-none tw:px-3 tw:py-2 tw:text-start tw:font-normal"
-        data-testid="concordance-row-button"
-        onClick={() => onSelect(row.form)}
-        type="button"
-        variant="ghost"
-      >
+      <TableCell className="tw:w-8 tw:py-1.5 tw:ps-3 tw:pe-0">
         <ConcordanceStatusIcon localizedStrings={localizedStrings} status={row.status} />
+      </TableCell>
+      <TableCell className="tw:py-1.5 tw:ps-2.5 tw:font-medium">
         <Tooltip open={formTooltip.open}>
           <TooltipTrigger asChild>
             <span
               ref={formTooltip.ref}
-              className="tw:flex-1 tw:min-w-0 tw:truncate tw:font-medium"
+              className="tw:block tw:min-w-0 tw:truncate"
               data-testid="concordance-row-form"
               dir="auto"
               lang={sourceLanguageTag}
@@ -93,23 +82,20 @@ function ConcordanceRowView({
           </TooltipTrigger>
           <TooltipContent>{row.displayText}</TooltipContent>
         </Tooltip>
-        <LocalizedTooltip label={occurrenceCountLabel}>
-          <span className="tw:text-xs tw:tabular-nums" data-testid="concordance-row-count">
-            {row.occurrenceCount}
-            <span className="tw:sr-only">{` ${occurrenceCountLabel}`}</span>
-          </span>
-        </LocalizedTooltip>
-        <LocalizedTooltip label={occurrenceCountInBookLabel}>
-          <span
-            className="tw:text-xs tw:tabular-nums tw:text-muted-foreground"
-            data-testid="concordance-row-count-in-book"
-          >
-            {row.occurrenceCountInBook}
-            <span className="tw:sr-only">{` ${occurrenceCountInBookLabel}`}</span>
-          </span>
-        </LocalizedTooltip>
-      </Button>
-    </li>
+      </TableCell>
+      <TableCell
+        className="tw:py-1.5 tw:pe-3 tw:text-end tw:tabular-nums"
+        data-testid="concordance-row-count-in-book"
+      >
+        {row.occurrenceCountInBook}
+      </TableCell>
+      <TableCell
+        className="tw:py-1.5 tw:pe-3 tw:text-end tw:tabular-nums tw:text-muted-foreground"
+        data-testid="concordance-row-count"
+      >
+        {row.occurrenceCount}
+      </TableCell>
+    </TableRow>
   );
 }
 

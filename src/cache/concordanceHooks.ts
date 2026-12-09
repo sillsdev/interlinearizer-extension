@@ -6,6 +6,7 @@ import type {
   ConcordancePage,
 } from '../services/sessionConcordanceHandlers';
 import type { TextReadStatus } from '../types/text-read-status';
+import type { ConcordanceOrder } from '../utils/concordance';
 import { useNamedFetch } from './namedQueryHooks';
 import { usePageSession } from './pageHooks';
 
@@ -41,27 +42,28 @@ export type ConcordanceView = ConcordancePage &
   }>;
 
 /**
- * The first `count` rows of the session's concordance, counted against `currentBook`. Fetched again
- * whenever a change names the concordance or the text's read status, unless the change provably
- * leaves every row on the page as it was. Keeps the last page while the next is fetched. A failed
- * fetch leaves the last page too, with {@link ConcordanceView.retry} set.
+ * The first `count` rows of the session's concordance in `order`. Fetched again whenever a change
+ * names the concordance or the text's read status, unless the change provably leaves every row on
+ * the page as it was. Keeps the last page while the next is fetched. A failed fetch leaves the last
+ * page too, with {@link ConcordanceView.retry} set.
  *
  * @returns `null` until the whole text has been read; `undefined` until the first answer arrives.
  */
 export function useConcordanceView(
-  currentBook: string,
+  order: ConcordanceOrder,
   count: number,
 ): ConcordanceView | null | undefined {
   const { sessionId } = usePageSession();
+  const { sort, reversed, currentBook } = order;
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     'the concordance',
-    JSON.stringify([currentBook, count]),
+    JSON.stringify([sort, Boolean(reversed), currentBook, count]),
     async (): Promise<ConcordancePage | null> =>
       JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
-          request: { currentBook, offset: 0, count },
+          request: { sort, reversed, currentBook, offset: 0, count },
         }),
       ),
     {

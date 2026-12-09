@@ -161,7 +161,7 @@ export function ListFilter(props: Readonly<{ className?: string }>): ReactElemen
 }
 
 /**
- * Stub for the ArrowUpDown icon, marking the catalog's sort control.
+ * Stub for the ArrowUpDown icon, marking a sort control.
  */
 export function ArrowUpDown(props: Readonly<{ className?: string }>): ReactElement {
   return <svg data-testid="arrow-up-down-icon" {...props} />;
@@ -207,4 +207,18 @@ export function TriangleAlert(props: Readonly<{ className?: string }>): ReactEle
  */
 export function TextSearch(props: Readonly<{ className?: string }>): ReactElement {
   return <svg data-testid="text-search-icon" {...props} />;
+}
+
+/**
+ * Stub for the ArrowUp icon, marking a column the list is sorted by in ascending order.
+ */
+export function ArrowUp(props: Readonly<{ className?: string }>): ReactElement {
+  return <svg data-testid="arrow-up-icon" {...props} />;
+}
+
+/**
+ * Stub for the ArrowDown icon, marking a column the list is sorted by in descending order.
+ */
+export function ArrowDown(props: Readonly<{ className?: string }>): ReactElement {
+  return <svg data-testid="arrow-down-icon" {...props} />;
 }

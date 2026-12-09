@@ -91,6 +91,12 @@ type CatalogRowEditorProps = Readonly<{
   onUnlinkMorphemeSense: (morphemeId: string, keepGloss?: string) => void;
   /** Writes the sense one morpheme links to as its typed gloss. */
   onAdoptMorphemeSenseGloss: (morphemeId: string, senseGloss: string) => void;
+  /** Links the analysis to the picked lexicon sense, replacing any link. */
+  onLinkSense: (candidate: SenseCandidate) => void;
+  /** Drops the analysis's sense link; `keepGloss` is the sense gloss to keep as its typed gloss. */
+  onUnlinkSense: (keepGloss?: string) => void;
+  /** Writes the sense the analysis links to as its typed gloss. */
+  onAdoptSenseGloss: (senseGloss: string) => void;
   /**
    * The breakdown draft, or `undefined` while the breakdown editor is closed. Held by the caller,
    * which outlives this editor's own mounting.
@@ -443,9 +449,9 @@ function MorphemeGlossField({
 
 /**
  * The editable half of the catalog's detail: the analysis's gloss, its morpheme breakdown and each
- * morpheme's gloss. A gloss field shows the gloss of its linked lexicon sense as a placeholder, and
- * each morpheme's link control sits under its gloss in the breakdown box. The controls acting on
- * the analysis as a whole are {@link CatalogRowActions}.
+ * morpheme's gloss. A gloss field shows the gloss of its linked lexicon sense as a placeholder.
+ * Each gloss has its lexicon link control beside it, or under it in the breakdown box for a
+ * morpheme. The other controls acting on the analysis as a whole are {@link CatalogRowActions}.
  *
  * Every write here is keyed by the analysis rather than by a token, so it changes what the record
  * says everywhere it is used — which the note above the fields says outright once more than one
@@ -476,6 +482,9 @@ export default function CatalogRowEditor({
   onLinkMorphemeSense,
   onUnlinkMorphemeSense,
   onAdoptMorphemeSenseGloss,
+  onLinkSense,
+  onUnlinkSense,
+  onAdoptSenseGloss,
   breakdownDraft,
   onBreakdownDraftChange,
   glossRetry,
@@ -539,6 +548,21 @@ export default function CatalogRowEditor({
     />
   );
 
+  /** The control for the whole analysis's lexicon link, which sits beside its gloss. */
+  const senseLink = (
+    <CatalogSenseControl
+      analysisLanguage={analysisLanguage}
+      form={surfaceText}
+      gloss={gloss}
+      localizedStrings={localizedStrings}
+      onAdopt={onAdoptSenseGloss}
+      onLink={onLinkSense}
+      onUnlink={onUnlinkSense}
+      readOnly={readOnly}
+      senseRef={glossSenseRef}
+    />
+  );
+
   // A read-only analysis shows what the record says and nothing that would rewrite it, the note
   // about an edit reaching every use included.
   if (readOnly)
@@ -551,11 +575,14 @@ export default function CatalogRowEditor({
             </span>
           }
         >
-          <span className="tw:min-w-0 tw:text-sm" data-testid="readonly-catalog-gloss">
-            {displayedGloss ||
-              resolvedOrEmpty(localizedStrings['%interlinearizer_analysisCatalog_noGloss%']) ||
-              '—'}
-          </span>
+          <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-1">
+            <span className="tw:min-w-0 tw:text-sm" data-testid="readonly-catalog-gloss">
+              {displayedGloss ||
+                resolvedOrEmpty(localizedStrings['%interlinearizer_analysisCatalog_noGloss%']) ||
+                '—'}
+            </span>
+            {senseLink}
+          </div>
         </BoxAlignedField>
 
         {/* The same labeled box the editable row shows, so switching between a read-only and an
@@ -603,16 +630,19 @@ export default function CatalogRowEditor({
           </Label>
         }
       >
-        <CommitOnBlurInput
-          committedValue={gloss}
-          id={glossFieldId}
-          key={`${analysisLanguage}/${analysisId}-gloss`}
-          onCommit={onGlossCommit}
-          placeholder={senseGloss || undefined}
-          retry={glossRetry}
-          retryField={{ language: analysisLanguage, analysisId }}
-          testId="catalog-row-gloss-input"
-        />
+        <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-1">
+          <CommitOnBlurInput
+            committedValue={gloss}
+            id={glossFieldId}
+            key={`${analysisLanguage}/${analysisId}-gloss`}
+            onCommit={onGlossCommit}
+            placeholder={senseGloss || undefined}
+            retry={glossRetry}
+            retryField={{ language: analysisLanguage, analysisId }}
+            testId="catalog-row-gloss-input"
+          />
+          {senseLink}
+        </div>
       </BoxAlignedField>
 
       {/* The forms row is the control that opens the editor. Labeled, there being no surrounding

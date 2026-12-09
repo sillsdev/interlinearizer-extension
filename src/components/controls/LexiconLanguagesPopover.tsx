@@ -29,7 +29,7 @@ type LexiconLanguagesPopoverProps = Readonly<{
   locales?: readonly string[];
   /**
    * The language the view shows glosses in. Making a lexicon language primary shows it instead,
-   * since the warning promises lexicon glosses in the view.
+   * because the warning promises lexicon glosses in the view.
    */
   viewLanguage?: string;
   /** Applies a change. Absent to list the lexicon's languages without offering to change any. */

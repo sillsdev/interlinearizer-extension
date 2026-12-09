@@ -119,7 +119,7 @@ describe('LexiconLanguagesPopover', () => {
     expect(onChange).toHaveBeenCalledWith({ analysisLanguages: ['fr', 'en', 'de'] });
   });
 
-  it('shows the new primary in the view, so undoing shows the earlier language again', async () => {
+  it('asks to show the new primary, recording the language shown before', async () => {
     const onChange = await openPopover(['fr'], ['en', 'de'], { viewLanguage: 'de' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Make French primary' }));

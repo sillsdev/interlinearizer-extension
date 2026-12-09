@@ -489,6 +489,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
     activeProject,
     changeDraftAnalysisLanguages,
     defaultAnalysisLanguage,
+    draftViewLanguage,
     hasUnsavedWork,
     isSyncLocked,
     onImportPt9,
@@ -503,6 +504,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
     activeProject: MockProject | undefined;
     changeDraftAnalysisLanguages: (change: AnalysisLanguagesChange) => Promise<unknown>;
     defaultAnalysisLanguage?: string;
+    draftViewLanguage: string | undefined;
     hasUnsavedWork: boolean;
     isSyncLocked: boolean;
     getDraftSnapshot: () => DraftProject | undefined;
@@ -523,6 +525,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
         data-modal={modal}
         data-source-short-name={sourceShortName}
         data-default-lang={defaultAnalysisLanguage}
+        data-draft-view-language={draftViewLanguage}
         data-has-unsaved-work={hasUnsavedWork}
         data-sync-locked={isSyncLocked}
         data-active-project-name={activeProject?.name}
@@ -1825,6 +1828,15 @@ describe('InterlinearizerLoader', () => {
     expect(capturedStoreProps?.analysisLanguage).toBe('fr');
   });
 
+  it("tells ProjectModals the language the draft's view shows", async () => {
+    await seedDraft({ ...emptyDraft(testProjectId), analysisLanguages: ['fr', 'en'] });
+    await act(async () =>
+      renderLoader({ useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }) }),
+    );
+
+    expect(screen.getByTestId('project-modals')).toHaveAttribute('data-draft-view-language', 'fr');
+  });
+
   it('passes the platform language to ProjectModals as defaultAnalysisLanguage', async () => {
     mockSettings(['de']);
     await flushHost(async () => {
@@ -1947,6 +1959,12 @@ describe('InterlinearizerLoader', () => {
       );
       return screen.findByTestId('pt9-import-banner');
     }
+
+    it("tells ProjectModals no draft view language over an import, whose language isn't the draft's", async () => {
+      await renderImportView();
+
+      expect(screen.getByTestId('project-modals')).not.toHaveAttribute('data-draft-view-language');
+    });
 
     it('withholds the view options until the import’s analysis arrives', async () => {
       // The import's session never opens, so its analysis never arrives.
@@ -6756,6 +6774,7 @@ describe('jumping to the segments to review', () => {
       resolveSense: async ({ senseId }) =>
         senseId === senseWith.senseId ? alphaInEnglish : betaInFrench,
       listEntrySenses: async () => undefined,
+      listAnalysisLanguages: async () => undefined,
       openChooser: undefined,
     });
     const setScrRef = await renderAtVerse(1, {

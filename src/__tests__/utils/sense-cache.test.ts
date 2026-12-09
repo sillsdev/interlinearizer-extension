@@ -156,3 +156,100 @@ describe('createSenseCache', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+describe('createSenseCache refresh', () => {
+  const RIVER: ResolvedSense = { gloss: { en: 'river' } };
+
+  /** A cache holding WATER for s-1, with a listener subscribed after that first answer. */
+  async function holdingWater(resolveSense: jest.Mock<Promise<ResolvedSense | undefined>>) {
+    resolveSense.mockResolvedValueOnce(WATER);
+    const cache = createSenseCache(resolveSense);
+    cache.request(ref('s-1'));
+    await flush();
+    const listener = jest.fn();
+    cache.subscribe(listener);
+    return { cache, listener };
+  }
+
+  it('keeps the old answer until the refreshed one arrives', async () => {
+    const { cache } = await holdingWater(jest.fn(async () => RIVER));
+
+    cache.refresh();
+
+    expect(cache.peek(ref('s-1'))).toBe(WATER);
+  });
+
+  it('holds a sense that now reads differently, and tells its watchers', async () => {
+    const { cache, listener } = await holdingWater(jest.fn(async () => RIVER));
+
+    cache.refresh();
+    await flush();
+
+    expect(cache.peek(ref('s-1'))).toBe(RIVER);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells no watcher of a sense that reads as before', async () => {
+    const { cache, listener } = await holdingWater(jest.fn(async () => structuredClone(WATER)));
+
+    cache.refresh();
+    await flush();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('keeps a sense whose look-up rejects', async () => {
+    const { cache } = await holdingWater(jest.fn(async () => Promise.reject(new Error('lost'))));
+
+    cache.refresh();
+    await flush();
+
+    expect(cache.peek(ref('s-1'))).toBe(WATER);
+  });
+
+  it('asks nothing again for a sense still pending', async () => {
+    const resolveSense = jest.fn(async () => new Promise<undefined>(() => {}));
+    const cache = createSenseCache(resolveSense);
+    cache.request(ref('pending'));
+    resolveSense.mockClear();
+
+    cache.refresh();
+
+    expect(resolveSense).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing again for a sense whose look-up rejected', async () => {
+    const resolveSense = jest.fn(async () => Promise.reject(new Error('lost')));
+    const cache = createSenseCache(resolveSense);
+    cache.request(ref('failed'));
+    await flush();
+    resolveSense.mockClear();
+
+    cache.refresh();
+
+    expect(resolveSense).not.toHaveBeenCalled();
+  });
+
+  // The refreshed answer for s-1 arrives after a newer answer has replaced the one refreshed.
+  it('drops a refreshed answer once the sense has changed since the refresh began', async () => {
+    let answerRefresh: (sense: ResolvedSense) => void = () => {};
+    const resolveSense = jest.fn<Promise<ResolvedSense | undefined>, [SenseRef]>();
+    const { cache } = await holdingWater(resolveSense);
+    resolveSense
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerRefresh = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(RIVER);
+    cache.refresh();
+    cache.refresh();
+    await flush();
+
+    answerRefresh({ gloss: { en: 'stale' } });
+    await flush();
+
+    expect(cache.peek(ref('s-1'))).toBe(RIVER);
+  });
+});

@@ -1,22 +1,23 @@
 /// <reference types="jest" />
 
-import { logger } from '@papi/frontend';
+import papi, { logger } from '@papi/frontend';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useLexiconRegistry from '../../hooks/useLexiconRegistry';
-import { fwLiteLexiconProvider } from '../../utils/fw-lite-lexicon';
+import { createFwLiteLexiconProvider } from '../../utils/fw-lite-lexicon';
 import { FW_LITE_AUTHORITY } from '../../utils/lexicon-authorities';
 
-jest.mock('../../utils/fw-lite-lexicon', () => ({
-  fwLiteLexiconProvider: {
+jest.mock('../../utils/fw-lite-lexicon', () => {
+  const provider = {
     authority: 'fw-lite',
     subscribeToAvailability: jest.fn(),
     subscribeToLink: jest.fn(),
     connect: jest.fn(),
     openChooser: jest.fn(),
-  },
-}));
+  };
+  return { createFwLiteLexiconProvider: () => provider };
+});
 
-const provider = jest.mocked(fwLiteLexiconProvider);
+const provider = jest.mocked(createFwLiteLexiconProvider(papi, logger));
 
 /** The watches the hook has opened, so a test can report a link the way the provider would. */
 let watchers: ((lexiconId: string | undefined) => void)[] = [];

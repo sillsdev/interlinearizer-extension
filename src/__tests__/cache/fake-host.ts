@@ -195,6 +195,8 @@ export async function fakeHost(
     getOpenVerseBook: verseText,
     getVerseBook: verseText,
     isFormInText: (_sourceProjectId, form) => text.isFormInText(form),
+    readSenses: async () => () => undefined,
+    refreshSenses: async () => {},
   });
   const concordance = sessionConcordanceHandlers({
     sessions,

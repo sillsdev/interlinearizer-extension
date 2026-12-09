@@ -1172,6 +1172,17 @@ declare module 'papi-shared-types' {
     ) => Promise<string>;
 
     /**
+     * Reads again the lexicon senses that a session's catalog has read to order its rows, because
+     * the lexicon reports no edit to a sense. A sense that reads differently is reported as a
+     * change that names the catalog.
+     *
+     * @throws If the session is not open (logged before rethrowing).
+     */
+    'interlinearizer.refreshLexiconSenses': (
+      args: import('interlinearizer').SessionCommandArgs,
+    ) => Promise<void>;
+
+    /**
      * Serves one page of a session's analysis catalog, its usages placed among the current book's
      * headings, or among none when that book cannot be read.
      *

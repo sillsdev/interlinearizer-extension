@@ -4,10 +4,12 @@ import type { TextAnalysis } from 'interlinearizer';
 import {
   sessionCatalogHandlers,
   type CatalogRowsRequest,
+  type SessionCatalogHost,
 } from '../../services/sessionCatalogHandlers';
 import { CATALOG_FIRST_PLACES } from '../../services/catalogPages';
 import { FIXTURE_STAMPS, makeTokenLink, makeVerseBook, tokenRefOf } from '../test-helpers';
 import { BOOK, glossing, ref, sessionOver } from '../cache/session-source';
+import { testSenseRef } from '../components/test-helpers';
 
 /** An analysis of the word "said", approved at its one use. */
 const SAID: Partial<TextAnalysis> = {
@@ -16,6 +18,25 @@ const SAID: Partial<TextAnalysis> = {
   ],
   tokenAnalysisLinks: [makeTokenLink('ta-said', ref('said'), { surfaceText: 'said' })],
 };
+
+const MANGO_SENSE = testSenseRef('mango');
+
+/** {@link SAID}, glossed `spoke`, beside an analysis glossed only by {@link MANGO_SENSE}. */
+const SAID_AND_MANGO: Partial<TextAnalysis> = {
+  tokenAnalyses: [
+    ...(SAID.tokenAnalyses ?? []),
+    { id: 'ta-mango', ...FIXTURE_STAMPS, surfaceText: 'fruit', glossSenseRef: MANGO_SENSE },
+  ],
+  tokenAnalysisLinks: SAID.tokenAnalysisLinks,
+};
+
+/** Reads every sense as glossed `mango`, recording what it was asked for. */
+function readingMango() {
+  return jest.fn<
+    ReturnType<SessionCatalogHost['readSenses']>,
+    Parameters<SessionCatalogHost['readSenses']>
+  >(async () => () => ({ gloss: { en: 'mango' } }));
+}
 
 /** A request for the first page of every row, sorted by surface form, against Genesis. */
 function makeRequest(overrides: Partial<CatalogRowsRequest> = {}): CatalogRowsRequest {
@@ -38,9 +59,13 @@ function makeRequest(overrides: Partial<CatalogRowsRequest> = {}): CatalogRowsRe
 async function handlersOver({
   analysis = SAID,
   isFormInText = () => true,
+  readSenses = async () => () => undefined,
+  refreshSenses = async () => {},
 }: {
   analysis?: Partial<TextAnalysis>;
   isFormInText?: (sourceProjectId: string, form: string) => boolean | undefined;
+  readSenses?: SessionCatalogHost['readSenses'];
+  refreshSenses?: SessionCatalogHost['refreshSenses'];
 } = {}) {
   const { sessions, sessionId, edit } = await sessionOver(analysis);
   const handlers = sessionCatalogHandlers({
@@ -49,6 +74,8 @@ async function handlersOver({
     getOpenVerseBook: async () => BOOK,
     getVerseBook: async () => BOOK,
     isFormInText,
+    readSenses,
+    refreshSenses,
   });
   return { handlers, sessionId, edit };
 }
@@ -110,6 +137,8 @@ describe('getCatalogRows', () => {
       getOpenVerseBook: async () => undefined,
       getVerseBook: async () => undefined,
       isFormInText: () => true,
+      readSenses: async () => () => undefined,
+      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.getCatalogRows']({
@@ -131,6 +160,8 @@ describe('getCatalogRows', () => {
       },
       getVerseBook: async () => undefined,
       isFormInText: () => true,
+      readSenses: async () => () => undefined,
+      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.getCatalogRows']({
@@ -158,7 +189,70 @@ describe('getCatalogRows', () => {
   });
 });
 
+describe('getCatalogRows over lexicon senses', () => {
+  it("reads the source's displayed senses to order rows by gloss", async () => {
+    const readSenses = readingMango();
+    const { handlers, sessionId } = await handlersOver({ analysis: SAID_AND_MANGO, readSenses });
+
+    const json = await handlers['interlinearizer.getCatalogRows']({
+      sessionId,
+      request: makeRequest({ sort: 'gloss' }),
+    });
+
+    expect(readSenses).toHaveBeenCalledWith('src', [MANGO_SENSE]);
+    expect(rowIds(json)).toEqual(['ta-mango', 'ta-said']);
+  });
+
+  it('reads no senses for an order other than gloss', async () => {
+    const readSenses = jest.fn<
+      ReturnType<SessionCatalogHost['readSenses']>,
+      Parameters<SessionCatalogHost['readSenses']>
+    >();
+    const { handlers, sessionId } = await handlersOver({ analysis: SAID_AND_MANGO, readSenses });
+
+    await handlers['interlinearizer.getCatalogRows']({ sessionId, request: makeRequest() });
+
+    expect(readSenses).not.toHaveBeenCalled();
+  });
+});
+
+describe('refreshLexiconSenses', () => {
+  it("has the senses of the session's source read again", async () => {
+    const refreshSenses = jest.fn(async () => {});
+    const { handlers, sessionId } = await handlersOver({ refreshSenses });
+
+    await handlers['interlinearizer.refreshLexiconSenses']({ sessionId });
+
+    expect(refreshSenses).toHaveBeenCalledWith('src');
+  });
+
+  it('refuses a session that is not open', async () => {
+    const { handlers } = await handlersOver();
+
+    await expect(
+      handlers['interlinearizer.refreshLexiconSenses']({ sessionId: 'no-such-session' }),
+    ).rejects.toThrow('no session no-such-session is open');
+  });
+});
+
 describe('locateCatalogRows', () => {
+  it("places rows by the gloss each displays, reading the source's senses", async () => {
+    const { handlers, sessionId } = await handlersOver({
+      analysis: SAID_AND_MANGO,
+      readSenses: readingMango(),
+    });
+
+    const json = await handlers['interlinearizer.locateCatalogRows']({
+      sessionId,
+      request: makeRequest({ sort: 'gloss' }),
+    });
+
+    expect(JSON.parse(json)).toEqual([
+      ['ta-mango', 0],
+      ['ta-said', 1],
+    ]);
+  });
+
   it('places every kept row in listing order when no ids are named', async () => {
     const { handlers, sessionId, edit } = await handlersOver();
     await edit('gloss', glossing('journey', 'trip'));
@@ -365,6 +459,8 @@ describe('previewDeletion', () => {
       getOpenVerseBook: async () => BOOK,
       getVerseBook: async (_source, bookId) => (bookId === 'EXO' ? EXODUS : BOOK),
       isFormInText: () => true,
+      readSenses: async () => () => undefined,
+      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.previewDeletion']({
@@ -401,6 +497,8 @@ describe('previewDeletion', () => {
         return BOOK;
       },
       isFormInText: () => true,
+      readSenses: async () => () => undefined,
+      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.previewDeletion']({
@@ -430,6 +528,8 @@ describe('previewDeletion', () => {
       getOpenVerseBook: async () => BOOK,
       getVerseBook: async () => EXODUS,
       isFormInText: () => true,
+      readSenses: async () => () => undefined,
+      refreshSenses: async () => {},
     });
 
     const json = await handlers['interlinearizer.previewDeletion']({
@@ -516,6 +616,8 @@ describe('a session not open', () => {
       getOpenVerseBook: async () => BOOK,
       getVerseBook: async () => BOOK,
       isFormInText: () => true,
+      readSenses: async () => () => undefined,
+      refreshSenses: async () => {},
     });
 
     await expect(query(handlers)).rejects.toThrow(`no session ${sessionId} is open`);

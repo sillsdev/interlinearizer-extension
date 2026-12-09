@@ -2,7 +2,9 @@ import type { TextAnalysis, TokenAnalysis, TokenAnalysisLink } from 'interlinear
 import type { CommandHandlers } from 'papi-shared-types';
 import type { AnalysisSessions, Session } from './analysisSessions';
 import type * as bookService from './bookService';
+import type { HostLexicons } from './hostLexicons';
 import {
+  displayedSenseRefs,
   getCatalogPage,
   getCatalogPlaces as catalogPlacesOf,
   getHomographRows as homographRowsOf,
@@ -11,11 +13,12 @@ import {
   restoreUntagged,
   summarizeSelection,
   type CatalogPageRequest,
+  type SenseLookup,
 } from './catalogPages';
 import { placeHeadings, type CatalogRow, type CatalogScope } from '../utils/analysis-query';
 import { bookOfRef } from '../utils/analysis-book';
 import { normalizeSurfaceForm } from '../utils/analysis-identity';
-import type { AnalysisRepository } from '../types/analysis-repository';
+import type { AnalysisRepository, TokenAnalysisSummary } from '../types/analysis-repository';
 import { emptyAnalysis } from '../types/empty-factories';
 import { selectAnalysisDeletionOutcome } from '../utils/analysis-selectors';
 import { perfTime, perfTimeAsync } from '../utils/perf-marks';
@@ -37,6 +40,10 @@ export type SessionCatalogHost = Readonly<{
    * been read.
    */
   isFormInText: (sourceProjectId: string, form: string) => boolean | undefined;
+  /** Reads lexicon senses for the source, as {@link HostLexicons.readSenses} does. */
+  readSenses: HostLexicons['readSenses'];
+  /** Reads lexicon senses for the source again, as {@link HostLexicons.refreshSenses} does. */
+  refreshSenses: HostLexicons['refreshSenses'];
 }>;
 
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
@@ -105,6 +112,8 @@ export function sessionCatalogHandlers({
   getOpenVerseBook,
   getVerseBook,
   isFormInText,
+  readSenses,
+  refreshSenses,
 }: SessionCatalogHost) {
   /**
    * The scope a session's rows are derived in, their usages placed among the book's headings, or
@@ -140,6 +149,20 @@ export function sessionCatalogHandlers({
     }
   }
 
+  /**
+   * Reads the senses that rows with no gloss of their own display, when `request` orders rows by
+   * gloss; no other order reads them.
+   */
+  async function sensesFor(
+    session: Session,
+    summaries: readonly TokenAnalysisSummary[],
+    scope: CatalogScope,
+    request: Pick<CatalogRowsRequest, 'sort'>,
+  ): Promise<SenseLookup | undefined> {
+    if (request.sort !== 'gloss') return undefined;
+    return readSenses(session.scope.sourceProjectId, displayedSenseRefs(summaries, scope));
+  }
+
   async function getCatalogRows({
     sessionId,
     request,
@@ -149,12 +172,14 @@ export function sessionCatalogHandlers({
         const { sourceProjectId } = session.scope;
         const summaries = await session.repository.summarizeTokenAnalyses();
         const scope = await scopeOf(session, request.currentBook);
+        const senseOf = await sensesFor(session, summaries, scope, request);
         const page = perfTime('getCatalogRows:query', () =>
           getCatalogPage(
             summaries,
             scope,
             { ...request, filters: restoreUntagged(request.filters) },
             (form) => isFormInText(sourceProjectId, form),
+            senseOf,
           ),
         );
         return perfTime('getCatalogRows:serialize', () =>
@@ -174,12 +199,15 @@ export function sessionCatalogHandlers({
     analysisIds?: readonly string[],
   ): Promise<[analysisId: string, index: number][]> {
     const { sourceProjectId } = session.scope;
+    const summaries = await session.repository.summarizeTokenAnalyses();
+    const scope = await scopeOf(session, request.currentBook);
     return locateRows(
-      await session.repository.summarizeTokenAnalyses(),
-      await scopeOf(session, request.currentBook),
+      summaries,
+      scope,
       { ...request, filters: restoreUntagged(request.filters) },
       (form) => isFormInText(sourceProjectId, form),
       analysisIds,
+      await sensesFor(session, summaries, scope, request),
     );
   }
 
@@ -191,6 +219,19 @@ export function sessionCatalogHandlers({
     return readSession(sessionId, 'locate catalog rows', async (session) =>
       JSON.stringify(await locate(session, request, analysisIds ?? undefined)),
     );
+  }
+
+  async function refreshLexiconSenses({
+    sessionId,
+  }: ArgsOf<'interlinearizer.refreshLexiconSenses'>): Promise<void> {
+    // The senses are read outside the session's turn, so that the session's other commands never
+    // wait on the lexicon.
+    const sourceProjectId = await readSession(
+      sessionId,
+      'refresh lexicon senses',
+      async (session) => session.scope.sourceProjectId,
+    );
+    await refreshSenses(sourceProjectId);
   }
 
   async function countUsages({
@@ -331,6 +372,7 @@ export function sessionCatalogHandlers({
   return {
     'interlinearizer.getCatalogRows': getCatalogRows,
     'interlinearizer.locateCatalogRows': locateCatalogRows,
+    'interlinearizer.refreshLexiconSenses': refreshLexiconSenses,
     'interlinearizer.previewDeletion': previewDeletion,
     'interlinearizer.getSelectionSummary': getSelectionSummary,
     'interlinearizer.countUsages': countUsages,

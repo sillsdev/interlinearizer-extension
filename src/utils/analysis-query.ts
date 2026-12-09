@@ -162,6 +162,12 @@ export interface CatalogQuery {
   /** Collates glosses, so ordering follows the analysis language rather than code points. */
   glossCollator: Collator;
   /**
+   * The gloss in the scope's analysis language of the lexicon sense that `ref` names, `''` when
+   * none is known. A row with no gloss of its own sorts by its sense's gloss, the gloss it
+   * displays. Absent, such a row sorts as one with no gloss.
+   */
+  senseGloss?: (ref: SenseRef) => string;
+  /**
    * Whether the source text holds a normalized word form, `undefined` until every book has been
    * read. Absent, the text counts as unread.
    */
@@ -505,14 +511,22 @@ function compareFirstUsage(a: CatalogEntry, b: CatalogEntry): number {
   return compareDocumentOrder(a.firstUsage, b.firstUsage);
 }
 
+/** The gloss a row displays: its own, else its sense's when `query` can read that. */
+function displayedGloss(row: CatalogEntry, query: CatalogQuery): string {
+  if (row.gloss || !row.glossSenseRef) return row.gloss;
+  return query.senseGloss?.(row.glossSenseRef) ?? '';
+}
+
 /**
- * Orders two rows by gloss, an analysis with none in the scope's language coming after every one
- * that has one.
+ * Orders two rows by the gloss each displays, a row displaying none coming after every one that
+ * displays one.
  */
-function compareGloss(a: CatalogEntry, b: CatalogEntry, glossCollator: Collator): number {
-  if (!a.gloss) return b.gloss ? 1 : 0;
-  if (!b.gloss) return -1;
-  return glossCollator.compare(a.gloss, b.gloss);
+function compareGloss(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
+  const aGloss = displayedGloss(a, query);
+  const bGloss = displayedGloss(b, query);
+  if (!aGloss) return bGloss ? 1 : 0;
+  if (!bGloss) return -1;
+  return query.glossCollator.compare(aGloss, bGloss);
 }
 
 /**
@@ -798,7 +812,7 @@ function compareByUnreversedKey(a: CatalogEntry, b: CatalogEntry, query: Catalog
     case 'surfaceText':
       return query.surfaceCollator.compare(a.surfaceText, b.surfaceText);
     case 'gloss':
-      return compareGloss(a, b, query.glossCollator);
+      return compareGloss(a, b, query);
     case 'firstUsage':
       return compareFirstUsage(a, b);
     // no default
@@ -807,10 +821,7 @@ function compareByUnreversedKey(a: CatalogEntry, b: CatalogEntry, query: Catalog
 
 /** Orders two rows by their form ascending, falling back to their gloss. */
 function compareByText(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
-  return (
-    query.surfaceCollator.compare(a.surfaceText, b.surfaceText) ||
-    compareGloss(a, b, query.glossCollator)
-  );
+  return query.surfaceCollator.compare(a.surfaceText, b.surfaceText) || compareGloss(a, b, query);
 }
 
 /**

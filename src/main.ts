@@ -18,6 +18,7 @@ import interlinearizerReact from './interlinearizer.web-view?inline';
 import interlinearizerStyles from './interlinearizer.web-view.scss?inline';
 import { AnalysisSessions, type OpenedSession } from './services/analysisSessions';
 import * as bookService from './services/bookService';
+import { createFwLiteLexiconProvider } from './utils/fw-lite-lexicon';
 import { startCSharpHost } from './services/csharpHost';
 import {
   readHostPerf,
@@ -32,6 +33,7 @@ import { sessionCatalogHandlers } from './services/sessionCatalogHandlers';
 import { sessionConcordanceHandlers } from './services/sessionConcordanceHandlers';
 import { sessionEditHandlers } from './services/sessionEditHandlers';
 import { sessionPageHandlers } from './services/sessionPageHandlers';
+import { createHostLexicons } from './services/hostLexicons';
 import { WebViewHolders } from './services/webViewHolders';
 import { UnreadableBooksError } from './types/analysis-repository';
 import { emptyAnalysis } from './types/empty-factories';
@@ -871,12 +873,26 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     getProject: (interlinearProjectId) =>
       projectStorage.getProject(executionToken, interlinearProjectId),
   });
+  const lexicons = createHostLexicons({
+    providers: [createFwLiteLexiconProvider(papi, logger)],
+    onChange: (sourceProjectId) =>
+      activeSessions
+        .reportLexiconChange(sourceProjectId)
+        .catch(
+          warnOnFailure(
+            `Interlinearizer: could not report the lexicon change to project ${sourceProjectId}`,
+          ),
+        ),
+    logger,
+  });
   const catalog = sessionCatalogHandlers({
     sessions: activeSessions,
     logger,
     getOpenVerseBook: bookService.getOpenVerseBook,
     getVerseBook: bookService.getVerseBook,
     isFormInText: bookService.isFormInText,
+    readSenses: lexicons.readSenses,
+    refreshSenses: lexicons.refreshSenses,
   });
   const concordance = sessionConcordanceHandlers({
     sessions: activeSessions,
@@ -950,6 +966,7 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     textReadUnsubscriber,
     textReadProgressUnsubscriber,
     bookTextUnsubscriber,
+    lexicons.dispose,
   );
 
   await keep(papi.webViewProviders.registerWebViewProvider(mainWebViewType, mainWebViewProvider));

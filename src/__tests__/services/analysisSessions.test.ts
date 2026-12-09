@@ -1543,6 +1543,32 @@ describe('AnalysisSessions', () => {
       });
     });
 
+    describe('a change to the lexicon senses', () => {
+      it('names the catalog, keeping the unsaved mark', async () => {
+        const { host, sessions, sessionId } = await sessionHolding();
+
+        await sessions.reportLexiconChange(SOURCE);
+
+        expect(host.reportChange).toHaveBeenCalledWith({
+          sessionId,
+          changeId: expect.any(String),
+          keepsUnsavedMark: true,
+          books: [],
+          analysisIds: [],
+          forms: [],
+          queries: ['getCatalogRows'],
+        });
+      });
+
+      it('reports nothing for a source with no session open', async () => {
+        const { host, sessions } = makeSessions();
+
+        await sessions.reportLexiconChange(SOURCE);
+
+        expect(host.reportChange).not.toHaveBeenCalled();
+      });
+    });
+
     describe('an edit to a book of the text', () => {
       const before = makeVerseBook([{ sid: 'GEN 1:1', text: 'alpha beta' }]);
       const after = makeVerseBook([{ sid: 'GEN 1:1', text: 'alpha and beta' }]);

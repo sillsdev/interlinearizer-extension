@@ -957,6 +957,28 @@ export class AnalysisSessions {
   }
 
   /**
+   * Reports to the source project's session, in that session's turn, that the lexicon senses read
+   * for the source may now read differently. The report names the catalog, whose gloss order reads
+   * those senses, and keeps the session's unsaved mark as it was. Does nothing when the source has
+   * no session open.
+   *
+   * @throws {Error} If the session is closing.
+   */
+  reportLexiconChange(sourceProjectId: string): Promise<void> {
+    const entry = this.sessionsBySource.get(sourceProjectId);
+    if (!entry) return Promise.resolve();
+    return this.run(entry.session.id, async (session) => {
+      report(
+        this.host,
+        session,
+        { books: [], analysisIds: [], forms: [], queries: ['getCatalogRows'] },
+        crypto.randomUUID(),
+        true,
+      );
+    });
+  }
+
+  /**
    * Re-anchors the draft of the source project's session, as {@link reanchorBook} does, to each book
    * the text lacks. A book the text lacks is a linked book that `textBookIds` does not list. The
    * pass is the whole-text read's, so it waits as {@link reanchorBook} describes. It skips a book

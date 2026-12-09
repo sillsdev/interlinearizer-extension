@@ -24,12 +24,26 @@ const LexiconRegistryContext = createContext<LexiconRegistry>(createLexiconRegis
  * Resolves lexicon senses through `registry` for everything beneath this provider. A new registry
  * starts over with no senses resolved. The registry changes when a project's lexicon is chosen or
  * switched, and when lexicon software arrives or leaves.
+ *
+ * The lexicon reports no edit to a sense, and a sense may be edited outside this window. So each
+ * time the window regains focus, the senses resolved are resolved again and `onRefresh` is called.
  */
 export function LexiconSensesProvider({
   registry,
+  onRefresh,
   children,
-}: Readonly<{ registry: LexiconRegistry; children: ReactNode }>) {
+}: Readonly<{ registry: LexiconRegistry; onRefresh?: () => void; children: ReactNode }>) {
   const senses = useMemo(() => createSenseCache(registry.resolveSense), [registry]);
+
+  useEffect(() => {
+    const refresh = () => {
+      senses.refresh();
+      onRefresh?.();
+    };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [senses, onRefresh]);
+
   return (
     <LexiconRegistryContext.Provider value={registry}>
       <LexiconSensesContext.Provider value={senses}>{children}</LexiconSensesContext.Provider>

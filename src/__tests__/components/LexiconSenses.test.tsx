@@ -2,7 +2,7 @@
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { SenseRef } from 'interlinearizer';
-import type { SenseQuery } from 'interlinearizer/lexicon';
+import type { ResolvedSense, SenseQuery } from 'interlinearizer/lexicon';
 import type { ReactNode } from 'react';
 import {
   LexiconSensesProvider,
@@ -328,5 +328,55 @@ describe('useEntrySenses', () => {
 
     await expect(result.current(testSenseRef('s-1'))).resolves.toBe(senses);
     expect(listEntrySenses).toHaveBeenCalledWith(testSenseRef('s-1'));
+  });
+});
+
+describe('LexiconSensesProvider on the window regaining focus', () => {
+  /** Shows s-1's gloss under a provider calling `onRefresh`, once the gloss has arrived. */
+  async function renderShowingSense(onRefresh?: () => void) {
+    const senses: Record<string, ResolvedSense> = { 's-1': { gloss: { en: 'water' } } };
+    const { registry } = stubLexiconRegistry(senses);
+    const wrapper = ({ children }: Readonly<{ children: ReactNode }>) => (
+      <LexiconSensesProvider registry={registry} onRefresh={onRefresh}>
+        {children}
+      </LexiconSensesProvider>
+    );
+    const rendered = renderHook(() => useDisplayedGloss('', testSenseRef('s-1'), 'en'), {
+      wrapper,
+    });
+    await waitFor(() => expect(rendered.result.current.text).toBe('water'));
+    return { ...rendered, senses };
+  }
+
+  it('shows a sense edited while the window was away', async () => {
+    const { result, senses } = await renderShowingSense();
+    senses['s-1'] = { gloss: { en: 'river' } };
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    await waitFor(() => expect(result.current.text).toBe('river'));
+  });
+
+  it('calls onRefresh when the window regains focus', async () => {
+    const onRefresh = jest.fn();
+    await renderShowingSense(onRefresh);
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops refreshing once unmounted', async () => {
+    const onRefresh = jest.fn();
+    const { unmount } = await renderShowingSense(onRefresh);
+    unmount();
+
+    window.dispatchEvent(new Event('focus'));
+
+    expect(onRefresh).not.toHaveBeenCalled();
   });
 });

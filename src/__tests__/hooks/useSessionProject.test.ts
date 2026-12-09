@@ -1093,6 +1093,28 @@ describe('useSessionProject edits sent to the session', () => {
       expect.any(Error),
     );
   });
+
+  it("has the session read its catalog's lexicon senses again", async () => {
+    const { result } = await renderLoaded();
+
+    await act(async () => result.current.session?.refreshLexiconSenses());
+
+    expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.refreshLexiconSenses', {
+      sessionId: result.current.session?.sessionId,
+    });
+  });
+
+  it('logs a lexicon sense refresh the session refuses', async () => {
+    const { result } = await renderLoaded();
+    jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('closed'));
+
+    await act(async () => result.current.session?.refreshLexiconSenses());
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Interlinearizer: failed to refresh lexicon senses',
+      expect.any(Error),
+    );
+  });
 });
 
 describe('useSessionProject whole-text read', () => {

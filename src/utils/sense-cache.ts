@@ -7,7 +7,7 @@ const PENDING = Symbol('pending');
 
 /**
  * The senses resolved through one set of connected lexicons. A sense is asked for only when
- * requested, never in bulk. It is asked for again only after a look-up for it rejects.
+ * requested or refreshed, never in bulk.
  *
  * The answers hold only for the lexicons the cache was created over, so a change of lexicon calls
  * for a fresh cache.
@@ -37,7 +37,15 @@ export type SenseCache = {
   request: (ref: SenseRef) => void;
 
   /**
-   * Calls `listener` each time the lexicon answers for a sense, whether it has the sense or not.
+   * Asks the lexicon again for every sense it has answered for, because the lexicon reports no edit
+   * to one. Each keeps its answer until the new one arrives, and keeps it when the look-up rejects.
+   * Listeners are called only for an answer that differs.
+   */
+  refresh: () => void;
+
+  /**
+   * Calls `listener` each time the lexicon answers for a sense, whether it has the sense or not,
+   * and each time a refreshed answer differs.
    *
    * @returns Stops the calls.
    */
@@ -54,7 +62,29 @@ export function createSenseCache(
   resolveSense: (ref: SenseRef) => Promise<ResolvedSense | undefined>,
 ): SenseCache {
   const senses = new Map<string, ResolvedSense | undefined | typeof PENDING>();
+  const refs = new Map<string, SenseRef>();
   const listeners = new Set<() => void>();
+
+  /**
+   * Asks the lexicon for the sense under `key`, keeping the answer and calling the listeners only
+   * when `isNews` accepts it.
+   */
+  async function lookUp(
+    key: string,
+    ref: SenseRef,
+    isNews: (sense: ResolvedSense | undefined) => boolean,
+    onReject: () => void,
+  ): Promise<void> {
+    try {
+      const sense = await resolveSense(ref);
+      if (!isNews(sense)) return;
+      senses.set(key, sense);
+      listeners.forEach((listener) => listener());
+    } catch (e) {
+      onReject();
+      logger.debug('Interlinearizer: a lexicon sense could not be resolved', e);
+    }
+  }
 
   return {
     peek: (ref) => {
@@ -71,16 +101,28 @@ export function createSenseCache(
       const key = senseKey(ref);
       if (senses.has(key)) return;
       senses.set(key, PENDING);
-      (async () => {
-        try {
-          const sense = await resolveSense(ref);
-          senses.set(key, sense);
-          listeners.forEach((listener) => listener());
-        } catch (e) {
-          senses.delete(key);
-          logger.debug('Interlinearizer: a lexicon sense could not be resolved', e);
-        }
-      })();
+      refs.set(key, ref);
+      lookUp(
+        key,
+        ref,
+        () => true,
+        () => senses.delete(key),
+      );
+    },
+
+    refresh: () => {
+      refs.forEach((ref, key) => {
+        // A ref whose look-up rejected has no answer to refresh, so the next request asks again.
+        if (!senses.has(key)) return;
+        const before = senses.get(key);
+        if (before === PENDING) return;
+        lookUp(
+          key,
+          ref,
+          (sense) => senses.get(key) === before && JSON.stringify(sense) !== JSON.stringify(before),
+          () => {},
+        );
+      });
     },
 
     subscribe: (listener) => {

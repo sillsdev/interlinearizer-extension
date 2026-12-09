@@ -393,6 +393,14 @@ export default function useSessionProject(
     [sessionId],
   );
 
+  const refreshLexiconSenses = useCallback(() => {
+    /* v8 ignore next -- handed out only on the view of an open session */
+    if (sessionId === undefined) return;
+    papi.commands
+      .sendCommand('interlinearizer.refreshLexiconSenses', { sessionId })
+      .catch((e) => logger.error('Interlinearizer: failed to refresh lexicon senses', e));
+  }, [sessionId]);
+
   const getDraftSnapshot = useCallback(() => envelope.envelope, [envelope]);
   const discardBook = useCallback(
     (bookCode: string) =>
@@ -478,6 +486,7 @@ export default function useSessionProject(
       hasFreeTranslations,
       boundaries,
       setAnalysisLanguage,
+      refreshLexiconSenses,
     },
   };
 }

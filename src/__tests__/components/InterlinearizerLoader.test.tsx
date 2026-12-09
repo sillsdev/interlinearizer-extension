@@ -6526,7 +6526,7 @@ describe('analysis language switch', () => {
   });
 });
 
-describe('jumping to the segments needing attention', () => {
+describe('jumping to the segments to review', () => {
   /** Genesis 29:1–3, each verse one word. */
   const BOOK: Book = {
     ...GEN_1_1_BOOK,
@@ -6586,8 +6586,8 @@ describe('jumping to the segments needing attention', () => {
   }
 
   /**
-   * Holds back each reply to a lookup of the segments needing attention until the returned function
-   * is called. The host serves each lookup at once, so only its reply waits.
+   * Holds back each reply to a lookup of the segments to review until the returned function is
+   * called. The host serves each lookup at once, so only its reply waits.
    */
   function holdLookups(): () => void {
     const serve = mockSendCommand.getMockImplementation();
@@ -6597,13 +6597,13 @@ describe('jumping to the segments needing attention', () => {
     });
     mockSendCommand.mockImplementation(async (...call) => {
       const reply = await serve?.(...call);
-      if (call[0] === 'interlinearizer.findSegmentNeedingAttention') await answered;
+      if (call[0] === 'interlinearizer.findSegmentToReview') await answered;
       return reply;
     });
     return answer;
   }
 
-  it('takes the reader on Alt+Page Down to the next segment needing attention, past an approved one', async () => {
+  it('takes the reader on Alt+Page Down to the next segment to review, past an approved one', async () => {
     const setScrRef = await renderAtVerse(1);
 
     await pressAlt('PageDown');
@@ -6615,7 +6615,7 @@ describe('jumping to the segments needing attention', () => {
     });
   });
 
-  it('asks to focus the word needing attention there', async () => {
+  it('asks to focus the word to review there', async () => {
     await renderAtVerse(1);
 
     await pressAlt('PageDown');
@@ -6653,7 +6653,7 @@ describe('jumping to the segments needing attention', () => {
     expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 3 });
   });
 
-  it('takes the reader on Alt+Page Up to the previous segment needing attention', async () => {
+  it('takes the reader on Alt+Page Up to the previous segment to review', async () => {
     const setScrRef = await renderAtVerse(3);
 
     await pressAlt('PageUp');
@@ -6661,45 +6661,45 @@ describe('jumping to the segments needing attention', () => {
     expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 1 });
   });
 
-  it('takes the reader to the next segment from the View menu', async () => {
+  it('takes the reader to the next segment from the Navigate menu', async () => {
     const setScrRef = await renderAtVerse(1);
 
-    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-to-review'));
     await flushHost();
 
     expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 3 });
   });
 
-  it('takes the reader to the previous segment from the View menu', async () => {
+  it('takes the reader to the previous segment from the Navigate menu', async () => {
     const setScrRef = await renderAtVerse(3);
 
-    await userEvent.click(screen.getByTestId('tab-toolbar-previous-needing-attention'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-previous-to-review'));
     await flushHost();
 
     expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 29, verseNum: 1 });
   });
 
-  it('announces that nothing further needs attention past the last such segment, staying put', async () => {
+  it('announces that nothing further needs review past the last such segment, staying put', async () => {
     const setScrRef = await renderAtVerse(3);
 
     await pressAlt('PageDown');
 
     expect(setScrRef).not.toHaveBeenCalled();
     expect(papi.notifications.send).toHaveBeenCalledWith({
-      message: '%interlinearizer_info_noNextSegmentNeedingAttention%',
+      message: '%interlinearizer_info_noNextSegmentToReview%',
       severity: 'info',
       webViewId: testWebViewId,
     });
   });
 
-  it('announces that nothing earlier needs attention before the first such segment, staying put', async () => {
+  it('announces that nothing earlier needs review before the first such segment, staying put', async () => {
     const setScrRef = await renderAtVerse(1);
 
     await pressAlt('PageUp');
 
     expect(setScrRef).not.toHaveBeenCalled();
     expect(papi.notifications.send).toHaveBeenCalledWith({
-      message: '%interlinearizer_info_noPreviousSegmentNeedingAttention%',
+      message: '%interlinearizer_info_noPreviousSegmentToReview%',
       severity: 'info',
       webViewId: testWebViewId,
     });
@@ -6732,7 +6732,7 @@ describe('jumping to the segments needing attention', () => {
     expect(probeRecenterRequest).toMatchObject({ segmentId: 'GEN 29:2:6' });
   });
 
-  describe('to a segment needing attention only for a stale analysis', () => {
+  describe('to a segment needing review only for a stale analysis', () => {
     /** Genesis 29:1–3, verse 2 emptied of its words. */
     const STALE_BOOK: Book = {
       ...GEN_1_1_BOOK,
@@ -6806,7 +6806,7 @@ describe('jumping to the segments needing attention', () => {
       expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
     });
 
-    it('turns the free translation line on to show a segment needing attention only for its stale free translation', async () => {
+    it('turns the free translation line on to show a segment needing review only for its stale free translation', async () => {
       const onChangeByKey = mockOptimisticSetting(false);
       await renderHeld(1);
 
@@ -6825,7 +6825,7 @@ describe('jumping to the segments needing attention', () => {
       expect(onChangeByKey.get('interlinearizer.showFreeTranslation')).not.toHaveBeenCalled();
     });
 
-    it('asks to focus a segment with words needing attention only for its stale free translation', async () => {
+    it('asks to focus a segment whose words are all approved but whose free translation is stale', async () => {
       await renderAtVerse(2, {
         ...emptyAnalysis(),
         tokenAnalyses: [
@@ -6841,7 +6841,7 @@ describe('jumping to the segments needing attention', () => {
       expect(probeFocusRequest).toBe('GEN 29:3');
     });
 
-    it('leaves the free translation line off for a segment needing attention for a stale gloss', async () => {
+    it('leaves the free translation line off for a segment needing review for a stale gloss', async () => {
       const onChangeByKey = mockOptimisticSetting(false);
       await renderHeld(2);
 
@@ -6872,9 +6872,9 @@ describe('jumping to the segments needing attention', () => {
       undefined,
     ]);
     const answer = holdLookups();
-    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-to-review'));
     expect(mockSendCommand).toHaveBeenCalledWith(
-      'interlinearizer.findSegmentNeedingAttention',
+      'interlinearizer.findSegmentToReview',
       expect.anything(),
     );
 
@@ -6890,9 +6890,9 @@ describe('jumping to the segments needing attention', () => {
   it('drops a press made while a jump is still looking for its segment', async () => {
     const setScrRef = await renderAtVerse(1);
     const answer = holdLookups();
-    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-to-review'));
 
-    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-to-review'));
     answer();
     await flushHost();
 
@@ -6915,7 +6915,7 @@ describe('jumping to the segments needing attention', () => {
     await pressAlt('PageDown');
 
     expect(mockSendCommand).not.toHaveBeenCalledWith(
-      'interlinearizer.findSegmentNeedingAttention',
+      'interlinearizer.findSegmentToReview',
       expect.anything(),
     );
     expect(setScrRef).not.toHaveBeenCalled();
@@ -6957,9 +6957,9 @@ describe('jumping to the segments needing attention', () => {
     const view = await act(async () => render(buildUi(testProjectId)));
     await flushHost();
     const answer = holdLookups();
-    await userEvent.click(screen.getByTestId('tab-toolbar-next-needing-attention'));
+    await userEvent.click(screen.getByTestId('tab-toolbar-next-to-review'));
     expect(mockSendCommand).toHaveBeenCalledWith(
-      'interlinearizer.findSegmentNeedingAttention',
+      'interlinearizer.findSegmentToReview',
       expect.anything(),
     );
 
@@ -6981,7 +6981,7 @@ describe('jumping to the segments needing attention', () => {
     await pressAlt('PageDown');
 
     expect(mockSendCommand).not.toHaveBeenCalledWith(
-      'interlinearizer.findSegmentNeedingAttention',
+      'interlinearizer.findSegmentToReview',
       expect.anything(),
     );
     expect(logger.error).not.toHaveBeenCalled();
@@ -6990,17 +6990,17 @@ describe('jumping to the segments needing attention', () => {
 
   it('logs and reports a failed lookup', async () => {
     const setScrRef = await renderAtVerse(1);
-    failingCommand = 'interlinearizer.findSegmentNeedingAttention';
+    failingCommand = 'interlinearizer.findSegmentToReview';
 
     await pressAlt('PageDown');
 
     expect(setScrRef).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledWith(
-      'Interlinearizer: failed to jump to the next segment needing attention',
+      'Interlinearizer: failed to jump to the next segment to review',
       expect.any(Error),
     );
     expect(papi.notifications.send).toHaveBeenCalledWith({
-      message: '%interlinearizer_error_segmentsNeedingAttention%',
+      message: '%interlinearizer_error_segmentsToReview%',
       severity: 'error',
     });
   });

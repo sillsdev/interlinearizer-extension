@@ -239,17 +239,17 @@ describe('listSenseRefsToReview', () => {
   });
 });
 
-describe('findSegmentNeedingAttention', () => {
+describe('findSegmentToReview', () => {
   const FROM_VERSE_1 = {
     direction: 'next',
     scrRef: { book: 'GEN', chapterNum: 29, verseNum: 1 },
     glossedSenseRefs: [],
   } as const;
 
-  it("finds the segment needing attention after the reader, under the draft's boundaries", async () => {
+  it("finds the segment to review after the reader, under the draft's boundaries", async () => {
     const { handlers, host, sessionId } = await handlersOver({ segmentation: SEGMENTATION });
 
-    const json = await handlers['interlinearizer.findSegmentNeedingAttention']({
+    const json = await handlers['interlinearizer.findSegmentToReview']({
       sessionId,
       bookId: 'GEN',
       ...FROM_VERSE_1,
@@ -277,7 +277,7 @@ describe('findSegmentNeedingAttention', () => {
     });
 
     await expect(
-      handlers['interlinearizer.findSegmentNeedingAttention']({
+      handlers['interlinearizer.findSegmentToReview']({
         sessionId,
         bookId: 'GEN',
         direction: 'previous',
@@ -302,7 +302,7 @@ describe('findSegmentNeedingAttention', () => {
     });
 
     await expect(
-      handlers['interlinearizer.findSegmentNeedingAttention']({
+      handlers['interlinearizer.findSegmentToReview']({
         sessionId,
         bookId: 'GEN',
         direction: 'previous',
@@ -317,7 +317,7 @@ describe('findSegmentNeedingAttention', () => {
     host.getOpenBook.mockResolvedValue(undefined);
 
     await expect(
-      handlers['interlinearizer.findSegmentNeedingAttention']({
+      handlers['interlinearizer.findSegmentToReview']({
         sessionId,
         bookId: 'GEN',
         ...FROM_VERSE_1,
@@ -329,14 +329,14 @@ describe('findSegmentNeedingAttention', () => {
     const { handlers, host } = await handlersOver();
 
     await expect(
-      handlers['interlinearizer.findSegmentNeedingAttention']({
+      handlers['interlinearizer.findSegmentToReview']({
         sessionId: 'gone',
         bookId: 'GEN',
         ...FROM_VERSE_1,
       }),
     ).rejects.toThrow('no session gone is open');
     expect(host.logger.error).toHaveBeenCalledWith(
-      'Interlinearizer: failed to find the segment needing attention in book GEN of session gone',
+      'Interlinearizer: failed to find the segment to review in book GEN of session gone',
       expect.any(Error),
     );
   });

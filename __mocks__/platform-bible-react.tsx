@@ -171,10 +171,10 @@ export const MOCK_TOGGLE_CONTINUOUS_SCROLL_MENU_ITEM: MenuItemContainingCommand 
   localizeNotes: '',
 };
 
-/** Sentinel menu item passed by the mock toolbar when the next-needing-attention button is clicked. */
-export const MOCK_NEXT_NEEDING_ATTENTION_MENU_ITEM: MenuItemContainingCommand = {
-  label: '%interlinearizer_nextSegmentNeedingAttention%',
-  command: 'interlinearizer.nextSegmentNeedingAttention',
+/** Sentinel menu item passed by the mock toolbar when the next-to-review button is clicked. */
+export const MOCK_NEXT_TO_REVIEW_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_nextSegmentToReview%',
+  command: 'interlinearizer.nextSegmentToReview',
   group: 'interlinearizer.navigateActions',
   order: 1,
   localizeNotes: '',
@@ -189,10 +189,10 @@ export const MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM: MenuItemContainingCommand = 
   localizeNotes: '',
 };
 
-/** Sentinel menu item passed by the mock toolbar when the previous-needing-attention button is clicked. */
-export const MOCK_PREVIOUS_NEEDING_ATTENTION_MENU_ITEM: MenuItemContainingCommand = {
-  label: '%interlinearizer_previousSegmentNeedingAttention%',
-  command: 'interlinearizer.previousSegmentNeedingAttention',
+/** Sentinel menu item passed by the mock toolbar when the previous-to-review button is clicked. */
+export const MOCK_PREVIOUS_TO_REVIEW_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_previousSegmentToReview%',
+  command: 'interlinearizer.previousSegmentToReview',
   group: 'interlinearizer.navigateActions',
   order: 2,
   localizeNotes: '',
@@ -386,10 +386,10 @@ export function TabToolbar({
       {onSelectProjectMenuItem && (
         <button
           type="button"
-          data-testid="tab-toolbar-next-needing-attention"
-          onClick={() => onSelectProjectMenuItem(MOCK_NEXT_NEEDING_ATTENTION_MENU_ITEM)}
+          data-testid="tab-toolbar-next-to-review"
+          onClick={() => onSelectProjectMenuItem(MOCK_NEXT_TO_REVIEW_MENU_ITEM)}
         >
-          Next segment needing attention
+          Next segment to review
         </button>
       )}
       {onSelectProjectMenuItem && (
@@ -413,10 +413,10 @@ export function TabToolbar({
       {onSelectProjectMenuItem && (
         <button
           type="button"
-          data-testid="tab-toolbar-previous-needing-attention"
-          onClick={() => onSelectProjectMenuItem(MOCK_PREVIOUS_NEEDING_ATTENTION_MENU_ITEM)}
+          data-testid="tab-toolbar-previous-to-review"
+          onClick={() => onSelectProjectMenuItem(MOCK_PREVIOUS_TO_REVIEW_MENU_ITEM)}
         >
-          Previous segment needing attention
+          Previous segment to review
         </button>
       )}
       {onSelectProjectMenuItem && (

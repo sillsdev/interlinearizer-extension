@@ -14,8 +14,8 @@ import {
   readDraftEnvelope,
   readPoolBuckets,
   readSegmentPage,
-  readSegmentNeedingAttention,
-  readSegmentsNeedingAttention,
+  readSegmentToReview,
+  readSegmentsToReview,
   readSenseRefsToReview,
   readStaleSummary,
   readTouchedPoolBuckets,
@@ -447,7 +447,7 @@ describe('readStaleSummary', () => {
   });
 });
 
-describe('readSegmentsNeedingAttention', () => {
+describe('readSegmentsToReview', () => {
   const shortBook = makeVerseBook([
     { sid: 'GEN 29:1', text: 'Alpha beta.' },
     { sid: 'GEN 29:2', text: 'Gamma.' },
@@ -491,7 +491,7 @@ describe('readSegmentsNeedingAttention', () => {
   it('lists each segment holding a word with no approved analysis, naming its first such word', async () => {
     const repository = await repositoryOver(approving('Alpha', 'Gamma'));
 
-    const segments = await readSegmentsNeedingAttention(repository, shortBook, 'en', []);
+    const segments = await readSegmentsToReview(repository, shortBook, 'en', []);
 
     expect(segments).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('beta') },
@@ -502,10 +502,10 @@ describe('readSegmentsNeedingAttention', () => {
   it('lists none when every word is approved, punctuation needing no analysis', async () => {
     const repository = await repositoryOver(approving('Alpha', 'beta', 'Gamma', 'Delta'));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([]);
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([]);
   });
 
-  it('takes a word whose only link is not approved as needing attention', async () => {
+  it('takes a word whose only link is not approved as needing review', async () => {
     const approved = approving('Alpha', 'beta', 'Gamma');
     const repository = await repositoryOver({
       tokenAnalyses: [...approved.tokenAnalyses, payload('ta-Delta', 'Delta')],
@@ -515,77 +515,75 @@ describe('readSegmentsNeedingAttention', () => {
       ],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
     ]);
   });
 
-  it('takes a word whose approved payload is not stored as needing attention', async () => {
+  it('takes a word whose approved payload is not stored as needing review', async () => {
     const approved = approving('Alpha', 'beta', 'Gamma');
     const repository = await repositoryOver({
       ...approved,
       tokenAnalysisLinks: [...approved.tokenAnalysisLinks, makeTokenLink('ta-gone', at('Delta'))],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
     ]);
   });
 
-  it('takes a word approved with no gloss in the analysis language as needing attention', async () => {
+  it('takes a word approved with no gloss in the analysis language as needing review', async () => {
     const repository = await repositoryOver(
       approvingDeltaWith({ ...payload('ta-Delta', 'Delta'), gloss: { fr: 'delta' } }),
     );
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
     ]);
   });
 
-  it('takes a word approved with no gloss of its own and a sense whose gloss the view shows as needing no attention', async () => {
+  it('counts as needing no review a word approved with no gloss of its own and a sense whose gloss the view shows', async () => {
     const repository = await repositoryOver(approvingDeltaWith(deltaWithSense));
 
-    expect(
-      await readSegmentsNeedingAttention(repository, shortBook, 'en', [deltaSense]),
-    ).toStrictEqual([]);
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [deltaSense])).toStrictEqual([]);
   });
 
-  it('takes a word approved with no gloss of its own and a sense whose gloss the view does not show as needing attention', async () => {
+  it('counts as needing review a word approved with no gloss of its own and a sense whose gloss the view does not show', async () => {
     const repository = await repositoryOver(approvingDeltaWith(deltaWithSense));
 
     expect(
-      await readSegmentsNeedingAttention(repository, shortBook, 'en', [
+      await readSegmentsToReview(repository, shortBook, 'en', [
         { authority: 'x-test', senseId: 'sense-other' },
       ]),
     ).toStrictEqual([{ segmentId: 'GEN 29:3', tokenRef: at('Delta') }]);
   });
 
-  it('takes the words of an approved phrase glossed in the analysis language as needing no attention', async () => {
+  it('takes the words of an approved phrase glossed in the analysis language as needing no review', async () => {
     const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ gloss: { en: 'ab' } }));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([]);
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([]);
   });
 
-  it('takes a word of an approved phrase with no gloss in the analysis language as needing attention', async () => {
+  it('takes a word of an approved phrase with no gloss in the analysis language as needing review', async () => {
     const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ gloss: { fr: 'ab' } }));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('Alpha') },
     ]);
   });
 
-  it('takes the words of an approved phrase with no gloss of its own and a sense whose gloss the view shows as needing no attention', async () => {
+  it('counts as needing no review the words of an approved phrase with no gloss of its own and a sense whose gloss the view shows', async () => {
     const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ senseRef: phraseSense }));
 
-    expect(
-      await readSegmentsNeedingAttention(repository, shortBook, 'en', [phraseSense]),
-    ).toStrictEqual([]);
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [phraseSense])).toStrictEqual(
+      [],
+    );
   });
 
-  it('takes a word of an approved phrase with no gloss of its own and a sense whose gloss the view does not show as needing attention', async () => {
+  it('counts as needing review a word of an approved phrase with no gloss of its own and a sense whose gloss the view does not show', async () => {
     const repository = await repositoryOver(approvingAlphaBetaAsPhrase({ senseRef: phraseSense }));
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('Alpha') },
     ]);
   });
@@ -600,7 +598,7 @@ describe('readSegmentsNeedingAttention', () => {
       ],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('beta') },
     ]);
   });
@@ -615,7 +613,7 @@ describe('readSegmentsNeedingAttention', () => {
       ],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1' },
     ]);
   });
@@ -626,7 +624,7 @@ describe('readSegmentsNeedingAttention', () => {
       ...stalePhrase('pl-stale', [at('Alpha'), at('beta')]),
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('Alpha') },
     ]);
   });
@@ -641,7 +639,7 @@ describe('readSegmentsNeedingAttention', () => {
       ],
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:1', tokenRef: at('beta') },
     ]);
   });
@@ -652,7 +650,7 @@ describe('readSegmentsNeedingAttention', () => {
       ...staleTranslation('GEN 29:3'),
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', staleFreeTranslationOnly: true },
     ]);
   });
@@ -668,7 +666,7 @@ describe('readSegmentsNeedingAttention', () => {
       ...staleTranslation('GEN 29:3'),
     });
 
-    expect(await readSegmentsNeedingAttention(repository, shortBook, 'en', [])).toStrictEqual([
+    expect(await readSegmentsToReview(repository, shortBook, 'en', [])).toStrictEqual([
       { segmentId: 'GEN 29:3', tokenRef: at('Delta') },
     ]);
   });
@@ -744,7 +742,7 @@ describe('readSenseRefsToReview', () => {
   });
 });
 
-describe('readSegmentNeedingAttention', () => {
+describe('readSegmentToReview', () => {
   const shortBook = makeVerseBook([
     { sid: 'GEN 29:1', text: 'Alpha' },
     { sid: 'GEN 29:2', text: 'Gamma' },
@@ -754,17 +752,17 @@ describe('readSegmentNeedingAttention', () => {
   const verse = (verseNum: number) => ({ book: 'GEN', chapterNum: 29, verseNum });
   const outlineSegment = (index: number) =>
     buildBookOutline(shortBook, shortBook.segments).segments[index];
-  /** A draft approving only Gamma, so that verses 1 and 3 need attention. */
+  /** A draft approving only Gamma, so that verses 1 and 3 need review. */
   const approvingGamma = () =>
     repositoryOver({
       tokenAnalyses: [payload('ta-Gamma', 'Gamma')],
       tokenAnalysisLinks: [makeTokenLink('ta-Gamma', at('Gamma'))],
     });
 
-  it("lands on the nearest segment needing attention after the reader's verse, naming its word", async () => {
+  it("lands on the nearest segment to review after the reader's verse, naming its word", async () => {
     const repository = await approvingGamma();
 
-    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', [], {
+    const target = await readSegmentToReview(repository, shortBook, 'en', [], {
       direction: 'next',
       scrRef: verse(2),
     });
@@ -772,10 +770,10 @@ describe('readSegmentNeedingAttention', () => {
     expect(target).toStrictEqual({ segment: outlineSegment(2), tokenRef: at('Delta') });
   });
 
-  it("lands on the nearest segment needing attention before the reader's verse", async () => {
+  it("lands on the nearest segment to review before the reader's verse", async () => {
     const repository = await approvingGamma();
 
-    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', [], {
+    const target = await readSegmentToReview(repository, shortBook, 'en', [], {
       direction: 'previous',
       scrRef: verse(2),
     });
@@ -786,7 +784,7 @@ describe('readSegmentNeedingAttention', () => {
   it('starts from the segment the last jump landed on, ahead of the focused token', async () => {
     const repository = await approvingGamma();
 
-    const target = await readSegmentNeedingAttention(repository, shortBook, 'en', [], {
+    const target = await readSegmentToReview(repository, shortBook, 'en', [], {
       direction: 'next',
       scrRef: verse(1),
       focusedTokenRef: at('Alpha'),

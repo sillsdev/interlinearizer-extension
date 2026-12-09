@@ -515,9 +515,9 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       schema: { type: 'string' },
     },
   },
-  'interlinearizer.findSegmentNeedingAttention': {
+  'interlinearizer.findSegmentToReview': {
     summary:
-      "Find the nearest segment needing attention after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs attention when it shows a stale analysis. It also needs attention when one of its words has no approved token or phrase analysis glossed in the session's analysis language. An analysis counts as glossed when it names a sense among glossedSenseRefs, the senses whose gloss the view shows in that language",
+      "Find the nearest segment to review, searching after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs review when it shows a stale analysis. It also needs review when one of its words has no approved token or phrase analysis glossed in the session's analysis language. An analysis counts as glossed when it names a sense among glossedSenseRefs, the senses whose gloss the view shows in that language",
     params: sessionArgs(
       {
         name: 'bookId',
@@ -561,7 +561,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified AttentionTarget, or undefined when no segment needs attention that way or the project has no text for the book',
+        'JSON-stringified ReviewTarget, or undefined when no segment needs review that way or the project has no text for the book',
       schema: { type: 'string' },
     },
   },
@@ -1535,15 +1535,13 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     params: [],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },
-  'interlinearizer.nextSegmentNeedingAttention': {
-    summary:
-      'Go to the next segment needing attention in the book open in the Interlinearizer WebView',
+  'interlinearizer.nextSegmentToReview': {
+    summary: 'Go to the next segment to review in the book open in the Interlinearizer WebView',
     params: [],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },
-  'interlinearizer.previousSegmentNeedingAttention': {
-    summary:
-      'Go to the previous segment needing attention in the book open in the Interlinearizer WebView',
+  'interlinearizer.previousSegmentToReview': {
+    summary: 'Go to the previous segment to review in the book open in the Interlinearizer WebView',
     params: [],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },

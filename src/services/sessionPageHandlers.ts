@@ -7,7 +7,7 @@ import {
   readDraftEnvelope,
   readPoolBuckets,
   readSegmentPage,
-  readSegmentNeedingAttention,
+  readSegmentToReview,
   readSenseRefsToReview,
   readStaleSummary,
 } from './sessionPages';
@@ -149,12 +149,12 @@ export function sessionPageHandlers({
     }
   }
 
-  async function findSegmentNeedingAttention({
+  async function findSegmentToReview({
     sessionId,
     bookId,
     glossedSenseRefs,
     ...jump
-  }: ArgsOf<'interlinearizer.findSegmentNeedingAttention'>): Promise<string | undefined> {
+  }: ArgsOf<'interlinearizer.findSegmentToReview'>): Promise<string | undefined> {
     try {
       return await sessions.run(sessionId, async (session) => {
         const book = await getOpenBook(
@@ -164,7 +164,7 @@ export function sessionPageHandlers({
         );
         const target =
           book &&
-          (await readSegmentNeedingAttention(
+          (await readSegmentToReview(
             session.repository,
             book,
             session.analysisLanguage,
@@ -175,7 +175,7 @@ export function sessionPageHandlers({
       });
     } catch (e) {
       logger.error(
-        `Interlinearizer: failed to find the segment needing attention in book ${bookId} of session ${sessionId}`,
+        `Interlinearizer: failed to find the segment to review in book ${bookId} of session ${sessionId}`,
         e,
       );
       throw e;
@@ -235,7 +235,7 @@ export function sessionPageHandlers({
     'interlinearizer.getBookOutline': getBookOutline,
     'interlinearizer.getStaleSummary': getStaleSummary,
     'interlinearizer.listSenseRefsToReview': listSenseRefsToReview,
-    'interlinearizer.findSegmentNeedingAttention': findSegmentNeedingAttention,
+    'interlinearizer.findSegmentToReview': findSegmentToReview,
     'interlinearizer.getSegments': getSegments,
     'interlinearizer.getPoolAnalyses': getPoolAnalyses,
   } satisfies Partial<CommandHandlers>;

@@ -228,7 +228,7 @@ export async function fakeHost(
       case 'interlinearizer.getBookOutline':
       case 'interlinearizer.getStaleSummary':
       case 'interlinearizer.listSenseRefsToReview':
-      case 'interlinearizer.findSegmentNeedingAttention':
+      case 'interlinearizer.findSegmentToReview':
       case 'interlinearizer.getSegments':
       case 'interlinearizer.getPoolAnalyses': {
         const handler: (...args: unknown[]) => Promise<string | undefined> = Reflect.get(

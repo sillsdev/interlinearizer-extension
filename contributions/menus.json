@@ -197,18 +197,18 @@
             "checkedWhen": "interlinearizer.webView.{webViewId}.showFreeTranslation"
           },
           {
-            "label": "%interlinearizer_previousSegmentNeedingAttention%",
+            "label": "%interlinearizer_previousSegmentToReview%",
             "localizeNotes": "Interlinearizer top menu > Navigate > Go to the book's previous segment to review. A segment needs review when it holds a word with no approved gloss or shows a stale analysis. Its shortcut is Alt+Page Up. Leave the key names in the shortcut untranslated",
             "group": "interlinearizer.navigateActions",
             "order": 1,
-            "command": "interlinearizer.previousSegmentNeedingAttention"
+            "command": "interlinearizer.previousSegmentToReview"
           },
           {
-            "label": "%interlinearizer_nextSegmentNeedingAttention%",
+            "label": "%interlinearizer_nextSegmentToReview%",
             "localizeNotes": "Interlinearizer top menu > Navigate > Go to the book's next segment to review. A segment needs review when it holds a word with no approved gloss or shows a stale analysis. Its shortcut is Alt+Page Down. Leave the key names in the shortcut untranslated",
             "group": "interlinearizer.navigateActions",
             "order": 2,
-            "command": "interlinearizer.nextSegmentNeedingAttention"
+            "command": "interlinearizer.nextSegmentToReview"
           }
         ]
       }

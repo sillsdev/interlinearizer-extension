@@ -46,7 +46,7 @@ import type { Pt9InterlinearProjectManifest } from 'platform-scripture';
 import type { SenseRef } from 'interlinearizer';
 import useLatestRef from '../hooks/useLatestRef';
 import useUndoRedoKeys from '../hooks/useUndoRedoKeys';
-import useAttentionJumpKeys from '../hooks/useAttentionJumpKeys';
+import useReviewJumpKeys from '../hooks/useReviewJumpKeys';
 import useSessionProject from '../hooks/useSessionProject';
 import { whenSettled } from '../utils/settles';
 import type { AnalysisLanguagesChange } from '../types/analysis-languages-change';
@@ -66,7 +66,7 @@ import useProjectBookIds from '../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../hooks/useStaleAnalysisDismissal';
 import useWritingSystem from '../hooks/useWritingSystem';
 import useProjectTextDirection from '../hooks/useProjectTextDirection';
-import type { AttentionTarget, OutlineSegment } from '../types/segment-pages';
+import type { ReviewTarget, OutlineSegment } from '../types/segment-pages';
 import { heldSurfaceText } from '../utils/page-indexes';
 import { perfMark, perfTrack } from '../utils/perf-marks';
 import { isInterlinearProjectSummary } from '../types/type-guards';
@@ -1498,11 +1498,11 @@ function InterlinearizerLoaderInner({
   ]);
 
   /**
-   * The segment the last jump to a segment needing attention landed on. When the segment holds no
-   * words, `focus` is the focus that the jump left in place. Otherwise `focus` is `undefined`,
-   * because the jump moved focus into the segment.
+   * The segment that the last review jump landed on. When the segment holds no words, `focus` is
+   * the focus that the jump left in place. Otherwise `focus` is `undefined`, because the jump moved
+   * focus into the segment.
    */
-  const lastAttentionJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
+  const lastReviewJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
     undefined,
   );
   const scrRefBookRef = useLatestRef(scrRef.book);
@@ -1510,13 +1510,13 @@ function InterlinearizerLoaderInner({
   const sessionIdRef = useLatestRef(session?.sessionId);
 
   /**
-   * Takes the reader to the nearest segment needing attention after or before their place in the
-   * book, focusing the word that needs attention when the segment names one. It stops at the book's
+   * Takes the reader to the nearest segment to review, searching after or before their place in the
+   * book, and focuses the word that needs review when the segment names one. It stops at the book's
    * ends rather than wrapping around, announcing that nothing is left that way, so that the reader
-   * can tell when a book is done. Landing on a segment that needs attention only for a stale free
+   * can tell when a book is done. Landing on a segment that needs review only for a stale free
    * translation turns the free translation line on.
    */
-  const jumpToSegmentNeedingAttention = useCallback(
+  const jumpToSegmentToReview = useCallback(
     async (direction: 'next' | 'previous') => {
       if (!pages || !session) return;
       const senseRefsJson = await papi.commands.sendCommand(
@@ -1532,13 +1532,13 @@ function InterlinearizerLoaderInner({
       );
       const place = activeScrRefRef.current;
       const focus = publishedFocus.get();
-      const lastJump = lastAttentionJumpRef.current;
+      const lastJump = lastReviewJumpRef.current;
       // A reseed on landing in another verse withdraws the published focus without the reader moving.
       const stayedPut =
         lastJump !== undefined &&
         isSameVerse(lastJump.segment.startRef, place) &&
         (focus === undefined || focus === lastJump.focus);
-      const json = await papi.commands.sendCommand('interlinearizer.findSegmentNeedingAttention', {
+      const json = await papi.commands.sendCommand('interlinearizer.findSegmentToReview', {
         sessionId: session.sessionId,
         bookId: pages.bookRef,
         glossedSenseRefs,
@@ -1556,8 +1556,8 @@ function InterlinearizerLoaderInner({
           .send({
             message:
               direction === 'next'
-                ? '%interlinearizer_info_noNextSegmentNeedingAttention%'
-                : '%interlinearizer_info_noPreviousSegmentNeedingAttention%',
+                ? '%interlinearizer_info_noNextSegmentToReview%'
+                : '%interlinearizer_info_noPreviousSegmentToReview%',
             severity: 'info',
             webViewId,
           })
@@ -1570,8 +1570,8 @@ function InterlinearizerLoaderInner({
         segment: target,
         tokenRef,
         staleFreeTranslationOnly,
-      }: AttentionTarget = JSON.parse(json);
-      lastAttentionJumpRef.current = {
+      }: ReviewTarget = JSON.parse(json);
+      lastReviewJumpRef.current = {
         segment: target,
         focus: target.wordTokenCount > 0 ? undefined : focus,
       };
@@ -1602,33 +1602,30 @@ function InterlinearizerLoaderInner({
       analysisLanguage,
     ],
   );
-  /** Whether a jump to a segment needing attention is underway; a press meanwhile is dropped. */
-  const attentionJumpPendingRef = useRef(false);
-  const handleJumpToNeedingAttention = useCallback(
+  /** Whether a jump to a segment to review is underway; a press meanwhile is dropped. */
+  const reviewJumpPendingRef = useRef(false);
+  const handleReviewJump = useCallback(
     async (direction: 'next' | 'previous') => {
       // A jump while a dialog is open would move the view where the reader cannot see it.
-      if (attentionJumpPendingRef.current || document.querySelector('[data-slot="dialog-content"]'))
+      if (reviewJumpPendingRef.current || document.querySelector('[data-slot="dialog-content"]'))
         return;
-      attentionJumpPendingRef.current = true;
+      reviewJumpPendingRef.current = true;
       try {
-        await jumpToSegmentNeedingAttention(direction);
+        await jumpToSegmentToReview(direction);
       } catch (e) {
-        logger.error(
-          `Interlinearizer: failed to jump to the ${direction} segment needing attention`,
-          e,
-        );
+        logger.error(`Interlinearizer: failed to jump to the ${direction} segment to review`, e);
         await papi.notifications
-          .send({ message: '%interlinearizer_error_segmentsNeedingAttention%', severity: 'error' })
+          .send({ message: '%interlinearizer_error_segmentsToReview%', severity: 'error' })
           .catch(() => {});
       } finally {
-        attentionJumpPendingRef.current = false;
+        reviewJumpPendingRef.current = false;
       }
     },
-    [jumpToSegmentNeedingAttention],
+    [jumpToSegmentToReview],
   );
-  useAttentionJumpKeys({
-    next: () => handleJumpToNeedingAttention('next'),
-    previous: () => handleJumpToNeedingAttention('previous'),
+  useReviewJumpKeys({
+    next: () => handleReviewJump('next'),
+    previous: () => handleReviewJump('previous'),
   });
 
   /**
@@ -1770,10 +1767,10 @@ function InterlinearizerLoaderInner({
         handleShowMorphologyChange(!showMorphology);
       } else if (item.command === 'interlinearizer.toggleShowFreeTranslation') {
         handleShowFreeTranslationChange(!showFreeTranslation);
-      } else if (item.command === 'interlinearizer.nextSegmentNeedingAttention') {
-        handleJumpToNeedingAttention('next');
-      } else if (item.command === 'interlinearizer.previousSegmentNeedingAttention') {
-        handleJumpToNeedingAttention('previous');
+      } else if (item.command === 'interlinearizer.nextSegmentToReview') {
+        handleReviewJump('next');
+      } else if (item.command === 'interlinearizer.previousSegmentToReview') {
+        handleReviewJump('previous');
       } else if (item.command === 'interlinearizer.openLexiconChooser') {
         handleOpenLexiconChooser();
       } else if (item.command === 'interlinearizer.undo') {
@@ -1788,7 +1785,7 @@ function InterlinearizerLoaderInner({
       handleOpenLexiconChooser,
       handleUndo,
       handleRedo,
-      handleJumpToNeedingAttention,
+      handleReviewJump,
       isImportView,
       isSaving,
       editsBlocked,

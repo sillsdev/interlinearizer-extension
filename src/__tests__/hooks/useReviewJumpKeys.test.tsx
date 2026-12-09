@@ -2,18 +2,18 @@
 
 import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import useAttentionJumpKeys from '../../hooks/useAttentionJumpKeys';
+import useReviewJumpKeys from '../../hooks/useReviewJumpKeys';
 
 /** Binds the hook to fresh next and previous spies. */
 function renderKeys() {
   const user = userEvent.setup();
   const next = jest.fn();
   const previous = jest.fn();
-  const view = renderHook(() => useAttentionJumpKeys({ next, previous }));
+  const view = renderHook(() => useReviewJumpKeys({ next, previous }));
   return { user, next, previous, ...view };
 }
 
-describe('useAttentionJumpKeys', () => {
+describe('useReviewJumpKeys', () => {
   it('jumps to the next segment on Alt+Page Down', async () => {
     const { user, next, previous } = renderKeys();
 
@@ -106,7 +106,7 @@ describe('useAttentionJumpKeys', () => {
     const first = jest.fn();
     const latest = jest.fn();
     const { rerender } = renderHook(
-      ({ next }) => useAttentionJumpKeys({ next, previous: jest.fn() }),
+      ({ next }) => useReviewJumpKeys({ next, previous: jest.fn() }),
       { initialProps: { next: first } },
     );
     rerender({ next: latest });

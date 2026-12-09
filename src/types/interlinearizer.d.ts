@@ -199,18 +199,18 @@ declare module 'papi-shared-types' {
     'interlinearizer.toggleShowFreeTranslation': () => Promise<void>;
 
     /**
-     * Takes the Interlinearizer WebView to the next segment needing attention in its book.
-     * Registered in the backend only to make it visible to the platform menu system; all logic
-     * executes in the WebView.
+     * Takes the Interlinearizer WebView to the next segment to review in its book. Registered in
+     * the backend only to make it visible to the platform menu system; all logic executes in the
+     * WebView.
      */
-    'interlinearizer.nextSegmentNeedingAttention': () => Promise<void>;
+    'interlinearizer.nextSegmentToReview': () => Promise<void>;
 
     /**
-     * Takes the Interlinearizer WebView to the previous segment needing attention in its book.
-     * Registered in the backend only to make it visible to the platform menu system; all logic
-     * executes in the WebView.
+     * Takes the Interlinearizer WebView to the previous segment to review in its book. Registered
+     * in the backend only to make it visible to the platform menu system; all logic executes in the
+     * WebView.
      */
-    'interlinearizer.previousSegmentNeedingAttention': () => Promise<void>;
+    'interlinearizer.previousSegmentToReview': () => Promise<void>;
 
     /**
      * Undoes the latest edit to the draft in the Interlinearizer WebView. The backend registers
@@ -350,24 +350,24 @@ declare module 'papi-shared-types' {
     }) => Promise<string | undefined>;
 
     /**
-     * Finds the nearest segment of a book, segmented by the session's draft, that needs the
-     * reader's attention after or before their place, without wrapping around. A segment needs
-     * attention when it shows a stale analysis. It also needs attention when one of its words has
-     * no approved token or phrase analysis glossed in the session's analysis language. An analysis
-     * counts as glossed when it names a sense among `glossedSenseRefs`, the senses whose gloss the
-     * view shows in that language.
+     * Finds the nearest segment of a book, segmented by the session's draft, that needs review,
+     * searching after or before the reader's place without wrapping around. A segment needs review
+     * when it shows a stale analysis. It also needs review when one of its words has no approved
+     * token or phrase analysis glossed in the session's analysis language. An analysis counts as
+     * glossed when it names a sense among `glossedSenseRefs`, the senses whose gloss the view shows
+     * in that language.
      *
-     * @returns The `AttentionTarget` as a JSON string, or `undefined` when none needs attention
-     *   that way or the project has no text for the book.
+     * @returns The `ReviewTarget` as a JSON string, or `undefined` when none needs review that way
+     *   or the project has no text for the book.
      * @throws If the book cannot be read or segmented, the session is not open, or its analysis
      *   cannot be read (logged before rethrowing).
      */
-    'interlinearizer.findSegmentNeedingAttention': (
+    'interlinearizer.findSegmentToReview': (
       args: {
         sessionId: string;
         bookId: string;
         glossedSenseRefs: readonly import('interlinearizer').SenseRef[];
-      } & import('./segment-pages').AttentionJump,
+      } & import('./segment-pages').ReviewJump,
     ) => Promise<string | undefined>;
 
     /**

@@ -74,6 +74,7 @@
       "%interlinearizer_concordance_empty%": "The source text has no words to list.",
       "%interlinearizer_concordance_booksRead%": "Successfully read {count} book(s)",
       "%interlinearizer_concordance_unreadBooks%": "Unable to read: {books}",
+      "%interlinearizer_concordance_loadFailed%": "The concordance couldn't be loaded.",
       "%interlinearizer_concordance_retry%": "Try again",
       "%interlinearizer_pageLoad_failed%": "{places} couldn't be loaded.",
       "%interlinearizer_pageLoad_retrying%": "Trying again to load {places}…",

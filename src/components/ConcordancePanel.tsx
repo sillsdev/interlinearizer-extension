@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import {
   Button,
   EmptyState,
+  RetryableErrorView,
   Table,
   TableBody,
   TableHead,
@@ -31,6 +32,7 @@ import { perfMark, perfMeasure } from '../utils/perf-marks';
 export const CONCORDANCE_PANEL_STRING_KEYS = [
   '%interlinearizer_concordance_close%',
   '%interlinearizer_concordance_empty%',
+  '%interlinearizer_concordance_loadFailed%',
   '%interlinearizer_concordance_booksRead%',
   '%interlinearizer_concordance_unreadBooks%',
   '%interlinearizer_concordance_retry%',
@@ -356,6 +358,14 @@ export default function ConcordancePanel({
               </p>
             )}
           </div>
+        )}
+        {view?.retry && (
+          <RetryableErrorView
+            className="tw:px-3 tw:py-2"
+            message={localizedStrings['%interlinearizer_concordance_loadFailed%']}
+            onRetry={view.retry}
+            retryLabel={localizedStrings['%interlinearizer_concordance_retry%']}
+          />
         )}
         {body}
       </div>

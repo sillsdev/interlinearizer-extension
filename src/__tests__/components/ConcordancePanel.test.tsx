@@ -582,6 +582,31 @@ describe('ConcordancePanel', () => {
       expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent(picked);
     });
 
+    it('keeps a picked form that the per-book sort ranks past the rows fetched in another book', async () => {
+      // More than the panel's first fetch, so that every Genesis form ranks past it in Exodus.
+      const exodusWords = Array.from({ length: 50 }, (_unused, index) => `x${index}`);
+      const manyInExodus = makeVerseBook([{ sid: 'EXO 1:1', text: exodusWords.join(' ') }]);
+      const options = {
+        text: textOf({ books: [MANY, manyInExodus] }),
+        localizedStrings: panelStrings({
+          '%interlinearizer_concordance_detailCounts%': '{inBook} in {book}',
+        }),
+      };
+      const { rerender } = await renderPanel(options);
+      await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCountInBook'));
+      await settle();
+      const picked = 'w1';
+      await userEvent.click(within(rowFor(picked)).getByTestId('concordance-row-form'));
+      await settle();
+
+      rerender(panelTree({ ...options, currentBook: 'EXO', currentBookName: 'Exodus' }));
+      await settle();
+
+      expect(listedForms()).not.toContain(picked);
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent(picked);
+      expect(screen.getByTestId('concordance-detail-counts')).toHaveTextContent('0 in Exodus');
+    });
+
     it('fetches a failed page again when the end of the list comes back into view', async () => {
       await renderPanel({ text: textOf({ books: [MANY] }) });
       const before = screen.getAllByTestId('concordance-row').length;

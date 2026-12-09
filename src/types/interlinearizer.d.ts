@@ -1204,14 +1204,15 @@ declare module 'papi-shared-types' {
     ) => Promise<string>;
 
     /**
-     * Serves one page of a session's concordance: of the forms of its source's whole text, the most
-     * frequent first, or of one form's occurrences, either joined to the draft's approved
+     * Serves a page of a session's concordance rows in the order it asks for, a page of one form's
+     * occurrences, or one form's row wherever it ranks, each joined to the draft's approved
      * analyses.
      *
-     * @returns A JSON string of the `ConcordancePage`, or of the `ConcordanceOccurrencePage` when
-     *   the request names a form; `"null"` until the whole text has been read.
-     * @throws If the request's offset or count is not a non-negative integer (logged before
-     *   rethrowing).
+     * @returns A JSON string of the `ConcordancePage`, of the `ConcordanceOccurrencePage` when the
+     *   request names a form, or of the `ConcordanceRowAnswer` when it names a form's row; `"null"`
+     *   until the whole text has been read.
+     * @throws If a page request's offset or count is not a non-negative integer, or its sort is
+     *   unknown (logged before rethrowing).
      * @throws If the session is not open, or its analysis or its source's language tag cannot be
      *   read (logged before rethrowing).
      */

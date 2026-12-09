@@ -1312,18 +1312,18 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.getConcordance': {
     summary:
-      "Serve one page of a session's concordance: of the forms of its source's whole text, or of one form's occurrences",
+      "Serve one page of a session's concordance: of the forms of its source's whole text, or of one form's occurrences; or serve one form's row",
     params: sessionArgs({
       name: 'request',
       required: true,
       summary:
-        'ConcordanceRequest naming the page, and either the current book or the form whose occurrences are paged',
+        "ConcordanceRequest naming a page of rows and the current book, a page of one form's occurrences, or one form whose row is counted against the current book",
       schema: { type: 'object' },
     }),
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified ConcordancePage, or ConcordanceOccurrencePage for a form; "null" until the whole text has been read',
+        'JSON-stringified ConcordancePage, ConcordanceOccurrencePage for a form, or ConcordanceRowAnswer for a form\'s row; "null" until the whole text has been read',
       schema: { type: 'string' },
     },
   },

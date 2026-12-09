@@ -11,7 +11,7 @@ import {
   TooltipProvider,
 } from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
-import { useCallback, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAnalysisLanguage } from './AnalysisStore';
 import ConcordanceDetail, { CONCORDANCE_DETAIL_STRING_KEYS } from './ConcordanceDetail';
 import ConcordanceRowView, { CONCORDANCE_ROW_STRING_KEYS } from './ConcordanceRowView';
@@ -20,8 +20,14 @@ import SortableColumnHeader, { columnSortDirection } from './SortableColumnHeade
 import SidePanelSplit, { sidePanelDetailId } from './SidePanelSplit';
 import SidePanelTabs, { SIDE_PANEL_TAB_STRING_KEYS } from './SidePanelTabs';
 import TextReadingStatus, { TEXT_READING_STRING_KEYS } from './TextReadingStatus';
-import { useConcordanceView, useRetryTextRead, useTextReadStatus } from '../cache/concordanceHooks';
+import {
+  useConcordanceRowOf,
+  useConcordanceView,
+  useRetryTextRead,
+  useTextReadStatus,
+} from '../cache/concordanceHooks';
 import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
+import type { ConcordanceRowSummary } from '../services/sessionConcordanceHandlers';
 import type { ConcordanceOccurrence, ConcordanceSort } from '../utils/concordance';
 import { perfMark, perfMeasure } from '../utils/perf-marks';
 
@@ -161,16 +167,31 @@ export default function ConcordancePanel({
   /** The form the reader picked to show below the list, or `undefined` before any pick. */
   const [selectedForm, setSelectedForm] = useState<string | undefined>(undefined);
 
+  const sentPick =
+    selectedForm === undefined ? undefined : view?.rows.find((row) => row.form === selectedForm);
+
   /**
-   * The row whose occurrences show below the list: the one picked, or the first row while none is
-   * picked or the rows fetched no longer hold the picked one. The pick is sought only among the
-   * rows fetched. The first row never becomes the pick, so a picked form that an edit to the text
-   * removes is picked again if it returns.
+   * The lookup of the picked form's row while the rows fetched lack it, because a move to another
+   * book under the per-book sort can rank the row past them.
    */
-  const selectedRow = useMemo(
-    () => view?.rows.find((row) => row.form === selectedForm) ?? view?.rows[0],
-    [view, selectedForm],
-  );
+  const unsentPick = useConcordanceRowOf(sentPick ? undefined : selectedForm, currentBook);
+
+  // A ref rather than state, so that each refetch's new row objects cost no extra render.
+  const shownRowRef = useRef<ConcordanceRowSummary | undefined>(undefined);
+  const shownRow = shownRowRef.current;
+
+  /**
+   * The row whose occurrences show below the list: the one picked, wherever it ranks, or the first
+   * row while none is picked or the text no longer holds the picked one. While the picked row is
+   * looked up, the picked row shown before stays. The first row never becomes the pick, so a picked
+   * form that an edit to the text removes is picked again if it returns.
+   */
+  const selectedRow =
+    sentPick ??
+    unsentPick.row ??
+    (!unsentPick.isAbsent && shownRow && shownRow.form === selectedForm ? shownRow : undefined) ??
+    view?.rows[0];
+  shownRowRef.current = selectedRow;
 
   /**
    * Moves the interlinear view to an occurrence: the verse it sits in, then the token itself. The

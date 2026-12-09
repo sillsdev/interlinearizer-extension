@@ -163,6 +163,37 @@ describe('getConcordance', () => {
     expect(JSON.parse(json)).toEqual({ total: 0, tallies: [], occurrences: [] });
   });
 
+  it("serves a form's row, counted against the book it names", async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { rowOf: 'jacob', currentBook: 'EXO' },
+    });
+
+    expect(JSON.parse(json)).toEqual({
+      row: {
+        form: 'jacob',
+        displayText: 'Jacob',
+        occurrenceCount: 2,
+        occurrenceCountInBook: 0,
+        analyzedCount: 1,
+        status: 'partlyAnalyzed',
+      },
+    });
+  });
+
+  it('serves no row for a form the text lacks', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { rowOf: 'light', currentBook: 'GEN' },
+    });
+
+    expect(JSON.parse(json)).toEqual({});
+  });
+
   it('logs and rethrows when the session is not open', async () => {
     const { handlers, logger } = await handlersOver();
 

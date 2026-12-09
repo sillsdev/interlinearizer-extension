@@ -4,6 +4,8 @@ import { useCallback, useMemo } from 'react';
 import type {
   ConcordanceOccurrencePage,
   ConcordancePage,
+  ConcordanceRowAnswer,
+  ConcordanceRowSummary,
 } from '../services/sessionConcordanceHandlers';
 import type { TextReadStatus } from '../types/text-read-status';
 import type { ConcordanceOrder } from '../utils/concordance';
@@ -75,6 +77,47 @@ export function useConcordanceView(
   const page = fetched?.value;
   const retry = fetched?.failed ? fetched.retry : undefined;
   return useMemo(() => page && { ...page, retry }, [page, retry]);
+}
+
+/** What {@link useConcordanceRowOf} has found of one form's row. */
+export type ConcordanceRowLookup = Readonly<{
+  /** The row; `undefined` until it arrives, and while the text is unread or lacks the form. */
+  row: ConcordanceRowSummary | undefined;
+  /** Whether the text, once read, turned out not to hold the form. */
+  isAbsent: boolean;
+}>;
+
+/**
+ * The row of `form` in the session's concordance, counted against `currentBook`, wherever it ranks.
+ * Fetched again whenever a change names the concordance or the text's read status, unless the
+ * change provably leaves `form` as it was. Nothing is fetched while `form` is `undefined`.
+ */
+export function useConcordanceRowOf(
+  form: string | undefined,
+  currentBook: string,
+): ConcordanceRowLookup {
+  const { sessionId } = usePageSession();
+  const fetched = useNamedFetch(
+    CONCORDANCE_QUERIES,
+    "a form's concordance row",
+    form === undefined ? undefined : JSON.stringify([form, currentBook]),
+    async (): Promise<ConcordanceRowAnswer | null> =>
+      JSON.parse(
+        await papi.commands.sendCommand('interlinearizer.getConcordance', {
+          sessionId,
+          /* v8 ignore next -- fetched only under a key, which a form gives */
+          request: { rowOf: form ?? '', currentBook },
+        }),
+      ),
+    {
+      /* v8 ignore next -- consulted only for an answer held under a key, which a form gives */
+      affects: (change) => mayAlterConcordance(change, new Set(form === undefined ? [] : [form])),
+    },
+  );
+  const answer = fetched?.value;
+  const row = answer?.row;
+  const isAbsent = answer ? !row : false;
+  return useMemo(() => ({ row, isAbsent }), [row, isAbsent]);
 }
 
 /**

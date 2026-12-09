@@ -115,7 +115,8 @@ function retagMessage(
  *   active project's language actions and Save until the draft loads, because the project's
  *   analysis languages come from the draft.
  * @param props.isSyncLocked - Whether Send/Receive blocks edits on the source. Project Info
- *   disables the open project's language actions meanwhile, because the session refuses them.
+ *   disables the open project's language actions meanwhile, because the session refuses them. On
+ *   the C# store it disables Save too, because the backend refuses a metadata edit meanwhile.
  * @param props.lexiconLanguages - The linked lexicon's analysis languages, which Project Info lists
  *   and offers to add. Empty while no lexicon is linked or its languages are unknown.
  * @param props.locales - Interface languages that Project Info names languages in.
@@ -722,7 +723,10 @@ export default function ProjectModals({
           createdAt={resolvedMetadataProject.createdAt}
           updatedAt={resolvedMetadataProject.updatedAt}
           pt9ImportedAt={resolvedMetadataProject.pt9Import?.importedAt}
-          isSaveBlocked={isDraftLoading && resolvedMetadataProject.id === activeProject?.id}
+          isSaveBlocked={
+            (isDraftLoading && resolvedMetadataProject.id === activeProject?.id) ||
+            (isSyncLocked && projectsOpenOnCSharpStore)
+          }
           isSyncLocked={isSyncLocked}
           countLanguageText={metadataLanguagesInDraft ? countDraftLanguageText : undefined}
           subscribeToDraftEdits={metadataLanguagesInDraft ? subscribeToDraftEdits : undefined}

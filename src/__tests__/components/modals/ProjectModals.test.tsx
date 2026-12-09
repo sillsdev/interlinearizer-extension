@@ -1565,6 +1565,21 @@ describe('ProjectModals', () => {
         expect(screen.getByTestId('metadata-save')).toBeEnabled();
       });
 
+      it('blocks Save while Send/Receive blocks edits on the C# store', () => {
+        render(
+          <ProjectModals
+            {...buildProps({
+              modal: 'metadata',
+              activeProject: MOCK_PROJECT,
+              isSyncLocked: true,
+              projectsOpenOnCSharpStore: true,
+            })}
+          />,
+        );
+
+        expect(screen.getByTestId('metadata-save')).toBeDisabled();
+      });
+
       it("gives Project Info the linked lexicon's analysis languages and the draft's view language", () => {
         render(
           <ProjectModals

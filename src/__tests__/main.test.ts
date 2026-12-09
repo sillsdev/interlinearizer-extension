@@ -2624,10 +2624,10 @@ describe('main', () => {
 
       await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' });
 
-      expect(sendRepositoryCommand).toHaveBeenCalledWith(
-        `${REPOSITORY_COMMAND_PREFIX}getState`,
-        { sourceProjectId: 'src-project', projectId: 'proj-1' },
-      );
+      expect(sendRepositoryCommand).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getState`, {
+        sourceProjectId: 'src-project',
+        projectId: 'proj-1',
+      });
       expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
     });
 

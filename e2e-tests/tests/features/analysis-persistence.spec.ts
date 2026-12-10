@@ -31,9 +31,8 @@ test.describe('Analysis persistence', () => {
     await glossInput.press('Tab');
     await expect(glossInput).toHaveValue(gloss);
 
-    // The gloss command writes to the C# store, with no UI signal that the write has landed. This
-    // fixed wait gives the write time to land before the tab closes.
-    await mainPage.waitForTimeout(1_000);
+    // The field reads committed once the store holds the gloss.
+    await expect(glossInput).toHaveAttribute('data-draft-field', 'committed', { timeout: 10_000 });
 
     await closeInterlinearizerTab(mainPage);
 

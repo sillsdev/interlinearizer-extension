@@ -1726,22 +1726,27 @@ export async function ensureE2eProjectActive(
 }
 
 /**
- * Clear the gloss of the first token labeled `token`, doing nothing when it is already empty.
- * Mutating feature tests run it at the start, because the store keeps any gloss that a failed run
- * left.
+ * Clear the gloss of the first token labeled `token`, doing nothing when it is already empty. It
+ * resets a gloss that a failed run left, because the store keeps every gloss. It waits for any
+ * gloss write in flight to land, and returns once the field shows what the store holds.
  *
- * @throws If the gloss field does not appear, or does not read empty after the clear.
+ * @throws If the gloss field does not appear, does not read empty after the clear, or still differs
+ *   from the stored gloss when a wait times out.
  */
 export async function clearTokenGloss(page: Page, token: string): Promise<void> {
   const glossInput = getInterlinearizerFrame(page)
     .getByLabel(`Gloss for ${token}`, { exact: true })
     .first();
   await expect(glossInput).toBeVisible({ timeout: 30_000 });
+  // A clear sent while a gloss write is in flight writes nothing. The write's reply then puts the
+  // gloss back.
+  await expect(glossInput).toHaveAttribute('data-draft-field', 'committed', { timeout: 10_000 });
   if ((await glossInput.inputValue()) === '') return;
   await glossInput.click();
   await glossInput.fill('');
   await glossInput.press('Tab');
   await expect(glossInput).toHaveValue('');
+  await expect(glossInput).toHaveAttribute('data-draft-field', 'committed', { timeout: 10_000 });
 }
 
 /**

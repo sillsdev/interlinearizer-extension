@@ -121,6 +121,7 @@ import usePanelResizeKeys from '../hooks/usePanelResizeKeys';
 import useInterlinearizerWebViewState from '../hooks/useInterlinearizerWebViewState';
 import { isPt9TooLargeError } from '../utils/pt9-import-error';
 import { readPt9Manifest } from '../utils/pt9-manifest';
+import { failureNotice } from '../types/model-version';
 
 /** Host-injected callback to update this WebView's definition (used to toggle the tab title). */
 type UpdateWebViewDefinition = WebViewProps['updateWebViewDefinition'];
@@ -337,6 +338,7 @@ const STRING_KEYS = [
   '%interlinearizer_error_load_book_heading%',
   '%interlinearizer_loading%',
   '%interlinearizer_error_projectUnavailable%',
+  '%interlinearizer_error_newer_model_version%',
   '%interlinearizer_sidePanel_resize%',
   '%interlinearizer_readonly_chip%',
   '%interlinearizer_banner_pt9Import%',
@@ -602,6 +604,7 @@ function InterlinearizerLoaderInner({
   // edited. Edits are stored to it (not to the active project); Save / Save As copy it into one.
   const {
     isDraftLoading,
+    isDraftNewer,
     draft,
     draftVersion,
     dirty,
@@ -899,7 +902,7 @@ function InterlinearizerLoaderInner({
   }, [scrRef, pages]);
 
   const loadError = pagesError;
-  const hasError = isProjectUnavailable || isBookMissing || !!loadError;
+  const hasError = isProjectUnavailable || isBookMissing || !!loadError || isDraftNewer;
   const isSettingLoading =
     isContinuousScrollLoading || isShowMorphologyLoading || isShowFreeTranslationLoading;
   // True during a cross-book swap: the live `scrRef` already names the new book but the held pages are
@@ -1293,9 +1296,11 @@ function InterlinearizerLoaderInner({
     /* v8 ignore next -- Open only renders on a report, which always sets the imported id first */
     if (!pt9ImportedId) return;
     let summary: InterlinearProjectSummary | undefined;
+    let failure: unknown;
     try {
       summary = await fetchSummary(pt9ImportedId);
     } catch (e) {
+      failure = e;
       logger.error('Interlinearizer: failed to load the imported project for opening', e);
     }
     if (modalRef.current !== 'importPt9') return;
@@ -1305,7 +1310,10 @@ function InterlinearizerLoaderInner({
       setReadOnlyIntroOpen(true);
     } else {
       await papi.notifications
-        .send({ message: '%interlinearizer_error_load_projects_failed%', severity: 'error' })
+        .send({
+          message: failureNotice(failure, '%interlinearizer_error_load_projects_failed%'),
+          severity: 'error',
+        })
         .catch(() => {});
     }
   }, [pt9ImportedId, fetchSummary, setActiveProject, modalRef]);
@@ -1887,6 +1895,12 @@ function InterlinearizerLoaderInner({
           role="alert"
         >
           {localizedStrings['%interlinearizer_error_projectUnavailable%']}
+        </p>
+      )}
+
+      {isDraftNewer && !stringsLoading && (
+        <p className="tw:text-sm tw:text-destructive" data-testid="draft-newer" role="alert">
+          {localizedStrings['%interlinearizer_error_newer_model_version%']}
         </p>
       )}
 

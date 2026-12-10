@@ -4,6 +4,7 @@ import type { InterlinearProjectSummary } from '../types/interlinear-project-sum
 import { isInterlinearProjectSummary } from '../types/type-guards';
 import { perfTrack } from '../utils/perf-marks';
 import { compareUpdatedAtDescending } from '../utils/project-summary-format';
+import { failureNotice } from '../types/model-version';
 
 /** Return value of {@link useProjectsForSource}. */
 export type UseProjectsForSourceResult = {
@@ -11,6 +12,8 @@ export type UseProjectsForSourceResult = {
   projects: InterlinearProjectSummary[];
   /** True from the moment a load starts until its response settles. */
   isLoading: boolean;
+  /** Whether the last load failed outright, leaving {@link projects} empty. */
+  loadFailed: boolean;
   /** Drops a project deleted since the load from {@link projects}. */
   removeProject: (projectId: string) => void;
 };
@@ -29,10 +32,12 @@ export type UseProjectsForSourceResult = {
 export default function useProjectsForSource(sourceProjectId: string): UseProjectsForSourceResult {
   const [projects, setProjects] = useState<InterlinearProjectSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let ignore = false;
     setIsLoading(true);
+    setLoadFailed(false);
     setProjects([]);
 
     const load = async () => {
@@ -57,9 +62,13 @@ export default function useProjectsForSource(sourceProjectId: string): UseProjec
         setProjects(valid);
       } catch (e) {
         if (ignore) return;
+        setLoadFailed(true);
         logger.error('Interlinearizer: failed to load projects for source', e);
         await papi.notifications
-          .send({ message: '%interlinearizer_error_load_projects_failed%', severity: 'error' })
+          .send({
+            message: failureNotice(e, '%interlinearizer_error_load_projects_failed%'),
+            severity: 'error',
+          })
           .catch(() => {});
       } finally {
         if (!ignore) setIsLoading(false);
@@ -77,5 +86,5 @@ export default function useProjectsForSource(sourceProjectId: string): UseProjec
     [],
   );
 
-  return { projects, isLoading, removeProject };
+  return { projects, isLoading, loadFailed, removeProject };
 }

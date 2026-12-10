@@ -347,8 +347,10 @@ let host: Awaited<ReturnType<typeof fakeHost>>;
  */
 let outlineAnswer: { error: string | undefined } | undefined;
 
-/** A command that the fake host fails with `host offline`, in place of serving it. */
+/** A command that the fake host fails with {@link failingMessage}, in place of serving it. */
 let failingCommand: string | undefined;
+/** The message of the error that {@link failingCommand} fails with. */
+let failingMessage: string;
 
 /** The analysis of the draft that the view's latest session holds. */
 async function viewedAnalysis(): Promise<TextAnalysis> {
@@ -368,6 +370,7 @@ beforeEach(async () => {
   hostInterfaceLanguages = [];
   outlineAnswer = undefined;
   failingCommand = undefined;
+  failingMessage = 'host offline';
   otherCommands.mockResolvedValue(undefined);
   host = await fakeHost(
     async (command, args) => {
@@ -375,7 +378,7 @@ beforeEach(async () => {
       return typeof answer === 'string' ? answer : undefined;
     },
     (command) => {
-      if (command === failingCommand) return Promise.reject(new Error('host offline'));
+      if (command === failingCommand) return Promise.reject(new Error(failingMessage));
       if (command !== 'interlinearizer.getBookOutline' || !outlineAnswer) return undefined;
       const { error } = outlineAnswer;
       return error === undefined ? new Promise(() => {}) : Promise.reject(new Error(error));
@@ -1364,6 +1367,20 @@ describe('InterlinearizerLoader', () => {
       screen.getByRole('heading', { name: '%interlinearizer_error_load_book_heading%' }),
     ).toBeInTheDocument();
     expect(screen.getByText(/project not found/i)).toBeInTheDocument();
+  });
+
+  it('tells the user to update in place of Loading when a newer build stored the draft', async () => {
+    failingCommand = 'interlinearizer.openSession';
+    failingMessage =
+      'Interlinearizer: draft for source project p has model version 2, which is newer than this build supports (1)';
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '%interlinearizer_error_newer_model_version%',
+    );
+    expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
   });
 
   describe('when the platform cannot find the source project', () => {
@@ -2891,6 +2908,42 @@ describe('InterlinearizerLoader', () => {
         severity: 'error',
       });
       expect(screen.getByTestId('pt9-import-report')).toBeInTheDocument();
+    });
+
+    it('tells the user to update when the imported project was saved by a newer build', async () => {
+      jest.mocked(papi.notifications.send).mockResolvedValue('notification-id');
+      let imported = false;
+      otherCommands.mockImplementation(async (...args) => {
+        if (args[0] === 'interlinearizer.getProjectSummary' && imported)
+          throw new Error(
+            'Interlinearizer: project p has model version 2, which is newer than this build supports (1)',
+          );
+        if (args[0] === 'interlinearizer.importPt9Project') {
+          imported = true;
+          return JSON.stringify({
+            outcome: 'imported',
+            projectId: 'import-1',
+            report: IMPORT_REPORT,
+          });
+        }
+        return JSON.stringify(emptyDraft(testProjectId));
+      });
+      await flushHost(async () => {
+        renderLoader();
+      });
+      await userEvent.click(screen.getByTestId('tab-toolbar-project-menu'));
+      await userEvent.click(screen.getByTestId('select-modal-import-pt9'));
+      await screen.findByTestId('pt9-import-report');
+
+      await userEvent.click(
+        screen.getByRole('button', { name: '%interlinearizer_pt9ImportModal_open%' }),
+      );
+
+      expect(jest.mocked(papi.notifications.send)).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_newer_model_version%',
+        severity: 'error',
+      });
+      expect(papi.notifications.send).toHaveBeenCalledTimes(1);
     });
 
     it('notifies when the copy command returns no project', async () => {

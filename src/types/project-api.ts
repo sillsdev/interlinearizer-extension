@@ -50,6 +50,8 @@ export type SessionView = Readonly<{
 export type ProjectApi = {
   /** True until the session has opened and its draft has been read. */
   isDraftLoading: boolean;
+  /** Whether opening the session failed because a newer build stored a record that opening reads. */
+  isDraftNewer: boolean;
   /** The draft's envelope as last read from the session, or `undefined` until the first read. */
   draft: DraftEnvelope | undefined;
   /** Bumped each time the draft is replaced wholesale: New, Open, Discard, or an undo of one. */

@@ -13,6 +13,10 @@ const SCR_REF = { book: 'GEN', chapterNum: 1, verseNum: 1 };
 
 type ViewProps = Partial<Record<'saveTargetId' | 'importProjectId' | 'importVersion', string>>;
 
+/** The message of the error that refuses a draft stamped past this build's model version. */
+const NEWER_DRAFT_REFUSAL =
+  'Interlinearizer: draft for source project src has model version 2, which is newer than this build supports (1)';
+
 /**
  * Renders the hook over the source `src`, saving to `saveTargetId` or viewing `importProjectId`,
  * and calling `onProjectMissing` when its session opens on a missing project.
@@ -779,6 +783,36 @@ describe('useSessionProject starting over', () => {
         expect.any(Error),
       ),
     );
+  });
+
+  it('notes no newer draft when the session fails to open for another reason', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('no draft'));
+
+    const { result } = renderProject();
+
+    await waitFor(() => expect(logger.error).toHaveBeenCalled());
+    expect(result.current.isDraftNewer).toBe(false);
+  });
+
+  it('notes a draft that a newer build stored when the session refuses to open on it', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error(NEWER_DRAFT_REFUSAL));
+
+    const { result } = renderProject();
+
+    await waitFor(() => expect(result.current.isDraftNewer).toBe(true));
+  });
+
+  it('clears the note of a newer draft once the view moves to another project', async () => {
+    jest
+      .mocked(papi.commands.sendCommand)
+      .mockRejectedValueOnce(new Error(NEWER_DRAFT_REFUSAL))
+      .mockRejectedValue(new Error('no draft'));
+    const { result, rerender } = renderProject();
+    await waitFor(() => expect(result.current.isDraftNewer).toBe(true));
+
+    rerender({ importProjectId: 'import-1' });
+
+    await waitFor(() => expect(result.current.isDraftNewer).toBe(false));
   });
 });
 

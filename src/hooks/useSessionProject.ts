@@ -20,6 +20,7 @@ import type {
 import useLatestRef from './useLatestRef';
 import useSessionChange from './useSessionChange';
 import useSessionPages from './useSessionPages';
+import { isNewerModelVersionRefusal } from '../types/model-version';
 
 /** The session open on the source, with what opening it answered. */
 type OpenedSession = Readonly<{
@@ -57,6 +58,7 @@ export default function useSessionProject(
   }: ProjectViewOptions,
 ): ProjectApi {
   const [opened, setOpened] = useState<OpenedSession>();
+  const [isDraftNewer, setIsDraftNewer] = useState(false);
   /** Bumped to open a fresh session on the same project. */
   const [openCount, setOpenCount] = useState(0);
   const [draftVersion, setDraftVersion] = useState(0);
@@ -117,14 +119,17 @@ export default function useSessionProject(
       } catch (e) {
         // A view gone meanwhile has nowhere to show the failure. Its cleanup closes any session that
         // opened.
-        if (isCurrent)
+        if (isCurrent) {
           logger.error(`Interlinearizer: failed to open a session on ${sourceProjectId}`, e);
+          if (isNewerModelVersionRefusal(e)) setIsDraftNewer(true);
+        }
         return sessionId;
       }
     })();
     return () => {
       isCurrent = false;
       setOpened(undefined);
+      setIsDraftNewer(false);
       // Closed once opened, so a session still opening when the view moves on is not left open.
       opening
         .then((openedId) =>
@@ -452,6 +457,7 @@ export default function useSessionProject(
 
   return {
     isDraftLoading: !opened || !draft,
+    isDraftNewer,
     draft,
     draftVersion,
     dirty: draft?.dirty ?? false,

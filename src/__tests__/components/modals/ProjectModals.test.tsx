@@ -563,6 +563,27 @@ describe('ProjectModals', () => {
       expect(setModal).not.toHaveBeenCalledWith('none');
     });
 
+    it('leaves the notice to update to the host when the chosen project was saved by a newer build', async () => {
+      const loadFromProject = jest
+        .fn()
+        .mockRejectedValue(
+          new Error(
+            'Interlinearizer: project p has model version 2, which is newer than this build supports (1)',
+          ),
+        );
+      render(<ProjectModals {...buildProps({ modal: 'select', loadFromProject })} />);
+
+      await userEvent.click(screen.getByTestId('select-select'));
+
+      await waitFor(() =>
+        expect(logger.error).toHaveBeenCalledWith(
+          'Interlinearizer: failed to open project into draft',
+          expect.any(Error),
+        ),
+      );
+      expect(papi.notifications.send).not.toHaveBeenCalled();
+    });
+
     it('marks the select modal as opening while the chosen project loads, and clears it after', async () => {
       let finishLoad: () => void = () => {};
       const loadFromProject = jest.fn(

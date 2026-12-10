@@ -786,6 +786,57 @@ describe('DraftRepository', () => {
       expect((await repository.getDraftState()).anchoredVersions).toEqual({ GEN: 'v1' });
     });
 
+    it('stores nothing for an apply that only anchors a book the draft holds nothing in', async () => {
+      const { storage, writes } = memoryStorage();
+      const repository = new DraftRepository(storage, 'src', silentLogger());
+
+      await repository.apply(
+        { intent: 'reanchor' },
+        { keepDirty: true, anchoredTo: { bookCode: 'GEN', textVersion: 'v1' } },
+      );
+
+      expect(writes).toStrictEqual([]);
+    });
+
+    it('records the version of a book the draft holds only boundary edits in', async () => {
+      const { storage } = memoryStorage();
+      const repository = new DraftRepository(storage, 'src', silentLogger());
+      await repository.startOver({
+        ...emptyDraft('src'),
+        segmentation: { removedVerseStarts: ['GEN 1:2!0'], addedStarts: [] },
+      });
+
+      await repository.apply(
+        { intent: 'reanchor' },
+        { keepDirty: true, anchoredTo: { bookCode: 'GEN', textVersion: 'v1' } },
+      );
+
+      expect(
+        (await new DraftRepository(storage, 'src', silentLogger()).getDraftState())
+          .anchoredVersions,
+      ).toEqual({ GEN: 'v1' });
+    });
+
+    it('replaces the version of a book whose analysis was deleted since it was recorded', async () => {
+      const { storage, repository } = await anchoredGenesis();
+      const { tokenAnalysisLinks, phraseAnalysisLinks } = twoBookAnalysis();
+      await repository.apply({
+        intent: 'unlink',
+        tokenAnalysisLinks: deleting(tokenAnalysisLinks.filter(({ id }) => id === 'tl-GEN')),
+        phraseAnalysisLinks: deleting(phraseAnalysisLinks),
+      });
+
+      await repository.apply(
+        { intent: 'reanchor' },
+        { keepDirty: true, anchoredTo: { bookCode: 'GEN', textVersion: 'v2' } },
+      );
+
+      expect(
+        (await new DraftRepository(storage, 'src', silentLogger()).getDraftState())
+          .anchoredVersions,
+      ).toEqual({ GEN: 'v2' });
+    });
+
     it('loads the recorded versions with the draft', async () => {
       const { storage } = await anchoredGenesis();
 

@@ -106,6 +106,10 @@ describe('EditHistory', () => {
 
   it('drops the anchor stamps of the books an edit names as unanchored', async () => {
     const { history, repository } = makeHistory();
+    await history.apply({
+      intent: 'link',
+      tokenAnalysisLinks: creating([makeTokenLink('a', 'GEN 1:1:0')]),
+    });
     await history.applyPass(
       { ...makeVerseBook([{ sid: 'GEN 1:1', text: 'alpha' }]), textVersion: 'v1' },
       undefined,
@@ -772,6 +776,7 @@ describe('EditHistory re-anchoring', () => {
 
   it('records the text that a pass anchors its book to', async () => {
     const { history, repository } = makeReanchoringHistory();
+    await history.apply(linking(betaLink(genesis('alpha beta'), 'ta-1')));
 
     await history.applyPass(genesis('alpha beta'), undefined);
 

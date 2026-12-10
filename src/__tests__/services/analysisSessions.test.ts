@@ -2262,6 +2262,16 @@ describe('AnalysisSessions', () => {
         expect((await storedLink(storage)).token.tokenRef).toBe(tokenRefOf(AFTER, 'beta'));
       });
 
+      it('stores no draft for a source that had none', async () => {
+        const { host, sessions, storage } = makeSessions();
+        const { sessionId } = await sessions.open(SOURCE);
+        host.getOpenVerseBook.mockResolvedValue(AFTER);
+
+        await sessions.reanchorOpenedBook(sessionId, 'GEN');
+
+        await expect(storage.read(draftKey(SOURCE))).resolves.toBeUndefined();
+      });
+
       it('leaves the draft alone for a book the source has no text for', async () => {
         const { sessions, sessionId, storage } = await sessionGlossingBeta();
 

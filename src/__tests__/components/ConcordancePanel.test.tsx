@@ -53,6 +53,14 @@ function GlossEditProbe() {
   return undefined;
 }
 
+let navigateTo: (ref: SerializedVerseRef) => void = () => {};
+
+/** Publishes {@link navigateTo}. */
+function NavigateProbe() {
+  navigateTo = useInterlinearNav().navigate;
+  return undefined;
+}
+
 /** Genesis, the book the view has open. */
 const GENESIS = makeVerseBook([{ sid: 'GEN 1:3', text: 'Let there be light' }]);
 
@@ -628,6 +636,24 @@ describe('ConcordancePanel', () => {
 
       expect(screen.getByTestId('concordance-scope-verse')).toHaveTextContent('Verse GEN 1:3');
       expect(listedForms()).toEqual(['day', 'days', 'good', 'it', 'was']);
+    });
+
+    it("takes the verse's own section again on a return to the verse that a jump to a heading went to", async () => {
+      await renderPanel({
+        beside: <NavigateProbe />,
+        text: textOf({ books: [HEADED_BOOK] }),
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+        scope: 'section',
+      });
+      await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
+      await settle();
+
+      act(() => navigateTo({ book: 'GEN', chapterNum: 1, verseNum: 4 }));
+      await settle();
+      act(() => navigateTo({ book: 'GEN', chapterNum: 1, verseNum: 3 }));
+      await settle();
+
+      expect(listedForms()).toEqual(['be', 'let', 'light', 'there']);
     });
 
     it('keeps the row the jump came from picked', async () => {

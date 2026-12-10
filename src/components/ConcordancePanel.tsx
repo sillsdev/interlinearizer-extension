@@ -38,6 +38,7 @@ import {
   sectionAt,
   type ConcordanceFilters,
   type ConcordanceOccurrence,
+  type ConcordanceScope,
   type ConcordanceScopeKind,
   type ConcordanceSort,
 } from '../utils/concordance';
@@ -92,6 +93,8 @@ type ConcordancePanelProps = Readonly<{
   /** Resolved localizations covering at least {@link CONCORDANCE_PANEL_STRING_KEYS}. */
   localizedStrings: LanguageStrings;
 }>;
+
+type SectionScope = Extract<ConcordanceScope, Readonly<{ kind: 'section' }>>;
 
 /**
  * The concordance: every word form within a part of the source text around the reference in view,
@@ -148,9 +151,34 @@ export default function ConcordancePanel({
   const [filters, setFilters] = useState<ConcordanceFilters>({});
 
   const { book, chapterNum, verseNum } = currentRef;
+
+  /**
+   * The verse that the last jump to an occurrence went to, with the section the occurrence sits in.
+   * A heading's words sit in the section that the heading opens, whereas a jump to them lands on
+   * the verse before the heading. The section scope keeps the occurrence's section while the view
+   * stays on that verse.
+   */
+  const [jump, setJump] = useState<
+    Readonly<{ book: string; chapter: number; verse: number; section: number }> | undefined
+  >(undefined);
+  const jumpedSection =
+    jump && jump.book === book && jump.chapter === chapterNum && jump.verse === verseNum
+      ? jump.section
+      : undefined;
+  const sectionScope = useMemo(
+    (): SectionScope => ({
+      kind: 'section',
+      book,
+      chapter: chapterNum,
+      verse: verseNum,
+      ...(jumpedSection !== undefined && { section: jumpedSection }),
+    }),
+    [book, chapterNum, verseNum, jumpedSection],
+  );
   const scope = useMemo(
-    () => scopeAround(scopeKind, book, chapterNum, verseNum),
-    [scopeKind, book, chapterNum, verseNum],
+    () =>
+      scopeKind === 'section' ? sectionScope : scopeAround(scopeKind, book, chapterNum, verseNum),
+    [scopeKind, sectionScope, book, chapterNum, verseNum],
   );
   const order = useMemo(() => ({ sort, reversed, scope }), [sort, reversed, scope]);
 
@@ -166,20 +194,29 @@ export default function ConcordancePanel({
   const total = view?.total ?? 0;
 
   const sections = useConcordanceSections(book);
-  const section = useMemo(
-    () =>
-      sections?.length
-        ? sections[sectionAt(sections, { chapter: chapterNum, verse: verseNum })]
-        : undefined,
-    [sections, chapterNum, verseNum],
+  /**
+   * The range of a section scope's section; `undefined` until the host has sent the sections, and
+   * for a section that the book's sections lack.
+   */
+  const sectionOf = useCallback(
+    (of: SectionScope) =>
+      sections?.length ? sections[of.section ?? sectionAt(sections, of)] : undefined,
+    [sections],
   );
+  const section = sectionOf(sectionScope);
 
   /**
-   * Names the part of the text that the rows cover. A section scope names the section, so that a
-   * move between two verses of one section keeps the rows, the scroll and the pick.
+   * Names the part of the text that `of` covers. A section scope names the section, so that a move
+   * between two verses of one section keeps the rows, the scroll and the pick.
    */
-  const scopeKey =
-    scopeKind === 'section' ? `section ${book} ${JSON.stringify(section)}` : JSON.stringify(scope);
+  const keyOfScope = useCallback(
+    (of: ConcordanceScope) =>
+      of.kind === 'section'
+        ? `section ${of.book} ${JSON.stringify(sectionOf(of))}`
+        : JSON.stringify(of),
+    [sectionOf],
+  );
+  const scopeKey = keyOfScope(scope);
 
   /** What the row window starts over on. */
   const listing = useMemo(
@@ -237,7 +274,7 @@ export default function ConcordancePanel({
    * The lookup of the picked form's row while the rows fetched lack it, as they can after a re-sort
    * or a move of the scope.
    */
-  const unsentPick = useConcordanceRowOf(sentPick ? undefined : selectedForm, scope);
+  const unsentPick = useConcordanceRowOf(sentPick ? undefined : selectedForm, scope, filters);
 
   // A ref rather than state, so that each refetch's new row objects cost no extra render.
   const shownRowRef = useRef<ConcordanceRowSummary | undefined>(undefined);
@@ -245,9 +282,9 @@ export default function ConcordancePanel({
 
   /**
    * The row whose occurrences show below the list: the one picked, wherever it ranks, or the first
-   * row while none is picked or the scope no longer holds the picked one. While the picked row is
-   * looked up, the picked row shown before stays. The first row never becomes the pick, so a picked
-   * form that an edit to the text removes is picked again if it returns.
+   * row while none is picked, or while the picked one falls outside the scope or the filters. While
+   * the picked row is looked up, the picked row shown before stays. The first row never becomes the
+   * pick, so a picked form that an edit to the text removes is picked again if it returns.
    */
   const selectedRow =
     sentPick ??
@@ -263,6 +300,12 @@ export default function ConcordancePanel({
   const handleOccurrenceSelect = useCallback(
     (occurrence: ConcordanceOccurrence) => {
       requestFocusToken(occurrence.tokenRef);
+      setJump({
+        book: occurrence.book,
+        chapter: occurrence.chapter,
+        verse: occurrence.verse,
+        section: occurrence.section,
+      });
       navigate({
         book: occurrence.book,
         chapterNum: occurrence.chapter,
@@ -288,6 +331,9 @@ export default function ConcordancePanel({
         status={readStatus}
       />
     );
+  } else if (view.retry && keyOfScope(view.scope) !== scopeKey) {
+    // Rows kept from another scope would read as this scope's counts, so only the retry shows.
+    body = undefined;
   } else if (formCount === 0) {
     body = (
       <EmptyState

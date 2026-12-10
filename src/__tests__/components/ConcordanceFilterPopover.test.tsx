@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ConcordanceFilterPopover, {
   CONCORDANCE_FILTER_STRING_KEYS,
@@ -76,6 +76,17 @@ describe('ConcordanceFilterPopover', () => {
     await user.clear(screen.getByTestId('concordance-filter-min'));
 
     expect(onFiltersChange).toHaveBeenLastCalledWith({ minOccurrences: undefined });
+  });
+
+  it('leaves the bound as it was while a partial entry such as "-" reads as empty', async () => {
+    const { onFiltersChange } = await renderOpen({ minOccurrences: 3 });
+    const field = screen.getByTestId('concordance-filter-min');
+    // Chromium flags a partly typed number as bad input; jsdom never does.
+    Object.defineProperty(field, 'validity', { value: { badInput: true } });
+
+    fireEvent.change(field, { target: { value: '' } });
+
+    expect(onFiltersChange).not.toHaveBeenCalled();
   });
 
   it('leaves the bound as it was for text that is no count', async () => {

@@ -63,6 +63,8 @@ function BoundField({
         onChange={(e) => {
           const typed = e.target.value;
           setText(typed);
+          // A partial entry such as `-` reads as empty, but leaves the bound as it was.
+          if (e.target.validity.badInput) return;
           if (typed.trim() === '') onChange(undefined);
           else if (Number.isInteger(Number(typed)) && Number(typed) >= 0) onChange(Number(typed));
         }}

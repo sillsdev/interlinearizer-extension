@@ -163,14 +163,14 @@ async function benchTier(tier: TierSpec, books: readonly Book[]) {
     ? JSON.parse(
         await concordance['interlinearizer.getConcordance']({
           sessionId,
-          request: { sort: 'occurrenceCount', currentBook: tier.viewBook, offset: 0, count: 40 },
+          request: { sort: 'occurrenceCount', scope: { kind: 'text' }, offset: 0, count: 40 },
         }),
       ).rows.map((r: { form: string }) => r.form)
     : [];
   await time('concordance same form next page', () =>
     concordance['interlinearizer.getConcordance']({
       sessionId,
-      request: { form: formA, offset: 40, count: 40 },
+      request: { form: formA, scope: { kind: 'text' }, offset: 40, count: 40 },
     }),
   );
   let flip = 0;
@@ -178,7 +178,7 @@ async function benchTier(tier: TierSpec, books: readonly Book[]) {
     flip += 1;
     return concordance['interlinearizer.getConcordance']({
       sessionId,
-      request: { form: flip % 2 ? formB : formA, offset: 0, count: 40 },
+      request: { form: flip % 2 ? formB : formA, scope: { kind: 'text' }, offset: 0, count: 40 },
     });
   });
   const repo = new DraftRepository(storage, draft.sourceProjectId, SILENT);

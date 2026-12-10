@@ -14,10 +14,11 @@ import { FETCH_AHEAD_COUNT } from '../../hooks/useFetchedRowWindow';
 import { EXTEND_CHUNK, INITIAL_ROW_COUNT } from '../../hooks/useRowWindow';
 import { emptyAnalysis } from '../../types/empty-factories';
 import {
-  buildConcordanceEntries,
+  ConcordanceEntryList,
   deriveConcordanceRows,
   indexBook,
   type ConcordanceOccurrence,
+  type ConcordanceScope,
 } from '../../utils/concordance';
 import { readText } from '../cache/fake-host';
 import { failingOnce } from '../cache/hook-sessions';
@@ -41,8 +42,9 @@ type DetailOptions = Partial<{
   verses: { sid: string; text: string }[];
   links: TokenAnalysisLink[];
   analyses: TokenAnalysis[];
-  currentBook: string;
-  currentBookName: string;
+  /** The part of the text the detail lists; the whole text by default. */
+  scope: ConcordanceScope;
+  scopeLabel: string;
   onOccurrenceSelect: (occurrence: ConcordanceOccurrence) => void;
   localizedStrings: Record<string, string>;
   /** Senses in the connected lexicon, by sense id. */
@@ -57,7 +59,12 @@ type DetailOptions = Partial<{
  */
 async function renderDetail(options: DetailOptions = {}) {
   const book = makeVerseBook(options.verses ?? [{ sid: 'GEN 1:3', text: 'Let there be light' }]);
-  const entries = buildConcordanceEntries([indexBook(book)], new Collator('en'));
+  const scope = options.scope ?? { kind: 'text' };
+  const scoped = new ConcordanceEntryList([indexBook(book)], new Collator('en')).findInScope(
+    'light',
+    scope,
+  );
+  if (!scoped) throw new Error('the scope has no "light" to list');
   const analyses = options.analyses ?? [];
   const links = options.links ?? [];
   const stored = new Set(analyses.map(({ id }) => id));
@@ -68,16 +75,15 @@ async function renderDetail(options: DetailOptions = {}) {
         .map(({ token, analysisId }) => [token.tokenRef, analysisId]),
     ),
   };
-  const derived = deriveConcordanceRows(entries, approved, options.currentBook ?? 'GEN').find(
-    (r) => r.entry.form === 'light',
+  const [{ entry, occurrenceCountInScope, analyzedCount, status }] = deriveConcordanceRows(
+    [scoped],
+    approved,
   );
-  if (!derived) throw new Error('the text has no "light" to list');
-  const { entry, occurrenceCountInBook, analyzedCount, status } = derived;
   const row = {
     form: entry.form,
     displayText: entry.displayText,
     occurrenceCount: entry.occurrences.length,
-    occurrenceCountInBook,
+    occurrenceCountInScope,
     analyzedCount,
     status,
   };
@@ -92,10 +98,11 @@ async function renderDetail(options: DetailOptions = {}) {
       withTooltipProvider(
         <ConcordanceDetail
           analysisLanguage="en"
-          currentBookName={options.currentBookName ?? 'Genesis'}
           localizedStrings={options.localizedStrings ?? localizedStrings}
           onOccurrenceSelect={options.onOccurrenceSelect ?? (() => {})}
           row={row}
+          scope={scope}
+          scopeLabel={options.scopeLabel ?? 'GEN'}
           sourceLanguageTag="hbo"
         />,
       ),
@@ -129,18 +136,41 @@ describe('ConcordanceDetail', () => {
     expect(form).toHaveAttribute('lang', 'hbo');
   });
 
-  it('counts the occurrences in the current book beside those in the whole text', async () => {
+  /** The scope of the verse GEN 1:4, which holds one of {@link LIGHT_VERSES}' occurrences. */
+  const VERSE_4: ConcordanceScope = { kind: 'verse', book: 'GEN', chapter: 1, verse: 4 };
+
+  it('counts the occurrences within the scope beside those in the whole text', async () => {
     await renderDetail({
       verses: LIGHT_VERSES,
-      currentBook: 'EXO',
-      currentBookName: 'Exodus',
+      scope: VERSE_4,
+      scopeLabel: 'GEN 1:4',
       localizedStrings: {
         ...localizedStrings,
-        '%interlinearizer_concordance_detailCounts%': '{inBook} in {book} of {total}',
+        '%interlinearizer_concordance_detailCounts%': '{inScope} in {scope} of {total}',
       },
     });
 
-    expect(screen.getByTestId('concordance-detail-counts')).toHaveTextContent('0 in Exodus of 3');
+    expect(screen.getByTestId('concordance-detail-counts')).toHaveTextContent('1 in GEN 1:4 of 3');
+  });
+
+  it('counts the occurrences in the whole text alone over the whole text', async () => {
+    await renderDetail({
+      verses: LIGHT_VERSES,
+      localizedStrings: {
+        ...localizedStrings,
+        '%interlinearizer_concordance_detailCountsText%': '{total} in all',
+      },
+    });
+
+    expect(screen.getByTestId('concordance-detail-counts')).toHaveTextContent('3 in all');
+  });
+
+  it('lists only the occurrences within the scope', async () => {
+    await renderDetail({ verses: LIGHT_VERSES, scope: VERSE_4 });
+
+    expect(screen.getAllByTestId('concordance-occurrence').map((o) => o.dataset.tokenRef)).toEqual([
+      'GEN 1:4:0',
+    ]);
   });
 
   it('marks how much of the form is analyzed', async () => {

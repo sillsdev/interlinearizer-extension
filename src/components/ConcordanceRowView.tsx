@@ -32,11 +32,13 @@ type ConcordanceRowViewProps = Readonly<{
   sourceLanguageTag: string;
   /** DOM id of the pane that shows the picked form's detail. */
   detailId: string;
+  /** Whether the row shows the whole text's count beside the scope's count. */
+  showsTotal: boolean;
 }>;
 
 /**
  * One form in the concordance, as a row of its table: how much of it is analyzed, and how often it
- * occurs, in the current book and in the whole text. Focusing the row, by a click or from the
+ * occurs, within the scope and in the whole text. Focusing the row, by a click or from the
  * keyboard, picks it, showing its occurrences below the list.
  */
 function ConcordanceRowView({
@@ -46,6 +48,7 @@ function ConcordanceRowView({
   localizedStrings,
   sourceLanguageTag,
   detailId,
+  showsTotal,
 }: ConcordanceRowViewProps) {
   const formTooltip = useTruncationTooltip<HTMLSpanElement>();
   const { form } = row;
@@ -85,16 +88,18 @@ function ConcordanceRowView({
       </TableCell>
       <TableCell
         className="tw:py-1.5 tw:pe-3 tw:text-end tw:tabular-nums"
-        data-testid="concordance-row-count-in-book"
+        data-testid="concordance-row-count-in-scope"
       >
-        {row.occurrenceCountInBook}
+        {row.occurrenceCountInScope}
       </TableCell>
-      <TableCell
-        className="tw:py-1.5 tw:pe-3 tw:text-end tw:tabular-nums tw:text-muted-foreground"
-        data-testid="concordance-row-count"
-      >
-        {row.occurrenceCount}
-      </TableCell>
+      {showsTotal && (
+        <TableCell
+          className="tw:py-1.5 tw:pe-3 tw:text-end tw:tabular-nums tw:text-muted-foreground"
+          data-testid="concordance-row-count"
+        >
+          {row.occurrenceCount}
+        </TableCell>
+      )}
     </TableRow>
   );
 }

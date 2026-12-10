@@ -256,7 +256,8 @@ export class EditHistory {
 
   /**
    * Records a pass to `book`'s current text, as {@link applyPass} does, without applying one. Meant
-   * for a book whose stored analysis the repository already records as anchored to that text.
+   * for a book whose stored analysis the repository already records as anchored to that text, or
+   * for a book the stored draft holds nothing in.
    */
   notePass(book: ReadonlyBook): void {
     this.recordPass(book);

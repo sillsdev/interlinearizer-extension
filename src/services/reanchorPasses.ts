@@ -61,9 +61,12 @@ function reanchorInTurn(
  * is applied and recorded through `history`, which must apply to `repository`. The draft stays as
  * saved or unsaved as it was, because a pass is bookkeeping rather than an edit.
  *
- * The pass is recorded even over a book the draft neither links into nor holds boundary edits in,
- * because an undo or redo may restore links or boundary edits there. A book the text lacks is
- * passed as a book with no segments.
+ * The pass is recorded in `history` even over a book the draft neither links into nor holds
+ * boundary edits in, because an undo or redo may restore links or boundary edits there. Over such a
+ * book, a pass that changes nothing writes nothing to `repository`, unless the repository records a
+ * text that the book is anchored to. So viewing a source with no draft stored leaves none stored.
+ *
+ * A book the text lacks is passed as a book with no segments.
  *
  * @returns What the repository reports that the pass changed, with the changes that restore what
  *   the pass replaced. `undefined` when the draft already read as re-anchored.
@@ -76,7 +79,19 @@ export async function reanchorStoredBook(
   book: ReadonlyBook,
 ): Promise<AppliedChange | undefined> {
   const draft = await readBooks(repository, [book.bookRef]);
-  return history.applyPass(book, reanchorInTurn(draft, [book]));
+  const changes = reanchorInTurn(draft, [book]);
+  if (
+    !changes &&
+    !booksLinkedIn(draft.analysis).has(book.bookRef) &&
+    segmentationForBook(draft.segmentation, book.bookRef) === undefined &&
+    // Replacing a recorded text keeps a later session from skipping the pass over analysis added
+    // under this one.
+    (await repository.getDraftState()).anchoredVersions[book.bookRef] === undefined
+  ) {
+    history.notePass(book);
+    return undefined;
+  }
+  return history.applyPass(book, changes);
 }
 
 /**

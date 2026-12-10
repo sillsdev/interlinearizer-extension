@@ -148,6 +148,30 @@ describe('reanchorStoredBook', () => {
     });
   });
 
+  it('writes nothing over a book the draft holds nothing in, so no draft is stored', async () => {
+    const { storage, records } = memoryStorage();
+    const repository = new DraftRepository(storage, SOURCE, silentLogger());
+    const history = new EditHistory(repository, reanchorRestored(repository));
+
+    await reanchorStoredBook(repository, history, verseBook('GEN 1:1', 'alpha beta'));
+
+    expect([...records.keys()]).toEqual([]);
+  });
+
+  it('records the text over a book the draft holds nothing in but records as anchored', async () => {
+    const { repository, history } = await storedDraft();
+    await reanchorStoredBook(repository, history, verseBook('GEN 1:1', 'alpha and beta'));
+    const link = linkNamed((await repository.exportAll()).draft, 'tl-gen');
+    await history.apply({ intent: 'deleteLinks', tokenAnalysisLinks: deleting([link]) });
+    const book = verseBook('GEN 1:1', 'alpha beta');
+
+    await reanchorStoredBook(repository, history, book);
+
+    await expect(repository.getDraftState()).resolves.toMatchObject({
+      anchoredVersions: { GEN: book.textVersion },
+    });
+  });
+
   it("moves the draft's splits in the book, keeping its record", async () => {
     const before = verseBook('GEN 1:1', 'alpha beta');
     const { repository, history, stored } = await storedDraft({

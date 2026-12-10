@@ -25,6 +25,8 @@ const LOCALIZED: Record<string, string> = {
   '%interlinearizer_modal_saveAs_none%': 'No existing projects for this source.',
   '%interlinearizer_modal_saveAs_overwrite%': 'Overwrite',
   '%interlinearizer_modal_saveAs_overwrite_confirm_body%': 'Overwrite this project with the draft?',
+  '%interlinearizer_modal_saveAs_overwrite_confirm_body_store%':
+    'Overwrite this project with the open one?',
   '%interlinearizer_modal_saveAs_overwrite_confirm_ok%': 'Overwrite',
   '%interlinearizer_modal_saveAs_overwrite_confirm_cancel%': 'Keep project',
   '%interlinearizer_modal_saveAs_save_active_clean%': 'No changes to save.',
@@ -250,6 +252,18 @@ describe('SaveAsProjectModal', () => {
     await userEvent.click(screen.getByTestId('save-as-overwrite-confirm'));
 
     expect(onOverwrite).toHaveBeenCalledWith(STUB_PROJECT_2);
+  });
+
+  it('confirms an overwrite from a session on the C# store without naming a draft', async () => {
+    mockSendCommand.mockResolvedValue(JSON.stringify([STUB_PROJECT]));
+    render(<SaveAsProjectModal {...defaultProps} onCSharpStore />);
+
+    const row = (await screen.findByText('Unnamed')).closest('li');
+    if (!row) throw new Error('expected the project row to be present');
+    await userEvent.click(within(row).getByRole('button', { name: 'Overwrite' }));
+
+    expect(screen.getByText('Overwrite this project with the open one?')).toBeInTheDocument();
+    expect(screen.queryByText('Overwrite this project with the draft?')).not.toBeInTheDocument();
   });
 
   it('hides the inline overwrite confirm when its Cancel button is clicked', async () => {

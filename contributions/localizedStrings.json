@@ -447,6 +447,7 @@
       "%interlinearizer_modal_saveAs_none%": "No existing interlinears for this source yet.",
       "%interlinearizer_modal_saveAs_overwrite%": "Overwrite",
       "%interlinearizer_modal_saveAs_overwrite_confirm_body%": "Overwrite this interlinear? Its saved analysis will be replaced with the current draft.",
+      "%interlinearizer_modal_saveAs_overwrite_confirm_body_store%": "Overwrite this interlinear? Its analysis will be replaced with a copy of the open interlinear's analysis.",
       "%interlinearizer_modal_saveAs_overwrite_confirm_ok%": "Overwrite",
       "%interlinearizer_modal_saveAs_overwrite_confirm_cancel%": "Cancel",
       "%interlinearizer_modal_saveAs_save_active_clean%": "No changes to save.",

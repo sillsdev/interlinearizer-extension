@@ -9,7 +9,7 @@ import {
   useTruncationTooltip,
 } from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
-import { memo, useCallback, type SyntheticEvent } from 'react';
+import { memo, useCallback } from 'react';
 import type { CatalogPageRow } from '../services/catalogPages';
 import { resolvedOrEmpty } from '../utils/localized-strings';
 import { useDisplayedGloss } from './LexiconSenses';
@@ -82,15 +82,6 @@ function CatalogRowView({
   analysisLanguage,
   revealRequest,
 }: CatalogRowViewProps) {
-  const { analysisId } = row;
-  // Focus that moves onto the check box also reaches the row's handler, and must not pick the row.
-  const handleFocus = useCallback(
-    (event: SyntheticEvent<HTMLTableRowElement>) => {
-      if (event.target === event.currentTarget) onSelect(analysisId);
-    },
-    [analysisId, onSelect],
-  );
-
   /**
    * Scrolls the row into view each time `revealRequest` takes a new value, so a re-render that
    * leaves it unchanged never drags a reader back.
@@ -133,7 +124,7 @@ function CatalogRowView({
       data-selected={String(isSelected)}
       data-state={isSelected ? 'selected' : undefined}
       data-testid="catalog-row"
-      onSelect={handleFocus}
+      onSelect={() => onSelect(row.analysisId)}
       setFocusAlsoRunsSelect
     >
       {onCheckedChange && (

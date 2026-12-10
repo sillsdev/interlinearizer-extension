@@ -44,6 +44,8 @@ export type SessionView = Readonly<{
   boundaries: SegmentationDispatch;
   /** Makes `tag` the language that the session's edits are made in. */
   setAnalysisLanguage: (tag: string) => void;
+  /** Asks the session to read again the lexicon senses that its catalog orders rows by. */
+  refreshLexiconSenses: () => void;
 }>;
 
 /** A draft kept by a session, and the moves through its history. Each move settles once made. */

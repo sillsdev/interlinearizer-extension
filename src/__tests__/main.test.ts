@@ -18,6 +18,7 @@ import { AnalysisSessions } from '../services/analysisSessions';
 import { ApprovalRuleError } from '../services/commands/approvalRule';
 import * as bookService from '../services/bookService';
 import { DraftRepository } from '../services/draftRepository';
+import * as hostLexicons from '../services/hostLexicons';
 import * as hostPerf from '../services/hostPerf';
 import * as projectStorage from '../services/projectStorage';
 import * as pt9ImportService from '../services/pt9ImportService';
@@ -606,6 +607,41 @@ describe('main', () => {
       });
     });
 
+    describe('lexicon changes', () => {
+      /** Activates, returning what the host lexicons report a changed project to. */
+      async function activateForLexiconChange(): Promise<(projectId: string) => void> {
+        const createLexicons = jest.spyOn(hostLexicons, 'createHostLexicons');
+        await activate(createTestActivationContext());
+        return createLexicons.mock.calls[0][0].onChange;
+      }
+
+      it("reports a lexicon change through the source's session", async () => {
+        const reportLexiconChange = jest
+          .spyOn(AnalysisSessions.prototype, 'reportLexiconChange')
+          .mockResolvedValue(undefined);
+        const onChange = await activateForLexiconChange();
+
+        onChange('src-project');
+
+        expect(reportLexiconChange).toHaveBeenCalledWith('src-project');
+      });
+
+      it('logs a lexicon change report that fails', async () => {
+        jest
+          .spyOn(AnalysisSessions.prototype, 'reportLexiconChange')
+          .mockRejectedValue(new Error('closing'));
+        const onChange = await activateForLexiconChange();
+
+        onChange('src-project');
+        await nextTick();
+
+        expect(__mockLogger.warn).toHaveBeenCalledWith(
+          'Interlinearizer: could not report the lexicon change to project src-project',
+          expect.any(Error),
+        );
+      });
+    });
+
     it('registers the WebView provider with a callable getWebView handler', async () => {
       const context = createTestActivationContext();
       await activate(context);
@@ -726,13 +762,13 @@ describe('main', () => {
     });
 
     it('adds every created registration to the activation context for disposal', async () => {
+      const createLexicons = jest.spyOn(hostLexicons, 'createHostLexicons');
       const context = createTestActivationContext();
 
       await activate(context);
 
-      // Every registration must reach the context for disposal: WebView provider, each command,
-      // validator, and network event, and the two lifecycle subscriptions. Deriving the count from
-      // mock calls stays resilient as commands are added or removed.
+      // Every registration must reach the context for disposal. Deriving the count from mock calls
+      // stays resilient as registrations are added or removed.
       const expectedRegistrationCount =
         __mockRegisterWebViewProvider.mock.calls.length +
         __mockRegisterCommand.mock.calls.length +
@@ -741,7 +777,8 @@ describe('main', () => {
         __mockGetNetworkEvent.mock.calls.length +
         __mockOnDidOpenWebView.mock.calls.length +
         __mockOnDidUpdateWebView.mock.calls.length +
-        __mockOnDidCloseWebView.mock.calls.length;
+        __mockOnDidCloseWebView.mock.calls.length +
+        createLexicons.mock.calls.length;
       expect(context.registrations.unsubscribers.size).toBe(expectedRegistrationCount);
     });
 

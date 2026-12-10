@@ -91,6 +91,7 @@ function makeSessions(projects: InterlinearProject[] = []) {
     getInterfaceLanguages: jest.fn(async (): Promise<string[]> => []),
     startTextRead: jest.fn<Promise<void>, [string]>(async () => {}),
     stopTextRead: jest.fn<Promise<void>, [string]>(async () => {}),
+    releaseLexicons: jest.fn<Promise<void>, [string]>(async () => {}),
     holdTextRead: jest.fn<void, [string, Promise<unknown>]>(),
     heldBook: jest.fn<Book | undefined, [string, string, SegmentationDelta | undefined]>(
       () => undefined,
@@ -353,6 +354,22 @@ describe('AnalysisSessions', () => {
       await running;
       await closing;
       expect(host.releaseDraftRepository).toHaveBeenCalledWith(SOURCE);
+    });
+
+    it("releases the source's lexicon senses once the commands sent before it settle", async () => {
+      const { host, sessions } = makeSessions();
+      const { sessionId } = await sessions.open(SOURCE);
+      const command = deferred();
+      const running = sessions.run(sessionId, () => command.promise);
+
+      const closing = sessions.close(sessionId);
+      await flushPromises();
+
+      expect(host.releaseLexicons).not.toHaveBeenCalled();
+      command.resolve();
+      await running;
+      await closing;
+      expect(host.releaseLexicons).toHaveBeenCalledWith(SOURCE);
     });
 
     it("releases no draft for a Paratext 9 import's session", async () => {
@@ -1538,6 +1555,32 @@ describe('AnalysisSessions', () => {
         const { host, sessions } = makeSessions();
 
         await sessions.reportTextReadProgress(SOURCE, true);
+
+        expect(host.reportChange).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('a change to the lexicon senses', () => {
+      it('names the catalog, keeping the unsaved mark', async () => {
+        const { host, sessions, sessionId } = await sessionHolding();
+
+        await sessions.reportLexiconChange(SOURCE);
+
+        expect(host.reportChange).toHaveBeenCalledWith({
+          sessionId,
+          changeId: expect.any(String),
+          keepsUnsavedMark: true,
+          books: [],
+          analysisIds: [],
+          forms: [],
+          queries: ['getCatalogRows'],
+        });
+      });
+
+      it('reports nothing for a source with no session open', async () => {
+        const { host, sessions } = makeSessions();
+
+        await sessions.reportLexiconChange(SOURCE);
 
         expect(host.reportChange).not.toHaveBeenCalled();
       });

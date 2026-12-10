@@ -1198,6 +1198,11 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       schema: { type: 'string' },
     },
   },
+  'interlinearizer.refreshLexiconSenses': {
+    summary: "Read again the lexicon senses that a session's catalog orders its rows by",
+    params: sessionArgs(),
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
   'interlinearizer.locateCatalogRows': {
     summary:
       "Find where in a listing of a session's analysis catalog the named analyses, or all it keeps, sit",

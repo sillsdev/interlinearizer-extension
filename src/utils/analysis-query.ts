@@ -156,7 +156,7 @@ export interface CatalogQuery {
   sort: CatalogSort;
   /**
    * Reverses the order that {@link CatalogQuery.sort} sets, leaving the rows that it ties in order.
-   * A gloss sort still lists the rows with no gloss in the scope's language last.
+   * A gloss sort still lists the rows that display no gloss last.
    */
   reversed?: boolean;
   filters: CatalogFilters;
@@ -164,6 +164,12 @@ export interface CatalogQuery {
   surfaceCollator: Collator;
   /** Collates glosses, so ordering follows the analysis language rather than code points. */
   glossCollator: Collator;
+  /**
+   * The gloss of the lexicon sense that `ref` names, in the scope's analysis language; `''` when
+   * none is known. A row with no gloss of its own sorts by its sense's gloss, the gloss it
+   * displays. Absent, such a row sorts as one with no gloss.
+   */
+  senseGloss?: (ref: SenseRef) => string;
   /**
    * Whether the source text holds a normalized word form, `undefined` until every book has been
    * read. Absent, the text counts as unread.
@@ -508,17 +514,26 @@ function compareFirstUsage(a: CatalogEntry, b: CatalogEntry): number {
   return compareDocumentOrder(a.firstUsage, b.firstUsage);
 }
 
-/** Orders a row with no gloss in the scope's language after one that has one. */
-function compareGlossPresence(a: CatalogEntry, b: CatalogEntry): number {
-  return Number(!a.gloss) - Number(!b.gloss);
+/** The gloss a row displays: its own, else its sense's when `query` can read that. */
+function displayedGloss(row: CatalogEntry, query: CatalogQuery): string {
+  if (row.gloss || !row.glossSenseRef) return row.gloss;
+  return query.senseGloss?.(row.glossSenseRef) ?? '';
+}
+
+/** Orders a row that displays no gloss after one that displays one. */
+function compareGlossPresence(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
+  return Number(!displayedGloss(a, query)) - Number(!displayedGloss(b, query));
 }
 
 /**
- * Orders two rows by gloss, an analysis with none in the scope's language coming after every one
- * that has one.
+ * Orders two rows by the gloss each displays, a row displaying none coming after every one that
+ * displays one.
  */
-function compareGloss(a: CatalogEntry, b: CatalogEntry, glossCollator: Collator): number {
-  return compareGlossPresence(a, b) || glossCollator.compare(a.gloss, b.gloss);
+function compareGloss(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
+  return (
+    compareGlossPresence(a, b, query) ||
+    query.glossCollator.compare(displayedGloss(a, query), displayedGloss(b, query))
+  );
 }
 
 /**
@@ -784,10 +799,10 @@ function passesFilters(
 /**
  * Orders two rows by the query's sort key: counts descending, so the most used lead; text and first
  * usage ascending. {@link CatalogQuery.reversed} reverses the order, except that a gloss sort keeps
- * the rows with no gloss in the scope's language last.
+ * the rows that display no gloss last.
  */
 function compareBySortKey(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
-  const blanksLast = query.sort === 'gloss' ? compareGlossPresence(a, b) : 0;
+  const blanksLast = query.sort === 'gloss' ? compareGlossPresence(a, b, query) : 0;
   const order = compareByUnreversedKey(a, b, query);
   return blanksLast || (query.reversed ? -order : order);
 }
@@ -806,7 +821,7 @@ function compareByUnreversedKey(a: CatalogEntry, b: CatalogEntry, query: Catalog
     case 'surfaceText':
       return query.surfaceCollator.compare(a.surfaceText, b.surfaceText);
     case 'gloss':
-      return compareGloss(a, b, query.glossCollator);
+      return compareGloss(a, b, query);
     case 'firstUsage':
       return compareFirstUsage(a, b);
     // no default
@@ -815,10 +830,7 @@ function compareByUnreversedKey(a: CatalogEntry, b: CatalogEntry, query: Catalog
 
 /** Orders two rows by their form ascending, falling back to their gloss. */
 function compareByText(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
-  return (
-    query.surfaceCollator.compare(a.surfaceText, b.surfaceText) ||
-    compareGloss(a, b, query.glossCollator)
-  );
+  return query.surfaceCollator.compare(a.surfaceText, b.surfaceText) || compareGloss(a, b, query);
 }
 
 /**

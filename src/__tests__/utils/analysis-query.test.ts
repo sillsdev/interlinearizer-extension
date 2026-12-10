@@ -1,9 +1,10 @@
 /// <reference types="jest" />
 
-import type { AssignmentStatus, TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
+import type { AssignmentStatus, SenseRef, TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
 import { Collator } from 'platform-bible-utils';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { FIXTURE_STAMPS, makeVerseBook } from '../test-helpers';
+import { testSenseRef } from '../components/test-helpers';
 import type { TokenAnalysisSummary } from '../../types/analysis-repository';
 import { AnalysisIndex } from '../../services/analysisIndex';
 import {
@@ -899,6 +900,64 @@ describe('applyCatalogQuery sort', () => {
 
     expect(applyCatalogQuery(rows, makeQuery({ sort: 'gloss' })).map((r) => r.analysisId)) //
       .toEqual(['ta-2', 'ta-1']);
+  });
+
+  describe('a row glossed only by its lexicon sense', () => {
+    const senseGlosses: Record<string, string> = {
+      'sense-mango': 'mango',
+      'sense-aardvark': 'aardvark',
+    };
+    const senseGloss = (ref: SenseRef) => senseGlosses[ref.senseId] ?? '';
+    const byGloss = (glossed: TextAnalysis, overrides: Partial<CatalogQuery> = {}) =>
+      applyCatalogQuery(
+        buildCatalogRows(glossed, scope),
+        makeQuery({ sort: 'gloss', ...overrides }),
+      ).map((r) => r.analysisId);
+    const betweenTyped: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-zebra', surfaceText: 'a', gloss: { en: 'zebra' } },
+        {
+          ...FIXTURE_STAMPS,
+          id: 'ta-mango',
+          surfaceText: 'b',
+          glossSenseRef: testSenseRef('sense-mango'),
+        },
+        { ...FIXTURE_STAMPS, id: 'ta-apple', surfaceText: 'c', gloss: { en: 'apple' } },
+      ],
+    };
+
+    it("sorts by its sense's gloss among typed glosses", () => {
+      expect(byGloss(betweenTyped, { senseGloss })).toEqual(['ta-apple', 'ta-mango', 'ta-zebra']);
+    });
+
+    it("sorts by its sense's gloss among typed glosses when reversed", () => {
+      expect(byGloss(betweenTyped, { senseGloss, reversed: true })) //
+        .toEqual(['ta-zebra', 'ta-mango', 'ta-apple']);
+    });
+
+    it('sorts as a row with no gloss when the query reads no senses', () => {
+      expect(byGloss(betweenTyped)).toEqual(['ta-apple', 'ta-zebra', 'ta-mango']);
+    });
+
+    // The sense's gloss, aardvark, would put ta-linked first.
+    it("sorts a row by its own gloss over its sense's", () => {
+      const typedOverSense: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          {
+            ...FIXTURE_STAMPS,
+            id: 'ta-linked',
+            surfaceText: 'a',
+            gloss: { en: 'zebra' },
+            glossSenseRef: testSenseRef('sense-aardvark'),
+          },
+          { ...FIXTURE_STAMPS, id: 'ta-apple', surfaceText: 'b', gloss: { en: 'apple' } },
+        ],
+      };
+
+      expect(byGloss(typedOverSense, { senseGloss })).toEqual(['ta-apple', 'ta-linked']);
+    });
   });
 
   // ta-1 is the more used analysis, so a count sort would put it first; ta-2 appears earlier.

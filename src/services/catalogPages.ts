@@ -22,6 +22,7 @@ import {
 import { normalizeSurfaceForm } from '../utils/analysis-identity';
 import { firstInOrder } from '../utils/first-in-order';
 import { collatorForTag } from '../utils/language-tags';
+import { multiStringTextByLanguage } from '../utils/multi-string';
 
 /** What a view asks of the catalog: how to narrow and order the rows, and which of them to send. */
 export interface CatalogPageRequest {
@@ -87,6 +88,7 @@ function queryOf(
   scope: CatalogScope,
   request: Omit<CatalogPageRequest, 'offset' | 'count'>,
   isFormInText: (form: string) => boolean | undefined,
+  senseOf: SenseLookup | undefined,
 ): CatalogQuery {
   return {
     search: request.search,
@@ -95,8 +97,25 @@ function queryOf(
     filters: request.filters,
     surfaceCollator: collatorForTag(request.sourceLanguageTag),
     glossCollator: collatorForTag(scope.analysisLanguage),
+    ...(senseOf && {
+      senseGloss: (ref: SenseRef) =>
+        multiStringTextByLanguage(senseOf(ref)?.gloss, scope.analysisLanguage),
+    }),
     isFormInText,
   };
+}
+
+/**
+ * The lexicon senses whose glosses the catalog's rows display in place of a gloss of their own in
+ * the scope's analysis language. Each sense is listed once per row that displays it.
+ */
+export function displayedSenseRefs(
+  summaries: readonly TokenAnalysisSummary[],
+  scope: CatalogScope,
+): SenseRef[] {
+  return buildCatalogEntries(summaries, scope).flatMap(({ gloss, glossSenseRef }) =>
+    !gloss && glossSenseRef ? [glossSenseRef] : [],
+  );
 }
 
 /** What the catalog derives from a list of summaries whatever the scope. */
@@ -133,15 +152,18 @@ function scopeFreeOf(
  * @param request How to narrow and order the rows, and which of them to send.
  * @param isFormInText Whether the text holds a normalized word form, `undefined` until the whole
  *   text has been read.
+ * @param senseOf Reads the senses that rows with no gloss of their own display. Absent, those rows
+ *   sort as rows with no gloss.
  */
 export function getCatalogPage(
   summaries: readonly TokenAnalysisSummary[],
   scope: CatalogScope,
   request: CatalogPageRequest,
   isFormInText: (form: string) => boolean | undefined,
+  senseOf?: SenseLookup,
 ): CatalogPage {
   const entries = buildCatalogEntries(summaries, scope);
-  const query = queryOf(scope, request, isFormInText);
+  const query = queryOf(scope, request, isFormInText, senseOf);
   const kept = narrowCatalog(entries, query);
   const end = request.offset + request.count;
   // The sort key alone is far cheaper to compare than the text that breaks its ties, so it narrows
@@ -184,7 +206,8 @@ export function getCatalogPage(
 /**
  * Where in the listing that `request` asks for each kept analysis sits, in listing order: those of
  * `analysisIds`, or every kept one when `analysisIds` is absent. An analysis the request does not
- * keep is left out.
+ * keep is left out. Under the gloss sort, a row with no gloss of its own is ordered by the gloss of
+ * the sense that `senseOf` reads, as in {@link getCatalogPage}.
  */
 export function locateCatalogRows(
   summaries: readonly TokenAnalysisSummary[],
@@ -192,10 +215,11 @@ export function locateCatalogRows(
   request: Omit<CatalogPageRequest, 'offset' | 'count'>,
   isFormInText: (form: string) => boolean | undefined,
   analysisIds?: readonly string[],
+  senseOf?: SenseLookup,
 ): [analysisId: string, index: number][] {
   const listing = applyCatalogQuery(
     buildCatalogEntries(summaries, scope),
-    queryOf(scope, request, isFormInText),
+    queryOf(scope, request, isFormInText, senseOf),
   );
   const wanted = analysisIds && new Set(analysisIds);
   return listing.flatMap(({ analysisId }, index): [string, number][] =>

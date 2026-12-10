@@ -159,12 +159,24 @@ export default function ConcordancePanel({
    * stays on that verse.
    */
   const [jump, setJump] = useState<
-    Readonly<{ book: string; chapter: number; verse: number; section: number }> | undefined
+    | Readonly<{
+        book: string;
+        chapter: number;
+        verse: number;
+        section: number;
+        /** Whether the view has reached the verse; once it has, leaving the verse ends the jump. */
+        landed: boolean;
+      }>
+    | undefined
   >(undefined);
-  const jumpedSection =
-    jump && jump.book === book && jump.chapter === chapterNum && jump.verse === verseNum
-      ? jump.section
-      : undefined;
+  const atJump =
+    jump !== undefined &&
+    jump.book === book &&
+    jump.chapter === chapterNum &&
+    jump.verse === verseNum;
+  if (jump && atJump && !jump.landed) setJump({ ...jump, landed: true });
+  if (jump && !atJump && jump.landed) setJump(undefined);
+  const jumpedSection = atJump ? jump.section : undefined;
   const sectionScope = useMemo(
     (): SectionScope => ({
       kind: 'section',
@@ -305,6 +317,7 @@ export default function ConcordancePanel({
         chapter: occurrence.chapter,
         verse: occurrence.verse,
         section: occurrence.section,
+        landed: false,
       });
       navigate({
         book: occurrence.book,

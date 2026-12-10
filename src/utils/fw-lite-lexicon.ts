@@ -1,4 +1,5 @@
-import papi, { logger } from '@papi/frontend';
+import type frontendPapi from '@papi/frontend';
+import type { logger as frontendLogger } from '@papi/frontend';
 import type { MultiString } from 'interlinearizer';
 import type {
   LexiconProvider,
@@ -30,104 +31,6 @@ const NO_LINK_UNSUBSCRIBER: UnsubscriberAsync = async () => true;
  * Generous, since nothing orders that extension's activation before this one's.
  */
 const AVAILABILITY_TIMEOUT_MS = 10_000;
-
-/**
- * Cached once found, so a session pays the wait once rather than once per connection.
- *
- * Dropped when the Lexicon extension disposes it: the proxy is revoked then, so a call on the old
- * one throws rather than missing.
- */
-let entryService: LexiconEntryService | undefined;
-
-/**
- * The look-up in flight, so a caller arriving during one waits on that rather than on a wait of its
- * own. Nothing is held once it settles: a look-up that found the service leaves it cached, and one
- * that found none is started afresh by the next call.
- */
-let entryServiceLookup: Promise<LexiconEntryService | undefined> | undefined;
-
-/** Told whether the entry service can be reached, each time it is found or lost. */
-const availabilityListeners = new Set<(available: boolean) => void>();
-
-/** Caches `service` and tells every availability watch whether a service is now held. */
-function setEntryService(service: LexiconEntryService | undefined): void {
-  entryService = service;
-  availabilityListeners.forEach((listener) => listener(service !== undefined));
-}
-
-/** Waits for the entry service to be registered, and caches it until it is disposed. */
-async function lookUpEntryService(): Promise<LexiconEntryService | undefined> {
-  try {
-    await papi.networkObjectStatus.waitForNetworkObject(
-      { id: ENTRY_SERVICE_ID },
-      AVAILABILITY_TIMEOUT_MS,
-    );
-    const service = await papi.networkObjects.get<LexiconEntryService>(ENTRY_SERVICE_ID);
-    // The proxy is revoked as soon as this returns, so the handler only drops a reference. It
-    // clears its own service, not whatever is cached, so a late fire cannot evict a replacement.
-    service?.onDidDispose(() => {
-      if (entryService === service) setEntryService(undefined);
-    });
-    if (service) setEntryService(service);
-  } catch (e) {
-    logger.debug('Interlinearizer: the lexicon entry service is unavailable', e);
-  }
-  return entryService;
-}
-
-/**
- * Reaches the Lexicon extension's entry service, waiting for it to be registered in case that
- * extension has not finished activating.
- *
- * @returns The service, or `undefined` when nothing registers it in time - the shape of running
- *   without FieldWorks Lite installed.
- */
-async function getEntryService(): Promise<LexiconEntryService | undefined> {
-  if (entryService) return entryService;
-  entryServiceLookup ??= lookUpEntryService().finally(() => {
-    entryServiceLookup = undefined;
-  });
-  return entryServiceLookup;
-}
-
-/** Discards what a session has found so the next look-up starts over. */
-export function resetEntryServiceForTesting(): void {
-  entryService = undefined;
-  entryServiceLookup = undefined;
-  availabilityListeners.clear();
-}
-
-/**
- * Watches whether the entry service can be reached.
- *
- * The first look-up gives up after {@link AVAILABILITY_TIMEOUT_MS}, so FieldWorks Lite reads as
- * absent promptly where it is not installed. After that, the service is looked up again whenever
- * the network announces it. That catches a service that registers late, and one that the Lexicon
- * extension disposes and registers again.
- */
-async function subscribeToAvailability(
-  callback: (available: boolean) => void,
-): Promise<UnsubscriberAsync> {
-  let lastReported: boolean | undefined;
-  const report = (available: boolean) => {
-    if (available === lastReported) return;
-    lastReported = available;
-    callback(available);
-  };
-  availabilityListeners.add(report);
-  const stopWatchingCreation = papi.networkObjects.onDidCreateNetworkObject(({ id }) => {
-    if (id === ENTRY_SERVICE_ID) getEntryService();
-  });
-
-  // A service cached before this watch began was never reported to it. Where the look-up has just
-  // found the service, this report repeats one already made. The repeat is dropped as unchanged.
-  report((await getEntryService()) !== undefined);
-
-  return async () => {
-    availabilityListeners.delete(report);
-    return stopWatchingCreation();
-  };
-}
 
 /**
  * Maps a lexicon sense to what the Interlinearizer displays. Only the gloss carries over:
@@ -281,151 +184,261 @@ function matchingSenses(entry: LexiconEntry, query: SenseQuery): LexiconSense[] 
   return senses.filter((sense) => senseGlosses(sense, query.writingSystem).some(matches));
 }
 
+/** The PAPI services the FieldWorks Lite provider reaches the Lexicon extension through. */
+export type FwLitePapi = Pick<
+  typeof frontendPapi,
+  'networkObjectStatus' | 'networkObjects' | 'projectDataProviders' | 'commands'
+>;
+
+/** Where the FieldWorks Lite provider reports what goes wrong reaching the Lexicon extension. */
+export type FwLiteLogger = Pick<typeof frontendLogger, 'debug' | 'warn' | 'error'>;
+
 /**
- * One connection to one FieldWorks Lite lexicon, or to none.
- *
- * With no lexicon connected the resolver offers no capability, so nothing invites the user to
- * search or add to a lexicon that is not there.
+ * FieldWorks Lite, reached through the Lexicon extension over `papi`. Each provider finds and
+ * caches the entry service on its own.
  */
-function createResolver(lexiconCode?: string): LexiconResolver {
-  const connected = !!lexiconCode;
-  return {
-    authorities: [FW_LITE_AUTHORITY],
-    capabilities: {
-      search: connected,
-      create: connected,
-      // FW Lite's model, MiniLcm, records neither.
-      allomorphs: false,
-      msas: false,
-    },
+export function createFwLiteLexiconProvider(
+  papi: FwLitePapi,
+  logger: FwLiteLogger,
+): LexiconProvider {
+  /**
+   * Cached once found, so the provider pays the wait once rather than once per connection.
+   *
+   * Dropped when the Lexicon extension disposes it: the proxy is revoked then, so a call on the old
+   * one throws rather than missing.
+   */
+  let entryService: LexiconEntryService | undefined;
 
-    resolveSense: async (ref) => {
-      // The connected lexicon is the only one this resolver answers for, so a ref naming another
-      // misses whether or not that lexicon exists.
-      if (!lexiconCode || ref.projectId !== lexiconCode) return undefined;
-      const sense = await (await getEntryService())?.getSense(lexiconCode, ref.senseId);
-      return sense ? toResolvedSense(sense) : undefined;
-    },
+  /**
+   * The look-up in flight, so a caller arriving during one waits on that rather than on a wait of
+   * its own. Nothing is held once it settles: a look-up that found the service leaves it cached,
+   * and one that found none is started afresh by the next call.
+   */
+  let entryServiceLookup: Promise<LexiconEntryService | undefined> | undefined;
 
-    listEntrySenses: async (ref) => {
-      if (!lexiconCode || ref.projectId !== lexiconCode) return undefined;
-      const service = await getEntryService();
-      const sense = await service?.getSense(lexiconCode, ref.senseId);
-      if (!service || !sense) return undefined;
-      const entry = await service.getEntry(lexiconCode, sense.entryId);
-      return entry ? toCandidates(entry, entry.senses, lexiconCode) : undefined;
-    },
+  /** Told whether the entry service can be reached, each time it is found or lost. */
+  const availabilityListeners = new Set<(available: boolean) => void>();
 
-    searchSenses: async (query) => {
-      if (!lexiconCode) return [];
-      const service = await getEntryService();
-      if (!service) return [];
-      const results = await Promise.all(
-        searchSpellings(query.text).map((surfaceForm) =>
-          service.getEntries(lexiconCode, { surfaceForm }),
-        ),
+  /** Caches `service` and tells every availability watch whether a service is now held. */
+  function setEntryService(service: LexiconEntryService | undefined): void {
+    entryService = service;
+    availabilityListeners.forEach((listener) => listener(service !== undefined));
+  }
+
+  /** Waits for the entry service to be registered, and caches it until it is disposed. */
+  async function lookUpEntryService(): Promise<LexiconEntryService | undefined> {
+    try {
+      await papi.networkObjectStatus.waitForNetworkObject(
+        { id: ENTRY_SERVICE_ID },
+        AVAILABILITY_TIMEOUT_MS,
       );
-      const entries = uniqueEntries(results.flatMap((result) => result ?? []));
-      // The backend matches the text within any form or gloss, in every writing system, and cannot
-      // be told otherwise. So the query's field, exactness, and writing system narrow its results
-      // here instead.
-      const candidates = entries.flatMap((entry) =>
-        toCandidates(entry, matchingSenses(entry, query), lexiconCode),
-      );
-      // Clamped, since a negative end offset would trim candidates off the end rather than cap
-      // them: a caller asking for at most -1 gets none, not all but one.
-      return query.limit === undefined ? candidates : candidates.slice(0, Math.max(0, query.limit));
-    },
-
-    listAnalysisLanguages: async () => {
-      if (!lexiconCode) return undefined;
-      const writingSystems = await (await getEntryService())?.getWritingSystems(lexiconCode);
-      if (!writingSystems) return undefined;
-      // No gloss is typed in a writing system that records speech.
-      return (writingSystems.analysis ?? [])
-        .filter((writingSystem) => !writingSystem.isAudio)
-        .map((writingSystem) => writingSystem.wsId);
-    },
-
-    createEntry: async (draft) => {
-      if (!lexiconCode) throw new Error('No lexicon is connected to create an entry in.');
-      const service = await getEntryService();
-      if (!service) throw new Error('The lexicon is unreachable, so no entry was created.');
-
-      // One sense always, gloss or none: a created entry is only useful here if a gloss can link to
-      // a sense of it.
-      const entry = await service.addEntry(lexiconCode, {
-        lexemeForm: { [draft.writingSystem]: draft.form },
-        senses: [{ gloss: draft.gloss ?? {} }],
+      const service = await papi.networkObjects.get<LexiconEntryService>(ENTRY_SERVICE_ID);
+      // The proxy is revoked as soon as this returns, so the handler only drops a reference. It
+      // clears its own service, not whatever is cached, so a late fire cannot evict a replacement.
+      service?.onDidDispose(() => {
+        if (entryService === service) setEntryService(undefined);
       });
-      const senseId = entry?.senses?.[0]?.id;
-      if (!entry || !senseId) {
-        throw new Error('The lexicon reported no entry and sense to link a gloss to.');
-      }
-      return {
-        entryRef: { authority: FW_LITE_AUTHORITY, projectId: lexiconCode, entryId: entry.id },
-        senseRef: { authority: FW_LITE_AUTHORITY, projectId: lexiconCode, senseId },
-      };
-    },
+      if (service) setEntryService(service);
+    } catch (e) {
+      logger.debug('Interlinearizer: the lexicon entry service is unavailable', e);
+    }
+    return entryService;
+  }
+
+  /**
+   * Reaches the Lexicon extension's entry service, waiting for it to be registered in case that
+   * extension has not finished activating.
+   *
+   * @returns The service, or `undefined` when it cannot be reached in time - the shape of running
+   *   without FieldWorks Lite installed.
+   */
+  async function getEntryService(): Promise<LexiconEntryService | undefined> {
+    if (entryService) return entryService;
+    entryServiceLookup ??= lookUpEntryService().finally(() => {
+      entryServiceLookup = undefined;
+    });
+    return entryServiceLookup;
+  }
+
+  /**
+   * Watches whether the entry service can be reached.
+   *
+   * The first look-up gives up after {@link AVAILABILITY_TIMEOUT_MS}, so FieldWorks Lite reads as
+   * absent promptly where it is not installed. After that, the service is looked up again whenever
+   * the network announces it. That catches a service that registers late, and one that the Lexicon
+   * extension disposes and registers again.
+   */
+  async function subscribeToAvailability(
+    callback: (available: boolean) => void,
+  ): Promise<UnsubscriberAsync> {
+    let lastReported: boolean | undefined;
+    const report = (available: boolean) => {
+      if (available === lastReported) return;
+      lastReported = available;
+      callback(available);
+    };
+    availabilityListeners.add(report);
+    const stopWatchingCreation = papi.networkObjects.onDidCreateNetworkObject(({ id }) => {
+      if (id === ENTRY_SERVICE_ID) getEntryService();
+    });
+
+    // A service cached before this watch began was never reported to it. Where the look-up has just
+    // found the service, this report repeats one already made. The repeat is dropped as unchanged.
+    report((await getEntryService()) !== undefined);
+
+    return async () => {
+      availabilityListeners.delete(report);
+      return stopWatchingCreation();
+    };
+  }
+
+  /**
+   * One connection to one FieldWorks Lite lexicon, or to none.
+   *
+   * With no lexicon connected the resolver offers no capability, so nothing invites the user to
+   * search or add to a lexicon that is not there.
+   */
+  function createResolver(lexiconCode?: string): LexiconResolver {
+    const connected = !!lexiconCode;
+    return {
+      authorities: [FW_LITE_AUTHORITY],
+      capabilities: {
+        search: connected,
+        create: connected,
+        // FW Lite's model, MiniLcm, records neither.
+        allomorphs: false,
+        msas: false,
+      },
+
+      resolveSense: async (ref) => {
+        // The connected lexicon is the only one this resolver answers for, so a ref naming another
+        // misses whether or not that lexicon exists.
+        if (!lexiconCode || ref.projectId !== lexiconCode) return undefined;
+        const sense = await (await getEntryService())?.getSense(lexiconCode, ref.senseId);
+        return sense ? toResolvedSense(sense) : undefined;
+      },
+
+      listEntrySenses: async (ref) => {
+        if (!lexiconCode || ref.projectId !== lexiconCode) return undefined;
+        const service = await getEntryService();
+        const sense = await service?.getSense(lexiconCode, ref.senseId);
+        if (!service || !sense) return undefined;
+        const entry = await service.getEntry(lexiconCode, sense.entryId);
+        return entry ? toCandidates(entry, entry.senses, lexiconCode) : undefined;
+      },
+
+      searchSenses: async (query) => {
+        if (!lexiconCode) return [];
+        const service = await getEntryService();
+        if (!service) return [];
+        const results = await Promise.all(
+          searchSpellings(query.text).map((surfaceForm) =>
+            service.getEntries(lexiconCode, { surfaceForm }),
+          ),
+        );
+        const entries = uniqueEntries(results.flatMap((result) => result ?? []));
+        // The backend matches the text within any form or gloss, in every writing system, and cannot
+        // be told otherwise. So the query's field, exactness, and writing system narrow its results
+        // here instead.
+        const candidates = entries.flatMap((entry) =>
+          toCandidates(entry, matchingSenses(entry, query), lexiconCode),
+        );
+        // Clamped, because a negative end offset would trim candidates off the end rather than cap
+        // them: a caller asking for at most -1 gets none, not all but one.
+        return query.limit === undefined
+          ? candidates
+          : candidates.slice(0, Math.max(0, query.limit));
+      },
+
+      listAnalysisLanguages: async () => {
+        if (!lexiconCode) return undefined;
+        const writingSystems = await (await getEntryService())?.getWritingSystems(lexiconCode);
+        if (!writingSystems) return undefined;
+        // No gloss is typed in a writing system that records speech.
+        return (writingSystems.analysis ?? [])
+          .filter((writingSystem) => !writingSystem.isAudio)
+          .map((writingSystem) => writingSystem.wsId);
+      },
+
+      createEntry: async (draft) => {
+        if (!lexiconCode) throw new Error('No lexicon is connected to create an entry in.');
+        const service = await getEntryService();
+        if (!service) throw new Error('The lexicon is unreachable, so no entry was created.');
+
+        // One sense always, gloss or none: a created entry is only useful here if a gloss can link to
+        // a sense of it.
+        const entry = await service.addEntry(lexiconCode, {
+          lexemeForm: { [draft.writingSystem]: draft.form },
+          senses: [{ gloss: draft.gloss ?? {} }],
+        });
+        const senseId = entry?.senses?.[0]?.id;
+        if (!entry || !senseId) {
+          throw new Error('The lexicon reported no entry and sense to link a gloss to.');
+        }
+        return {
+          entryRef: { authority: FW_LITE_AUTHORITY, projectId: lexiconCode, entryId: entry.id },
+          senseRef: { authority: FW_LITE_AUTHORITY, projectId: lexiconCode, senseId },
+        };
+      },
+    };
+  }
+
+  /**
+   * Watches the Lexicon extension's record of which lexicon `projectId` is linked to.
+   *
+   * Reading that extension's setting rather than keeping a copy is what keeps the two extensions on
+   * one lexicon per project: a lexicon chosen in either is the lexicon both use, and clearing it
+   * unlinks both.
+   */
+  async function subscribeToLink(
+    projectId: string,
+    callback: (lexiconId: string | undefined) => void,
+  ): Promise<UnsubscriberAsync> {
+    try {
+      const projectDataProvider = await papi.projectDataProviders.get('platform.base', projectId);
+      return await projectDataProvider.subscribeSetting(LEXICON_CODE_SETTING, (value) => {
+        // A `PlatformError` arrives in place of the value where the setting cannot be read. That says
+        // nothing about the link, so it is not reported; the last link read stands. An empty string
+        // is how a project drops its link.
+        if (typeof value !== 'string') return;
+        callback(value || undefined);
+      });
+    } catch (e) {
+      // The Lexicon extension contributes this setting, so a project that cannot serve it is a
+      // project with no FieldWorks Lite lexicon - the shape of running without that extension. No
+      // link is reported, because one may still be recorded where it could not be read.
+      logger.debug(`Interlinearizer: no lexicon link for project '${projectId}'`, e);
+      return NO_LINK_UNSUBSCRIBER;
+    }
+  }
+
+  /**
+   * Opens the Lexicon extension's own lexicon selector, which is where a FieldWorks Lite lexicon is
+   * chosen from those held locally, created blank, or reached by signing into Lexbox.
+   *
+   * That extension commits the choice to {@link LEXICON_CODE_SETTING}, which the provider's link
+   * watch already follows, so nothing here waits for a lexicon to come back.
+   */
+  async function openChooser(projectId: string): Promise<boolean> {
+    try {
+      const { success, error } = await papi.commands.sendCommand('lexicon.openSelector', projectId);
+      // A refusal for an already-linked project can be a race with our own link watch rather than a
+      // failure, so it is a warning.
+      if (!success) logger.warn('Interlinearizer: the lexicon chooser did not open', error);
+      return success;
+    } catch (e) {
+      // A Lexicon extension too old to register the command rejects here. Said out loud rather than
+      // swallowed: the entry service answered, so the user has every reason to expect a chooser.
+      logger.error('Interlinearizer: the lexicon chooser did not open', e);
+      return false;
+    }
+  }
+
+  return {
+    authority: FW_LITE_AUTHORITY,
+    subscribeToAvailability,
+    subscribeToLink,
+    connect: createResolver,
+    openChooser,
   };
 }
-
-/**
- * Watches the Lexicon extension's record of which lexicon this project is linked to.
- *
- * Reading that extension's setting rather than keeping a copy is what keeps the two extensions on
- * one lexicon per project: a lexicon chosen in either is the lexicon both use, and clearing it
- * unlinks both.
- */
-async function subscribeToLink(
-  projectId: string,
-  callback: (lexiconId: string | undefined) => void,
-): Promise<UnsubscriberAsync> {
-  try {
-    const projectDataProvider = await papi.projectDataProviders.get('platform.base', projectId);
-    return await projectDataProvider.subscribeSetting(LEXICON_CODE_SETTING, (value) => {
-      // A `PlatformError` arrives in place of the value where the setting cannot be read. That says
-      // nothing about the link, so it is not reported; the last link read stands. An empty string
-      // is how a project drops its link.
-      if (typeof value !== 'string') return;
-      callback(value || undefined);
-    });
-  } catch (e) {
-    // The Lexicon extension contributes this setting, so a project that cannot serve it is a
-    // project with no FieldWorks Lite lexicon - the shape of running without that extension. No
-    // link is reported, since one may still be recorded where it could not be read.
-    logger.debug(`Interlinearizer: no lexicon link for project '${projectId}'`, e);
-    return NO_LINK_UNSUBSCRIBER;
-  }
-}
-
-/**
- * Opens the Lexicon extension's own lexicon selector, which is where a FieldWorks Lite lexicon is
- * chosen from those held locally, created blank, or reached by signing into Lexbox.
- *
- * That extension commits the choice to {@link LEXICON_CODE_SETTING}, which {@link subscribeToLink} is
- * already watching, so nothing here waits for a lexicon to come back.
- */
-async function openChooser(projectId: string): Promise<boolean> {
-  try {
-    const { success, error } = await papi.commands.sendCommand('lexicon.openSelector', projectId);
-    // A refusal for an already-linked project can be a race with our own link watch rather than a
-    // failure, so it is a warning.
-    if (!success) logger.warn('Interlinearizer: the lexicon chooser did not open', error);
-    return success;
-  } catch (e) {
-    // A Lexicon extension too old to register the command rejects here. Said out loud rather than
-    // swallowed: the entry service answered, so the user has every reason to expect a chooser.
-    logger.error('Interlinearizer: the lexicon chooser did not open', e);
-    return false;
-  }
-}
-
-/** FieldWorks Lite, reached through the Lexicon extension. */
-export const fwLiteLexiconProvider: LexiconProvider = {
-  authority: FW_LITE_AUTHORITY,
-  subscribeToAvailability,
-  subscribeToLink,
-  connect: createResolver,
-  openChooser,
-};

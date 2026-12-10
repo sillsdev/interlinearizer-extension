@@ -2,9 +2,9 @@
 
 import papi, { logger } from '@papi/frontend';
 import type { EntryRef, SenseRef } from 'interlinearizer';
-import type { SenseQuery } from 'interlinearizer/lexicon';
+import type { LexiconProvider, SenseQuery } from 'interlinearizer/lexicon';
 import type { LexiconEntry, LexiconSense } from '../../types/lexicon-extension';
-import { fwLiteLexiconProvider, resetEntryServiceForTesting } from '../../utils/fw-lite-lexicon';
+import { createFwLiteLexiconProvider } from '../../utils/fw-lite-lexicon';
 import { FW_LITE_AUTHORITY } from '../../utils/lexicon-authorities';
 import {
   getMockedNetworkObjectGet,
@@ -95,6 +95,12 @@ function senseRef(projectId?: string): SenseRef {
   return { authority: FW_LITE_AUTHORITY, projectId, senseId: 's-1' };
 }
 
+/**
+ * A provider fresh for each test, so that no test finds the entry service that an earlier one
+ * cached.
+ */
+let fwLiteLexiconProvider: LexiconProvider;
+
 /** The handlers the provider registered for network-object creation, in registration order. */
 let creationHandlers: ((details: { id: string }) => void)[];
 
@@ -131,7 +137,7 @@ async function flush() {
 }
 
 beforeEach(() => {
-  resetEntryServiceForTesting();
+  fwLiteLexiconProvider = createFwLiteLexiconProvider(papi, logger);
   creationHandlers = [];
   mockOnDidCreateNetworkObject.mockImplementation((handler: (details: { id: string }) => void) => {
     creationHandlers.push(handler);

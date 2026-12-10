@@ -1323,18 +1323,18 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.getConcordance': {
     summary:
-      "Serve one page of a session's concordance: of the forms of its source's whole text, or of one form's occurrences; or serve one form's row",
+      "Serve one page of a session's concordance: of the forms within a scope of its source's text, or of one form's occurrences there; or serve one form's row, or one book's sections",
     params: sessionArgs({
       name: 'request',
       required: true,
       summary:
-        "ConcordanceRequest naming a page of rows and the current book, a page of one form's occurrences, or one form whose row is counted against the current book",
+        "ConcordanceRequest naming a page of rows with its scope and any filters, a page of one form's occurrences within a scope, one form whose row is counted within a scope, or a book whose sections are listed",
       schema: { type: 'object' },
     }),
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified ConcordancePage, ConcordanceOccurrencePage for a form, or ConcordanceRowAnswer for a form\'s row; "null" until the whole text has been read',
+        'JSON-stringified ConcordancePage, ConcordanceOccurrencePage for a form, ConcordanceRowAnswer for a form\'s row, or SectionRange[] for a book; "null" until the whole text has been read',
       schema: { type: 'string' },
     },
   },

@@ -2049,8 +2049,7 @@ function InterlinearizerLoaderInner({
             {keptPanels.includes('concordance') && (
               <SidePanelSlot isActive={sidePanel === 'concordance'} view="concordance">
                 <ConcordancePanel
-                  currentBook={scrRef.book}
-                  currentBookName={currentBookName}
+                  currentRef={scrRef}
                   localizedStrings={localizedStrings}
                   onClose={handleConcordanceClose}
                   onShowCatalog={handleShowCatalog}

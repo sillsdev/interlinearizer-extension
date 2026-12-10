@@ -3436,30 +3436,15 @@ describe('AnalysisCatalogPanel', () => {
         expect(onClose).not.toHaveBeenCalled();
       });
 
-      it('asks before switching to the concordance over a breakdown draft', async () => {
+      it('switches to the concordance over a breakdown draft without asking', async () => {
         const onShowConcordance = jest.fn();
         await renderPanel({ analysis: SHARED, onShowConcordance });
         await typeUnsavedBreakdown();
 
         await userEvent.click(screen.getByTestId('side-panel-tab-concordance'));
 
-        expect(screen.getByTestId('catalog-close-prompt')).toHaveTextContent(
-          '%interlinearizer_analysisCatalog_discardForSwitchPrompt%',
-        );
-        expect(onShowConcordance).not.toHaveBeenCalled();
-      });
-
-      it('switches to the concordance once the discard is confirmed', async () => {
-        const onShowConcordance = jest.fn();
-        const onClose = jest.fn();
-        await renderPanel({ analysis: SHARED, onShowConcordance, onClose });
-        await typeUnsavedBreakdown();
-        await userEvent.click(screen.getByTestId('side-panel-tab-concordance'));
-
-        await userEvent.click(screen.getByTestId('catalog-close-discard'));
-
+        expect(screen.queryByTestId('catalog-close-prompt')).not.toBeInTheDocument();
         expect(onShowConcordance).toHaveBeenCalled();
-        expect(onClose).not.toHaveBeenCalled();
       });
 
       it('keeps the draft in hand when the close is declined', async () => {

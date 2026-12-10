@@ -13,8 +13,6 @@ export const CLOSE_STRING_KEYS = [
   '%interlinearizer_analysisCatalog_discardForDeleteConfirm%',
   '%interlinearizer_analysisCatalog_discardForMergePrompt%',
   '%interlinearizer_analysisCatalog_discardForMergeConfirm%',
-  '%interlinearizer_analysisCatalog_discardForSwitchPrompt%',
-  '%interlinearizer_analysisCatalog_discardForSwitchConfirm%',
   '%interlinearizer_analysisCatalog_discardForStalePrompt%',
   '%interlinearizer_analysisCatalog_discardForStaleConfirm%',
   '%interlinearizer_analysisCatalog_discardForClearGlossPrompt%',
@@ -30,11 +28,11 @@ type CatalogCloseModalProps = Readonly<{
   /** Resolved localizations covering at least {@link CLOSE_STRING_KEYS}. */
   localizedStrings: LanguageStrings;
   /**
-   * What the unsaved work is being given up for; closing the panel when absent. Leaving the panel,
-   * by closing or switching, gives up unsent glosses as well as a breakdown draft; every other
-   * action gives up only its row's breakdown draft.
+   * What the unsaved work is being given up for; closing the panel when absent. Closing gives up
+   * unsent glosses as well as a breakdown draft; every other action gives up only its row's
+   * breakdown draft.
    */
-  action?: 'merge' | 'delete' | 'switch' | 'stale' | 'clearGloss';
+  action?: 'merge' | 'delete' | 'stale' | 'clearGloss';
 }>;
 
 /** The prompt and confirm-button keys naming what the draft is being given up for. */
@@ -51,10 +49,6 @@ const ACTION_KEYS = {
     '%interlinearizer_analysisCatalog_discardForMergePrompt%',
     '%interlinearizer_analysisCatalog_discardForMergeConfirm%',
   ],
-  switch: [
-    '%interlinearizer_analysisCatalog_discardForSwitchPrompt%',
-    '%interlinearizer_analysisCatalog_discardForSwitchConfirm%',
-  ],
   stale: [
     '%interlinearizer_analysisCatalog_discardForStalePrompt%',
     '%interlinearizer_analysisCatalog_discardForStaleConfirm%',
@@ -66,8 +60,8 @@ const ACTION_KEYS = {
 } as const;
 
 /**
- * Confirms giving up unsaved work to close or switch away from the catalog, or for an edit that
- * drops the analysis a breakdown draft is keyed to.
+ * Confirms giving up unsaved work to close the catalog, or for an edit that drops the analysis a
+ * breakdown draft is keyed to.
  *
  * Discarding is the only offer. Saving a breakdown would commit a re-segmentation that drops the
  * old morphemes' glosses for every token the record holds, which carries a confirmation of its own.
@@ -83,7 +77,7 @@ export default function CatalogCloseModal({
 }: CatalogCloseModalProps) {
   const [promptKey, confirmKey] = ACTION_KEYS[action ?? 'close'];
   const titleKey =
-    action === undefined || action === 'switch'
+    action === undefined
       ? '%interlinearizer_analysisCatalog_leaveConfirmTitle%'
       : '%interlinearizer_analysisCatalog_discardBreakdownTitle%';
 

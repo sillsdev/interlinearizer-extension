@@ -263,6 +263,28 @@ const VIEW_PANEL_ID = 'interlinearView';
 /** Identifies the side panel within its group, in a {@link PanelLayout} and the DOM. */
 const SIDE_PANEL_ID = 'sidePanel';
 
+/** Holds one side-panel list, keeping an inactive one mounted with its scroll position intact. */
+function SidePanelSlot({
+  isActive,
+  view,
+  children,
+}: Readonly<{ isActive: boolean; view: SidePanelView; children: ReactNode }>) {
+  return (
+    <div
+      // Hidden by visibility, not display, because a list under `display: none` loses its scroll.
+      className={
+        isActive
+          ? 'tw:flex tw:min-h-0 tw:flex-1 tw:flex-col'
+          : 'tw:invisible tw:absolute tw:inset-0 tw:flex tw:flex-col'
+      }
+      data-testid={`side-panel-slot-${view}`}
+      inert={!isActive}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * How much of the container the interlinear view keeps whatever the side panel is resized to. The
  * panel sits beside the text rather than over it, so a container too narrow for both narrows the
@@ -983,9 +1005,9 @@ function InterlinearizerLoaderInner({
   }, [draftVersion, isImportView]);
 
   /**
-   * The open catalog's handle, so a menu switch away from it can ask first as its own tab does, an
-   * undo or redo of a catalog edit can take the reader to its row, and a stale-gloss review can
-   * narrow its listing.
+   * The mounted catalog's handle. A menu switch away from the catalog sends a focused gloss through
+   * it, as the catalog's own tab does. An undo or redo of a catalog edit uses it to take the reader
+   * to its row, and a stale-gloss review uses it to narrow the listing.
    */
   // eslint-disable-next-line no-null/no-null -- React clears an object ref to null on unmount
   const catalogPanelRef = useRef<AnalysisCatalogPanelHandle>(null);
@@ -1458,6 +1480,15 @@ function InterlinearizerLoaderInner({
 
   /** Dismisses the discard dialog, leaving the draft untouched. */
   const handleDiscardChangesCancel = useCallback(() => setDiscardChangesModalOpen(false), []);
+
+  /**
+   * The lists shown since the side panel last opened, in the order first shown. Each stays mounted
+   * while another is on screen, so a switch back finds its search, filters, sort, scroll and pick
+   * as they were. Closing the panel lets them all go.
+   */
+  const [keptPanels, setKeptPanels] = useState<readonly SidePanelView[]>([]);
+  if (sidePanel === 'closed' ? keptPanels.length > 0 : !keptPanels.includes(sidePanel))
+    setKeptPanels(sidePanel === 'closed' ? [] : [...keptPanels, sidePanel]);
 
   const handleSidePanelClose = useCallback(() => setSidePanel('closed'), [setSidePanel]);
   const handleShowCatalog = useCallback(() => setSidePanel('catalog'), [setSidePanel]);
@@ -1964,7 +1995,7 @@ function InterlinearizerLoaderInner({
             elementRef={sidePanelResizeRef}
           />
           <ResizablePanel
-            className="tw:flex tw:min-h-0 tw:flex-col"
+            className="tw:relative tw:flex tw:min-h-0 tw:flex-col"
             id={SIDE_PANEL_ID}
             maxSize={MAX_SIDE_PANEL_WIDTH}
             minSize={MIN_SIDE_PANEL_WIDTH}
@@ -1973,28 +2004,33 @@ function InterlinearizerLoaderInner({
             {/* Each list counts against the live reference, not the loaded book: during a
                 cross-book jump the view is mid-load, and counting against the book being left
                 would relabel every row for the duration. */}
-            {sidePanel === 'catalog' ? (
-              <AnalysisCatalogPanel
-                ref={catalogPanelRef}
-                announceUndoable={announceUndoable}
-                currentBook={scrRef.book}
-                currentBookName={currentBookName}
-                liveSurfaceText={liveSurfaceText}
-                localizedStrings={localizedStrings}
-                onClose={handleSidePanelClose}
-                onShowConcordance={handleShowConcordance}
-                showMorphology={showMorphology}
-                sourceLanguageTag={writingSystem}
-              />
-            ) : (
-              <ConcordancePanel
-                currentBook={scrRef.book}
-                currentBookName={currentBookName}
-                localizedStrings={localizedStrings}
-                onClose={handleSidePanelClose}
-                onShowCatalog={handleShowCatalog}
-                sourceLanguageTag={writingSystem}
-              />
+            {keptPanels.includes('catalog') && (
+              <SidePanelSlot isActive={sidePanel === 'catalog'} view="catalog">
+                <AnalysisCatalogPanel
+                  ref={catalogPanelRef}
+                  announceUndoable={announceUndoable}
+                  currentBook={scrRef.book}
+                  currentBookName={currentBookName}
+                  liveSurfaceText={liveSurfaceText}
+                  localizedStrings={localizedStrings}
+                  onClose={handleSidePanelClose}
+                  onShowConcordance={handleShowConcordance}
+                  showMorphology={showMorphology}
+                  sourceLanguageTag={writingSystem}
+                />
+              </SidePanelSlot>
+            )}
+            {keptPanels.includes('concordance') && (
+              <SidePanelSlot isActive={sidePanel === 'concordance'} view="concordance">
+                <ConcordancePanel
+                  currentBook={scrRef.book}
+                  currentBookName={currentBookName}
+                  localizedStrings={localizedStrings}
+                  onClose={handleSidePanelClose}
+                  onShowCatalog={handleShowCatalog}
+                  sourceLanguageTag={writingSystem}
+                />
+              </SidePanelSlot>
             )}
           </ResizablePanel>
         </>

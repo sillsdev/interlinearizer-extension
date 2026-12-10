@@ -2488,8 +2488,8 @@ export function TableBody(props: ComponentProps<'tbody'>): ReactElement {
 }
 
 /**
- * Stub for TableRow: a row that takes focus, as the real one does, and runs `onSelect` on focus
- * when `setFocusAlsoRunsSelect` asks.
+ * Stub for TableRow: a row that takes focus, as the real one does, and runs `onSelect` when
+ * `setFocusAlsoRunsSelect` asks and the row itself takes focus, not a control inside it.
  */
 export function TableRow({
   onSelect,
@@ -2500,7 +2500,7 @@ export function TableRow({
     <tr
       tabIndex={-1}
       onFocus={(event) => {
-        if (setFocusAlsoRunsSelect) onSelect?.(event);
+        if (setFocusAlsoRunsSelect && event.target === event.currentTarget) onSelect?.(event);
       }}
       {...props}
     />

@@ -46,6 +46,11 @@ export type ConcordanceView = ConcordancePage &
   Readonly<{
     /** Fetches the page again; `undefined` unless the latest fetch of it failed. */
     retry: (() => void) | undefined;
+    /**
+     * The scope that the page was fetched for. A kept earlier page can carry a scope other than the
+     * one asked for.
+     */
+    scope: ConcordanceScope;
   }>;
 
 /**
@@ -70,13 +75,15 @@ export function useConcordanceView(
     CONCORDANCE_QUERIES,
     'the concordance',
     JSON.stringify([sort, Boolean(reversed), scope, filters, count]),
-    async (): Promise<ConcordancePage | null> =>
-      JSON.parse(
+    async (): Promise<(ConcordancePage & Readonly<{ scope: ConcordanceScope }>) | null> => {
+      const page: ConcordancePage | null = JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
           request: { sort, reversed, scope, filters, offset: 0, count },
         }),
-      ),
+      );
+      return page && { ...page, scope };
+    },
     {
       keepPrevious: true,
       affects: (change, held) =>
@@ -93,34 +100,38 @@ export function useConcordanceView(
 /** What {@link useConcordanceRowOf} has found of one form's row. */
 export type ConcordanceRowLookup = Readonly<{
   /**
-   * The row; `undefined` until it arrives, after a failed fetch, and while the text is unread or
-   * lacks the form within the scope.
+   * The row; `undefined` until it arrives, after a failed fetch, while the text is unread, and
+   * while the scope lacks the form or the filters reject its row.
    */
   row: ConcordanceRowSummary | undefined;
-  /** Whether the text, once read, turned out not to hold the form within the scope. */
+  /**
+   * Whether, once the text was read, the scope turned out to lack the form or the filters to reject
+   * its row.
+   */
   isAbsent: boolean;
 }>;
 
 /**
- * The row of `form` in the session's concordance within `scope`, wherever it ranks. Fetched again
- * whenever a change names the concordance or the text's read status, unless the change provably
- * leaves `form` as it was. Nothing is fetched while `form` is `undefined`.
+ * The row of `form` in the session's concordance within `scope`, wherever it ranks, if `filters`
+ * keep it. Fetched again whenever a change names the concordance or the text's read status, unless
+ * the change provably leaves `form` as it was. Nothing is fetched while `form` is `undefined`.
  */
 export function useConcordanceRowOf(
   form: string | undefined,
   scope: ConcordanceScope,
+  filters: ConcordanceFilters,
 ): ConcordanceRowLookup {
   const { sessionId } = usePageSession();
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     "a form's concordance row",
-    form === undefined ? undefined : JSON.stringify([form, scope]),
+    form === undefined ? undefined : JSON.stringify([form, scope, filters]),
     async (): Promise<ConcordanceRowAnswer | null> =>
       JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
           /* v8 ignore next -- fetched only under a key, which a form gives */
-          request: { rowOf: form ?? '', scope },
+          request: { rowOf: form ?? '', scope, filters },
         }),
       ),
     {

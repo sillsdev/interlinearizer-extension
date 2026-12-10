@@ -48,6 +48,8 @@ export type ConcordanceRowRequest = Readonly<{
   /** The normalized form whose row is asked for. */
   rowOf: string;
   scope: ConcordanceScope;
+  /** Filters that the row must pass, or it is not found. */
+  filters?: ConcordanceFilters;
 }>;
 
 /** The sections of one book. */
@@ -166,6 +168,18 @@ function assertFiltersValid({
   });
 }
 
+/**
+ * `filters` when they narrow anything, else `undefined`.
+ *
+ * @throws If `filters` name an unknown status or a count bound that is no count.
+ */
+function narrowingFilters(filters: ConcordanceFilters | undefined): ConcordanceFilters | undefined {
+  if (!filters) return undefined;
+  assertFiltersValid(filters);
+  const { statuses, minOccurrences, maxOccurrences } = filters;
+  return statuses?.length || minOccurrences || maxOccurrences !== undefined ? filters : undefined;
+}
+
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
 
 /** The handlers of the commands that read a session's concordance, keyed by command name. */
@@ -247,23 +261,30 @@ export function sessionConcordanceHandlers({
           };
           return JSON.stringify(page);
         }
+        const narrowing = narrowingFilters(request.filters);
+        const filtered = (scoped: readonly ScopedEntry[]) =>
+          narrowing
+            ? filterConcordanceEntries(scoped, narrowing, (forms) =>
+                repository.findApprovalsByForm(forms),
+              )
+            : scoped;
         if ('rowOf' in request) {
           const scoped = entries.findInScope(request.rowOf, request.scope);
-          const answer: ConcordanceRowAnswer = scoped
-            ? { row: (await summarizeRows(repository, [scoped]))[0] }
-            : {};
+          const kept = scoped ? await filtered([scoped]) : [];
+          const answer: ConcordanceRowAnswer =
+            kept.length > 0 ? { row: (await summarizeRows(repository, kept))[0] } : {};
           return JSON.stringify(answer);
         }
         if (!CONCORDANCE_SORTS.includes(request.sort))
           throw new Error(`Unknown concordance sort ${request.sort}`);
-        const { filters, offset, count, scope } = request;
+        const { offset, count, scope } = request;
         let total: number;
         let pageEntries: readonly ScopedEntry[];
         if (
           scope.kind === 'text' &&
           request.sort === 'occurrenceCount' &&
           !request.reversed &&
-          !filters
+          !narrowing
         ) {
           // The whole text's default order needs no full sort: the list collates only the runs that this page takes.
           total = entries.length;
@@ -271,13 +292,7 @@ export function sessionConcordanceHandlers({
             .slice(offset, offset + count)
             .map((entry) => ({ entry, occurrences: entry.occurrences }));
         } else {
-          if (filters) assertFiltersValid(filters);
-          const ordered = entries.inOrder(request);
-          const kept = filters
-            ? await filterConcordanceEntries(ordered, filters, (forms) =>
-                repository.findApprovalsByForm(forms),
-              )
-            : ordered;
+          const kept = await filtered(entries.inOrder(request));
           total = kept.length;
           pageEntries = kept.slice(offset, offset + count);
         }

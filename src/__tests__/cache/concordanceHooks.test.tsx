@@ -111,6 +111,7 @@ describe('useConcordanceView', () => {
           },
         ],
         retry: undefined,
+        scope: WHOLE_TEXT,
       }),
     );
   });
@@ -386,7 +387,7 @@ describe('useConcordanceRowOf', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
     const { result } = renderHook(
-      () => useConcordanceRowOf('jacob', { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 }),
+      () => useConcordanceRowOf('jacob', { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 }, {}),
       { wrapper },
     );
 
@@ -408,7 +409,23 @@ describe('useConcordanceRowOf', () => {
   it('reports a form that the text lacks as absent', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
-    const { result } = renderHook(() => useConcordanceRowOf('light', WHOLE_TEXT), { wrapper });
+    const { result } = renderHook(() => useConcordanceRowOf('light', WHOLE_TEXT, {}), { wrapper });
+
+    await waitFor(() => expect(result.current).toStrictEqual({ row: undefined, isAbsent: true }));
+  });
+
+  it('reports a form that the filters reject as absent', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+
+    const { result } = renderHook(
+      () =>
+        useConcordanceRowOf(
+          'jacob',
+          { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 },
+          { minOccurrences: 2 },
+        ),
+      { wrapper },
+    );
 
     await waitFor(() => expect(result.current).toStrictEqual({ row: undefined, isAbsent: true }));
   });
@@ -416,7 +433,7 @@ describe('useConcordanceRowOf', () => {
   it('reports no form as absent while the text is still being read', async () => {
     const wrapper = await wrapperOver(unreadText());
 
-    const { result } = renderHook(() => useConcordanceRowOf('light', WHOLE_TEXT), { wrapper });
+    const { result } = renderHook(() => useConcordanceRowOf('light', WHOLE_TEXT, {}), { wrapper });
     await settle();
 
     expect(timesSent('interlinearizer.getConcordance')).toBe(1);
@@ -426,7 +443,7 @@ describe('useConcordanceRowOf', () => {
   it('fetches nothing while no form is given', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
-    renderHook(() => useConcordanceRowOf(undefined, WHOLE_TEXT), { wrapper });
+    renderHook(() => useConcordanceRowOf(undefined, WHOLE_TEXT, {}), { wrapper });
     await settle();
 
     expect(timesSent('interlinearizer.getConcordance')).toBe(0);
@@ -434,7 +451,7 @@ describe('useConcordanceRowOf', () => {
 
   it('fetches again when a change names the form', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT), { wrapper });
+    renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, {}), { wrapper });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
@@ -446,7 +463,7 @@ describe('useConcordanceRowOf', () => {
 
   it('skips a change that names only other forms', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT), { wrapper });
+    renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, {}), { wrapper });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 

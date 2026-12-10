@@ -4,6 +4,7 @@ import type { SerializedVerseRef } from '@sillsdev/scripture';
 import type { Segment } from 'interlinearizer';
 import {
   firstVerseNumber,
+  lastVerseNumber,
   formatVerseRef,
   positionOf,
   segmentContainsVerse,
@@ -210,6 +211,20 @@ describe('firstVerseNumber', () => {
 
   it('returns undefined for a label that begins with no digits', () => {
     expect(firstVerseNumber('')).toBeUndefined();
+  });
+});
+
+describe('lastVerseNumber', () => {
+  it('returns the number of a plain verse label', () => {
+    expect(lastVerseNumber('7')).toBe(7);
+  });
+
+  it('returns the last endpoint of a range label', () => {
+    expect(lastVerseNumber('3-4')).toBe(4);
+  });
+
+  it('returns undefined for a label that begins with no digits', () => {
+    expect(lastVerseNumber('')).toBeUndefined();
   });
 });
 

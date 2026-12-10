@@ -6,7 +6,7 @@ import {
   type ConcordanceRequest,
   type ConcordanceRowsRequest,
 } from '../../services/sessionConcordanceHandlers';
-import { indexBook, type BookConcordance } from '../../utils/concordance';
+import { ConcordanceEntryList, indexBook, type BookConcordance } from '../../utils/concordance';
 import * as languageTags from '../../utils/language-tags';
 import { BOOK, GLOSSED, sessionOver } from '../cache/session-source';
 import { makeVerseBook } from '../test-helpers';
@@ -174,6 +174,19 @@ describe('getConcordance', () => {
     expect(page.formCount).toBe(13);
   });
 
+  it('serves the default order without sorting every form when the filters narrow nothing', async () => {
+    const { handlers, sessionId } = await handlersOver();
+    const inOrder = jest.spyOn(ConcordanceEntryList.prototype, 'inOrder');
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, filters: { statuses: [], minOccurrences: 0 } },
+    });
+
+    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['and']);
+    expect(inOrder).not.toHaveBeenCalled();
+  });
+
   it('pages through the filtered rows', async () => {
     const { handlers, sessionId } = await handlersOver();
 
@@ -319,6 +332,36 @@ describe('getConcordance', () => {
         status: 'unanalyzed',
       },
     });
+  });
+
+  it("serves a form's row that the filters keep", async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: {
+        rowOf: 'jacob',
+        scope: { kind: 'text' },
+        filters: { statuses: ['partlyAnalyzed'] },
+      },
+    });
+
+    expect(JSON.parse(json).row.form).toBe('jacob');
+  });
+
+  it('serves no row for a form that the filters reject', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: {
+        rowOf: 'jacob',
+        scope: { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 },
+        filters: { minOccurrences: 2 },
+      },
+    });
+
+    expect(JSON.parse(json)).toEqual({});
   });
 
   it('serves no row for a form that the scope lacks', async () => {

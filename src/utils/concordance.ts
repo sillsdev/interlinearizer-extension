@@ -5,6 +5,7 @@ import type { ApprovalsByForm } from '../types/analysis-repository';
 import { isWordToken } from '../types/type-guards';
 import { normalizeSurfaceForm } from './analysis-identity';
 import { multiStringText } from './multi-string';
+import { lastVerseNumber } from './verse-ref';
 
 /** One place in the source text where a word form appears, carried with the verse it sits in. */
 export interface ConcordanceOccurrence {
@@ -13,6 +14,8 @@ export interface ConcordanceOccurrence {
   chapter: number;
   /** First verse the occurrence's verse names, so a bridged verse reads as its opening verse. */
   verse: number;
+  /** Last verse a bridged verse names, such as `4` for `3-4`; absent for a single verse. */
+  lastVerse?: number;
   /**
    * Index in {@link BookConcordance.sections} of the section the occurrence sits in. A heading that
    * no verse text follows takes the index after the last section.
@@ -85,7 +88,18 @@ export type ConcordanceScope =
   | Readonly<{ kind: 'text' }>
   | Readonly<{ kind: 'book'; book: string }>
   | Readonly<{ kind: 'chapter'; book: string; chapter: number }>
-  | Readonly<{ kind: 'section' | 'verse'; book: string; chapter: number; verse: number }>;
+  | Readonly<{ kind: 'verse'; book: string; chapter: number; verse: number }>
+  | Readonly<{
+      kind: 'section';
+      book: string;
+      chapter: number;
+      verse: number;
+      /**
+       * Index of the section in the book's sections; absent, the section is the one holding the
+       * verse.
+       */
+      section?: number;
+    }>;
 
 /** The scope of `kind` around the verse `chapter`:`verse` of `book`. */
 export function scopeAround(
@@ -244,6 +258,9 @@ export function indexBook(book: Book): BookConcordance {
   let position = 0;
   book.segments.forEach((segment) => {
     const place = { chapter: segment.startRef.chapter, verse: segment.startRef.verse };
+    const lastVerse = lastVerseNumber(
+      segment.heading ? segment.heading.verseNumber : segment.verseStarts[0].number,
+    );
     if (segment.heading) opensSection = true;
     else if (opensSection) {
       sections.push({ start: place, end: place });
@@ -260,6 +277,7 @@ export function indexBook(book: Book): BookConcordance {
         book: segment.startRef.book,
         chapter: place.chapter,
         verse: place.verse,
+        ...(lastVerse !== undefined && lastVerse > place.verse && { lastVerse }),
         section,
         position,
         surfaceText: token.surfaceText,
@@ -284,10 +302,15 @@ export function indexBook(book: Book): BookConcordance {
 }
 
 /**
- * The index in `sections` of the section holding `place`: the last one starting at or before it, or
- * the first when every section starts after it. 0 when there are no sections.
+ * The index in `sections` of the section holding `place`. A verse that a mid-verse heading divides
+ * belongs to the section that it opens in. A place in no section takes the last section starting
+ * before it, or the first when every section starts after it. 0 when there are no sections.
  */
 export function sectionAt(sections: readonly SectionRange[], place: VersePlace): number {
+  const spanning = sections.findIndex(
+    ({ start, end }) => compareVerses(start, place) <= 0 && compareVerses(place, end) <= 0,
+  );
+  if (spanning >= 0) return spanning;
   let found = 0;
   sections.forEach((section, index) => {
     if (compareVerses(section.start, place) <= 0) found = index;
@@ -396,7 +419,10 @@ function inScope(
 ): boolean {
   if (scope.kind === 'section') return occurrence.section === section;
   if (occurrence.chapter !== scope.chapter) return false;
-  return scope.kind === 'chapter' || occurrence.verse === scope.verse;
+  if (scope.kind === 'chapter') return true;
+  return (
+    occurrence.verse <= scope.verse && scope.verse <= (occurrence.lastVerse ?? occurrence.verse)
+  );
 }
 
 /**
@@ -461,7 +487,8 @@ export class ConcordanceEntryList {
     const inBook = book?.occurrencesByForm.get(form);
     if (!book || !inBook) return undefined;
     if (scope.kind === 'book') return { entry, occurrences: inBook };
-    const section = scope.kind === 'section' ? sectionAt(book.sections, scope) : -1;
+    const section =
+      scope.kind === 'section' ? (scope.section ?? sectionAt(book.sections, scope)) : -1;
     const occurrences = inBook.filter((o) => inScope(scope, section, o));
     return occurrences.length > 0 ? { entry, occurrences } : undefined;
   }

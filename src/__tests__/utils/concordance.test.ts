@@ -402,6 +402,38 @@ describe('ConcordanceEntryList', () => {
       expect(versesOf('light', scopeAround('verse', 'GEN', 1, 2))).toEqual(['1:2']);
     });
 
+    describe('in a bridged verse', () => {
+      const bridged = new ConcordanceEntryList(
+        [
+          indexBook(
+            makeVerseBook([
+              { sid: 'GEN 1:3', number: '3-4', text: 'light' },
+              { sid: 'GEN 1:5', text: 'light' },
+            ]),
+          ),
+        ],
+        collator,
+      );
+
+      /** The verses of the occurrences of `light` within the verse `verse` of chapter 1. */
+      const bridgedVersesAt = (verse: number) =>
+        bridged
+          .findInScope('light', scopeAround('verse', 'GEN', 1, verse))
+          ?.occurrences.map(({ chapter, verse: at }) => `${chapter}:${at}`);
+
+      it('finds the occurrences at the verse that opens the bridge', () => {
+        expect(bridgedVersesAt(3)).toEqual(['1:3']);
+      });
+
+      it('finds the occurrences at the verse that closes the bridge', () => {
+        expect(bridgedVersesAt(4)).toEqual(['1:3']);
+      });
+
+      it('leaves the bridge out of the verse after it', () => {
+        expect(bridgedVersesAt(5)).toEqual(['1:5']);
+      });
+    });
+
     it('finds nothing for a form that does not occur within the scope', () => {
       expect(list.findInScope('dark', scopeAround('verse', 'GEN', 1, 2))).toBeUndefined();
     });
@@ -454,6 +486,14 @@ describe('ConcordanceEntryList', () => {
       ]);
     });
 
+    it('finds the occurrences in the section that the scope names, whatever its verse', () => {
+      expect(
+        list
+          .findInScope('light', { kind: 'section', book: 'GEN', chapter: 1, verse: 2, section: 1 })
+          ?.occurrences.map(({ chapter, verse }) => `${chapter}:${verse}`),
+      ).toEqual(['1:3']);
+    });
+
     it('lists no sections for a book it does not hold', () => {
       expect(list.sectionsOf('EXO')).toEqual([]);
     });
@@ -466,12 +506,35 @@ describe('sectionAt', () => {
     { start: { chapter: 1, verse: 10 }, end: { chapter: 2, verse: 4 } },
   ];
 
-  it('finds the last section starting at or before the verse', () => {
+  it('finds the section spanning the verse', () => {
     expect(sectionAt(sections, { chapter: 2, verse: 1 })).toBe(1);
+  });
+
+  it('finds the last section starting before a verse that no section spans', () => {
+    expect(sectionAt(sections, { chapter: 2, verse: 7 })).toBe(1);
   });
 
   it('finds the first section for a verse ahead of every section', () => {
     expect(sectionAt(sections, { chapter: 1, verse: 1 })).toBe(0);
+  });
+
+  describe('where a mid-verse heading divides a verse', () => {
+    const divided = indexBook(
+      makeVerseBook([
+        { sid: 'PSA 1:1', text: 'light ' },
+        { heading: 's1', verseId: 'PSA 1:1', charIndex: 6, text: 'Water' },
+        { sid: 'PSA 1:1', text: 'dark', charOffset: 6 },
+        { sid: 'PSA 1:2', text: 'light' },
+      ]),
+    ).sections;
+
+    it('finds the section that the verse opens in', () => {
+      expect(sectionAt(divided, { chapter: 1, verse: 1 })).toBe(0);
+    });
+
+    it('finds the section after the heading from a later verse', () => {
+      expect(sectionAt(divided, { chapter: 1, verse: 2 })).toBe(1);
+    });
   });
 });
 

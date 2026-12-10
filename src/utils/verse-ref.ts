@@ -45,6 +45,14 @@ export function firstVerseNumber(verseStartNumber: string): number | undefined {
 }
 
 /**
+ * The last verse number named by a verbatim USJ verse label, or `undefined` when the label names no
+ * verse.
+ */
+export function lastVerseNumber(verseStartNumber: string): number | undefined {
+  return parseVerseLabel(verseStartNumber)?.last;
+}
+
+/**
  * Whether a verbatim USJ verse label names the given verse. A range matches any verse between its
  * endpoints inclusive; a label that parses to no digits matches nothing.
  */

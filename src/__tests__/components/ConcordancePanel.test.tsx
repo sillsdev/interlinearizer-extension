@@ -2,11 +2,11 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import type { SerializedVerseRef } from '@sillsdev/scripture';
-import { logger } from '@papi/frontend';
+import papi, { logger } from '@papi/frontend';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Book, TextAnalysis } from 'interlinearizer';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import ConcordancePanel, {
   CONCORDANCE_PANEL_STRING_KEYS,
@@ -25,6 +25,8 @@ import {
   makeScrollGroupHook,
   makeTokenLink,
   makeVerseBook,
+  tokenRefOf,
+  type ScrollGroupTuple,
 } from '../test-helpers';
 
 // What the reading status shows is its own concern; these cover only when the panel shows it.
@@ -109,24 +111,54 @@ type PanelOptions = Partial<{
   setScrRef: (ref: SerializedVerseRef) => void;
   /** Rendered inside the providers beside the panel, e.g. a probe writing to the store. */
   beside: ReactNode;
+  /**
+   * The reference that the view starts at, for a panel that reads the reference in view from its
+   * own navigation. `currentRef` and `setScrRef` are then unused.
+   */
+  navigatesFrom: SerializedVerseRef;
 }>;
+
+/** A scroll group whose reference starts at `start` and follows each navigation. */
+function followingScrollGroup(start: SerializedVerseRef) {
+  return function useFollowingScrollGroup(): ScrollGroupTuple {
+    const [ref, setRef] = useState(start);
+    return [ref, setRef, undefined, () => {}, undefined];
+  };
+}
+
+/** The panel, reading the reference in view from the navigation around it. */
+function NavigatedPanel(props: Omit<Parameters<typeof ConcordancePanel>[0], 'currentRef'>) {
+  const { scrRef } = useInterlinearNav();
+  return <ConcordancePanel {...props} currentRef={scrRef} />;
+}
 
 /** The panel inside a real navigation provider, for {@link renderPanel} to seed an analysis under. */
 function panelTree(options: PanelOptions = {}) {
+  const props = {
+    localizedStrings: options.localizedStrings ?? PANEL_STRINGS,
+    onClose: options.onClose ?? (() => {}),
+    onShowCatalog: options.onShowCatalog ?? (() => {}),
+    sourceLanguageTag: 'en',
+  };
   return (
     <InterlinearNavProvider
-      useWebViewScrollGroupScrRef={makeScrollGroupHook(defaultScrRef, options.setScrRef)}
+      useWebViewScrollGroupScrRef={
+        options.navigatesFrom
+          ? followingScrollGroup(options.navigatesFrom)
+          : makeScrollGroupHook(defaultScrRef, options.setScrRef)
+      }
     >
       <>
         <FocusRequestProbe bookCode="EXO" />
         {options.beside}
-        <ConcordancePanel
-          currentRef={options.currentRef ?? { book: 'GEN', chapterNum: 1, verseNum: 3 }}
-          localizedStrings={options.localizedStrings ?? PANEL_STRINGS}
-          onClose={options.onClose ?? (() => {})}
-          onShowCatalog={options.onShowCatalog ?? (() => {})}
-          sourceLanguageTag="en"
-        />
+        {options.navigatesFrom ? (
+          <NavigatedPanel {...props} />
+        ) : (
+          <ConcordancePanel
+            {...props}
+            currentRef={options.currentRef ?? { book: 'GEN', chapterNum: 1, verseNum: 3 }}
+          />
+        )}
       </>
     </InterlinearNavProvider>
   );
@@ -173,6 +205,28 @@ function listedForms(): (string | undefined)[] {
 beforeEach(() => {
   claimedFocusRequest = undefined;
 });
+
+/**
+ * Makes the host fail every fetch of the rows and no other, because a one-off failure could land on
+ * a fetch of the detail instead.
+ */
+function failingRowsFetch(): void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    const [command, args] = call;
+    if (
+      command === 'interlinearizer.getConcordance' &&
+      typeof args === 'object' &&
+      args &&
+      'request' in args &&
+      typeof args.request === 'object' &&
+      args.request &&
+      'sort' in args.request
+    )
+      throw new Error('offline');
+    return serve?.(...call);
+  });
+}
 
 describe('ConcordancePanel', () => {
   it('shows how far reading the books has got while the index is built', async () => {
@@ -390,6 +444,17 @@ describe('ConcordancePanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('%interlinearizer_concordance_loadFailed%');
   });
 
+  it('shows no rows of the old scope when a change of scope fails', async () => {
+    await renderPanel();
+    failingRowsFetch();
+
+    await userEvent.click(screen.getByTestId('concordance-scope-verse'));
+    await settle();
+
+    expect(screen.queryAllByTestId('concordance-row')).toEqual([]);
+    expect(screen.getByRole('alert')).toHaveTextContent('%interlinearizer_concordance_loadFailed%');
+  });
+
   it('applies a failed re-sort once it is tried again', async () => {
     await renderPanel({ scope: 'text' });
     failingOnce('interlinearizer.getConcordance');
@@ -548,6 +613,23 @@ describe('ConcordancePanel', () => {
       expect(claimedFocusRequest).toBe('EXO 10:23:4');
     });
 
+    it("keeps the section that a heading's word opens after a jump to it", async () => {
+      await renderPanel({
+        text: textOf({ books: [HEADED_BOOK] }),
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+        scope: 'section',
+        localizedStrings: panelStrings({
+          '%interlinearizer_concordance_scope_verse%': 'Verse {scope}',
+        }),
+      });
+
+      await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
+      await settle();
+
+      expect(screen.getByTestId('concordance-scope-verse')).toHaveTextContent('Verse GEN 1:3');
+      expect(listedForms()).toEqual(['day', 'days', 'good', 'it', 'was']);
+    });
+
     it('keeps the row the jump came from picked', async () => {
       await renderPanel({ scope: 'text' });
 
@@ -634,6 +716,30 @@ describe('ConcordancePanel', () => {
       );
 
       expect(listedForms()).toEqual(['light']);
+    });
+
+    it('shows the first form that the filters keep once they hide the picked one', async () => {
+      await renderPanel({ scope: 'text' });
+      await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
+
+      await filterBy((panel) =>
+        userEvent.type(within(panel).getByTestId('concordance-filter-min'), '2'),
+      );
+
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('light');
+    });
+
+    it('shows the picked form again once the filters keep it', async () => {
+      await renderPanel({ scope: 'text' });
+      await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
+      await filterBy((panel) =>
+        userEvent.type(within(panel).getByTestId('concordance-filter-min'), '2'),
+      );
+
+      await userEvent.clear(screen.getByTestId('concordance-filter-min'));
+      await settle();
+
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('had');
     });
   });
 

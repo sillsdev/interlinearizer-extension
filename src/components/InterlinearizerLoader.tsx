@@ -1036,11 +1036,12 @@ function InterlinearizerLoaderInner({
     [editsBlocked, isDraftLoading],
   );
 
+  const sidePanelRef = useLatestRef(sidePanel);
   /**
-   * Shows the reader a step just undone or redone: takes them to where it was made, focusing its
-   * token, or announces it when it was made at no one place, scrolling the open catalog to where
-   * the move leaves a catalog step's row. A phrase being edited or unlinked that the move removed
-   * is let go.
+   * Shows the reader a step just undone or redone. A step made at one place takes them there and
+   * focuses its token; any other step is announced. A catalog step also scrolls the catalog, when
+   * it is the side panel's view, to the row that the move leaves. A phrase being edited or unlinked
+   * that the move removed is let go.
    */
   const afterHistoryMove = useCallback(
     (step: EditStep | undefined, direction: 'undone' | 'redone') => {
@@ -1065,7 +1066,7 @@ function InterlinearizerLoaderInner({
           setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: shown });
         if ('analysisId' in replacers) {
           const row = direction === 'undone' ? replacers.analysisId : replacers.survivingAnalysisId;
-          if (row) catalogPanelRef.current?.revealRow(row);
+          if (row && sidePanelRef.current === 'catalog') catalogPanelRef.current?.revealRow(row);
         }
         const template = localizedStrings[`%interlinearizer_${direction}_${kind}%`];
         const announce = async () => {
@@ -1092,6 +1093,7 @@ function InterlinearizerLoaderInner({
       navigate,
       requestFocusToken,
       setChosenLanguages,
+      sidePanelRef,
       webViewId,
     ],
   );
@@ -1491,6 +1493,11 @@ function InterlinearizerLoaderInner({
     setKeptPanels(sidePanel === 'closed' ? [] : [...keptPanels, sidePanel]);
 
   const handleSidePanelClose = useCallback(() => setSidePanel('closed'), [setSidePanel]);
+  // A catalog kept mounted behind the concordance asks about its unsaved edits before the panel closes.
+  const handleConcordanceClose = useCallback(() => {
+    if (catalogPanelRef.current) catalogPanelRef.current.requestClose();
+    else handleSidePanelClose();
+  }, [handleSidePanelClose]);
   const handleShowCatalog = useCallback(() => setSidePanel('catalog'), [setSidePanel]);
   const handleShowConcordance = useCallback(() => setSidePanel('concordance'), [setSidePanel]);
 
@@ -2026,7 +2033,7 @@ function InterlinearizerLoaderInner({
                   currentBook={scrRef.book}
                   currentBookName={currentBookName}
                   localizedStrings={localizedStrings}
-                  onClose={handleSidePanelClose}
+                  onClose={handleConcordanceClose}
                   onShowCatalog={handleShowCatalog}
                   sourceLanguageTag={writingSystem}
                 />

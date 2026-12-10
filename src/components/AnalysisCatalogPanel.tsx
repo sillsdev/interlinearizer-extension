@@ -201,6 +201,11 @@ export type AnalysisCatalogPanelHandle = Readonly<{
    */
   requestShowConcordance: () => void;
   /**
+   * Closes the panel once the gloss commits in flight settle, asking first when unsaved catalog
+   * edits would be lost.
+   */
+  requestClose: () => void;
+  /**
    * Scrolls to the row for `analysisId` and shows its detail, when the listing holds that row.
    * Otherwise the detail shown stays as it is.
    */
@@ -219,7 +224,7 @@ type MergeRequest = Readonly<{
 
 /** Props for {@link AnalysisCatalogPanel}. */
 type AnalysisCatalogPanelProps = Readonly<{
-  /** Receives the panel's handle, for a switch requested from outside the panel. */
+  /** Receives the panel's handle, for requests made from outside the panel. */
   ref?: Ref<AnalysisCatalogPanelHandle>;
   /** Dismisses the panel. */
   onClose: () => void;
@@ -741,8 +746,13 @@ export default function AnalysisCatalogPanel({
 
   useImperativeHandle(
     ref,
-    () => ({ requestShowConcordance: handleSwitchRequest, revealRow, filterTo }),
-    [handleSwitchRequest, revealRow, filterTo],
+    () => ({
+      requestShowConcordance: handleSwitchRequest,
+      requestClose: handleCloseRequest,
+      revealRow,
+      filterTo,
+    }),
+    [handleSwitchRequest, handleCloseRequest, revealRow, filterTo],
   );
 
   /**

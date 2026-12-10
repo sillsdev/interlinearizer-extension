@@ -2348,6 +2348,9 @@ describe('main', () => {
         updateProjectMetadata: handler<CommandHandlers['interlinearizer.updateProjectMetadata']>(
           'interlinearizer.updateProjectMetadata',
         ),
+        getProjectsForSource: handler<CommandHandlers['interlinearizer.getProjectsForSource']>(
+          'interlinearizer.getProjectsForSource',
+        ),
         changeAnalysisLanguages: handler<
           CommandHandlers['interlinearizer.changeAnalysisLanguages']
         >('interlinearizer.changeAnalysisLanguages'),
@@ -2688,6 +2691,64 @@ describe('main', () => {
         );
         return { ...commands, sessionId };
       }
+
+      describe('listing projects', () => {
+        /** The stored summary of project `id`, which lists no analysis count or books. */
+        const uncounted = (id: string) => toProjectSummary(makeStubProject(id));
+        /** The stored summary of project `id` once its saved copy holds no analysis. */
+        const emptied = (id: string) => ({ ...uncounted(id), books: [], analysisCount: 0 });
+
+        it('lists a project whose saved copy holds no analysis without a count or books', async () => {
+          const { getProjectsForSource } = await openOnCSharpStore();
+          jest
+            .mocked(projectStorage.getProjectSummariesForSource)
+            .mockResolvedValue([emptied('proj-2')]);
+
+          const [listed] = JSON.parse(await getProjectsForSource('src-project'));
+
+          expect(listed).toStrictEqual(uncounted('proj-2'));
+        });
+
+        it('lists the project that a session edits without a count or books after the store is turned off', async () => {
+          const { getProjectsForSource, setCSharpStore } = await openOnCSharpStore();
+          await setCSharpStore(false);
+          jest
+            .mocked(projectStorage.getProjectSummariesForSource)
+            .mockResolvedValue([emptied('proj-1')]);
+
+          const [listed] = JSON.parse(await getProjectsForSource('src-project'));
+
+          expect(listed).toStrictEqual(uncounted('proj-1'));
+        });
+
+        it('keeps the count of another empty project once the store is turned off', async () => {
+          const { getProjectsForSource, setCSharpStore } = await openOnCSharpStore();
+          await setCSharpStore(false);
+          const other = emptied('proj-2');
+          jest.mocked(projectStorage.getProjectSummariesForSource).mockResolvedValue([other]);
+
+          expect(JSON.parse(await getProjectsForSource('src-project'))).toStrictEqual([other]);
+        });
+
+        it('keeps the count and books of a saved project that still holds analysis', async () => {
+          const { getProjectsForSource } = await openOnCSharpStore();
+          const unmoved = { ...uncounted('proj-2'), books: ['GEN'], analysisCount: 3 };
+          jest.mocked(projectStorage.getProjectSummariesForSource).mockResolvedValue([unmoved]);
+
+          expect(JSON.parse(await getProjectsForSource('src-project'))).toStrictEqual([unmoved]);
+        });
+
+        it('keeps the count of a Paratext 9 import', async () => {
+          const { getProjectsForSource } = await openOnCSharpStore();
+          const pt9Import = {
+            ...emptied('proj-2'),
+            pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
+          };
+          jest.mocked(projectStorage.getProjectSummariesForSource).mockResolvedValue([pt9Import]);
+
+          expect(JSON.parse(await getProjectsForSource('src-project'))).toStrictEqual([pt9Import]);
+        });
+      });
 
       /** The arguments of each repository command sent as `method`, in order. */
       function sentAs(method: string): unknown[] {

@@ -935,13 +935,24 @@ async function checkIndexes({
   }
 }
 
+/**
+ * `summary` without its analysis count and books when the C# host may hold the project's analysis.
+ * The host may hold it when the saved project holds none, as after a move to the store. The count
+ * and books are dropped only while projects open on the C# store, or while a session edits the
+ * project there. Asking the host for counts would open every listed project on it.
+ */
+function withHostAnalysisUnknown(summary: InterlinearProjectSummary): InterlinearProjectSummary {
+  if (summary.pt9Import || summary.analysisCount) return summary;
+  if (!sessions.opensOnCSharpStore() && !sessions.editsOnCSharpStore(summary.id)) return summary;
+  return toProjectSummary({ ...summary, analysisCount: undefined, books: undefined });
+}
+
 async function getProjectsForSource(sourceProjectId: string): Promise<string> {
   try {
     return await perfTimeAsync('getProjectsForSource', async () => {
-      const summaries = await projectStorage.getProjectSummariesForSource(
-        executionToken,
-        sourceProjectId,
-      );
+      const summaries = (
+        await projectStorage.getProjectSummariesForSource(executionToken, sourceProjectId)
+      ).map(withHostAnalysisUnknown);
       return perfTime('getProjectsForSource:serialize', () => JSON.stringify(summaries));
     });
   } catch (e) {

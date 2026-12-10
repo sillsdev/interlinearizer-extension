@@ -23,6 +23,7 @@ const SAVE_AS_MODAL_STRING_KEYS: `%${string}%`[] = [
   '%interlinearizer_modal_saveAs_none%',
   '%interlinearizer_modal_saveAs_overwrite%',
   '%interlinearizer_modal_saveAs_overwrite_confirm_body%',
+  '%interlinearizer_modal_saveAs_overwrite_confirm_body_store%',
   '%interlinearizer_modal_saveAs_overwrite_confirm_ok%',
   '%interlinearizer_modal_saveAs_overwrite_confirm_cancel%',
   '%interlinearizer_modal_saveAs_save_active_clean%',
@@ -105,32 +106,34 @@ function SaveAsNewForm({
 }
 
 /**
- * Save As dialog. Lets the user save the current draft either to a brand-new project (name +
+ * Save As dialog. Lets the user save the open analysis either to a brand-new project (name +
  * description) or by overwriting an existing project for this source (with an inline confirm). This
  * component is presentational: it collects the choice and delegates the actual persistence to the
  * caller via {@link onSaveNew} / {@link onOverwrite}.
  *
- * Writing to the project the draft is already open against is an ordinary save rather than a
- * clobber, so that row's Overwrite needs no confirmation. When the draft holds nothing unsaved,
- * that write would change nothing, so the row offers no Overwrite at all.
+ * Writing to the project already open is an ordinary save rather than a clobber, so that row's
+ * Overwrite needs no confirmation. When nothing is unsaved, that write would change nothing, so the
+ * row offers no Overwrite at all.
  *
  * @param props.sourceProjectId - Source project whose existing interlinear projects to list as
  *   overwrite targets. Paratext 9 imports are left out because they are read-only.
  * @param props.activeProjectId - ID of the project currently open as the active Save target, if
- *   any; the matching overwrite target is badged so the user can tell which project the draft is
- *   currently working against.
- * @param props.hasUnsavedWork - Whether the draft holds work not yet written to the active project;
- *   only meaningful when {@link activeProjectId} names a project in the list.
+ *   any; the matching overwrite target is badged so the user can tell which project is open.
+ * @param props.hasUnsavedWork - Whether the open analysis holds work not yet written to the active
+ *   project; only meaningful when {@link activeProjectId} names a project in the list.
  * @param props.activeProjectName - Name of the project open as the active Save target, if any. The
  *   new-project field is prefilled with a copy of this name, numbered past any name that a loaded
  *   project of the source bears. With no active project, the field starts blank. A later change to
  *   this name leaves the field as it is.
  * @param props.defaultDescription - Description prefilled into the new-project field.
- * @param props.onSaveNew - Called with the trimmed name/description to save the draft as a new
- *   project.
- * @param props.onOverwrite - Called with the chosen existing project to overwrite it with the
- *   draft.
+ * @param props.onSaveNew - Called with the trimmed name/description to save the open analysis as a
+ *   new project.
+ * @param props.onOverwrite - Called with the chosen existing project to overwrite it with the open
+ *   analysis.
  * @param props.onClose - Called when the user dismisses the dialog without saving.
+ * @param props.onCSharpStore - Whether the session edits the active project on the C# store, which
+ *   keeps no draft. The overwrite confirmation then names the open interlinear rather than a
+ *   draft.
  * @returns The Save As overlay, or nothing while localized strings are loading.
  */
 export function SaveAsProjectModal({
@@ -142,6 +145,7 @@ export function SaveAsProjectModal({
   onSaveNew,
   onOverwrite,
   onClose,
+  onCSharpStore = false,
 }: Readonly<{
   sourceProjectId: string;
   activeProjectId?: string;
@@ -151,6 +155,7 @@ export function SaveAsProjectModal({
   onSaveNew: (name: string, description?: string) => void | Promise<void>;
   onOverwrite: (project: InterlinearProjectSummary) => void | Promise<void>;
   onClose: () => void;
+  onCSharpStore?: boolean;
 }>) {
   const [localizedStrings, stringsLoading] = useLocalizedStrings(SAVE_AS_MODAL_STRING_KEYS);
 
@@ -315,7 +320,13 @@ export function SaveAsProjectModal({
                   <div className="tw:col-span-2 tw:modal-error-box tw:p-3 tw:mt-1">
                     <p className="tw:text-sm tw:mb-2">
                       <span className="tw:font-medium tw:block tw:mb-1">{projectName}</span>
-                      {localizedStrings['%interlinearizer_modal_saveAs_overwrite_confirm_body%']}
+                      {
+                        localizedStrings[
+                          onCSharpStore
+                            ? '%interlinearizer_modal_saveAs_overwrite_confirm_body_store%'
+                            : '%interlinearizer_modal_saveAs_overwrite_confirm_body%'
+                        ]
+                      }
                     </p>
                     <div className="tw:modal-actions">
                       <Button

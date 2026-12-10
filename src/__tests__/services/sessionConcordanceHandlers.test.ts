@@ -41,7 +41,7 @@ async function handlersOver({
 /** A request for the concordance's first row, most frequent first. */
 const FIRST_ROW: ConcordanceRowsRequest = {
   sort: 'occurrenceCount',
-  currentBook: 'GEN',
+  scope: { kind: 'text' },
   offset: 0,
   count: 1,
 };
@@ -57,13 +57,14 @@ describe('getConcordance', () => {
 
     expect(JSON.parse(json)).toEqual({
       total: 13,
+      formCount: 13,
       bookCount: 1,
       rows: [
         {
           form: 'and',
           displayText: 'And',
           occurrenceCount: 3,
-          occurrenceCountInBook: 3,
+          occurrenceCountInScope: 3,
           analyzedCount: 0,
           status: 'unanalyzed',
         },
@@ -71,7 +72,7 @@ describe('getConcordance', () => {
           form: 'jacob',
           displayText: 'Jacob',
           occurrenceCount: 2,
-          occurrenceCountInBook: 2,
+          occurrenceCountInScope: 2,
           analyzedCount: 1,
           status: 'partlyAnalyzed',
         },
@@ -88,6 +89,121 @@ describe('getConcordance', () => {
     });
 
     expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['went']);
+  });
+
+  it('serves only the rows within a verse scope', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: {
+        ...FIRST_ROW,
+        count: 40,
+        scope: { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 },
+      },
+    });
+
+    const page = JSON.parse(json);
+    expect(page.rows.map((row: { form: string }) => row.form)).toEqual(['and', 'jacob', 'said']);
+    expect(page.total).toBe(3);
+  });
+
+  it('serves no rows in a book that the concordance lacks', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, scope: { kind: 'book', book: 'EXO' } },
+    });
+
+    expect(JSON.parse(json)).toStrictEqual({ total: 0, formCount: 13, bookCount: 1, rows: [] });
+  });
+
+  it("serves a book's sections, split at its headings", async () => {
+    const headed = makeVerseBook([
+      { sid: 'GEN 1:1', text: 'In the beginning' },
+      { heading: 's1', verseId: 'GEN 1:1', text: 'Days' },
+      { sid: 'GEN 1:2', text: 'it was good' },
+      { sid: 'GEN 1:3', text: 'day' },
+    ]);
+    const { handlers, sessionId } = await handlersOver({ books: [indexBook(headed)] });
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { sectionsOf: 'GEN' },
+    });
+
+    expect(JSON.parse(json)).toStrictEqual([
+      { start: { chapter: 1, verse: 1 }, end: { chapter: 1, verse: 1 } },
+      { start: { chapter: 1, verse: 2 }, end: { chapter: 1, verse: 3 } },
+    ]);
+  });
+
+  it('serves no sections for a book that the concordance lacks', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { sectionsOf: 'EXO' },
+    });
+
+    expect(JSON.parse(json)).toStrictEqual([]);
+  });
+
+  it('rejects an unknown scope', async () => {
+    const { handlers, sessionId } = await handlersOver();
+    // Round-tripped through JSON, as a request arrives over PAPI, to get a scope the type forbids.
+    const request = JSON.parse(JSON.stringify({ ...FIRST_ROW, scope: { kind: 'shelf' } }));
+
+    await expect(
+      handlers['interlinearizer.getConcordance']({ sessionId, request }),
+    ).rejects.toThrow('Unknown concordance scope shelf');
+  });
+
+  it('serves only the rows that the filters keep, counting them', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, count: 40, filters: { statuses: ['partlyAnalyzed'] } },
+    });
+
+    const page = JSON.parse(json);
+    expect(page.rows.map((row: { form: string }) => row.form)).toEqual(['jacob']);
+    expect(page.total).toBe(1);
+    expect(page.formCount).toBe(13);
+  });
+
+  it('pages through the filtered rows', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, offset: 1, count: 1, filters: { maxOccurrences: 2 } },
+    });
+
+    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['a']);
+  });
+
+  it('rejects an unknown status filter', async () => {
+    const { handlers, sessionId } = await handlersOver();
+    // Round-tripped through JSON, as a request arrives over PAPI, to get a status the type forbids.
+    const request = JSON.parse(JSON.stringify({ ...FIRST_ROW, filters: { statuses: ['done'] } }));
+
+    await expect(
+      handlers['interlinearizer.getConcordance']({ sessionId, request }),
+    ).rejects.toThrow('Unknown concordance status done');
+  });
+
+  it.each([-1, 1.5])('rejects an occurrence bound of %p', async (bound) => {
+    const { handlers, sessionId } = await handlersOver();
+
+    await expect(
+      handlers['interlinearizer.getConcordance']({
+        sessionId,
+        request: { ...FIRST_ROW, filters: { maxOccurrences: bound } },
+      }),
+    ).rejects.toThrow(`Concordance occurrence bounds must be non-negative integers, not ${bound}`);
   });
 
   it('logs and rethrows on an unknown sort', async () => {
@@ -120,7 +236,7 @@ describe('getConcordance', () => {
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { form: 'jacob', offset: 0, count: 2 },
+      request: { form: 'jacob', scope: { kind: 'text' }, offset: 0, count: 2 },
     });
 
     expect(JSON.parse(json)).toEqual({
@@ -132,6 +248,8 @@ describe('getConcordance', () => {
           book: 'GEN',
           chapter: 29,
           verse: 1,
+          section: 0,
+          position: 1,
           surfaceText: 'Jacob',
           contextText: 'Then Jacob went on his journey',
           charStart: 5,
@@ -143,6 +261,8 @@ describe('getConcordance', () => {
           book: 'GEN',
           chapter: 29,
           verse: 4,
+          section: 0,
+          position: 14,
           surfaceText: 'Jacob',
           contextText: 'And Jacob said',
           charStart: 4,
@@ -157,18 +277,36 @@ describe('getConcordance', () => {
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { form: 'light', offset: 0, count: 2 },
+      request: { form: 'light', scope: { kind: 'text' }, offset: 0, count: 2 },
     });
 
     expect(JSON.parse(json)).toEqual({ total: 0, tallies: [], occurrences: [] });
   });
 
-  it("serves a form's row, counted against the book it names", async () => {
+  it("serves only a form's occurrences within the scope, with their tallies", async () => {
     const { handlers, sessionId } = await handlersOver();
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { rowOf: 'jacob', currentBook: 'EXO' },
+      request: {
+        form: 'jacob',
+        scope: { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 },
+        offset: 0,
+        count: 2,
+      },
+    });
+
+    const page = JSON.parse(json);
+    expect(page.occurrences.map((o: { tokenRef: string }) => o.tokenRef)).toEqual(['GEN 29:4:4']);
+    expect(page.tallies).toEqual([]);
+  });
+
+  it("serves a form's row, counted and judged within the scope it names", async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { rowOf: 'jacob', scope: { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 } },
     });
 
     expect(JSON.parse(json)).toEqual({
@@ -176,11 +314,22 @@ describe('getConcordance', () => {
         form: 'jacob',
         displayText: 'Jacob',
         occurrenceCount: 2,
-        occurrenceCountInBook: 0,
-        analyzedCount: 1,
-        status: 'partlyAnalyzed',
+        occurrenceCountInScope: 1,
+        analyzedCount: 0,
+        status: 'unanalyzed',
       },
     });
+  });
+
+  it('serves no row for a form that the scope lacks', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { rowOf: 'jacob', scope: { kind: 'book', book: 'EXO' } },
+    });
+
+    expect(JSON.parse(json)).toEqual({});
   });
 
   it('serves no row for a form the text lacks', async () => {
@@ -188,7 +337,7 @@ describe('getConcordance', () => {
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { rowOf: 'light', currentBook: 'GEN' },
+      request: { rowOf: 'light', scope: { kind: 'text' } },
     });
 
     expect(JSON.parse(json)).toEqual({});
@@ -213,7 +362,10 @@ describe('getConcordance', () => {
     ['a negative offset', { ...FIRST_ROW, offset: -1 }],
     ['a negative count', { ...FIRST_ROW, count: -5 }],
     ['a fractional count', { ...FIRST_ROW, count: 1.5 }],
-    ["a negative offset into a form's occurrences", { form: 'and', offset: -1, count: 2 }],
+    [
+      "a negative offset into a form's occurrences",
+      { form: 'and', scope: { kind: 'text' }, offset: -1, count: 2 },
+    ],
   ])('logs and rethrows on %s', async (_, request) => {
     const { handlers, sessionId, logger } = await handlersOver();
 

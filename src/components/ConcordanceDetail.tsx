@@ -8,6 +8,7 @@ import {
   contextLine,
   type ConcordanceAnalysisTally,
   type ConcordanceOccurrence,
+  type ConcordanceScope,
 } from '../utils/concordance';
 import { formatVerseRef } from '../utils/verse-ref';
 import ConcordanceStatusIcon, { CONCORDANCE_STATUS_STRING_KEYS } from './ConcordanceStatusIcon';
@@ -19,6 +20,7 @@ export const CONCORDANCE_DETAIL_STRING_KEYS = [
   '%interlinearizer_concordance_noGloss%',
   '%interlinearizer_concordance_unanalyzed%',
   '%interlinearizer_concordance_detailCounts%',
+  '%interlinearizer_concordance_detailCountsText%',
   '%interlinearizer_concordance_occurrencesLoadFailed%',
   '%interlinearizer_concordance_retry%',
   ...CONCORDANCE_STATUS_STRING_KEYS,
@@ -36,6 +38,10 @@ const CONCORDANCE_DETAIL_TITLE_ID = 'concordance-row-detail-title';
 type ConcordanceDetailProps = Readonly<{
   /** The form whose occurrences are listed. */
   row: ConcordanceRowSummary;
+  /** The part of the text whose occurrences are listed. */
+  scope: ConcordanceScope;
+  /** What the scope is called in the header's count of occurrences within it. */
+  scopeLabel: string;
   /** Jumps the interlinear view to one of the form's occurrences. */
   onOccurrenceSelect: (occurrence: ConcordanceOccurrence) => void;
   /** Resolved localizations covering at least {@link CONCORDANCE_DETAIL_STRING_KEYS}. */
@@ -44,8 +50,6 @@ type ConcordanceDetailProps = Readonly<{
   analysisLanguage: string;
   /** BCP 47 tag of the source text, so the form and its context render as that language. */
   sourceLanguageTag: string;
-  /** What the current book is called, for the header's count of occurrences in it. */
-  currentBookName: string;
 }>;
 
 /**
@@ -98,11 +102,11 @@ function ContextLineView({ occurrence, sourceLanguageTag }: ContextLineViewProps
 }
 
 /**
- * The detail of the form picked in the concordance: which analyses its occurrences carry, above
- * every occurrence listed in its verse. Its occurrences load as the list scrolls, because the
- * commonest words occur tens of thousands of times.
+ * The detail of the form picked in the concordance: which analyses its occurrences within the scope
+ * carry, above each of those occurrences listed in its verse. Its occurrences load as the list
+ * scrolls, because the commonest words occur tens of thousands of times.
  *
- * Must be remounted for each form it shows.
+ * Must be remounted for each form and scope it shows.
  */
 export default function ConcordanceDetail({
   row,
@@ -110,10 +114,11 @@ export default function ConcordanceDetail({
   localizedStrings,
   analysisLanguage,
   sourceLanguageTag,
-  currentBookName,
+  scope,
+  scopeLabel,
 }: ConcordanceDetailProps) {
   const [fetchCount, setFetchCount] = useState(OCCURRENCE_FETCH_STEP);
-  const { detail, retry } = useConcordanceOccurrences(row.form, fetchCount);
+  const { detail, retry } = useConcordanceOccurrences(row.form, scope, fetchCount);
   const occurrences = useMemo(() => detail?.occurrences ?? [], [detail]);
   const tallies = useMemo(() => detail?.tallies ?? [], [detail]);
   const tallyByAnalysisId = useMemo(
@@ -134,7 +139,7 @@ export default function ConcordanceDetail({
 
   const noGloss = localizedStrings['%interlinearizer_concordance_noGloss%'];
   const unanalyzedLabel = localizedStrings['%interlinearizer_concordance_unanalyzed%'];
-  const unanalyzedCount = row.occurrenceCount - row.analyzedCount;
+  const unanalyzedCount = row.occurrenceCountInScope - row.analyzedCount;
 
   return (
     <div
@@ -144,10 +149,21 @@ export default function ConcordanceDetail({
       role="region"
     >
       <SidePanelDetailHeading
-        counts={formatReplacementString(
-          localizedStrings['%interlinearizer_concordance_detailCounts%'],
-          { inBook: row.occurrenceCountInBook, book: currentBookName, total: row.occurrenceCount },
-        )}
+        counts={
+          scope.kind === 'text'
+            ? formatReplacementString(
+                localizedStrings['%interlinearizer_concordance_detailCountsText%'],
+                { total: row.occurrenceCount },
+              )
+            : formatReplacementString(
+                localizedStrings['%interlinearizer_concordance_detailCounts%'],
+                {
+                  inScope: row.occurrenceCountInScope,
+                  scope: scopeLabel,
+                  total: row.occurrenceCount,
+                },
+              )
+        }
         icon={<ConcordanceStatusIcon localizedStrings={localizedStrings} status={row.status} />}
         sourceLanguageTag={sourceLanguageTag}
         testIdPrefix="concordance-detail"

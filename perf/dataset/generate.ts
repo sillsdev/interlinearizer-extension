@@ -13,7 +13,7 @@ import type {
   TokenSnapshot,
 } from 'interlinearizer';
 import { normalizeSurfaceForm } from '../../src/utils/analysis-identity';
-import { chance, createRng, intBetween, type Rng, uuid } from './rng';
+import { chance, createRng, intBetween, type Rng, uuidFrom } from './rng';
 import type { TierSpec } from './tiers';
 
 /** Inputs every generated record depends on besides the tier's shares. */
@@ -23,6 +23,12 @@ export interface GenerateOptions {
 }
 
 const EPOCH = Date.parse('2026-01-01T00:00:00.000Z');
+
+/**
+ * Draws skipped in place of each id, so the other draws match the datasets that earlier results
+ * measured.
+ */
+const ID_DRAWS = 33;
 
 /** A stale snapshot's spelling, one no token of the text carries. */
 function staleSpelling(surfaceText: string): string {
@@ -69,8 +75,16 @@ export function generateAnalysis(
   const segmentAnalyses: SegmentAnalysis[] = [];
   const segmentAnalysisLinks: SegmentAnalysisLink[] = [];
 
-  // Its own stream, so link ids never shift the draws a tier's records come from.
-  const linkIds = createRng(seed, 'link-ids');
+  // Ids are hashed rather than drawn, because a stream's 32-bit state would repeat some ids in a
+  // large tier.
+  const skipIdDraws = (rng: Rng) => {
+    for (let i = 0; i < ID_DRAWS; i += 1) rng();
+  };
+  let idCount = 0;
+  const mint = (): string => {
+    idCount += 1;
+    return uuidFrom(seed, 'id', idCount);
+  };
 
   let clock = 0;
   const nextStamp = (rng: Rng): string => {
@@ -89,9 +103,10 @@ export function generateAnalysis(
     const existing = tokenAnalyses.get(key);
     if (existing) return existing;
     const idRng = createRng(seed, 'token-payload', key);
+    skipIdDraws(idRng);
     const stamp = nextStamp(rng);
     const payload: TokenAnalysis = {
-      id: uuid(idRng),
+      id: uuidFrom(seed, 'token-payload', key),
       createdAt: stamp,
       updatedAt: stamp,
       surfaceText,
@@ -101,7 +116,7 @@ export function generateAnalysis(
       const cut = Math.ceil(form.length / 2);
       payload.morphemes = [form.slice(0, cut), form.slice(cut)].map(
         (part, index): MorphemeAnalysis => ({
-          id: uuid(idRng),
+          id: uuidFrom(seed, 'token-payload', key, index + 1),
           form: index === 0 ? part : `-${part}`,
           writingSystem,
           gloss: { [analysisLanguage]: glossOf(part, 0) },
@@ -122,7 +137,7 @@ export function generateAnalysis(
     const payload = tokenPayload(surfaceText, token.writingSystem, sense, rng);
     const stamp = nextStamp(rng);
     tokenAnalysisLinks.push({
-      id: uuid(linkIds),
+      id: mint(),
       analysisId: payload.id,
       createdAt: stamp,
       updatedAt: stamp,
@@ -139,7 +154,7 @@ export function generateAnalysis(
     if (!payload) {
       const stamp = nextStamp(rng);
       payload = {
-        id: uuid(createRng(seed, 'phrase-payload', key)),
+        id: uuidFrom(seed, 'phrase-payload', key),
         createdAt: stamp,
         updatedAt: stamp,
         surfaceText,
@@ -148,8 +163,9 @@ export function generateAnalysis(
       phraseAnalyses.set(key, payload);
     }
     const stamp = nextStamp(rng);
+    skipIdDraws(rng);
     phraseAnalysisLinks.push({
-      id: uuid(rng),
+      id: mint(),
       analysisId: payload.id,
       createdAt: stamp,
       updatedAt: stamp,
@@ -161,7 +177,8 @@ export function generateAnalysis(
   const translateSegment = (segment: Segment, rng: Rng) => {
     const stale = chance(rng, spec.staleShare);
     const stamp = nextStamp(rng);
-    const id = uuid(rng);
+    skipIdDraws(rng);
+    const id = mint();
     segmentAnalyses.push({
       id,
       createdAt: stamp,
@@ -172,7 +189,7 @@ export function generateAnalysis(
       },
     });
     segmentAnalysisLinks.push({
-      id: uuid(linkIds),
+      id: mint(),
       analysisId: id,
       segmentId: segment.id,
       createdAt: stamp,

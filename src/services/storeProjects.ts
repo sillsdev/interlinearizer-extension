@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import type {
   DraftProject,
   InterlinearProject,
@@ -17,28 +18,35 @@ export type CopiedAnalysis = Pick<
 
 /**
  * `analysis` with a fresh id for every record and morpheme, each link naming its analysis by the
- * analysis's fresh id. A link to an analysis that `analysis` lacks keeps the id it names.
+ * analysis's fresh id. A link to an analysis that `analysis` lacks keeps the id it names. `mint` is
+ * given the id that it replaces, or `<fresh record id>/<morpheme id>` for a morpheme.
  */
 export function withFreshIds(
   analysis: TextAnalysis,
-  mint: () => string = () => crypto.randomUUID(),
+  mint: (id: string) => string = () => crypto.randomUUID(),
 ): TextAnalysis {
   const fresh = new Map<string, string>();
   const payloads = <T extends { id: string }>(records: readonly T[]): T[] =>
     records.map((record) => {
-      const id = mint();
+      const id = mint(record.id);
       fresh.set(record.id, id);
       return { ...record, id };
     });
   const links = <T extends { id: string; analysisId: string }>(records: readonly T[]): T[] =>
     records.map((record) => ({
       ...record,
-      id: mint(),
+      id: mint(record.id),
       analysisId: fresh.get(record.analysisId) ?? record.analysisId,
     }));
   const tokenAnalyses = payloads(analysis.tokenAnalyses).map((record) =>
     record.morphemes
-      ? { ...record, morphemes: record.morphemes.map((morpheme) => ({ ...morpheme, id: mint() })) }
+      ? {
+          ...record,
+          morphemes: record.morphemes.map((morpheme) => ({
+            ...morpheme,
+            id: mint(`${record.id}/${morpheme.id}`),
+          })),
+        }
       : record,
   );
   const phraseAnalyses = payloads(analysis.phraseAnalyses);
@@ -62,6 +70,34 @@ const RECORD_KINDS = [
   'segmentAnalysisLinks',
 ] as const satisfies readonly (keyof TextAnalysis)[];
 
+/** `draft`'s scope, and its scope as taking `copied`'s languages, target project and boundaries. */
+function scopesFor(
+  draft: DraftProject,
+  { analysisLanguages, targetProjectId, segmentation }: CopiedAnalysis,
+): { before: ScopeRecord; after: ScopeRecord } {
+  const kept = {
+    sourceProjectId: draft.sourceProjectId,
+    modelVersion: draft.modelVersion,
+    ...(draft.suggestedDescription !== undefined && {
+      suggestedDescription: draft.suggestedDescription,
+    }),
+  };
+  return {
+    before: {
+      ...kept,
+      analysisLanguages: draft.analysisLanguages,
+      ...(draft.targetProjectId !== undefined && { targetProjectId: draft.targetProjectId }),
+      ...(draft.segmentation !== undefined && { segmentation: draft.segmentation }),
+    },
+    after: {
+      ...kept,
+      analysisLanguages,
+      ...(targetProjectId !== undefined && { targetProjectId }),
+      ...(segmentation !== undefined && { segmentation }),
+    },
+  };
+}
+
 /**
  * Replaces everything that `target` stores with a copy of `copied`'s analysis under fresh ids, in
  * one apply. The target's scope takes `copied`'s analysis languages, target project and boundaries,
@@ -72,34 +108,15 @@ const RECORD_KINDS = [
  */
 export async function copyAnalysisInto(
   target: AnalysisRepository,
-  { analysis, analysisLanguages, targetProjectId, segmentation }: CopiedAnalysis,
+  copied: CopiedAnalysis,
   intent: string,
 ): Promise<ChangeSet> {
   const { draft } = await target.exportAll();
   const stored = draft.analysis;
-  const scope: ScopeRecord = {
-    sourceProjectId: draft.sourceProjectId,
-    modelVersion: draft.modelVersion,
-    analysisLanguages: draft.analysisLanguages,
-    ...(draft.targetProjectId !== undefined && { targetProjectId: draft.targetProjectId }),
-    ...(draft.suggestedDescription !== undefined && {
-      suggestedDescription: draft.suggestedDescription,
-    }),
-    ...(draft.segmentation !== undefined && { segmentation: draft.segmentation }),
-  };
-  const after: ScopeRecord = {
-    sourceProjectId: draft.sourceProjectId,
-    modelVersion: draft.modelVersion,
-    analysisLanguages,
-    ...(targetProjectId !== undefined && { targetProjectId }),
-    ...(draft.suggestedDescription !== undefined && {
-      suggestedDescription: draft.suggestedDescription,
-    }),
-    ...(segmentation !== undefined && { segmentation }),
-  };
-  const copy = withFreshIds(analysis);
-  const changes: ChangeSet = { intent, scope: { before: scope, after } };
-  const undo: ChangeSet = { intent, scope: { before: after, after: scope } };
+  const { before, after } = scopesFor(draft, copied);
+  const copy = withFreshIds(copied.analysis);
+  const changes: ChangeSet = { intent, scope: { before, after } };
+  const undo: ChangeSet = { intent, scope: { before: after, after: before } };
   RECORD_KINDS.forEach((kind) => {
     if (stored[kind].length === 0 && copy[kind].length === 0) return;
     // Each kind's records share its type; the union of kinds does not narrow per key.
@@ -108,6 +125,65 @@ export async function copyAnalysisInto(
   });
   await target.apply(changes);
   return undo;
+}
+
+/**
+ * The most records that one apply of a move creates. The host creates about one record per
+ * millisecond, so each apply finishes well within PAPI's 30 s request timeout.
+ */
+export const MOVE_CHUNK_RECORDS = 2000;
+
+/**
+ * The id that the record or morpheme `id` of the saved project `projectId` takes on the C# store: a
+ * GUID that depends only on the two, so that a move that resumes recognizes what it already moved.
+ */
+export function movedId(projectId: string, id: string): string {
+  const hex = createHash('sha256').update(`${projectId}/${id}`).digest('hex');
+  const variant = ((parseInt(hex[16], 16) % 4) + 8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Moves `project`'s analysis into `target` under ids from {@link movedId}, creating only the records
+ * that `target` lacks, in applies of at most {@link MOVE_CHUNK_RECORDS} records. The target's scope
+ * first takes `project`'s analysis languages, target project and boundaries.
+ *
+ * @throws If `target` holds a record that the move would not create, because that record may be
+ *   work that `project` lacks. Also whatever reading `target` or applying to it throws; the applies
+ *   that finished before stay applied.
+ */
+async function moveAnalysisInto(
+  target: AnalysisRepository,
+  project: InterlinearProject,
+): Promise<void> {
+  const { draft } = await target.exportAll();
+  const moved = withFreshIds(project.analysis, (id) => movedId(project.id, id));
+  const pending = RECORD_KINDS.map((kind) => {
+    const movedIds = new Set(moved[kind].map((record) => record.id));
+    if (draft.analysis[kind].some((record) => !movedIds.has(record.id)))
+      throw new Error(
+        `Interlinearizer: ${project.id} holds analysis both on the C# store and in its saved project`,
+      );
+    const stored = new Set(draft.analysis[kind].map((record) => record.id));
+    return [kind, moved[kind].filter((record) => !stored.has(record.id))] as const;
+  });
+  const intent = 'moveSavedProject';
+  await target.apply({ intent, scope: scopesFor(draft, project) });
+  const chunks: ChangeSet[] = pending.flatMap(([kind, records]) =>
+    Array.from({ length: Math.ceil(records.length / MOVE_CHUNK_RECORDS) }, (_, index) => ({
+      intent,
+      [kind]: {
+        creates: records.slice(index * MOVE_CHUNK_RECORDS, (index + 1) * MOVE_CHUNK_RECORDS),
+        updates: [],
+        deletes: [],
+      },
+    })),
+  );
+  // One apply at a time, so that each finishes within the request timeout.
+  await chunks.reduce<Promise<unknown>>(
+    (previous, changes) => previous.then(() => target.apply(changes)),
+    Promise.resolve(),
+  );
 }
 
 /** The projects that `papi.storage` saves, as the C# store's projects need them. */
@@ -124,18 +200,15 @@ export interface SavedProjects {
 
 /**
  * A repository over the interlinear project that `summary` describes, on the C# host. The host
- * first stores the project when it has none. When the host's project is empty and the saved project
- * holds analysis or boundaries, the analysis and boundaries move to the host under fresh ids. The
- * saved project is then emptied. If the copy fails, both projects stay as they were, so the next
- * open tries the move again. A failed emptying works the same way when the saved project still
- * holds analysis or boundaries afterwards. Any other failed emptying keeps the move, so that the
- * analysis is never lost. Every later open refuses the project when both projects end up holding
- * the analysis. That happens when undoing the copy fails, or when the emptying did not persist and
- * the saved project cannot be read afterwards.
+ * first stores the project when it has none. When the saved project holds analysis or boundaries,
+ * they move to the host in several applies, and the saved project is then emptied. A move that
+ * fails, or whose emptying fails, leaves the saved project as it was, so the next open finishes the
+ * move: each moved record keeps an id derived from its saved one, so the move skips what the host
+ * already holds.
  *
- * @throws If both the host's project and the saved project hold analysis or boundaries, because
- *   either may hold work that the other lacks. Also whatever opening or reading the host's project,
- *   reading or emptying the saved project, the move, or undoing the move throws.
+ * @throws If the host's project holds a record that the move would not create, because either
+ *   project may hold work that the other lacks. Also whatever opening or reading the host's
+ *   project, reading or emptying the saved project, or the move throws.
  */
 export async function openStoreProject(
   send: CommandSender,
@@ -145,19 +218,8 @@ export async function openStoreProject(
   const repository = await openHostProject(send, summary);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
-    if (!(await repository.getDraftState()).empty)
-      throw new Error(
-        `Interlinearizer: ${summary.id} holds analysis both on the C# store and in its saved project`,
-      );
-    const undo = await copyAnalysisInto(repository, project, 'moveSavedProject');
-    try {
-      await saved.clearAnalysis(summary.id);
-    } catch (error) {
-      // A write that rejects may still have persisted.
-      const after = await saved.getProject(summary.id).catch(() => undefined);
-      if (after && !isEmptyDraft(after)) await repository.apply(undo);
-      throw error;
-    }
+    await moveAnalysisInto(repository, project);
+    await saved.clearAnalysis(summary.id);
   }
   return repository;
 }

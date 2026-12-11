@@ -4,6 +4,8 @@ import { DraftRepository } from '../../services/draftRepository';
 import {
   copyAnalysisInto,
   copyToStoreProject,
+  MOVE_CHUNK_RECORDS,
+  movedId,
   openStoreProject,
   type SavedProjects,
   withFreshIds,
@@ -86,10 +88,36 @@ describe('withFreshIds', () => {
     });
   });
 
+  it("tells the mint each id it replaces, a morpheme's as its record's fresh id and its own", () => {
+    const morpheme = { id: 'm-1', form: 'plov', writingSystem: 'en' };
+    const analysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [{ ...BEGINNING, morphemes: [morpheme] }],
+    };
+
+    expect(withFreshIds(analysis, (id) => `new-${id}`).tokenAnalyses).toStrictEqual([
+      { ...BEGINNING, id: 'new-ta-1', morphemes: [{ ...morpheme, id: 'new-new-ta-1/m-1' }] },
+    ]);
+  });
+
   it('mints GUIDs unless told otherwise', () => {
     const [copy] = withFreshIds(analysisOfBeginning()).tokenAnalyses;
 
     expect(copy.id).toMatch(GUID);
+  });
+});
+
+describe('movedId', () => {
+  it('derives a GUID from the project and the id alone', () => {
+    expect(movedId('proj-1', 'ta-1')).toMatch(GUID);
+    expect(movedId('proj-1', 'ta-1')).toBe(movedId('proj-1', 'ta-1'));
+  });
+
+  it.each([
+    ['project', 'proj-2', 'ta-1'],
+    ['id', 'proj-1', 'ta-2'],
+  ])('derives a different GUID for a different %s', (_case, projectId, id) => {
+    expect(movedId(projectId, id)).not.toBe(movedId('proj-1', 'ta-1'));
   });
 });
 
@@ -201,16 +229,15 @@ describe('copyAnalysisInto', () => {
 
 /**
  * A stand-in for the C# host's repository commands, recording every apply. Its project `proj-1`
- * holds analysis when `hostHolds` says so.
+ * holds `hostHolds`.
  */
-function fakeHostCommands({ hostHolds = false } = {}) {
+function fakeHostCommands({ hostHolds = emptyAnalysis() } = {}) {
   const applied: unknown[] = [];
   const sender = jest.fn().mockImplementation(async (command: string, args: object) => {
     const method = command.slice(REPOSITORY_COMMAND_PREFIX.length);
     if (method === 'listProjects') return [{ id: 'proj-1' }];
-    if (method === 'getDraftState') return { empty: !hostHolds, hasFreeTranslations: false };
     if (method === 'exportAll')
-      return { scope: { analysisLanguages: ['en'] }, analysis: emptyAnalysis() };
+      return { scope: { analysisLanguages: ['en'] }, analysis: hostHolds };
     if (method === 'apply') {
       applied.push(args);
       return { intent: 'copy' };
@@ -220,18 +247,14 @@ function fakeHostCommands({ hostHolds = false } = {}) {
   return { sender, applied };
 }
 
-/** Saved projects holding `project`, if any, recording each read and each emptying. */
+/** Saved projects holding `project`, if any, recording each emptying. */
 function savedHolding(project?: InterlinearProject) {
-  const getProject = jest.fn<
-    ReturnType<SavedProjects['getProject']>,
-    Parameters<SavedProjects['getProject']>
-  >(async () => project);
   const clearAnalysis = jest.fn<
     ReturnType<SavedProjects['clearAnalysis']>,
     Parameters<SavedProjects['clearAnalysis']>
   >(async () => project);
-  const saved: SavedProjects = { getProject, clearAnalysis };
-  return { saved, getProject, clearAnalysis };
+  const saved: SavedProjects = { getProject: async () => project, clearAnalysis };
+  return { saved, clearAnalysis };
 }
 
 /** `proj-1` as saved, with the analysis of {@link analysisOfBeginning}. */
@@ -239,34 +262,121 @@ function savedWithAnalysis(): InterlinearProject {
   return { ...makeStubProject('proj-1'), analysis: analysisOfBeginning() };
 }
 
+/** {@link analysisOfBeginning}'s token analysis as the move gives it to the host. */
+const MOVED_BEGINNING: TokenAnalysis = { ...BEGINNING, id: movedId('proj-1', 'ta-1') };
+
 /** `proj-1`'s summary, as the host opens it. */
 const PROJ_1_SUMMARY = toProjectSummary(makeStubProject('proj-1'));
 
+/** The records that each apply in `applied` creates, by kind, leaving out kinds it does not change. */
+function createsOf(applied: unknown[]): Record<string, number>[] {
+  return applied.map((args) => {
+    const changes: unknown =
+      typeof args === 'object' && args && 'changes' in args ? args.changes : {};
+    return Object.fromEntries(
+      Object.entries(typeof changes === 'object' && changes ? changes : {}).flatMap(
+        ([kind, value]) =>
+          typeof value === 'object' && value && 'creates' in value && Array.isArray(value.creates)
+            ? [[kind, value.creates.length]]
+            : [],
+      ),
+    );
+  });
+}
+
 describe('openStoreProject', () => {
-  it("moves a saved project's analysis to the empty project on the host, then empties the saved project", async () => {
+  it("moves a saved project's languages and boundaries to the host, then its records under moved ids, then empties the saved project", async () => {
     const { sender, applied } = fakeHostCommands();
-    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+    const project = {
+      ...savedWithAnalysis(),
+      analysisLanguages: ['fr'],
+      segmentation: MOVED_BOUNDARY,
+    };
+    const { saved, clearAnalysis } = savedHolding(project);
 
     await openStoreProject(sender, saved, PROJ_1_SUMMARY);
 
     expect(applied).toStrictEqual([
-      expect.objectContaining({
+      {
+        sourceProjectId: SOURCE,
         projectId: 'proj-1',
-        changes: expect.objectContaining({
+        changes: {
           intent: 'moveSavedProject',
-          tokenAnalyses: {
-            creates: [expect.objectContaining({ surfaceText: 'beginning' })],
+          scope: {
+            before: expect.objectContaining({ analysisLanguages: ['en'] }),
+            after: expect.objectContaining({
+              analysisLanguages: ['fr'],
+              segmentation: MOVED_BOUNDARY,
+            }),
+          },
+        },
+      },
+      {
+        sourceProjectId: SOURCE,
+        projectId: 'proj-1',
+        changes: {
+          intent: 'moveSavedProject',
+          tokenAnalyses: { creates: [MOVED_BEGINNING], updates: [], deletes: [] },
+        },
+      },
+      {
+        sourceProjectId: SOURCE,
+        projectId: 'proj-1',
+        changes: {
+          intent: 'moveSavedProject',
+          tokenAnalysisLinks: {
+            creates: [
+              {
+                ...makeTokenLink('ta-1', 'GEN 1:1:0'),
+                id: movedId('proj-1', 'link-1'),
+                analysisId: MOVED_BEGINNING.id,
+              },
+            ],
             updates: [],
             deletes: [],
           },
-        }),
-      }),
+        },
+      },
     ]);
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
   });
 
-  it('refuses to open when the project on the host and the saved project both hold analysis', async () => {
-    const { sender, applied } = fakeHostCommands({ hostHolds: true });
+  it(`creates at most ${MOVE_CHUNK_RECORDS} records in each apply`, async () => {
+    const { sender, applied } = fakeHostCommands();
+    const tokenAnalyses = Array.from({ length: MOVE_CHUNK_RECORDS + 1 }, (_, index) => ({
+      ...BEGINNING,
+      id: `ta-${index}`,
+    }));
+    const { saved } = savedHolding({
+      ...makeStubProject('proj-1'),
+      analysis: { ...emptyAnalysis(), tokenAnalyses },
+    });
+
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY);
+
+    expect(createsOf(applied)).toStrictEqual([
+      {},
+      { tokenAnalyses: MOVE_CHUNK_RECORDS },
+      { tokenAnalyses: 1 },
+    ]);
+  });
+
+  it('creates only the records that the host lacks when an earlier move stopped partway', async () => {
+    const { sender, applied } = fakeHostCommands({
+      hostHolds: { ...emptyAnalysis(), tokenAnalyses: [MOVED_BEGINNING] },
+    });
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY);
+
+    expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalysisLinks: 1 }]);
+    expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
+  });
+
+  it('refuses to open when the host holds a record that the move would not create', async () => {
+    const { sender, applied } = fakeHostCommands({
+      hostHolds: { ...emptyAnalysis(), tokenAnalyses: [{ ...BEGINNING, id: 'other' }] },
+    });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
     await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
@@ -289,7 +399,7 @@ describe('openStoreProject', () => {
     expect(clearAnalysis).not.toHaveBeenCalled();
   });
 
-  it('undoes the move and rethrows when emptying the saved project fails and leaves its analysis', async () => {
+  it('keeps the move and rethrows when emptying the saved project fails', async () => {
     const { sender, applied } = fakeHostCommands();
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
     clearAnalysis.mockRejectedValue(new Error('storage refused the write'));
@@ -297,48 +407,7 @@ describe('openStoreProject', () => {
     await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
       'storage refused the write',
     );
-    expect(applied).toHaveLength(2);
-    expect(applied[1]).toStrictEqual(
-      expect.objectContaining({
-        projectId: 'proj-1',
-        changes: expect.objectContaining({
-          intent: 'moveSavedProject',
-          tokenAnalyses: {
-            creates: [],
-            updates: [],
-            deletes: [expect.objectContaining({ surfaceText: 'beginning' })],
-          },
-        }),
-      }),
-    );
-  });
-
-  it('keeps the move and rethrows when emptying the saved project fails after it persisted', async () => {
-    const { sender, applied } = fakeHostCommands();
-    const { saved, getProject, clearAnalysis } = savedHolding(savedWithAnalysis());
-    clearAnalysis.mockImplementation(async () => {
-      getProject.mockResolvedValue(makeStubProject('proj-1'));
-      throw new Error('the reply timed out');
-    });
-
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
-      'the reply timed out',
-    );
-    expect(applied).toHaveLength(1);
-  });
-
-  it("keeps the move and rethrows the emptying's error when the saved project cannot be read after emptying it fails", async () => {
-    const { sender, applied } = fakeHostCommands();
-    const { saved, getProject, clearAnalysis } = savedHolding(savedWithAnalysis());
-    clearAnalysis.mockImplementation(async () => {
-      getProject.mockRejectedValue(new Error('storage is unreachable'));
-      throw new Error('storage refused the write');
-    });
-
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
-      'storage refused the write',
-    );
-    expect(applied).toHaveLength(1);
+    expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }, { tokenAnalysisLinks: 1 }]);
   });
 
   it('keeps the saved project when the move fails', async () => {

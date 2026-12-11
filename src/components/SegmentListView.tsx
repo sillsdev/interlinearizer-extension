@@ -26,6 +26,7 @@ import { resolvedOrEmpty, tooltipContentOrUndefined } from '../utils/localized-s
 import type { HeightConfig } from '../utils/segment-heights';
 import { offsetOfSegment, segmentIndexAtOffset } from '../utils/segment-heights';
 import { buildSegmentLabels } from '../utils/segment-labels';
+import { isIntroProse } from '../utils/intro-prose';
 import type { StaleFreeTranslation } from '../utils/stale-free-translations';
 import { adoptedStaleTranslation, orphanedCardCountAt } from '../utils/stale-free-translations';
 import { failedRunsIn, runVerses } from '../utils/page-failures';
@@ -768,7 +769,7 @@ export default function SegmentListView({
                     {/* Negative margins cancel the line's height and the extra `tw:gap-2` row gap that
                         the list adds for it. The divider then sits inside the gap that the height
                         table already charges. */}
-                    {seg.heading && bookIndex > 0 && (
+                    {seg.heading && !isIntroProse(seg.heading.marker) && bookIndex > 0 && (
                       <div
                         aria-hidden="true"
                         className="tw:-my-1.25 tw:h-0.5 tw:w-full tw:flex-none tw:bg-muted-foreground/60"

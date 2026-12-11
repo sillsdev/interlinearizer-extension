@@ -2693,6 +2693,23 @@ describe('heading divider', () => {
     expect(screen.queryByTestId('heading-divider')).not.toBeInTheDocument();
   });
 
+  it('draws a divider above an introduction heading but none above its prose', () => {
+    renderInterlinearizer({
+      book: makeVerseBook([
+        { heading: 'mt1', verseId: 'GEN 1:0', text: 'The Book' },
+        { heading: 'is1', verseId: 'GEN 1:0', text: 'Overview' },
+        { heading: 'ip', verseId: 'GEN 1:0', text: 'Alpha tells of beginnings.' },
+        { heading: 'iq1', verseId: 'GEN 1:0', text: 'A line.' },
+        { sid: 'GEN 1:1', text: 'Alpha.' },
+      ]),
+    });
+    expect(
+      screen
+        .getAllByTestId('heading-divider')
+        .map((divider) => divider.nextElementSibling?.getAttribute('data-segment-id')),
+    ).toEqual(['GEN 1:0/is1']);
+  });
+
   it('draws no divider between verse segments', () => {
     renderInterlinearizer({ book: GEN_1_MULTI_BOOK });
     expect(screen.queryByTestId('heading-divider')).not.toBeInTheDocument();

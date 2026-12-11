@@ -1221,9 +1221,10 @@ declare module 'papi-shared-types' {
      *   request asks for a form's occurrences, of the `ConcordanceRowAnswer` when it asks for a
      *   form's row, or of the book's `SectionRange[]` when it asks for a book's sections; `"null"`
      *   until the whole text has been read.
-     * @throws If the request's scope is unknown, a page request's offset or count is not a
-     *   non-negative integer, its sort is unknown, or its filters name an unknown status or an
-     *   occurrence bound that is not a non-negative integer (logged before rethrowing).
+     * @throws If the request's scope is unknown, or a page request's offset or count is not a
+     *   non-negative integer or its sort is unknown (logged before rethrowing).
+     * @throws If a page or row request's filters name an unknown status, or an occurrence bound
+     *   that is not a non-negative integer (logged before rethrowing).
      * @throws If the session is not open, or its analysis or its source's language tag cannot be
      *   read (logged before rethrowing).
      */

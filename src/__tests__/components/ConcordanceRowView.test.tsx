@@ -88,7 +88,7 @@ describe('ConcordanceRowView', () => {
   it('shows how often the form occurs in the whole text and within the scope', () => {
     renderRow({
       verses: LIGHT_VERSES,
-      scope: { kind: 'verse', book: 'GEN', chapter: 1, verse: 4 },
+      scope: { kind: 'segment', book: 'GEN', segment: 'GEN 1:4' },
     });
 
     expect(screen.getByTestId('concordance-row-count')).toHaveTextContent('3');

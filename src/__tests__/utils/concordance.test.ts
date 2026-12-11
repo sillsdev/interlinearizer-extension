@@ -57,6 +57,7 @@ function occurrenceIn(contextText: string, form: string): ConcordanceOccurrence 
     chapter: 1,
     verse: 1,
     section: 0,
+    segment: 'GEN 1:1',
     position: 0,
     surfaceText: form,
     contextText,
@@ -85,6 +86,7 @@ describe('indexBook', () => {
         chapter: 15,
         verse: 27,
         section: 0,
+        segment: 'EXO 15:27',
         position: 1,
         surfaceText: 'encamped',
         contextText: 'They encamped there by the waters.',
@@ -111,6 +113,18 @@ describe('indexBook', () => {
     expect(index.occurrencesByForm.get('part')?.[0].section).toBe(1);
   });
 
+  it('records the segment each occurrence sits in', () => {
+    const index = indexBook(
+      makeVerseBook([
+        { sid: 'EXO 1:1', text: 'names' },
+        { heading: 's1', verseId: 'EXO 1:1', text: 'Sons' },
+      ]),
+    );
+
+    expect(index.occurrencesByForm.get('names')?.[0].segment).toBe('EXO 1:1');
+    expect(index.occurrencesByForm.get('sons')?.[0].segment).toBe('EXO 1:1/s1');
+  });
+
   it('stamps the index with the book and the text version it was read from', () => {
     const book = makeVerseBook([{ sid: 'EXO 1:1', text: 'names' }]);
 
@@ -126,15 +140,6 @@ describe('buildConcordanceEntries', () => {
     const [entry] = buildConcordanceEntries([exodus, genesis], collator);
 
     expect(entry.occurrences.map((o) => o.book)).toEqual(['GEN', 'EXO']);
-  });
-
-  it('counts occurrences per book', () => {
-    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'light light' }]));
-    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'light' }]));
-
-    const [entry] = buildConcordanceEntries([genesis, exodus], collator);
-
-    expect(Object.fromEntries(entry.countByBook)).toEqual({ GEN: 2, EXO: 1 });
   });
 
   it('orders the most-occurring form first', () => {
@@ -239,12 +244,11 @@ describe('ConcordanceEntryList', () => {
     expect(new ConcordanceEntryList([book], collator).length).toBe(3);
   });
 
-  it('finds an entry by its form', () => {
+  it('finds an entry by its form, shown in its most frequent spelling', () => {
     const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal Light' }]));
     const list = new ConcordanceEntryList([book], collator);
 
-    expect(list.find('light')?.displayText).toBe('Light');
-    expect(list.find('dark')).toBeUndefined();
+    expect(list.findInScope('light', { kind: 'text' })?.entry.displayText).toBe('Light');
   });
 
   describe('inOrder', () => {
@@ -359,7 +363,10 @@ describe('ConcordanceEntryList', () => {
       const list = twoBookList(counting);
       list.inOrder({ sort: 'form', scope: WHOLE_TEXT });
       Array.from({ length: KEPT_ORDERS }, (_, verse) =>
-        list.inOrder({ sort: 'form', scope: scopeAround('verse', 'GEN', 1, verse + 2) }),
+        list.inOrder({
+          sort: 'form',
+          scope: { kind: 'segment', book: 'GEN', segment: `GEN 1:${verse + 2}` },
+        }),
       );
       const compared = compare.mock.calls.length;
 
@@ -398,44 +405,28 @@ describe('ConcordanceEntryList', () => {
       expect(versesOf('light', scopeAround('chapter', 'GEN', 1, 2))).toEqual(['1:1', '1:2']);
     });
 
-    it('finds the occurrences within a verse', () => {
-      expect(versesOf('light', scopeAround('verse', 'GEN', 1, 2))).toEqual(['1:2']);
-    });
+    const SEGMENT_1_2 = { kind: 'segment', book: 'GEN', segment: 'GEN 1:2' } as const;
 
-    describe('in a bridged verse', () => {
-      const bridged = new ConcordanceEntryList(
+    it('finds the occurrences within a segment, leaving out another segment of its verse', () => {
+      const headed = new ConcordanceEntryList(
         [
           indexBook(
             makeVerseBook([
-              { sid: 'GEN 1:3', number: '3-4', text: 'light' },
-              { sid: 'GEN 1:5', text: 'light' },
+              { sid: 'GEN 1:2', text: 'light' },
+              { heading: 's1', verseId: 'GEN 1:2', text: 'Light' },
             ]),
           ),
         ],
         collator,
       );
 
-      /** The verses of the occurrences of `light` within the verse `verse` of chapter 1. */
-      const bridgedVersesAt = (verse: number) =>
-        bridged
-          .findInScope('light', scopeAround('verse', 'GEN', 1, verse))
-          ?.occurrences.map(({ chapter, verse: at }) => `${chapter}:${at}`);
-
-      it('finds the occurrences at the verse that opens the bridge', () => {
-        expect(bridgedVersesAt(3)).toEqual(['1:3']);
-      });
-
-      it('finds the occurrences at the verse that closes the bridge', () => {
-        expect(bridgedVersesAt(4)).toEqual(['1:3']);
-      });
-
-      it('leaves the bridge out of the verse after it', () => {
-        expect(bridgedVersesAt(5)).toEqual(['1:5']);
-      });
+      expect(headed.findInScope('light', SEGMENT_1_2)?.occurrences.map((o) => o.tokenRef)).toEqual([
+        'GEN 1:2:0',
+      ]);
     });
 
     it('finds nothing for a form that does not occur within the scope', () => {
-      expect(list.findInScope('dark', scopeAround('verse', 'GEN', 1, 2))).toBeUndefined();
+      expect(list.findInScope('dark', SEGMENT_1_2)).toBeUndefined();
     });
 
     it('finds nothing in a book the list does not hold', () => {
@@ -567,7 +558,6 @@ describe('scopeAround', () => {
 
 describe('scopeReference', () => {
   it.each([
-    [scopeAround('verse', 'MAT', 2, 2), 'MAT 2:2'],
     [scopeAround('chapter', 'MAT', 2, 2), 'MAT 2'],
     [scopeAround('book', 'MAT', 2, 2), 'MAT'],
   ])('names %o as %s', (scope, reference) => {

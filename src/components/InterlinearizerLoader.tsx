@@ -2022,6 +2022,7 @@ function InterlinearizerLoaderInner({
               <SidePanelSlot isActive={sidePanel === 'concordance'} view="concordance">
                 <ConcordancePanel
                   currentRef={activeScrRef}
+                  outline={pages?.outline}
                   localizedStrings={localizedStrings}
                   onClose={handleConcordanceClose}
                   onShowCatalog={handleShowCatalog}

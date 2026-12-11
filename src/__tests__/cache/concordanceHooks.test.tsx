@@ -285,6 +285,7 @@ describe('useConcordanceOccurrences', () => {
               chapter: 29,
               verse: 1,
               section: 0,
+              segment: 'GEN 29:1',
               position: 5,
               surfaceText: 'journey',
               contextText: 'Then Jacob went on his journey',
@@ -387,7 +388,7 @@ describe('useConcordanceRowOf', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
     const { result } = renderHook(
-      () => useConcordanceRowOf('jacob', { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 }, {}),
+      () => useConcordanceRowOf('jacob', { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' }, {}),
       { wrapper },
     );
 
@@ -421,7 +422,7 @@ describe('useConcordanceRowOf', () => {
       () =>
         useConcordanceRowOf(
           'jacob',
-          { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 },
+          { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' },
           { minOccurrences: 2 },
         ),
       { wrapper },

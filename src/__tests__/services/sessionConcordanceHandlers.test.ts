@@ -91,7 +91,7 @@ describe('getConcordance', () => {
     expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['went']);
   });
 
-  it('serves only the rows within a verse scope', async () => {
+  it('serves only the rows within a segment scope', async () => {
     const { handlers, sessionId } = await handlersOver();
 
     const json = await handlers['interlinearizer.getConcordance']({
@@ -99,7 +99,7 @@ describe('getConcordance', () => {
       request: {
         ...FIRST_ROW,
         count: 40,
-        scope: { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 },
+        scope: { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' },
       },
     });
 
@@ -262,6 +262,7 @@ describe('getConcordance', () => {
           chapter: 29,
           verse: 1,
           section: 0,
+          segment: 'GEN 29:1',
           position: 1,
           surfaceText: 'Jacob',
           contextText: 'Then Jacob went on his journey',
@@ -275,6 +276,7 @@ describe('getConcordance', () => {
           chapter: 29,
           verse: 4,
           section: 0,
+          segment: 'GEN 29:4',
           position: 14,
           surfaceText: 'Jacob',
           contextText: 'And Jacob said',
@@ -303,7 +305,7 @@ describe('getConcordance', () => {
       sessionId,
       request: {
         form: 'jacob',
-        scope: { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 },
+        scope: { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' },
         offset: 0,
         count: 2,
       },
@@ -319,7 +321,7 @@ describe('getConcordance', () => {
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { rowOf: 'jacob', scope: { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 } },
+      request: { rowOf: 'jacob', scope: { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' } },
     });
 
     expect(JSON.parse(json)).toEqual({
@@ -356,7 +358,7 @@ describe('getConcordance', () => {
       sessionId,
       request: {
         rowOf: 'jacob',
-        scope: { kind: 'verse', book: 'GEN', chapter: 29, verse: 4 },
+        scope: { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' },
         filters: { minOccurrences: 2 },
       },
     });

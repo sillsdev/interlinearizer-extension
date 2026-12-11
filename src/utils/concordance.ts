@@ -5,7 +5,6 @@ import type { ApprovalsByForm } from '../types/analysis-repository';
 import { isWordToken } from '../types/type-guards';
 import { normalizeSurfaceForm } from './analysis-identity';
 import { multiStringText } from './multi-string';
-import { lastVerseNumber } from './verse-ref';
 
 /** One place in the source text where a word form appears, carried with the verse it sits in. */
 export interface ConcordanceOccurrence {
@@ -14,18 +13,18 @@ export interface ConcordanceOccurrence {
   chapter: number;
   /** First verse the occurrence's verse names, so a bridged verse reads as its opening verse. */
   verse: number;
-  /** Last verse a bridged verse names, such as `4` for `3-4`; absent for a single verse. */
-  lastVerse?: number;
   /**
    * Index in {@link BookConcordance.sections} of the section the occurrence sits in. A heading that
    * no verse text follows takes the index after the last section.
    */
   section: number;
+  /** Id of the segment the occurrence sits in. */
+  segment: string;
   /** Zero-based place of the occurrence among the book's words, in document order. */
   position: number;
   /** The form as written at this place. */
   surfaceText: string;
-  /** Text of the verse the occurrence sits in, which its offsets index into. */
+  /** Text of the segment that the occurrence sits in, which its offsets index into. */
   contextText: string;
   /** Zero-based UTF-16 offset of the form within `contextText`. */
   charStart: number;
@@ -67,28 +66,26 @@ export interface ConcordanceEntry {
   displayText: string;
   /** Every occurrence, in canonical document order. */
   occurrences: readonly ConcordanceOccurrence[];
-  /** How many occurrences each book holds, absent books holding none. */
-  countByBook: ReadonlyMap<string, number>;
 }
 
 /** How much of the text a concordance view covers, around the reference in view. */
-export type ConcordanceScopeKind = 'verse' | 'section' | 'chapter' | 'book' | 'text';
+export type ConcordanceScopeKind = 'segment' | 'section' | 'chapter' | 'book' | 'text';
 
 /** Every {@link ConcordanceScopeKind}, from the narrowest. */
 export const CONCORDANCE_SCOPE_KINDS: readonly ConcordanceScopeKind[] = [
-  'verse',
+  'segment',
   'section',
   'chapter',
   'book',
   'text',
 ];
 
-/** The part of the text a concordance view covers, with only the parts of a reference it needs. */
+/** The part of the text a concordance view covers, with only what it needs to find that part. */
 export type ConcordanceScope =
   | Readonly<{ kind: 'text' }>
   | Readonly<{ kind: 'book'; book: string }>
   | Readonly<{ kind: 'chapter'; book: string; chapter: number }>
-  | Readonly<{ kind: 'verse'; book: string; chapter: number; verse: number }>
+  | Readonly<{ kind: 'segment'; book: string; segment: string }>
   | Readonly<{
       kind: 'section';
       book: string;
@@ -103,11 +100,11 @@ export type ConcordanceScope =
 
 /** The scope of `kind` around the verse `chapter`:`verse` of `book`. */
 export function scopeAround(
-  kind: ConcordanceScopeKind,
+  kind: Exclude<ConcordanceScopeKind, 'segment'>,
   book: string,
   chapter: number,
   verse: number,
-): ConcordanceScope {
+): Exclude<ConcordanceScope, Readonly<{ kind: 'segment' }>> {
   switch (kind) {
     case 'text':
       return { kind };
@@ -121,15 +118,15 @@ export function scopeAround(
 }
 
 /**
- * The reference that `scope` covers, as a book code with its chapter and verses: `"MAT 2:2"` for a
- * verse, `"MAT 2"` for a chapter, `"MAT"` for a book, and `section`'s span for a section, such as
- * `"MAT 2:1–12"` or `"MAT 1:18–2:12"`.
+ * The reference that `scope` covers, as a book code with its chapter and verses: `"MAT 2"` for a
+ * chapter, `"MAT"` for a book, and `section`'s span for a section, such as `"MAT 2:1–12"` or `"MAT
+ * 1:18–2:12"`.
  *
  * @returns `undefined` for the whole text, which no reference covers, and for a section scope
  *   without its `section`.
  */
 export function scopeReference(
-  scope: ConcordanceScope,
+  scope: Exclude<ConcordanceScope, Readonly<{ kind: 'segment' }>>,
   section: SectionRange | undefined,
 ): string | undefined {
   switch (scope.kind) {
@@ -139,8 +136,6 @@ export function scopeReference(
       return scope.book;
     case 'chapter':
       return `${scope.book} ${scope.chapter}`;
-    case 'verse':
-      return `${scope.book} ${scope.chapter}:${scope.verse}`;
     default: {
       if (!section) return undefined;
       const { start, end } = section;
@@ -258,9 +253,6 @@ export function indexBook(book: Book): BookConcordance {
   let position = 0;
   book.segments.forEach((segment) => {
     const place = { chapter: segment.startRef.chapter, verse: segment.startRef.verse };
-    const lastVerse = lastVerseNumber(
-      segment.heading ? segment.heading.verseNumber : segment.verseStarts[0].number,
-    );
     if (segment.heading) opensSection = true;
     else if (opensSection) {
       sections.push({ start: place, end: place });
@@ -277,8 +269,8 @@ export function indexBook(book: Book): BookConcordance {
         book: segment.startRef.book,
         chapter: place.chapter,
         verse: place.verse,
-        ...(lastVerse !== undefined && lastVerse > place.verse && { lastVerse }),
         section,
+        segment: segment.id,
         position,
         surfaceText: token.surfaceText,
         contextText: segment.baselineText,
@@ -338,24 +330,22 @@ function mergeEntries(books: Iterable<BookConcordance>): ConcordanceEntry[] {
   );
   type MergedEntry = {
     occurrences: ConcordanceOccurrence[];
-    countByBook: Map<string, number>;
     spellingCounts: Map<string, number>;
   };
   const merged = new Map<string, MergedEntry>();
   const entryFor = (form: string): MergedEntry => {
     let entry = merged.get(form);
     if (!entry) {
-      entry = { occurrences: [], countByBook: new Map(), spellingCounts: new Map() };
+      entry = { occurrences: [], spellingCounts: new Map() };
       merged.set(form, entry);
     }
     return entry;
   };
-  inCanonOrder.forEach(({ book, occurrencesByForm, spellingCountsByForm }) => {
+  inCanonOrder.forEach(({ occurrencesByForm, spellingCountsByForm }) => {
     occurrencesByForm.forEach((occurrences, form) => {
       const entry = entryFor(form);
       // Pushed one by one: a spread makes each occurrence a call argument, which a very frequent form overflows.
       occurrences.forEach((o) => entry.occurrences.push(o));
-      entry.countByBook.set(book, occurrences.length);
     });
     spellingCountsByForm.forEach((counts, form) => {
       const { spellingCounts } = entryFor(form);
@@ -365,14 +355,11 @@ function mergeEntries(books: Iterable<BookConcordance>): ConcordanceEntry[] {
     });
   });
 
-  return [...merged].map(
-    ([form, { occurrences, countByBook, spellingCounts }]): ConcordanceEntry => ({
-      form,
-      displayText: mostFrequentSpelling(spellingCounts),
-      occurrences,
-      countByBook,
-    }),
-  );
+  return [...merged].map(([form, { occurrences, spellingCounts }]): ConcordanceEntry => ({
+    form,
+    displayText: mostFrequentSpelling(spellingCounts),
+    occurrences,
+  }));
 }
 
 /** Orders two entries by `collator` on their display spelling, then by form. */
@@ -418,11 +405,8 @@ function inScope(
   occurrence: ConcordanceOccurrence,
 ): boolean {
   if (scope.kind === 'section') return occurrence.section === section;
-  if (occurrence.chapter !== scope.chapter) return false;
-  if (scope.kind === 'chapter') return true;
-  return (
-    occurrence.verse <= scope.verse && scope.verse <= (occurrence.lastVerse ?? occurrence.verse)
-  );
+  if (scope.kind === 'segment') return occurrence.segment === scope.segment;
+  return occurrence.chapter === scope.chapter;
 }
 
 /**
@@ -471,11 +455,6 @@ export class ConcordanceEntryList {
 
   get length(): number {
     return this.entries.length;
-  }
-
-  /** The entry of the normalized `form`, if the text holds it. */
-  find(form: string): ConcordanceEntry | undefined {
-    return this.byForm.get(form);
   }
 
   /** The entry of the normalized `form` with its occurrences in `scope`, if it has any there. */

@@ -28,7 +28,7 @@ const SORT_LABEL_KEYS = {
 
 /** What each scope is called in the scope control. */
 const SCOPE_LABEL_KEYS = {
-  verse: '%interlinearizer_concordance_scope_verse%',
+  segment: '%interlinearizer_concordance_scope_segment%',
   section: '%interlinearizer_concordance_scope_section%',
   chapter: '%interlinearizer_concordance_scope_chapter%',
   book: '%interlinearizer_concordance_scope_book%',

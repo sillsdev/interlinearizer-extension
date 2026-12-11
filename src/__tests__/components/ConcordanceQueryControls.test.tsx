@@ -11,12 +11,12 @@ import type { ConcordanceScopeKind, ConcordanceSort } from '../../utils/concorda
 const STRINGS: Record<string, string> = {
   ...Object.fromEntries(CONCORDANCE_QUERY_STRING_KEYS.map((key) => [key, key])),
   '%interlinearizer_concordance_sort_occurrenceCountInScope%': 'Most used in {scope}',
-  '%interlinearizer_concordance_scope_verse%': 'Current verse ({scope})',
+  '%interlinearizer_concordance_scope_segment%': 'Current segment ({scope})',
 };
 
 /** What each scope covers around MAT 2:2. */
 const REFERENCES = {
-  verse: 'MAT 2:2',
+  segment: 'MAT 2:2',
   section: 'MAT 2:1–12',
   chapter: 'MAT 2',
   book: 'MAT',
@@ -83,16 +83,16 @@ describe('ConcordanceQueryControls', () => {
   it('reports the scope picked', async () => {
     const { user, onScopeKindChange } = renderControls();
 
-    await user.click(screen.getByTestId('concordance-scope-verse'));
+    await user.click(screen.getByTestId('concordance-scope-segment'));
 
-    expect(onScopeKindChange).toHaveBeenCalledWith('verse');
+    expect(onScopeKindChange).toHaveBeenCalledWith('segment');
   });
 
   it('names a scope by the reference it covers', () => {
     renderControls();
 
-    expect(screen.getByTestId('concordance-scope-verse')).toHaveTextContent(
-      'Current verse (MAT 2:2)',
+    expect(screen.getByTestId('concordance-scope-segment')).toHaveTextContent(
+      'Current segment (MAT 2:2)',
     );
   });
 

@@ -132,7 +132,7 @@ export async function copyAnalysisInto(
  * PAPI's 30 s request timeout. The host takes under half a millisecond a record, however large the
  * record.
  */
-export const MOVE_CHUNK_RECORDS = 2000;
+export const MOVE_CHUNK_RECORDS = 10000;
 
 /**
  * The id that the record or morpheme `id` of the saved project `projectId` takes on the C# store: a

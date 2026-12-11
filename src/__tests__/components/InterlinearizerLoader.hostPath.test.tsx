@@ -3,6 +3,7 @@
 import papi, { logger } from '@papi/frontend';
 import { useData, useProjectSetting, useSetting } from '@papi/frontend/react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEvent } from 'platform-bible-react';
 import { useGloss, useGlossDispatch } from '../../components/AnalysisStore';
 import InterlinearizerLoader from '../../components/InterlinearizerLoader';
 import { emptyPt9ImportReport } from '../../converters/pt9/report';
@@ -396,6 +397,44 @@ describe('InterlinearizerLoader opening a Paratext 9 import', () => {
       'interlinearizer.getProjectSummary',
       IMPORT_SUMMARY.id,
     );
+  });
+});
+
+describe('InterlinearizerLoader moving to the C# store', () => {
+  it('shows how far the move has got while the session opens', async () => {
+    const moveEvent = () => () => true;
+    await fakeHost(undefined, (command) =>
+      command === 'interlinearizer.openSession' ? new Promise(() => {}) : undefined,
+    );
+    jest
+      .mocked(papi.network.getNetworkEvent)
+      .mockImplementation((name: string) =>
+        name === 'interlinearizer.onStoreMoveProgress' ? moveEvent : () => () => true,
+      );
+    mockKeyAsValueLocalizedStrings({
+      '%interlinearizer_loading_storeMove%': 'Moved {moved} of {total}',
+    });
+    const { unmount } = render(
+      <InterlinearizerLoader
+        projectId="src"
+        webViewId="web-view-1"
+        useWebViewScrollGroupScrRef={makeScrollGroupHook()}
+        useWebViewState={makeWebViewState({ activeProject: ACTIVE_PROJECT })}
+        updateWebViewDefinition={jest.fn(() => true)}
+      />,
+    );
+    const handler = [...jest.mocked(useEvent).mock.calls]
+      .reverse()
+      .find(([event]) => event === moveEvent)?.[1];
+    if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
+
+    act(() =>
+      handler({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved: 2000, total: 5000 }),
+    );
+
+    expect(screen.getByText('Moved 2000 of 5000')).toBeInTheDocument();
+    // Abandons the view's lexicon lookup, which would otherwise settle after the test.
+    unmount();
   });
 });
 

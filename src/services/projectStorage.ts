@@ -25,7 +25,7 @@ import { DraftRepository } from './draftRepository';
 import { Pt9ImportRepository } from './pt9ImportRepository';
 import { ProjectSummaries, storedSummaryOf } from './projectSummaries';
 import type { StoredProjectSummary } from './projectSummaries';
-import { activeProjectKey, draftKey, projectKey } from './storageKeys';
+import { activeProjectKey, draftKey, projectKey, storeProjectKey } from './storageKeys';
 
 /**
  * Storage key holding the set of project IDs whose records were orphaned by a failed rollback (see
@@ -35,7 +35,7 @@ import { activeProjectKey, draftKey, projectKey } from './storageKeys';
  */
 const PENDING_CLEANUP_KEY = 'pendingCleanup';
 
-/** Storage key holding `"true"` while sessions open their interlinear projects on the C# store. */
+/** Storage key holding whether sessions open their interlinear projects on the C# store. */
 const C_SHARP_STORE_KEY = 'cSharpStore';
 
 /**
@@ -876,12 +876,12 @@ export function rememberActiveProject(
 
 /**
  * Whether sessions open their interlinear projects on the C# store, as {@link setCSharpStore} last
- * stored. `false` when it never stored a choice.
+ * stored. `true` when it never stored a choice.
  *
  * @throws If `papi.storage.readUserData` rejects for any non-ENOENT reason.
  */
 export async function getCSharpStore(token: ExecutionToken): Promise<boolean> {
-  return (await readRecord(token, C_SHARP_STORE_KEY)) === 'true';
+  return (await readRecord(token, C_SHARP_STORE_KEY)) !== 'false';
 }
 
 /**
@@ -892,6 +892,27 @@ export async function getCSharpStore(token: ExecutionToken): Promise<boolean> {
  */
 export function setCSharpStore(token: ExecutionToken, on: boolean): Promise<void> {
   return papi.storage.writeUserData(token, C_SHARP_STORE_KEY, String(on));
+}
+
+/**
+ * Marks the project `id` as one whose analysis the C# store holds, so that no draft is later saved
+ * into it. The mark outlasts a restart and turning the store off.
+ *
+ * @throws If `papi.storage.writeUserData` rejects.
+ */
+export function markStoreProject(token: ExecutionToken, id: string): Promise<void> {
+  return papi.storage.writeUserData(token, storeProjectKey(id), 'true');
+}
+
+/**
+ * Thrown where a draft would be saved into a project marked as on the C# store. The saved copy must
+ * stay empty, or the project no longer opens on the store.
+ */
+export class StoreProjectSaveError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StoreProjectSaveError';
+  }
 }
 
 /**
@@ -1049,6 +1070,8 @@ function withoutUnsetFields<T extends object>(record: T): T {
  * @param config - The target to persist alongside, a missing target clearing the binding.
  * @returns The saved project, or `undefined` if no project with the given ID exists or it is
  *   unlisted.
+ * @throws {StoreProjectSaveError} If {@link markStoreProject} marked the project; nothing is
+ *   written.
  * @throws {UnreadableBooksError} If any book's stored draft analysis cannot be read; nothing is
  *   written.
  * @throws {SyntaxError} If the draft's or the project's storage value contains invalid JSON.
@@ -1065,6 +1088,10 @@ export async function saveDraftToProject(
   config?: Pick<ProjectConfig, 'targetProjectId'>,
 ): Promise<InterlinearProject | undefined> {
   const { draft, unreadableBooks, writesBefore } = await readDraftForCopy(token, sourceProjectId);
+  if ((await readRecord(token, storeProjectKey(id))) !== undefined)
+    throw new StoreProjectSaveError(
+      `Interlinearizer: ${id} is on the C# store, so the draft of ${sourceProjectId} was not saved to it`,
+    );
   if (unreadableBooks.length > 0)
     throw new UnreadableBooksError(
       `Interlinearizer: the draft of ${sourceProjectId} could not be read for ${unreadableBooks.join(', ')}, so it was not saved to project ${id}`,

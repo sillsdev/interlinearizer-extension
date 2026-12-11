@@ -260,6 +260,9 @@ describe('AnalysisSessions over the C# store', () => {
     });
     const sessions = new AnalysisSessions({
       findProject: async () => project,
+      createProject: async () => {
+        throw new Error('no projects created here');
+      },
       openDraftRepository: () => {
         throw new Error('no drafts here');
       },

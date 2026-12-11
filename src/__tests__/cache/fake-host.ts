@@ -15,7 +15,8 @@ import { emptyAnalysis } from '../../types/empty-factories';
 import { CURRENT_MODEL_VERSION } from '../../types/model-version';
 import type { TextReadStatus } from '../../types/text-read-status';
 import { indexBook, type BookConcordance } from '../../utils/concordance';
-import { silentLogger } from '../test-helpers';
+import { toProjectSummary } from '../../types/interlinear-project-summary';
+import { makeStubProject, silentLogger } from '../test-helpers';
 import { BOOK, NOW, sessionOver } from './session-source';
 
 /** Stands in for the network event that sessions report their changes on. */
@@ -349,20 +350,31 @@ export function replyProjectMissing(
 }
 
 /**
- * Makes the {@link fakeHost} answer each open as if projects open on the C# store. An open that
- * names a project edits that project there.
+ * The project that an open on the C# store creates when it names none, as {@link replyOnCSharpStore}
+ * answers.
  */
-export function replyOnCSharpStore(): void {
+export const CREATED_PROJECT = { ...toProjectSummary(makeStubProject('created')), name: 'Created' };
+
+/**
+ * Makes the {@link fakeHost} answer each open as if projects open on the C# store. An open that
+ * names an interlinear project edits it there, one that names none edits {@link CREATED_PROJECT},
+ * and an import stays off the store. Each open waits on `opened` before it answers.
+ */
+export function replyOnCSharpStore(opened: Promise<void> = Promise.resolve()): void {
   const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
   jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
     const [command, args] = call;
     const reply = await serve?.(...call);
     if (command !== 'interlinearizer.openSession') return reply;
-    const named = args && typeof args === 'object' && 'interlinearProjectId' in args;
+    await opened;
+    const has = (name: string) => Boolean(args && typeof args === 'object' && name in args);
+    const isImport = has('importProjectId');
+    const named = isImport || has('interlinearProjectId');
     return JSON.stringify({
       ...JSON.parse(String(reply)),
-      onCSharpStore: named,
+      onCSharpStore: !isImport,
       projectsOpenOnCSharpStore: true,
+      ...(!named && { createdProject: CREATED_PROJECT }),
     });
   });
 }

@@ -47,19 +47,19 @@ import {
 export type ConformanceGroup =
   'scope' | 'undo' | 'draftState' | 'wholeRead' | 'danglingLinks' | 'storage';
 
-/** One empty store an {@link AnalysisRepository} implementation keeps drafts in. */
+/** One empty store an {@link AnalysisRepository} implementation keeps its analysis in. */
 export interface ConformanceStore {
   /** Reaches into how drafts are stored, for the `storage` group. */
   storage?: StorageHooks;
 
   /**
    * Opens a repository for `sourceProjectId`. Every repository this store opens reaches the same
-   * stored drafts, as one opened after a restart would.
+   * stored analysis, as one opened after a restart would.
    */
   open(sourceProjectId: string): Promise<AnalysisRepository>;
 
   /**
-   * Stores `draft` for `sourceProjectId`, which has no draft stored yet. An implementation may drop
+   * Stores `draft` for `sourceProjectId`, which has nothing stored yet. An implementation may drop
    * any part of `draft` that only a group it leaves out covers, such as the draft's own record
    * without `scope`, or its unsaved mark without `draftState`.
    */

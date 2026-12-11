@@ -77,6 +77,11 @@ export type OpenedSession = {
    * {@link AnalysisSessions.setCSharpStore} turns on.
    */
   projectsOpenOnCSharpStore: boolean;
+  /**
+   * The interlinear project that the open created, because it named none while projects opened on
+   * the C# store; `undefined` when it created none.
+   */
+  createdProject?: InterlinearProjectSummary;
 };
 
 /** How a session applies an edit. */
@@ -150,6 +155,14 @@ export interface SessionHost {
     sourceProjectId: string,
     interlinearProjectId: string,
   ): Promise<InterlinearProjectSummary | undefined>;
+  /**
+   * Creates an interlinear project over the source project, with no analysis, in the analysis
+   * languages given.
+   */
+  createProject(
+    sourceProjectId: string,
+    analysisLanguages: string[],
+  ): Promise<InterlinearProjectSummary>;
   /**
    * The source project's draft repository. Every handle for a source reaches the same repository,
    * one call at a time.
@@ -470,6 +483,13 @@ export class AnalysisSessions {
    */
   private readonly lifecycles = new Map<string, Promise<unknown>>();
 
+  /**
+   * The id of the project that an open naming no project created for each source project, kept
+   * until an open of that source succeeds, so that a retry reopens it rather than creating
+   * another.
+   */
+  private readonly unopenedCreations = new Map<string, string>();
+
   /** The upper-cased ids of the source projects that Send/Receive blocks edits on. */
   private syncLockedProjectIds: readonly string[] = [];
 
@@ -496,7 +516,7 @@ export class AnalysisSessions {
   /**
    * Turns on or off opening each later session's interlinear project, other than a Paratext 9
    * import, on the C# store. A session there edits the project itself rather than a draft. Off
-   * until turned on.
+   * until turned on, which activation does unless the stored choice is off or cannot be read.
    */
   setCSharpStore(on: boolean): void {
     this.onCSharpStore = on;
@@ -528,17 +548,20 @@ export class AnalysisSessions {
    * A draft that holds analysis is then marked unsaved, unless the missing project was an import,
    * which the draft never saved to. While {@link setCSharpStore} is on and the host can open the C#
    * store, a session on a named interlinear project other than an import edits that project there
-   * rather than a draft. Opening closes the source's earlier session, if any. The new session
-   * starts on what storage holds, with nothing to undo. Opening builds the repository's indexes. It
-   * reads none of the source's text; {@link startTextRead} starts that.
+   * rather than a draft. While the store is on, an open that names no project creates a project
+   * there and edits it. When no open of the source has succeeded since such an open created a
+   * project and failed, it reopens that project instead. Opening closes the source's earlier
+   * session, if any. The new session starts on what storage holds, with nothing to undo. Opening
+   * builds the repository's indexes. It reads none of the source's text; {@link startTextRead}
+   * starts that.
    *
    * The session starts on the opened scope's first analysis language. When the scope lists none, it
    * starts on the platform's first interface language, or {@link UNDETERMINED_LANGUAGE} when the
-   * platform lists none either.
+   * platform lists none either. A project that the open creates lists that same language.
    *
    * @throws {Error} If both ids are given, or an id names a project of the wrong kind.
-   * @throws Whatever finding the project, opening it on the C# store, loading the scope's analysis,
-   *   or marking the draft unsaved throws; the source is left with no session.
+   * @throws Whatever creating or finding the project, opening it on the C# store, loading the
+   *   scope's analysis, or marking the draft unsaved throws; the source is left with no session.
    */
   open(
     sourceProjectId: string,
@@ -554,8 +577,14 @@ export class AnalysisSessions {
       if (replaced) await this.closeNow(replaced);
 
       const named = importProjectId ?? interlinearProjectId;
+      // The C# store keeps no draft to hold work before a project exists.
+      const createdProject =
+        named === undefined && this.opensOnCSharpStore()
+          ? await this.projectForUnnamedOpen(sourceProjectId)
+          : undefined;
       const project =
-        named === undefined ? undefined : await this.host.findProject(sourceProjectId, named);
+        createdProject ??
+        (named === undefined ? undefined : await this.host.findProject(sourceProjectId, named));
       if (project && Boolean(project.pt9Import) !== (importProjectId !== undefined))
         throw new Error(
           importProjectId === undefined
@@ -576,8 +605,7 @@ export class AnalysisSessions {
           this.refuseWhileSyncLocked(session),
         ),
         analysisLanguage:
-          (await repository.getScope()).analysisLanguages[0] ??
-          ((await this.host.getInterfaceLanguages())[0] || UNDETERMINED_LANGUAGE),
+          (await repository.getScope()).analysisLanguages[0] ?? (await this.fallbackLanguage()),
       };
       const entry: OpenSession = {
         session,
@@ -592,6 +620,7 @@ export class AnalysisSessions {
         readPasses: Promise.resolve(),
       };
       if (opened.empty) session.history.noteEmpty();
+      this.unopenedCreations.delete(sourceProjectId);
       this.sessions.set(session.id, entry);
       this.sessionsBySource.set(sourceProjectId, entry);
       return {
@@ -602,6 +631,7 @@ export class AnalysisSessions {
         unreadableBooks: opened.unreadableBooks,
         onCSharpStore: store.scope.kind === 'csharp',
         projectsOpenOnCSharpStore: this.opensOnCSharpStore(),
+        ...(createdProject && { createdProject }),
       };
     });
   }
@@ -1206,6 +1236,30 @@ export class AnalysisSessions {
     );
     entry.readPasses = result.catch(() => {});
     return result;
+  }
+
+  /**
+   * Finds the project that an earlier open naming no project created but failed to open, or else
+   * creates one and records it for such a retry.
+   */
+  private async projectForUnnamedOpen(sourceProjectId: string): Promise<InterlinearProjectSummary> {
+    const unopenedId = this.unopenedCreations.get(sourceProjectId);
+    const unopened =
+      unopenedId === undefined
+        ? undefined
+        : await this.host.findProject(sourceProjectId, unopenedId);
+    if (unopened) return unopened;
+    const created = await this.host.createProject(sourceProjectId, [await this.fallbackLanguage()]);
+    this.unopenedCreations.set(sourceProjectId, created.id);
+    return created;
+  }
+
+  /**
+   * The platform's first interface language, or {@link UNDETERMINED_LANGUAGE} when the platform
+   * lists none.
+   */
+  private async fallbackLanguage(): Promise<string> {
+    return (await this.host.getInterfaceLanguages())[0] || UNDETERMINED_LANGUAGE;
   }
 
   /**

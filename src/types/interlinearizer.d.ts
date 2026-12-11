@@ -105,7 +105,8 @@ declare module 'papi-shared-types' {
      *
      * @param sourceProjectId - Platform.Bible project ID of the source text to query.
      * @returns A JSON string containing the projects' summaries, with no analysis; `"[]"` when none
-     *   exist.
+     *   exist. A project whose saved copy holds no analysis is listed without an analysis count or
+     *   books when the C# host may hold its analysis.
      * @throws {SyntaxError} If the stored project summaries contain invalid JSON.
      * @throws {Error} If the stored project summaries were written by a newer build, or are
      *   corrupt.
@@ -470,13 +471,15 @@ declare module 'papi-shared-types' {
      * the source project's draft, which saves to `interlinearProjectId` when given. When the source
      * has no project of the id named, the session opens on the draft, which then saves to no
      * project. A draft that holds analysis is then marked unsaved, unless the missing project was
-     * an import. Closes the source's earlier session, if any. Warns the user of each book whose
-     * stored analysis could not be read.
+     * an import. While projects open on the C# store, a session on a named interlinear project
+     * other than an import edits that project there, and an open that names none creates a project
+     * and edits that. Closes the source's earlier session, if any. Warns the user of each book
+     * whose stored analysis could not be read.
      *
      * @returns A JSON string of an `OpenedSession`.
-     * @throws If both ids are given, an id names a project of the wrong kind, or finding the
-     *   project, loading the analysis, or marking the draft unsaved fails (logged before
-     *   rethrowing).
+     * @throws If both ids are given, an id names a project of the wrong kind, or creating or
+     *   finding the project, opening it on the C# store, loading the analysis, or marking the draft
+     *   unsaved fails (logged before rethrowing).
      */
     'interlinearizer.openSession': (args: {
       sourceProjectId: string;
@@ -1383,7 +1386,7 @@ declare module 'papi-shared-types' {
     /**
      * Turns on or off opening interlinear projects other than Paratext 9 imports on the C# store,
      * for sessions opened from now on. A session there edits the project itself rather than a
-     * draft. The choice is stored, so it outlasts a restart. Off until turned on.
+     * draft. The choice is stored, so it outlasts a restart. On until turned off.
      *
      * @throws If storing the choice fails; the choice then stays as it was.
      */
@@ -1419,7 +1422,9 @@ declare module 'papi-shared-types' {
     'interlinearizer.readPerf': () => Promise<string | undefined>;
 
     /**
-     * Updates the metadata of an existing interlinearizer project.
+     * Updates the metadata of an existing interlinearizer project, and of any copy the C# host
+     * holds while the store is on or a session edits the project there. A failure to update the
+     * host's copy is only logged.
      *
      * @param interlinearProjectId - UUID of the interlinearizer project to update.
      * @param name - New user-facing name; omit or pass `undefined` to clear.
@@ -1430,6 +1435,8 @@ declare module 'papi-shared-types' {
      *   if no project with that ID exists.
      * @throws If storage fails. The error is logged and an error notification is sent before
      *   rethrowing so callers do not need to send a second notification.
+     * @throws If Send/Receive blocks edits on the project's source while the C# store is on, or
+     *   while a session edits the project there.
      */
     'interlinearizer.updateProjectMetadata': (
       interlinearProjectId: string,

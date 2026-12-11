@@ -58,7 +58,7 @@ export type DraftExport = {
   unreadableBooks: string[];
 };
 
-/** A draft's own record: everything in it but its analysis and its `dirty` flag. */
+/** A project's own record, in the shape of a draft without its analysis or `dirty` flag. */
 export type ScopeRecord = Omit<DraftProject, 'analysis' | 'dirty'>;
 
 /** A summary of the stored analysis, read without returning its records. */

@@ -151,6 +151,7 @@ let sessions: AnalysisSessions;
 function savedProjects(): SavedProjects {
   return {
     getProject: (id) => projectStorage.getProject(executionToken, id),
+    markStoreProject: (id) => projectStorage.markStoreProject(executionToken, id),
     clearAnalysis: (id, config) =>
       // eslint-disable-next-line no-null/no-null -- null clears the project's stored boundaries
       projectStorage.updateAnalysis(executionToken, id, emptyAnalysis(), null, config),
@@ -177,6 +178,10 @@ function createSessions(
       (await projectStorage.getProjectSummariesForSource(executionToken, sourceProjectId)).find(
         (summary) => summary.id === interlinearProjectId,
       ),
+    createProject: (sourceProjectId, analysisLanguages) =>
+      projectStorage
+        .createProject(executionToken, sourceProjectId, analysisLanguages)
+        .then(toProjectSummary),
     openDraftRepository: (sourceProjectId) =>
       projectStorage.openDraftRepository(executionToken, sourceProjectId),
     releaseDraftRepository: (sourceProjectId) =>
@@ -592,6 +597,8 @@ async function discardStoreProject(project: InterlinearProjectSummary): Promise<
  *   session's own project.
  * @throws {ReadOnlyAnalysisError} If the session is on the C# store and Send/Receive blocks edits
  *   on its source.
+ * @throws {StoreProjectSaveError} If the session is on a draft and `interlinearProjectId` is marked
+ *   as on the C# store; the user is told to use Save As.
  */
 async function saveDraftToProject(
   sessionId: string,
@@ -628,7 +635,9 @@ async function saveDraftToProject(
       await reportFailure(
         e,
         'save the draft to a project',
-        '%interlinearizer_error_save_analysis_failed%',
+        e instanceof projectStorage.StoreProjectSaveError
+          ? '%interlinearizer_error_save_storeProject%'
+          : '%interlinearizer_error_save_analysis_failed%',
       );
     throw e;
   }

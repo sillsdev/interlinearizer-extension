@@ -1994,6 +1994,18 @@ describe('main', () => {
         severity: 'error',
       });
     });
+
+    it('tells the user to use Save As, and rethrows, when the project is on the C# store', async () => {
+      const refusal = new projectStorage.StoreProjectSaveError('on the store');
+      mockSaveDraftToProject.mockRejectedValue(refusal);
+      const handler = await getSaveDraftToProjectHandler();
+
+      await expect(handler('src-project', 'proj-id')).rejects.toBe(refusal);
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_save_storeProject%',
+        severity: 'error',
+      });
+    });
   });
 
   describe('interlinearizer.saveDraftAsProject command', () => {
@@ -2634,18 +2646,31 @@ describe('main', () => {
       expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
     });
 
-    it('keeps the C# store off, logging why, when reading the stored choice fails', async () => {
+    it('creates the project in storage when a session on the C# store opens on none', async () => {
+      mockEmptyHostProject();
+      jest.mocked(projectStorage.getCSharpStore).mockResolvedValue(true);
+      jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-1'));
+      __mockSettingsGet.mockResolvedValue(['fr']);
+      const { context, openSession } = await activateSessionCommands();
+
+      const opened = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
+
+      expect(projectStorage.createProject).toHaveBeenCalledWith(
+        context.executionToken,
+        'src-project',
+        ['fr'],
+      );
+      expect(opened.createdProject).toStrictEqual(toProjectSummary(makeStubProject('proj-1')));
+    });
+
+    it('leaves the C# store off, logging why, when reading the stored choice fails', async () => {
       jest.mocked(projectStorage.getCSharpStore).mockRejectedValue(new Error('disk'));
-      jest
-        .mocked(projectStorage.getProjectSummary)
-        .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
-      // A delete waits for the host only while projects open on the C# store.
-      jest.mocked(sendRepositoryCommand).mockReturnValue(new Promise(() => {}));
-      const { deleteProject } = await activateSessionCommands();
+      const { openSession } = await activateSessionCommands();
 
-      await deleteProject('proj-1');
+      const opened = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-      expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-1');
+      expect(opened).toMatchObject({ onCSharpStore: false, projectsOpenOnCSharpStore: false });
+      expect(projectStorage.createProject).not.toHaveBeenCalled();
       expect(__mockLogger.error).toHaveBeenCalledWith(
         'Interlinearizer: could not read whether the C# store is on; it stays off',
         expect.any(Error),

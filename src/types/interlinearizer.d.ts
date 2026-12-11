@@ -104,8 +104,13 @@ declare module 'papi-shared-types' {
     'interlinearizer.getProjectsForSource': (sourceProjectId: string) => Promise<string>;
 
     /**
-     * Deletes an interlinearizer project by UUID. No-ops silently if the project does not exist.
+     * Deletes an interlinearizer project by UUID, with its copy on the C# store. While the store is
+     * off, a failure to delete that copy is only logged. No-ops silently if the project does not
+     * exist.
      *
+     * @throws If Send/Receive blocks edits on the project's source.
+     * @throws If a session edits the project on the C# store, or, while the store is on, if the
+     *   host fails to delete its copy.
      * @throws {SyntaxError} If the stored project summaries contain invalid JSON.
      * @throws {Error} If the stored project summaries were written by a newer build, or are
      *   corrupt.
@@ -278,6 +283,7 @@ declare module 'papi-shared-types' {
      * @throws If `sessionId` names no open session, or if storage fails.
      * @throws If the project is a Paratext 9 import, which is read-only, or is the project that a
      *   session on the C# store edits.
+     * @throws If the session is on the C# store and Send/Receive blocks edits on its source.
      * @throws If the stored draft cannot be read whole. Each error is logged and an error
      *   notification is sent before rethrowing so callers do not need to send a second
      *   notification.
@@ -304,6 +310,7 @@ declare module 'papi-shared-types' {
      * @param name - Optional user-facing name for the project.
      * @param description - Optional user-facing description for the project.
      * @returns The created project's summary and the books it left out, as a JSON `SavedAsProject`.
+     * @throws If the session is on the C# store and Send/Receive blocks edits on its source.
      * @throws If `sessionId` names no open session, if the stored draft itself cannot be read, or
      *   if storage fails. Error is logged and an error notification is sent before rethrowing so
      *   callers do not need to send a second notification.
@@ -1364,7 +1371,9 @@ declare module 'papi-shared-types' {
     /**
      * Turns on or off opening interlinear projects other than Paratext 9 imports on the C# store,
      * for sessions opened from now on. A session there edits the project itself rather than a
-     * draft. Off until turned on.
+     * draft. The choice is stored, so it outlasts a restart. Off until turned on.
+     *
+     * @throws If storing the choice fails; the choice then stays as it was.
      */
     'interlinearizer.setCSharpStore': (on: boolean) => Promise<void>;
 

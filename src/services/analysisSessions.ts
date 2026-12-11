@@ -463,6 +463,20 @@ export class AnalysisSessions {
     this.onCSharpStore = on;
   }
 
+  /**
+   * Guards a write that is made outside any session's edits, such as a copy or a delete, on the
+   * source project `sourceProjectId`.
+   *
+   * @throws {ReadOnlyAnalysisError} If Send/Receive blocks edits on `sourceProjectId`.
+   */
+  refuseWritesWhileSyncLocked(sourceProjectId: string): void {
+    if (isSyncLocked(this.syncLockedProjectIds, sourceProjectId)) {
+      throw new ReadOnlyAnalysisError(
+        `Interlinearizer: ${sourceProjectId} is read-only while Send/Receive runs`,
+      );
+    }
+  }
+
   /** Whether a session opened now opens its interlinear project on the C# store. */
   opensOnCSharpStore(): boolean {
     return this.onCSharpStore && this.host.openCSharpRepository !== undefined;

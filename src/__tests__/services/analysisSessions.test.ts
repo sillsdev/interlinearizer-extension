@@ -1045,6 +1045,20 @@ describe('AnalysisSessions', () => {
 
       await expect(sessions.setSaveTarget(sessionId, 'proj-1')).resolves.toBeUndefined();
     });
+
+    it('refuses a write outside the sessions on the blocked source', () => {
+      const { sessions } = makeSessions();
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+
+      expect(() => sessions.refuseWritesWhileSyncLocked(SOURCE)).toThrow(ReadOnlyAnalysisError);
+    });
+
+    it('allows a write outside the sessions on a source that is not blocked', () => {
+      const { sessions } = makeSessions();
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+
+      expect(() => sessions.refuseWritesWhileSyncLocked(OTHER_SOURCE)).not.toThrow();
+    });
   });
 
   describe('replies', () => {

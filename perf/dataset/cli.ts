@@ -29,6 +29,23 @@ function assertSteadyState(analysis: TextAnalysis, books: Book[]): void {
     );
 }
 
+/**
+ * Fails if any two records share an id; the C# host refuses a repeated id, even across record
+ * kinds.
+ */
+function assertDistinctIds(analysis: TextAnalysis): void {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  Object.values(analysis)
+    .flat()
+    .forEach(({ id }) => {
+      if (seen.has(id)) repeated.add(id);
+      seen.add(id);
+    });
+  if (repeated.size > 0)
+    throw new Error(`Generated analysis repeats record ids: ${[...repeated].join(', ')}`);
+}
+
 function countByStatus(statuses: string[]): Record<string, number> {
   const counts: Record<string, number> = {};
   statuses.forEach((status) => {
@@ -51,6 +68,7 @@ function main(): void {
       seed: DATASET_SEED,
       analysisLanguage: ANALYSIS_LANGUAGE,
     });
+    assertDistinctIds(analysis);
     assertSteadyState(analysis, books);
 
     const draft: DraftProject = {

@@ -72,6 +72,18 @@ export function generateAnalysis(
   // Its own stream, so link ids never shift the draws a tier's records come from.
   const linkIds = createRng(seed, 'link-ids');
 
+  // A stream's 32-bit state is all of a uuid's entropy, so a large tier draws some uuids twice.
+  const minted = new Set<string>();
+  const mint = (rng: Rng): string => {
+    let id = uuid(rng);
+    if (minted.has(id)) {
+      const remint = createRng(seed, 'remint', id);
+      while (minted.has(id)) id = uuid(remint);
+    }
+    minted.add(id);
+    return id;
+  };
+
   let clock = 0;
   const nextStamp = (rng: Rng): string => {
     clock += intBetween(rng, 1, 90_000);
@@ -91,7 +103,7 @@ export function generateAnalysis(
     const idRng = createRng(seed, 'token-payload', key);
     const stamp = nextStamp(rng);
     const payload: TokenAnalysis = {
-      id: uuid(idRng),
+      id: mint(idRng),
       createdAt: stamp,
       updatedAt: stamp,
       surfaceText,
@@ -101,7 +113,7 @@ export function generateAnalysis(
       const cut = Math.ceil(form.length / 2);
       payload.morphemes = [form.slice(0, cut), form.slice(cut)].map(
         (part, index): MorphemeAnalysis => ({
-          id: uuid(idRng),
+          id: mint(idRng),
           form: index === 0 ? part : `-${part}`,
           writingSystem,
           gloss: { [analysisLanguage]: glossOf(part, 0) },
@@ -122,7 +134,7 @@ export function generateAnalysis(
     const payload = tokenPayload(surfaceText, token.writingSystem, sense, rng);
     const stamp = nextStamp(rng);
     tokenAnalysisLinks.push({
-      id: uuid(linkIds),
+      id: mint(linkIds),
       analysisId: payload.id,
       createdAt: stamp,
       updatedAt: stamp,
@@ -139,7 +151,7 @@ export function generateAnalysis(
     if (!payload) {
       const stamp = nextStamp(rng);
       payload = {
-        id: uuid(createRng(seed, 'phrase-payload', key)),
+        id: mint(createRng(seed, 'phrase-payload', key)),
         createdAt: stamp,
         updatedAt: stamp,
         surfaceText,
@@ -149,7 +161,7 @@ export function generateAnalysis(
     }
     const stamp = nextStamp(rng);
     phraseAnalysisLinks.push({
-      id: uuid(rng),
+      id: mint(rng),
       analysisId: payload.id,
       createdAt: stamp,
       updatedAt: stamp,
@@ -161,7 +173,7 @@ export function generateAnalysis(
   const translateSegment = (segment: Segment, rng: Rng) => {
     const stale = chance(rng, spec.staleShare);
     const stamp = nextStamp(rng);
-    const id = uuid(rng);
+    const id = mint(rng);
     segmentAnalyses.push({
       id,
       createdAt: stamp,
@@ -172,7 +184,7 @@ export function generateAnalysis(
       },
     });
     segmentAnalysisLinks.push({
-      id: uuid(linkIds),
+      id: mint(linkIds),
       analysisId: id,
       segmentId: segment.id,
       createdAt: stamp,

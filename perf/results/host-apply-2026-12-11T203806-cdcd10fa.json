@@ -1,0 +1,72 @@
+{
+  "kind": "host-apply",
+  "commit": "cdcd10fae31de0841b81427dcad6fc3d0e95c25d",
+  "dirty": true,
+  "coreCommit": "33250c6784cf27ea9bd6e0f0a8a729c7644f9f67",
+  "recordedAt": "2026-12-11T20:38:06.021Z",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz",
+    "cores": 8,
+    "memoryGb": 42,
+    "os": "Linux 7.3.8-1-cachyos",
+    "node": "v24.22.2",
+    "loadAverage": [2.11, 2.17, 2.34]
+  },
+  "runs": 10,
+  "tiers": {
+    "empty": {
+      "links": 0,
+      "seedMs": 0,
+      "createUnlinked": {
+        "runs": 10,
+        "medianMs": 13.803,
+        "p90Ms": 16.275,
+        "minMs": 10.739,
+        "maxMs": 48.712
+      },
+      "deleteUnlinked": {
+        "runs": 10,
+        "medianMs": 14.422,
+        "p90Ms": 20.38,
+        "minMs": 11.574,
+        "maxMs": 23.081
+      }
+    },
+    "large": {
+      "links": 516135,
+      "seedMs": 195612,
+      "createUnlinked": {
+        "runs": 10,
+        "medianMs": 4.073,
+        "p90Ms": 5.012,
+        "minMs": 3.598,
+        "maxMs": 5.191
+      },
+      "deleteUnlinked": {
+        "runs": 10,
+        "medianMs": 238.515,
+        "p90Ms": 318.933,
+        "minMs": 231.094,
+        "maxMs": 328.048
+      }
+    },
+    "large-loadable": {
+      "links": 313534,
+      "seedMs": 115934,
+      "createUnlinked": {
+        "runs": 10,
+        "medianMs": 3.75,
+        "p90Ms": 4.285,
+        "minMs": 3.609,
+        "maxMs": 4.557
+      },
+      "deleteUnlinked": {
+        "runs": 10,
+        "medianMs": 145.26,
+        "p90Ms": 149.999,
+        "minMs": 143.441,
+        "maxMs": 153.829
+      }
+    }
+  }
+}

@@ -666,7 +666,7 @@ jest.mock('../../components/modals/ProjectModals', () => ({
  * holds. Fails the test when the catalog is closed.
  */
 function catalogPanelElement(): HTMLElement {
-  const panel = screen.getByTestId('analysis-catalog-panel').parentElement;
+  const panel = screen.getByTestId('side-panel-slot-catalog').parentElement;
   if (!panel) throw new Error('the catalog panel is not inside a resizable panel');
   return panel;
 }
@@ -4759,7 +4759,36 @@ describe('InterlinearizerLoader', () => {
       await userEvent.click(screen.getByTestId('side-panel-tab-catalog'));
       await flushHost();
 
+      expect(screen.getByTestId('side-panel-slot-catalog')).not.toHaveAttribute('inert');
       expect(screen.getByTestId('analysis-catalog-panel')).toBeInTheDocument();
+    });
+
+    it('keeps the concordance mounted but inert behind the catalog', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+      await userEvent.click(screen.getByTestId('tab-toolbar-concordance'));
+
+      await userEvent.click(screen.getByTestId('side-panel-tab-catalog'));
+      await flushHost();
+
+      expect(screen.getByTestId('side-panel-slot-concordance')).toHaveAttribute('inert');
+      expect(screen.getByTestId('concordance-panel')).toBeInTheDocument();
+    });
+
+    it('drops the concordance when the side panel closes, so the catalog reopens alone', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+      await userEvent.click(screen.getByTestId('tab-toolbar-concordance'));
+      await userEvent.click(screen.getByTestId('side-panel-tab-catalog'));
+      await flushHost();
+      await userEvent.click(screen.getByTestId('analysis-catalog-close'));
+      await flushHost();
+
+      await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
+      await flushHost();
+
       expect(screen.queryByTestId('concordance-panel')).not.toBeInTheDocument();
     });
 
@@ -4772,11 +4801,11 @@ describe('InterlinearizerLoader', () => {
       await userEvent.click(screen.getByTestId('side-panel-tab-concordance'));
       await flushHost();
 
-      expect(screen.getByTestId('concordance-panel')).toBeInTheDocument();
-      expect(screen.queryByTestId('analysis-catalog-panel')).not.toBeInTheDocument();
+      expect(screen.getByTestId('side-panel-slot-concordance')).not.toHaveAttribute('inert');
+      expect(screen.getByTestId('side-panel-slot-catalog')).toHaveAttribute('inert');
     });
 
-    it('asks before a menu switch to the concordance drops an unsaved catalog breakdown', async () => {
+    it('keeps an unsaved catalog breakdown, without asking, across a menu switch to the concordance and back', async () => {
       const draftAnalysis = emptyAnalysis();
       draftAnalysis.tokenAnalyses.push({ ...FIXTURE_STAMPS, id: 't1', surfaceText: 'In' });
       await seedDraft({ ...emptyDraft(testProjectId), analysis: draftAnalysis });
@@ -4796,11 +4825,70 @@ describe('InterlinearizerLoader', () => {
       await userEvent.type(within(detail).getByTestId('morpheme-breakdown-input'), '-a');
 
       await userEvent.click(screen.getByTestId('tab-toolbar-concordance'));
+      await flushHost();
+      expect(screen.queryByTestId('catalog-close-prompt')).not.toBeInTheDocument();
 
-      expect(screen.getByTestId('catalog-close-prompt')).toHaveTextContent(
-        '%interlinearizer_analysisCatalog_discardForSwitchPrompt%',
+      await userEvent.click(
+        within(screen.getByTestId('side-panel-slot-concordance')).getByTestId(
+          'side-panel-tab-catalog',
+        ),
       );
-      expect(screen.queryByTestId('concordance-panel')).not.toBeInTheDocument();
+      await flushHost();
+
+      expect(screen.getByTestId('morpheme-breakdown-input')).toHaveValue('In-a');
+    });
+
+    /**
+     * Opens a breakdown on the catalog's one row, types into it unsaved, then switches to the
+     * concordance.
+     */
+    async function switchAwayFromUnsavedBreakdown() {
+      const draftAnalysis = emptyAnalysis();
+      draftAnalysis.tokenAnalyses.push({ ...FIXTURE_STAMPS, id: 't1', surfaceText: 'In' });
+      await seedDraft({ ...emptyDraft(testProjectId), analysis: draftAnalysis });
+      jest.mocked(useOptimisticBooleanSetting).mockImplementation((_projectId, key) => ({
+        value: key === 'interlinearizer.showMorphology',
+        onChange: jest.fn(),
+        isLoading: false,
+      }));
+      await flushHost(async () => {
+        renderLoader();
+      });
+      await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
+      await userEvent.click(screen.getByTestId('catalog-row-surface'));
+      const detail = screen.getByTestId('catalog-row-detail');
+      await userEvent.click(within(detail).getByTestId('catalog-row-breakdown-open'));
+      await userEvent.type(within(detail).getByTestId('morpheme-breakdown-input'), '-a');
+      await userEvent.click(screen.getByTestId('tab-toolbar-concordance'));
+      await flushHost();
+    }
+
+    it('keeps the side panel and an unsaved catalog breakdown when closing from the concordance is declined', async () => {
+      await switchAwayFromUnsavedBreakdown();
+
+      await userEvent.click(screen.getByTestId('concordance-close'));
+      await flushHost();
+      await userEvent.click(screen.getByTestId('catalog-close-cancel'));
+      expect(screen.getByTestId('side-panel-slot-concordance')).not.toHaveAttribute('inert');
+      await userEvent.click(
+        within(screen.getByTestId('side-panel-slot-concordance')).getByTestId(
+          'side-panel-tab-catalog',
+        ),
+      );
+      await flushHost();
+
+      expect(screen.getByTestId('morpheme-breakdown-input')).toHaveValue('In-a');
+    });
+
+    it('closes the side panel from the concordance once the unsaved catalog breakdown is discarded', async () => {
+      await switchAwayFromUnsavedBreakdown();
+
+      await userEvent.click(screen.getByTestId('concordance-close'));
+      await flushHost();
+      await userEvent.click(screen.getByTestId('catalog-close-discard'));
+      await flushHost();
+
+      expect(screen.queryByTestId('side-panel-resize')).not.toBeInTheDocument();
     });
 
     it('closes the side panel from the concordance', async () => {
@@ -6057,6 +6145,38 @@ describe('undo and redo', () => {
         });
 
         expect(scrollIntoView.mock.contexts).toContain(screen.getByTestId('catalog-row'));
+      } finally {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    });
+
+    it('leaves the catalog behind the concordance where it was when a catalog edit is undone', async () => {
+      const scrollIntoView = jest.fn();
+      // jsdom implements no scrollIntoView for the row to call.
+      Object.defineProperty(Element.prototype, 'scrollIntoView', {
+        configurable: true,
+        value: scrollIntoView,
+      });
+      try {
+        await seedDraft({
+          ...emptyDraft(testProjectId),
+          analysis: analysisApprovingAt('GEN 1:1:0', 'Alpha'),
+        });
+        await flushHost(async () => renderLoader());
+        await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
+        await userEvent.click(screen.getByTestId('catalog-row-surface'));
+        await userEvent.type(screen.getByTestId('catalog-row-gloss-input'), 'alpha');
+        await userEvent.tab();
+        await userEvent.click(screen.getByTestId('tab-toolbar-concordance'));
+        await flushHost();
+        scrollIntoView.mockClear();
+
+        await flushHost(() => {
+          fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+        });
+
+        expect((await viewedAnalysis()).tokenAnalyses[0]?.gloss).toBeUndefined();
+        expect(scrollIntoView).not.toHaveBeenCalled();
       } finally {
         Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
       }

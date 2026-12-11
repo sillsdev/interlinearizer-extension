@@ -196,10 +196,15 @@ type BreakdownDraft = Readonly<{
 /** What {@link AnalysisCatalogPanel} lets its owner do through a ref. */
 export type AnalysisCatalogPanelHandle = Readonly<{
   /**
-   * Switches to the concordance once the gloss commits in flight settle, asking first when unsaved
-   * catalog edits would be lost.
+   * Sends the focused gloss field's draft, then switches to the concordance. The panel stays
+   * mounted behind it, so no edit is lost.
    */
   requestShowConcordance: () => void;
+  /**
+   * Closes the panel once the gloss commits in flight settle, asking first when unsaved catalog
+   * edits would be lost.
+   */
+  requestClose: () => void;
   /**
    * Scrolls to the row for `analysisId` and shows its detail, when the listing holds that row.
    * Otherwise the detail shown stays as it is.
@@ -219,7 +224,7 @@ type MergeRequest = Readonly<{
 
 /** Props for {@link AnalysisCatalogPanel}. */
 type AnalysisCatalogPanelProps = Readonly<{
-  /** Receives the panel's handle, for a switch requested from outside the panel. */
+  /** Receives the panel's handle, for requests made from outside the panel. */
   ref?: Ref<AnalysisCatalogPanelHandle>;
   /** Dismisses the panel. */
   onClose: () => void;
@@ -665,7 +670,7 @@ export default function AnalysisCatalogPanel({
     [breakdownDrafts, rowHasUnsavedBreakdown],
   );
 
-  /** Whether leaving the panel would discard a breakdown draft or a gloss that is not saved. */
+  /** Whether the panel holds a breakdown draft or a gloss that is not saved. */
   const hasUnsavedEdits = hasUnsavedBreakdown || holdsUnsavedGloss;
 
   // No flush on unmount: a breakdown draft is saved or discarded explicitly, and an unsent gloss
@@ -698,18 +703,15 @@ export default function AnalysisCatalogPanel({
     discardBreakdownDraft(analysisId);
   }, [breakdownDrafts, trackedRows, trackedIds, discardBreakdownDraft]);
 
-  /**
-   * How the reader is leaving the panel while being asked to confirm it over unsaved edits, or
-   * `undefined` while no such ask is open.
-   */
-  const [confirmingLeave, setConfirmingLeave] = useState<'close' | 'switch' | undefined>(undefined);
+  /** Whether the reader is being asked to confirm closing the panel over unsaved edits. */
+  const [confirmingClose, setConfirmingClose] = useState(false);
   const panelRef = useRef<HTMLDivElement | undefined>(undefined);
 
   /**
    * Closes the panel, or asks first when a breakdown draft or an unsent gloss would go with it.
    *
-   * Neither commits on the way out, so leaving the panel is the one route that can drop typed text
-   * the reader never asked to discard.
+   * Neither commits on the way out, so closing the panel would drop typed text that the reader
+   * never asked to discard.
    *
    * Waits first for the gloss commits in flight, the focused field's included, whatever triggered
    * the request. A commit that fails leaves its draft for the ask to cover.
@@ -717,19 +719,19 @@ export default function AnalysisCatalogPanel({
   const handleCloseRequest = useCallback(() => {
     blurFocusedField(panelRef.current);
     glossRetry.afterCommits(() => {
-      if (hasUnsavedBreakdown || glossRetry.isHolding()) setConfirmingLeave('close');
+      if (hasUnsavedBreakdown || glossRetry.isHolding()) setConfirmingClose(true);
       else onClose();
     });
   }, [glossRetry, hasUnsavedBreakdown, onClose]);
 
-  /** Switches the side panel to the concordance, or asks first as closing does. */
+  /**
+   * Switches the side panel to the concordance, sending the focused gloss field's draft first so
+   * that no typing lands in a field that is out of sight.
+   */
   const handleSwitchRequest = useCallback(() => {
     blurFocusedField(panelRef.current);
-    glossRetry.afterCommits(() => {
-      if (hasUnsavedBreakdown || glossRetry.isHolding()) setConfirmingLeave('switch');
-      else onShowConcordance();
-    });
-  }, [glossRetry, hasUnsavedBreakdown, onShowConcordance]);
+    onShowConcordance();
+  }, [onShowConcordance]);
 
   // A merge notice describes the latest edit, which an undo or redo has just moved past.
   const revealRow = useCallback((analysisId: string) => {
@@ -744,8 +746,13 @@ export default function AnalysisCatalogPanel({
 
   useImperativeHandle(
     ref,
-    () => ({ requestShowConcordance: handleSwitchRequest, revealRow, filterTo }),
-    [handleSwitchRequest, revealRow, filterTo],
+    () => ({
+      requestShowConcordance: handleSwitchRequest,
+      requestClose: handleCloseRequest,
+      revealRow,
+      filterTo,
+    }),
+    [handleSwitchRequest, handleCloseRequest, revealRow, filterTo],
   );
 
   /**
@@ -1432,12 +1439,11 @@ export default function AnalysisCatalogPanel({
           or canceling it from the row beneath takes the question away rather than leaving the
           reader answering about work that is no longer unsaved.
         */}
-        {confirmingLeave && hasUnsavedEdits && (
+        {confirmingClose && hasUnsavedEdits && (
           <CatalogCloseModal
-            action={confirmingLeave === 'switch' ? 'switch' : undefined}
             localizedStrings={localizedStrings}
-            onCancel={() => setConfirmingLeave(undefined)}
-            onConfirm={confirmingLeave === 'switch' ? onShowConcordance : onClose}
+            onCancel={() => setConfirmingClose(false)}
+            onConfirm={onClose}
           />
         )}
 

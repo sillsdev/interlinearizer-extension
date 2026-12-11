@@ -313,7 +313,7 @@ function CommitOnBlurInput({
   );
   const [restoredDraft] = useState(() => retry.draftFor(field, committedValue));
   const [draft, setDraft] = useState(restoredDraft ?? committedValue);
-  // Whether the field shows a draft whose commit failed, which leaving the panel must not drop
+  // Whether the field shows a draft whose commit failed, which closing the panel must not drop
   // unasked. Typing alone does not count: whatever moves focus to ask would commit the typing.
   const [failed, setFailed] = useState(restoredDraft !== undefined);
   const [draftOf, setDraftOf] = useState(committedValue);

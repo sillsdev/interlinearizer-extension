@@ -176,6 +176,10 @@ async function activateAndGetHandler<T>(commandName: string): Promise<T> {
   return rawHandler as unknown as T;
 }
 
+/** The message of the error that refuses a draft stamped past this build's model version. */
+const NEWER_DRAFT_REFUSAL =
+  'Interlinearizer: draft has model version 2, which is newer than this build supports (1)';
+
 /** Activates the extension and returns the `interlinearizer.openForWebView` handler. */
 const getOpenForWebViewHandler = () =>
   activateAndGetHandler<(webViewId?: string) => Promise<string | undefined>>(
@@ -2022,6 +2026,17 @@ describe('main', () => {
       // The project was never created, so the notification says so rather than naming a save.
       expect(__mockNotificationsSend).toHaveBeenCalledWith({
         message: '%interlinearizer_error_create_project_failed%',
+        severity: 'error',
+      });
+    });
+    it('tells the user to update when a stored record is newer than this build', async () => {
+      mockSaveDraftAsNewProject.mockRejectedValue(new Error(NEWER_DRAFT_REFUSAL));
+      const handler = await getSaveDraftAsProjectHandler();
+
+      await expect(handler('src-project', ['en'])).rejects.toThrow(NEWER_DRAFT_REFUSAL);
+      expect(__mockNotificationsSend).toHaveBeenCalledTimes(1);
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_newer_model_version%',
         severity: 'error',
       });
     });

@@ -559,6 +559,23 @@ describe('SaveAsProjectModal', () => {
     );
   });
 
+  it('tells the user to update when a project in the list was saved by a newer build', async () => {
+    mockSendCommand.mockRejectedValue(
+      new Error(
+        'Interlinearizer: project p has model version 2, which is newer than this build supports (1)',
+      ),
+    );
+    render(<SaveAsProjectModal {...defaultProps} />);
+
+    await waitFor(() =>
+      expect(papi.notifications.send).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_newer_model_version%',
+        severity: 'error',
+      }),
+    );
+    expect(papi.notifications.send).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onClose when the Close button is clicked', async () => {
     const onClose = jest.fn();
     render(<SaveAsProjectModal {...defaultProps} onClose={onClose} />);

@@ -180,31 +180,24 @@ describe('SelectInterlinearProjectModal', () => {
     expect(onViewInfo).toHaveBeenCalledWith(STUB_PROJECT);
   });
 
-  it('shows the empty-state message when getProjectsForSource command throws, and sends an error notification', async () => {
-    mockSendCommand.mockRejectedValue(new Error('network error'));
-    render(<SelectInterlinearProjectModal {...defaultProps} />);
+  it.each([
+    ['throws', () => mockSendCommand.mockRejectedValue(new Error('network error'))],
+    ['returns malformed JSON', () => mockSendCommand.mockResolvedValue('not valid json {{{')],
+  ])(
+    'sends an error notification and hides the no-projects message when getProjectsForSource %s',
+    async (_case, failLoad) => {
+      failLoad();
+      render(<SelectInterlinearProjectModal {...defaultProps} />);
 
-    await waitFor(() =>
-      expect(papi.notifications.send).toHaveBeenCalledWith(
-        expect.objectContaining({ severity: 'error' }),
-      ),
-    );
-    expect(screen.getByText('No projects yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
-  });
-
-  it('shows the empty-state message when getProjectsForSource returns malformed JSON', async () => {
-    mockSendCommand.mockResolvedValue('not valid json {{{');
-    render(<SelectInterlinearProjectModal {...defaultProps} />);
-
-    await waitFor(() =>
-      expect(papi.notifications.send).toHaveBeenCalledWith(
-        expect.objectContaining({ severity: 'error' }),
-      ),
-    );
-    expect(screen.getByText('No projects yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
-  });
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith(
+          expect.objectContaining({ severity: 'error' }),
+        ),
+      );
+      expect(screen.queryByText('No projects yet.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    },
+  );
 
   it('silently drops non-object entries and only renders valid projects', async () => {
     mockSendCommand.mockResolvedValue(JSON.stringify([STUB_PROJECT, 'bad', 42, undefined]));

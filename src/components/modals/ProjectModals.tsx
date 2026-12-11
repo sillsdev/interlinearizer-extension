@@ -28,6 +28,7 @@ import { ProjectMetadataModal } from './ProjectMetadataModal';
 import { SaveAsProjectModal } from './SaveAsProjectModal';
 import { SelectInterlinearProjectModal } from './SelectInterlinearProjectModal';
 import useInterlinearizerWebViewState from '../../hooks/useInterlinearizerWebViewState';
+import { isNewerModelVersionRefusal } from '../../types/model-version';
 
 /** Which project-related modal is currently open; `'none'` means no modal is visible. */
 export type ModalState =
@@ -355,6 +356,8 @@ export default function ProjectModals({
         setModal('none');
       } catch (e) {
         logger.error('Interlinearizer: failed to open project into draft', e);
+        // The host has already told the user to update.
+        if (isNewerModelVersionRefusal(e)) return;
         await papi.notifications
           .send({ message: '%interlinearizer_error_load_projects_failed%', severity: 'error' })
           .catch(() => {});

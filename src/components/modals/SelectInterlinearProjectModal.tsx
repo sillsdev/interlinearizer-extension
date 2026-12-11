@@ -89,7 +89,7 @@ export function SelectInterlinearProjectModal({
     SELECT_INTERLINEAR_PROJECT_STRING_KEYS,
   );
 
-  const { projects, isLoading, removeProject } = useProjectsForSource(sourceProjectId);
+  const { projects, isLoading, loadFailed, removeProject } = useProjectsForSource(sourceProjectId);
   const showImportPt9 = usePt9ImportAvailability(sourceProjectId, projects, isLoading);
 
   /**
@@ -137,7 +137,7 @@ export function SelectInterlinearProjectModal({
           </span>
         </div>
       )}
-      {!isLoading && projects.length === 0 && (
+      {!isLoading && !loadFailed && projects.length === 0 && (
         <p className="tw:text-sm tw:text-muted-foreground tw:mb-4">
           {localizedStrings['%interlinearizer_modal_select_none%']}
         </p>

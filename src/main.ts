@@ -41,7 +41,7 @@ import {
   type InterlinearProjectSummary,
   type SavedAsProject,
 } from './types/interlinear-project-summary';
-import { CURRENT_MODEL_VERSION } from './types/model-version';
+import { CURRENT_MODEL_VERSION, failureNotice } from './types/model-version';
 import type { TextReadStatus } from './types/text-read-status';
 import { isDraftProject, isInterlinearProjectSummary } from './types/type-guards';
 import { commandDocs, extensionCommands, type ExtensionCommand } from './commandDocs';
@@ -277,12 +277,15 @@ async function openInterlinearizerForWebView(webViewId?: string): Promise<string
 }
 
 /**
- * Logs a failed command under `description` and sends `message` as its error notification. The
- * frontend can then suppress the error without a second notification.
+ * Logs a failed command under `description`. Then sends `message` as its error notification, or the
+ * update notice when a stored record is newer than this build. The frontend can then suppress the
+ * error without a second notification.
  */
 async function reportFailure(e: unknown, description: string, message: LocalizeKey): Promise<void> {
   logger.error(`Interlinearizer: failed to ${description}`, e);
-  await papi.notifications.send({ message, severity: 'error' }).catch(() => {});
+  await papi.notifications
+    .send({ message: failureNotice(e, message), severity: 'error' })
+    .catch(() => {});
 }
 
 /** Builds a rejection handler that logs the rejection as a warning under `message`. */

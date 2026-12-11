@@ -3,9 +3,15 @@
 import papi, { logger } from '@papi/frontend';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useEvent } from 'platform-bible-react';
-import useSessionProject from '../../hooks/useSessionProject';
+import useSessionProject, { MOVE_STALL_MS } from '../../hooks/useSessionProject';
 import type { ScopeRecord } from '../../types/analysis-repository';
-import { fakeHost, relayChange, replyProjectMissing, STORED_PROJECT } from '../cache/fake-host';
+import {
+  fakeHost,
+  relayChange,
+  replyOnCSharpStore,
+  replyProjectMissing,
+  STORED_PROJECT,
+} from '../cache/fake-host';
 import { glossing, ref } from '../cache/session-source';
 import { makeVerseBook } from '../test-helpers';
 
@@ -273,6 +279,159 @@ const EMPTY_REPLY = JSON.stringify({
   canUndo: true,
   canRedo: false,
   hasFreeTranslations: true,
+});
+
+describe('useSessionProject moving to the C# store', () => {
+  const MOVE_PROGRESS_EVENT = () => () => true;
+
+  /** Relays the host's progress of moving `proj-1` over `src` to the hook's latest listener. */
+  function relayMove(moved: number, total: number): void {
+    const handler = [...jest.mocked(useEvent).mock.calls]
+      .reverse()
+      .find(([event]) => event === MOVE_PROGRESS_EVENT)?.[1];
+    if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
+    act(() => handler({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved, total }));
+  }
+
+  /**
+   * Serves the move's progress event as `MOVE_PROGRESS_EVENT`, and every other network event as a
+   * fresh stand-in.
+   */
+  function serveMoveEvent(): void {
+    jest
+      .mocked(papi.network.getNetworkEvent)
+      .mockImplementation((name: string) =>
+        name === 'interlinearizer.onStoreMoveProgress' ? MOVE_PROGRESS_EVENT : () => () => true,
+      );
+  }
+
+  it('shows how far the move of the project it opens has got while the session opens', () => {
+    jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+    serveMoveEvent();
+    const { result } = renderProject('proj-1');
+
+    relayMove(5, 10);
+
+    expect(result.current.moveProgress).toStrictEqual({ moved: 5, total: 10 });
+  });
+
+  it('shows no progress once the move has finished', () => {
+    jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+    serveMoveEvent();
+    const { result } = renderProject('proj-1');
+
+    relayMove(10, 10);
+
+    expect(result.current.moveProgress).toBeUndefined();
+  });
+
+  /** Holds the host's answer to `openSession` until the returned function is called. */
+  function holdOpen(): () => void {
+    const answer = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+      if (call[0] === 'interlinearizer.openSession') await held;
+      return answer?.(...call);
+    });
+    return release;
+  }
+
+  describe('giving up on a move that stops reporting', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('opens a session whose slow move keeps reporting progress', async () => {
+      await fakeHost();
+      serveMoveEvent();
+      const release = holdOpen();
+      const { result } = renderProject('proj-1');
+
+      relayMove(1, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS - 1));
+      relayMove(5, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS - 1));
+      relayMove(10, 10);
+      release();
+
+      await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
+      expect(result.current.moveStalled).toBe(false);
+    });
+
+    it(`fails the open once its move goes ${MOVE_STALL_MS} ms without reporting progress`, () => {
+      jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+      serveMoveEvent();
+      const { result } = renderProject('proj-1');
+
+      relayMove(5, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS));
+
+      expect(result.current.moveStalled).toBe(true);
+      expect(result.current.moveProgress).toBeUndefined();
+    });
+
+    it('never fails an open whose move does not report', () => {
+      jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+      serveMoveEvent();
+      const { result } = renderProject('proj-1');
+
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS * 2));
+
+      expect(result.current.moveStalled).toBe(false);
+    });
+
+    it('keeps a stalled open failed when the session opens late', async () => {
+      await fakeHost();
+      serveMoveEvent();
+      const release = holdOpen();
+      const { result } = renderProject('proj-1');
+      relayMove(5, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS));
+
+      release();
+      await waitFor(() => expect(envelopeReads()).toBe(1));
+
+      expect(result.current.session).toBeUndefined();
+      expect(result.current.moveStalled).toBe(true);
+    });
+
+    it('closes the session that a stalled open got late once unmounted', async () => {
+      await fakeHost();
+      serveMoveEvent();
+      const release = holdOpen();
+      const { unmount } = renderProject('proj-1');
+      relayMove(5, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS));
+      release();
+      await waitFor(() => expect(envelopeReads()).toBe(1));
+
+      unmount();
+
+      await waitFor(() =>
+        expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.closeSession', {
+          sessionId: expect.any(String),
+        }),
+      );
+    });
+  });
+
+  it('shows no progress once the session has opened', async () => {
+    await fakeHost();
+    serveMoveEvent();
+    const { result } = renderProject('proj-1');
+    await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
+
+    relayMove(5, 10);
+
+    expect(result.current.moveProgress).toBeUndefined();
+  });
 });
 
 describe('useSessionProject history', () => {
@@ -780,6 +939,26 @@ describe('useSessionProject starting over', () => {
       ),
     );
   });
+
+  it('reports why a session failed to open', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('no draft'));
+
+    const { result } = renderProject();
+
+    await waitFor(() => expect(result.current.openError).toBe('no draft'));
+  });
+
+  it('clears the open error when the view opens a session again', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('no draft'));
+    const { result, rerender } = renderProject();
+    await waitFor(() => expect(result.current.openError).toBe('no draft'));
+    await fakeHost();
+
+    rerender({ importVersion: 'next' });
+
+    await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
+    expect(result.current.openError).toBeUndefined();
+  });
 });
 
 describe('useSessionProject edits sent to the session', () => {
@@ -1169,5 +1348,61 @@ describe('useSessionProject boundaries', () => {
     await waitFor(() =>
       expect(result.current.session?.pages.pages?.segmentationVersion).toBe(before + 1),
     );
+  });
+});
+
+describe('useSessionProject on the C# store', () => {
+  /** Renders the hook saving to `saveTargetId` while projects open on the C# store. */
+  async function renderOnStore(saveTargetId?: string) {
+    await fakeHost();
+    replyOnCSharpStore();
+    const rendered = renderProject(saveTargetId);
+    await waitFor(() => expect(rendered.result.current.session).toBeDefined());
+    return rendered;
+  }
+
+  it('tells the view that its session edits its project on the C# store', async () => {
+    const { result } = await renderOnStore('proj-1');
+
+    expect(result.current.onCSharpStore).toBe(true);
+    expect(result.current.projectsOpenOnCSharpStore).toBe(true);
+  });
+
+  it('tells the view that a session with no project edits a draft while projects open on the C# store', async () => {
+    const { result } = await renderOnStore();
+
+    expect(result.current.onCSharpStore).toBe(false);
+    expect(result.current.projectsOpenOnCSharpStore).toBe(true);
+  });
+
+  it('opens a fresh session on the project that the view names next, rather than retargeting', async () => {
+    const { result, rerender } = await renderOnStore('proj-1');
+    const { sessionId } = result.current.session ?? {};
+
+    rerender({ saveTargetId: 'proj-2' });
+
+    await waitFor(() =>
+      expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.openSession', {
+        sourceProjectId: 'src',
+        interlinearProjectId: 'proj-2',
+      }),
+    );
+    await waitFor(() => expect(result.current.session?.sessionId).not.toBe(sessionId));
+    expect(papi.commands.sendCommand).not.toHaveBeenCalledWith(
+      'interlinearizer.setSaveTarget',
+      expect.anything(),
+    );
+  });
+
+  it('reads no envelope again once a copy from the C# store lands', async () => {
+    const { result } = await renderOnStore('proj-1');
+    await waitFor(() => expect(result.current.draft).toBeDefined());
+    const reads = envelopeReads();
+
+    await act(async () => {
+      await result.current.commitDraft(async () => true);
+    });
+
+    expect(envelopeReads()).toBe(reads);
   });
 });

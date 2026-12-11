@@ -37,6 +37,7 @@ import {
   createTestActivationContext,
   FIXTURE_STAMPS,
   GEN_1_1_BOOK,
+  makeSegmentLink,
   makeStubProject,
   makeTokenLink,
   makeVerseBook,
@@ -319,6 +320,8 @@ describe('main', () => {
     jest.mocked(projectStorage.sweepPendingCleanup).mockResolvedValue(0);
     jest.mocked(projectStorage.getRememberedActiveProject).mockResolvedValue(undefined);
     jest.mocked(projectStorage.rememberActiveProject).mockResolvedValue();
+    jest.mocked(projectStorage.getCSharpStore).mockResolvedValue(false);
+    jest.mocked(projectStorage.setCSharpStore).mockResolvedValue();
   });
 
   describe('activate', () => {
@@ -1701,6 +1704,49 @@ describe('main', () => {
       expect(mockDeleteProject).toHaveBeenCalledWith(expect.anything(), 'to-delete-id');
     });
 
+    it("deletes the C# host's copy too while projects do not open there", async () => {
+      jest
+        .mocked(projectStorage.getProjectSummary)
+        .mockResolvedValue(toProjectSummary(makeStubProject('to-delete-id')));
+      jest.mocked(sendRepositoryCommand).mockResolvedValue(undefined);
+      const handler = await getDeleteProjectHandler();
+
+      await handler('to-delete-id');
+
+      expect(sendRepositoryCommand).toHaveBeenCalledWith(
+        `${REPOSITORY_COMMAND_PREFIX}deleteProject`,
+        { sourceProjectId: 'src-project', projectId: 'to-delete-id' },
+      );
+    });
+
+    it("deletes the project and warns when the C# host's delete fails while projects do not open there", async () => {
+      jest
+        .mocked(projectStorage.getProjectSummary)
+        .mockResolvedValue(toProjectSummary(makeStubProject('to-delete-id')));
+      jest.mocked(sendRepositoryCommand).mockRejectedValue(new Error('no host'));
+      const handler = await getDeleteProjectHandler();
+
+      await handler('to-delete-id');
+
+      expect(mockDeleteProject).toHaveBeenCalledWith(expect.anything(), 'to-delete-id');
+      expect(__mockLogger.warn).toHaveBeenCalledWith(
+        'Interlinearizer: could not delete to-delete-id on the C# store',
+        expect.any(Error),
+      );
+    });
+
+    it('deletes the project without waiting for the C# host while projects do not open there', async () => {
+      jest
+        .mocked(projectStorage.getProjectSummary)
+        .mockResolvedValue(toProjectSummary(makeStubProject('to-delete-id')));
+      jest.mocked(sendRepositoryCommand).mockReturnValue(new Promise(() => {}));
+      const handler = await getDeleteProjectHandler();
+
+      await handler('to-delete-id');
+
+      expect(mockDeleteProject).toHaveBeenCalledWith(expect.anything(), 'to-delete-id');
+    });
+
     it('logs the error, sends an error notification, and rethrows when storage throws', async () => {
       mockDeleteProject.mockRejectedValue(new Error('disk full'));
       const handler = await getDeleteProjectHandler();
@@ -2487,6 +2533,8 @@ describe('main', () => {
         hasFreeTranslations: false,
         projectMissing: false,
         unreadableBooks: [],
+        onCSharpStore: false,
+        projectsOpenOnCSharpStore: false,
       });
       expect(projectStorage.openDraftRepository).toHaveBeenCalledWith(
         expect.anything(),
@@ -2514,7 +2562,8 @@ describe('main', () => {
       });
     });
 
-    it('opens a session on the interlinear project on the C# store once that is turned on', async () => {
+    /** Lists `proj-1` for `src-project`, empty on the C# host. */
+    function mockEmptyHostProject(): void {
       jest
         .mocked(projectStorage.getProjectSummariesForSource)
         .mockResolvedValue([toProjectSummary(makeStubProject('proj-1'))]);
@@ -2528,6 +2577,10 @@ describe('main', () => {
         .mockImplementation(
           async (command) => replies[command.slice(REPOSITORY_COMMAND_PREFIX.length)],
         );
+    }
+
+    it('opens a session on the interlinear project on the C# store once that is turned on', async () => {
+      mockEmptyHostProject();
       const { openSession, setCSharpStore } = await activateSessionCommands();
 
       await setCSharpStore(true);
@@ -2540,6 +2593,57 @@ describe('main', () => {
       expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
     });
 
+    it('stores the choice when the C# store is turned on', async () => {
+      const { context, setCSharpStore } = await activateSessionCommands();
+
+      await setCSharpStore(true);
+
+      expect(projectStorage.setCSharpStore).toHaveBeenCalledWith(context.executionToken, true);
+    });
+
+    it('opens on the C# store after activation when the stored choice has it on', async () => {
+      mockEmptyHostProject();
+      jest.mocked(projectStorage.getCSharpStore).mockResolvedValue(true);
+      const { openSession } = await activateSessionCommands();
+
+      await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' });
+
+      expect(sendRepositoryCommand).toHaveBeenCalledWith(
+        `${REPOSITORY_COMMAND_PREFIX}getDraftState`,
+        { sourceProjectId: 'src-project', projectId: 'proj-1' },
+      );
+      expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
+    });
+
+    it('keeps the C# store off, logging why, when reading the stored choice fails', async () => {
+      jest.mocked(projectStorage.getCSharpStore).mockRejectedValue(new Error('disk'));
+      jest
+        .mocked(projectStorage.getProjectSummary)
+        .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
+      // A delete waits for the host only while projects open on the C# store.
+      jest.mocked(sendRepositoryCommand).mockReturnValue(new Promise(() => {}));
+      const { deleteProject } = await activateSessionCommands();
+
+      await deleteProject('proj-1');
+
+      expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-1');
+      expect(__mockLogger.error).toHaveBeenCalledWith(
+        'Interlinearizer: could not read whether the C# store is on; it stays off',
+        expect.any(Error),
+      );
+    });
+
+    it('registers the interlinearizer.openSession command with no caller timeout', async () => {
+      await activate(createTestActivationContext());
+
+      expect(__mockRegisterCommand).toHaveBeenCalledWith(
+        'interlinearizer.openSession',
+        expect.any(Function),
+        expect.any(Object),
+        { timeoutMilliseconds: 0 },
+      );
+    });
+
     describe('a session on the C# store', () => {
       /** Opens a session on `proj-1` on the C# store, returning its id and the session commands. */
       async function openOnCSharpStore() {
@@ -2550,6 +2654,8 @@ describe('main', () => {
           listProjects: [{ id: 'proj-1' }],
           getDraftState: { empty: true, hasFreeTranslations: false },
           getScope: { analysisLanguages: ['en'] },
+          exportAll: { scope: { analysisLanguages: ['en'] }, analysis: emptyAnalysis() },
+          apply: { intent: 'copyProject' },
         };
         jest
           .mocked(sendRepositoryCommand)
@@ -2567,22 +2673,195 @@ describe('main', () => {
         return { ...commands, sessionId };
       }
 
-      it('refuses to save the draft to its project', async () => {
-        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+      /** The arguments of each repository command sent as `method`, in order. */
+      function sentAs(method: string): unknown[] {
+        return jest
+          .mocked(sendRepositoryCommand)
+          .mock.calls.filter(([command]) => command === `${REPOSITORY_COMMAND_PREFIX}${method}`)
+          .map(([, args]) => args);
+      }
 
-        await expect(saveDraftToProject(sessionId, 'src-project', 'proj-1')).rejects.toThrow(
-          'keeps no draft to save',
+      it('saves a copy of its project as a new project on the store', async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+        const created = makeStubProject('proj-2');
+        jest.mocked(projectStorage.createProject).mockResolvedValue(created);
+        const emptied = { ...created, updatedAt: '2026-03-01T00:00:00.000Z' };
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(emptied);
+
+        const saved = JSON.parse(
+          await saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+        );
+
+        expect(saved).toStrictEqual({ project: toProjectSummary(emptied), omittedBooks: [] });
+        expect(projectStorage.createProject).toHaveBeenCalledWith(
+          expect.anything(),
+          'src-project',
+          ['en'],
+          undefined,
+          'Copy',
+          undefined,
+        );
+        expect(sentAs('createProject')).toContainEqual(
+          expect.objectContaining({ projectId: 'proj-2' }),
+        );
+        expect(sentAs('apply')).toContainEqual(expect.objectContaining({ projectId: 'proj-2' }));
+        expect(projectStorage.saveDraftAsNewProject).not.toHaveBeenCalled();
+      });
+
+      it('deletes the new project from the host and storage when the copy into it fails', async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
+        const reply = jest.mocked(sendRepositoryCommand).getMockImplementation();
+        jest.mocked(sendRepositoryCommand).mockImplementation(async (command, args) => {
+          if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) throw new Error('the host is gone');
+          return reply?.(command, args);
+        });
+
+        await expect(
+          saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+        ).rejects.toThrow('the host is gone');
+        expect(sentAs('deleteProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-2' },
+        ]);
+        expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-2');
+      });
+
+      it("keeps the new project in storage when the host's delete of it fails too", async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
+        jest.mocked(sendRepositoryCommand).mockRejectedValue(new Error('the host is gone'));
+
+        await expect(
+          saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+        ).rejects.toThrow('the host is gone');
+        expect(sentAs('deleteProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-2' },
+        ]);
+        expect(projectStorage.deleteProject).not.toHaveBeenCalled();
+      });
+
+      it('fails the save when the new project is deleted during the copy', async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(undefined);
+
+        await expect(
+          saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+        ).rejects.toThrow('proj-2 was deleted while the copy was saved');
+      });
+
+      it('saves a copy of its project over another project, emptying that saved project', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        const target = makeStubProject('proj-2');
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(toProjectSummary(target));
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(target);
+
+        const saved = await saveDraftToProject(sessionId, 'src-project', 'proj-2');
+
+        expect(saved && JSON.parse(saved)).toStrictEqual(toProjectSummary(target));
+        expect(sentAs('apply')).toContainEqual(expect.objectContaining({ projectId: 'proj-2' }));
+        expect(projectStorage.updateAnalysis).toHaveBeenCalledWith(
+          expect.anything(),
+          'proj-2',
+          emptyAnalysis(),
+          // eslint-disable-next-line no-null/no-null -- null clears the saved boundaries
+          null,
+          { analysisLanguages: ['en'] },
         );
         expect(projectStorage.saveDraftToProject).not.toHaveBeenCalled();
       });
 
-      it('refuses to save the draft as a new project', async () => {
-        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+      it('answers nothing when the project to save over is not saved', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(undefined);
 
-        await expect(saveDraftAsProject(sessionId, 'src-project', ['en'])).rejects.toThrow(
-          'keeps no draft to save',
+        await expect(saveDraftToProject(sessionId, 'src-project', 'proj-2')).resolves.toBe(
+          undefined,
         );
-        expect(projectStorage.saveDraftAsNewProject).not.toHaveBeenCalled();
+        expect(sentAs('apply')).toStrictEqual([]);
+      });
+
+      it('refuses to save over its own project', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        jest
+          .mocked(projectStorage.getProjectSummary)
+          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
+
+        await expect(saveDraftToProject(sessionId, 'src-project', 'proj-1')).rejects.toThrow(
+          'cannot save proj-1 over itself',
+        );
+        expect(sentAs('apply')).toStrictEqual([]);
+      });
+
+      it('refuses to save over a Paratext 9 import', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(
+          toProjectSummary({
+            ...makeStubProject('import-id'),
+            pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
+          }),
+        );
+
+        await expect(saveDraftToProject(sessionId, 'src-project', 'import-id')).rejects.toThrow(
+          'cannot save over the Paratext 9 import import-id',
+        );
+        expect(sentAs('apply')).toStrictEqual([]);
+      });
+
+      it('moves the analysis of a saved project to the store, emptying the saved project', async () => {
+        const saved = makeStubProject('proj-1');
+        saved.analysis.segmentAnalysisLinks.push(makeSegmentLink('seg-analysis', 'GEN 1:1'));
+        jest.mocked(projectStorage.getProject).mockResolvedValue(saved);
+
+        await openOnCSharpStore();
+
+        expect(sentAs('apply')).toStrictEqual([
+          expect.objectContaining({
+            projectId: 'proj-1',
+            changes: expect.objectContaining({ intent: 'moveSavedProject' }),
+          }),
+          expect.objectContaining({
+            projectId: 'proj-1',
+            changes: expect.objectContaining({
+              intent: 'moveSavedProject',
+              segmentAnalysisLinks: expect.objectContaining({
+                creates: [expect.objectContaining({ segmentId: 'GEN 1:1' })],
+              }),
+            }),
+          }),
+        ]);
+        expect(projectStorage.updateAnalysis).toHaveBeenCalledWith(
+          expect.anything(),
+          'proj-1',
+          emptyAnalysis(),
+          // eslint-disable-next-line no-null/no-null -- null clears the saved boundaries
+          null,
+          undefined,
+        );
+      });
+
+      it('reports how far the move has got as it moves the saved analysis', async () => {
+        const moveEmitter = { emit: jest.fn(), dispose: jest.fn() };
+        __mockCreateNetworkEventEmitterAsync.mockImplementation(async (eventType: string) =>
+          eventType === 'interlinearizer.onStoreMoveProgress'
+            ? moveEmitter
+            : { emit: jest.fn(), dispose: jest.fn() },
+        );
+        const saved = makeStubProject('proj-1');
+        saved.analysis.segmentAnalysisLinks.push(makeSegmentLink('seg-analysis', 'GEN 1:1'));
+        jest.mocked(projectStorage.getProject).mockResolvedValue(saved);
+
+        await openOnCSharpStore();
+
+        const progress = {
+          sourceProjectId: 'src-project',
+          interlinearProjectId: 'proj-1',
+          total: 1,
+        };
+        expect(moveEmitter.emit.mock.calls).toStrictEqual([
+          [{ ...progress, moved: 0 }],
+          [{ ...progress, moved: 1 }],
+        ]);
       });
 
       it('refuses to discard a book', async () => {
@@ -2599,6 +2878,14 @@ describe('main', () => {
         await expect(discardAll({ sessionId })).rejects.toThrow('keeps no draft to discard');
       });
 
+      it('closes its source on the host once it closes', async () => {
+        const { sessionId, closeSession } = await openOnCSharpStore();
+
+        await closeSession({ sessionId });
+
+        expect(sentAs('closeSource')).toStrictEqual([{ sourceProjectId: 'src-project' }]);
+      });
+
       it('refuses to delete the project that it edits', async () => {
         const { deleteProject } = await openOnCSharpStore();
 
@@ -2608,13 +2895,90 @@ describe('main', () => {
         expect(projectStorage.deleteProject).not.toHaveBeenCalled();
       });
 
-      it('deletes the project once the session closes', async () => {
+      it('deletes the project on the host and in storage once the session closes', async () => {
         const { sessionId, closeSession, deleteProject } = await openOnCSharpStore();
         await closeSession({ sessionId });
+        jest
+          .mocked(projectStorage.getProjectSummary)
+          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
 
         await deleteProject('proj-1');
 
+        expect(sentAs('deleteProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-1' },
+        ]);
         expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-1');
+      });
+
+      it('keeps the project in storage when the host fails to delete it', async () => {
+        const { sessionId, closeSession, deleteProject } = await openOnCSharpStore();
+        await closeSession({ sessionId });
+        jest
+          .mocked(projectStorage.getProjectSummary)
+          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
+        jest.mocked(sendRepositoryCommand).mockRejectedValue(new Error('the host is gone'));
+
+        await expect(deleteProject('proj-1')).rejects.toThrow('the host is gone');
+        expect(projectStorage.deleteProject).not.toHaveBeenCalled();
+      });
+
+      it('leaves the host alone when deleting a Paratext 9 import', async () => {
+        const { deleteProject } = await openOnCSharpStore();
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(
+          toProjectSummary({
+            ...makeStubProject('import-id'),
+            pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
+          }),
+        );
+
+        await deleteProject('import-id');
+
+        expect(sentAs('deleteProject')).toStrictEqual([]);
+        expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'import-id');
+      });
+
+      describe('while Send/Receive blocks the source', () => {
+        const REFUSAL = 'read-only while Send/Receive runs';
+
+        /** Opens the session as {@link openOnCSharpStore} does, with `src-project` blocked. */
+        async function openBlocked() {
+          __mockSendCommand.mockResolvedValue({ isBlocking: true, projectIds: ['SRC-PROJECT'] });
+          const opened = await openOnCSharpStore();
+          await new Promise(process.nextTick);
+          return opened;
+        }
+
+        it('refuses Save As without creating the new project', async () => {
+          const { sessionId, saveDraftAsProject } = await openBlocked();
+
+          await expect(
+            saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
+          ).rejects.toThrow(REFUSAL);
+          expect(projectStorage.createProject).not.toHaveBeenCalled();
+        });
+
+        it('refuses saving over another project without copying', async () => {
+          const { sessionId, saveDraftToProject } = await openBlocked();
+          jest
+            .mocked(projectStorage.getProjectSummary)
+            .mockResolvedValue(toProjectSummary(makeStubProject('proj-2')));
+
+          await expect(saveDraftToProject(sessionId, 'src-project', 'proj-2')).rejects.toThrow(
+            REFUSAL,
+          );
+          expect(sentAs('apply')).toStrictEqual([]);
+        });
+
+        it('refuses deleting a project over the source', async () => {
+          const { deleteProject } = await openBlocked();
+          jest
+            .mocked(projectStorage.getProjectSummary)
+            .mockResolvedValue(toProjectSummary(makeStubProject('proj-2')));
+
+          await expect(deleteProject('proj-2')).rejects.toThrow(REFUSAL);
+          expect(sentAs('deleteProject')).toStrictEqual([]);
+          expect(projectStorage.deleteProject).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -2661,10 +3025,9 @@ describe('main', () => {
       expect(__mockSettingsGet).toHaveBeenCalledWith('platform.interfaceLanguage');
     });
 
-    it('logs the error and rethrows when the session cannot open', async () => {
-      jest
-        .mocked(projectStorage.getProjectSummariesForSource)
-        .mockRejectedValue(new Error('storage is down'));
+    it('logs the error, sends an error notification, and rethrows when the session cannot open', async () => {
+      const failure = new Error('storage is down');
+      jest.mocked(projectStorage.getProjectSummariesForSource).mockRejectedValue(failure);
       const { openSession } = await activateSessionCommands();
 
       await expect(
@@ -2672,8 +3035,12 @@ describe('main', () => {
       ).rejects.toThrow('storage is down');
       expect(__mockLogger.error).toHaveBeenCalledWith(
         'Interlinearizer: failed to open a session on project src-project',
-        expect.any(Error),
+        failure,
       );
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_open_session_failed%',
+        severity: 'error',
+      });
     });
 
     it("closes a session, releasing its draft's repository", async () => {

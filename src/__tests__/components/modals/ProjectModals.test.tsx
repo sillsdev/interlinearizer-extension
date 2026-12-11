@@ -26,6 +26,12 @@ const MOCK_PROJECT: InterlinearProjectSummary = {
   name: 'My Project',
 };
 
+/** {@link MOCK_PROJECT} with a description. */
+const MOCK_PROJECT_WITH_DESCRIPTION: InterlinearProjectSummary = {
+  ...MOCK_PROJECT,
+  description: 'Project Desc',
+};
+
 const MOCK_PROJECT_2: InterlinearProjectSummary = {
   id: 'proj-2',
   createdAt: '2026-02-01T00:00:00Z',
@@ -77,6 +83,7 @@ const MOCK_DRAFT: DraftProject = {
 jest.mock('../../../components/modals/SelectInterlinearProjectModal', () => ({
   __esModule: true,
   SelectInterlinearProjectModal: ({
+    activeProjectDeletable,
     isOpening,
     onSelect,
     onCreateNew,
@@ -84,6 +91,7 @@ jest.mock('../../../components/modals/SelectInterlinearProjectModal', () => ({
     onViewInfo,
     onProjectDeleted,
   }: {
+    activeProjectDeletable?: boolean;
     isOpening?: boolean;
     onSelect: (p: InterlinearProjectSummary) => void;
     onCreateNew: () => void;
@@ -91,7 +99,11 @@ jest.mock('../../../components/modals/SelectInterlinearProjectModal', () => ({
     onViewInfo: (p: InterlinearProjectSummary) => void;
     onProjectDeleted: (id: string) => void;
   }) => (
-    <div data-testid="select-modal" data-is-opening={String(isOpening)}>
+    <div
+      data-testid="select-modal"
+      data-is-opening={String(isOpening)}
+      data-active-project-deletable={String(activeProjectDeletable)}
+    >
       <button type="button" data-testid="select-select" onClick={() => onSelect(MOCK_PROJECT)}>
         Select
       </button>
@@ -172,12 +184,14 @@ jest.mock('../../../components/modals/SaveAsProjectModal', () => ({
   SaveAsProjectModal: ({
     activeProjectId,
     activeProjectName,
+    defaultDescription,
     onSaveNew,
     onOverwrite,
     onClose,
   }: {
     activeProjectId?: string;
     activeProjectName?: string;
+    defaultDescription?: string;
     onSaveNew: (name?: string, description?: string) => void;
     onOverwrite: (p: InterlinearProjectSummary) => void;
     onClose: () => void;
@@ -185,6 +199,7 @@ jest.mock('../../../components/modals/SaveAsProjectModal', () => ({
     <div
       data-active-project-id={activeProjectId}
       data-active-project-name={activeProjectName}
+      data-default-description={defaultDescription}
       data-testid="saveas-modal"
     >
       <button
@@ -357,6 +372,8 @@ type ModalsOverrides = Partial<{
   ) => Promise<boolean>;
   loadFromProject: jest.Mock;
   newDraft: jest.Mock;
+  onCSharpStore: boolean;
+  projectsOpenOnCSharpStore: boolean;
   modal: ModalState;
   onImportPt9: jest.Mock;
   onOpenImport: jest.Mock;
@@ -398,6 +415,8 @@ function buildProps(overrides: ModalsOverrides = {}) {
       }),
     loadFromProject: overrides.loadFromProject ?? jest.fn(),
     newDraft: overrides.newDraft ?? jest.fn(),
+    onCSharpStore: overrides.onCSharpStore ?? false,
+    projectsOpenOnCSharpStore: overrides.projectsOpenOnCSharpStore ?? false,
     modal: overrides.modal ?? 'none',
     onImportPt9: overrides.onImportPt9 ?? jest.fn(),
     onOpenImport: overrides.onOpenImport ?? jest.fn(),
@@ -485,6 +504,22 @@ describe('ProjectModals', () => {
       expect(screen.getByTestId('select-modal')).toBeInTheDocument();
     });
 
+    it('lets the select modal offer Delete for the active project off the C# store', () => {
+      render(<ProjectModals {...buildProps({ modal: 'select' })} />);
+      expect(screen.getByTestId('select-modal')).toHaveAttribute(
+        'data-active-project-deletable',
+        'true',
+      );
+    });
+
+    it('withholds Delete for the active project from the select modal on the C# store', () => {
+      render(<ProjectModals {...buildProps({ modal: 'select', onCSharpStore: true })} />);
+      expect(screen.getByTestId('select-modal')).toHaveAttribute(
+        'data-active-project-deletable',
+        'false',
+      );
+    });
+
     it('renders the create modal when modal is create', () => {
       render(<ProjectModals {...buildProps({ modal: 'create' })} />);
       expect(screen.getByTestId('create-modal')).toBeInTheDocument();
@@ -504,6 +539,46 @@ describe('ProjectModals', () => {
         'data-active-project-id',
         'proj-1',
       );
+    });
+
+    it("offers the draft's suggested description to the save-as modal off the C# store", () => {
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'saveAs',
+            activeProject: MOCK_PROJECT_WITH_DESCRIPTION,
+          })}
+        />,
+      );
+      expect(screen.getByTestId('saveas-modal')).toHaveAttribute(
+        'data-default-description',
+        'Suggested Desc',
+      );
+    });
+
+    it("offers the active project's description to the save-as modal on the C# store", () => {
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'saveAs',
+            activeProject: MOCK_PROJECT_WITH_DESCRIPTION,
+            onCSharpStore: true,
+          })}
+        />,
+      );
+      expect(screen.getByTestId('saveas-modal')).toHaveAttribute(
+        'data-default-description',
+        MOCK_PROJECT_WITH_DESCRIPTION.description,
+      );
+    });
+
+    it('offers no description to the save-as modal on the C# store when the active project has none', () => {
+      render(
+        <ProjectModals
+          {...buildProps({ modal: 'saveAs', activeProject: MOCK_PROJECT, onCSharpStore: true })}
+        />,
+      );
+      expect(screen.getByTestId('saveas-modal')).not.toHaveAttribute('data-default-description');
     });
 
     it('renders the metadata modal when modal is metadata and activeProject is set', () => {
@@ -534,6 +609,29 @@ describe('ProjectModals', () => {
 
       await waitFor(() => expect(setModal).toHaveBeenCalledWith('none'));
       expect(loadFromProject).toHaveBeenCalledWith('proj-1');
+    });
+
+    it('makes the chosen project active without loading it into the draft while projects open on the C# store', async () => {
+      const loadFromProject = jest.fn();
+      const setModal = jest.fn();
+      const setActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'select',
+            loadFromProject,
+            setModal,
+            projectsOpenOnCSharpStore: true,
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ set: setActiveProject }),
+          })}
+        />,
+      );
+
+      await userEvent.click(screen.getByTestId('select-select'));
+
+      await waitFor(() => expect(setModal).toHaveBeenCalledWith('none'));
+      expect(setActiveProject).toHaveBeenCalledWith(MOCK_PROJECT);
+      expect(loadFromProject).not.toHaveBeenCalled();
     });
 
     it('keeps the active project and the modal when the draft cannot be replaced', async () => {
@@ -608,6 +706,56 @@ describe('ProjectModals', () => {
   });
 
   describe('new (create) flow', () => {
+    it('creates the project without seeding the draft while projects open on the C# store', async () => {
+      jest
+        .mocked(papi.commands.sendCommand)
+        .mockResolvedValueOnce(JSON.stringify(MOCK_FULL_PROJECT));
+      const newDraft = jest.fn();
+      const setActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'create',
+            newDraft,
+            projectsOpenOnCSharpStore: true,
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ set: setActiveProject }),
+          })}
+        />,
+      );
+
+      await userEvent.click(screen.getByTestId('create-submit'));
+
+      await waitFor(() => expect(setActiveProject).toHaveBeenCalledWith(MOCK_PROJECT));
+      expect(newDraft).not.toHaveBeenCalled();
+    });
+
+    it('keeps the active project and the modal open when creation fails on the C# store', async () => {
+      const setModal = jest.fn();
+      const resetActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'create',
+            setModal,
+            projectsOpenOnCSharpStore: true,
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ reset: resetActiveProject }),
+          })}
+        />,
+      );
+
+      await userEvent.click(screen.getByTestId('create-submit'));
+
+      // The default sendCommand mock resolves undefined, which fails to parse as the project.
+      await waitFor(() =>
+        expect(logger.error).toHaveBeenCalledWith(
+          'Interlinearizer: failed to create project from New dialog',
+          expect.anything(),
+        ),
+      );
+      expect(resetActiveProject).not.toHaveBeenCalled();
+      expect(setModal).not.toHaveBeenCalledWith('none');
+    });
+
     it('seeds the draft, calls createProject on the backend, and closes', async () => {
       // createProject returns a FULL project (analysis included); only its summary should be cached.
       jest

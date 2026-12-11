@@ -93,6 +93,7 @@ function makeSessions(projects: InterlinearProject[] = []) {
         ),
     ),
     openCSharpRepository: jest.fn<Promise<AnalysisRepository>, [InterlinearProjectSummary]>(),
+    releaseCSharpSource: jest.fn<Promise<void>, [string]>(async () => {}),
     getInterfaceLanguages: jest.fn(async (): Promise<string[]> => []),
     startTextRead: jest.fn<Promise<void>, [string]>(async () => {}),
     stopTextRead: jest.fn<Promise<void>, [string]>(async () => {}),
@@ -137,6 +138,8 @@ describe('AnalysisSessions', () => {
         hasFreeTranslations: false,
         projectMissing: false,
         unreadableBooks: [],
+        onCSharpStore: false,
+        projectsOpenOnCSharpStore: false,
       });
       expect(host.openDraftRepository).toHaveBeenCalledWith(SOURCE);
       await expect(sessions.run(opened.sessionId, async ({ scope }) => scope)).resolves.toEqual({
@@ -1041,6 +1044,20 @@ describe('AnalysisSessions', () => {
       sessions.setSyncLockedSources([LOCKED_SOURCE]);
 
       await expect(sessions.setSaveTarget(sessionId, 'proj-1')).resolves.toBeUndefined();
+    });
+
+    it('refuses a write outside the sessions on the blocked source', () => {
+      const { sessions } = makeSessions();
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+
+      expect(() => sessions.refuseWritesWhileSyncLocked(SOURCE)).toThrow(ReadOnlyAnalysisError);
+    });
+
+    it('allows a write outside the sessions on a source that is not blocked', () => {
+      const { sessions } = makeSessions();
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+
+      expect(() => sessions.refuseWritesWhileSyncLocked(OTHER_SOURCE)).not.toThrow();
     });
   });
 
@@ -2759,8 +2776,8 @@ describe('AnalysisSessions on the C# store', () => {
    * Sessions turned onto the C# store. Their host opens `proj-1` on an in-memory store apart from
    * the drafts.
    */
-  function onCSharpStore() {
-    const made = makeSessions([makeStubProject('proj-1')]);
+  function onCSharpStore(projects = [makeStubProject('proj-1')]) {
+    const made = makeSessions(projects);
     const store = new DraftRepository(memoryStorage().storage, SOURCE, silentLogger());
     made.host.openCSharpRepository.mockResolvedValue(store);
     made.sessions.setCSharpStore(true);
@@ -2781,6 +2798,35 @@ describe('AnalysisSessions on the C# store', () => {
       toProjectSummary(makeStubProject('proj-1')),
     );
     expect(host.openDraftRepository).not.toHaveBeenCalled();
+  });
+
+  it('replies that the session edits its project on the C# store', async () => {
+    const { sessions } = onCSharpStore();
+
+    await expect(sessions.open(SOURCE, 'proj-1')).resolves.toMatchObject({
+      onCSharpStore: true,
+      projectsOpenOnCSharpStore: true,
+    });
+  });
+
+  it('replies that projects open on the C# store to a session with no project, on its draft', async () => {
+    const { sessions } = onCSharpStore();
+
+    await expect(sessions.open(SOURCE)).resolves.toMatchObject({
+      onCSharpStore: false,
+      projectsOpenOnCSharpStore: true,
+    });
+  });
+
+  it('replies that projects do not open on the C# store when the host cannot reach it', async () => {
+    const { host } = makeSessions([makeStubProject('proj-1')]);
+    const sessions = new AnalysisSessions({ ...host, openCSharpRepository: undefined });
+    sessions.setCSharpStore(true);
+
+    await expect(sessions.open(SOURCE, 'proj-1')).resolves.toMatchObject({
+      onCSharpStore: false,
+      projectsOpenOnCSharpStore: false,
+    });
   });
 
   it('opens the named project on its draft until turned on', async () => {
@@ -2852,6 +2898,59 @@ describe('AnalysisSessions on the C# store', () => {
     await sessions.close(sessionId);
 
     expect(host.releaseDraftRepository).not.toHaveBeenCalled();
+  });
+
+  it("releases the source on the C# store once the session's queued commands settle", async () => {
+    const { host, sessions } = onCSharpStore();
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+    const command = deferred();
+    const queued = sessions.run(sessionId, () => command.promise);
+
+    const closed = sessions.close(sessionId);
+    await flushPromises();
+    expect(host.releaseCSharpSource).not.toHaveBeenCalled();
+    command.resolve();
+    await Promise.all([queued, closed]);
+
+    expect(host.releaseCSharpSource).toHaveBeenCalledWith(SOURCE);
+  });
+
+  it('releases the source on the C# store when opening the project there fails', async () => {
+    const { host, sessions } = onCSharpStore();
+    host.openCSharpRepository.mockRejectedValue(new Error('the move failed'));
+
+    await expect(sessions.open(SOURCE, 'proj-1')).rejects.toThrow('the move failed');
+
+    expect(host.releaseCSharpSource).toHaveBeenCalledWith(SOURCE);
+  });
+
+  it('reports the failed open when releasing the source fails too', async () => {
+    const { host, sessions } = onCSharpStore();
+    host.openCSharpRepository.mockRejectedValue(new Error('the move failed'));
+    host.releaseCSharpSource.mockRejectedValue(new Error('the host is gone'));
+
+    await expect(sessions.open(SOURCE, 'proj-1')).rejects.toThrow('the move failed');
+    expect(host.releaseCSharpSource).toHaveBeenCalledWith(SOURCE);
+  });
+
+  it("releases the source on the C# store before opening another of the source's projects", async () => {
+    const { host, sessions } = onCSharpStore([
+      makeStubProject('proj-1'),
+      makeStubProject('proj-2'),
+    ]);
+    await sessions.open(SOURCE, 'proj-1');
+    const order: string[] = [];
+    host.releaseCSharpSource.mockImplementation(async () => {
+      order.push('release');
+    });
+    host.openCSharpRepository.mockImplementation(async () => {
+      order.push('open');
+      return new DraftRepository(memoryStorage().storage, SOURCE, silentLogger());
+    });
+
+    await sessions.open(SOURCE, 'proj-2');
+
+    expect(order).toStrictEqual(['release', 'open']);
   });
 
   it('replies to each edit that the project holds it saved, since the C# store commits it', async () => {

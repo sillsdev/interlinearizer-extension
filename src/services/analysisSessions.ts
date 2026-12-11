@@ -65,6 +65,13 @@ export type OpenedSession = {
   projectMissing: boolean;
   /** The books whose stored analysis could not be read, which the session opened without. */
   unreadableBooks: string[];
+  /** Whether the session edits its interlinear project on the C# store, which keeps no draft. */
+  onCSharpStore: boolean;
+  /**
+   * Whether the C# store was on, with a host to open it, when this session opened, as
+   * {@link AnalysisSessions.setCSharpStore} turns on.
+   */
+  projectsOpenOnCSharpStore: boolean;
 };
 
 /** How a session applies an edit. */
@@ -141,6 +148,11 @@ export interface SessionHost {
    * each interlinear project other than an import on its draft.
    */
   openCSharpRepository?(project: InterlinearProjectSummary): Promise<AnalysisRepository>;
+  /**
+   * Releases what the C# store holds open for the source project, which a later command on the
+   * source opens again. A host that gives {@link openCSharpRepository} gives this too.
+   */
+  releaseCSharpSource?(sourceProjectId: string): Promise<void>;
   /** The platform's interface languages, most preferred first. */
   getInterfaceLanguages(): Promise<string[]>;
   /** Starts reading the source project's whole text afresh, without waiting on the read. */
@@ -452,6 +464,25 @@ export class AnalysisSessions {
   }
 
   /**
+   * Guards a write that is made outside any session's edits, such as a copy or a delete, on the
+   * source project `sourceProjectId`.
+   *
+   * @throws {ReadOnlyAnalysisError} If Send/Receive blocks edits on `sourceProjectId`.
+   */
+  refuseWritesWhileSyncLocked(sourceProjectId: string): void {
+    if (isSyncLocked(this.syncLockedProjectIds, sourceProjectId)) {
+      throw new ReadOnlyAnalysisError(
+        `Interlinearizer: ${sourceProjectId} is read-only while Send/Receive runs`,
+      );
+    }
+  }
+
+  /** Whether a session opened now opens its interlinear project on the C# store. */
+  opensOnCSharpStore(): boolean {
+    return this.onCSharpStore && this.host.openCSharpRepository !== undefined;
+  }
+
+  /**
    * Opens a session read-only on the Paratext 9 import `importProjectId` when given, otherwise on
    * the source project's draft, which saves to `interlinearProjectId` when given. When the source
    * has no project of the id named, the session opens on the draft, which then saves to no project.
@@ -530,6 +561,8 @@ export class AnalysisSessions {
         hasFreeTranslations: opened.hasFreeTranslations,
         projectMissing,
         unreadableBooks: opened.unreadableBooks,
+        onCSharpStore: scope.kind === 'csharp',
+        projectsOpenOnCSharpStore: this.opensOnCSharpStore(),
       };
     });
   }
@@ -1157,11 +1190,17 @@ export class AnalysisSessions {
         repository: this.host.openPt9ImportRepository(interlinearProjectId),
       };
     }
-    if (this.onCSharpStore && this.host.openCSharpRepository) {
-      return {
-        scope: { kind: 'csharp', sourceProjectId, interlinearProjectId },
-        repository: await this.host.openCSharpRepository(project),
-      };
+    if (this.host.openCSharpRepository && this.opensOnCSharpStore()) {
+      try {
+        return {
+          scope: { kind: 'csharp', sourceProjectId, interlinearProjectId },
+          repository: await this.host.openCSharpRepository(project),
+        };
+      } catch (e) {
+        // The open's own failure is the one to report; a failed release only leaves the source open.
+        await this.host.releaseCSharpSource?.(sourceProjectId).catch(() => {});
+        throw e;
+      }
     }
     return {
       scope: { kind: 'draft', sourceProjectId, interlinearProjectId },
@@ -1197,9 +1236,8 @@ export class AnalysisSessions {
   }
 
   /**
-   * Makes the session unreachable by id or source, then, once the commands sent to it have settled,
-   * ends the source's whole-text read if the session asked for it and, for a draft, releases its
-   * repository.
+   * Makes the session unreachable by id or source. Once the commands sent to it settle, ends the
+   * whole-text read that the session asked for, and releases what its store holds open.
    */
   private async release(entry: OpenSession): Promise<void> {
     const { id, scope } = entry.session;
@@ -1208,6 +1246,7 @@ export class AnalysisSessions {
     await entry.queue;
     if (entry.textRead) await this.host.stopTextRead(scope.sourceProjectId);
     if (scope.kind === 'draft') await this.host.releaseDraftRepository(scope.sourceProjectId);
+    if (scope.kind === 'csharp') await this.host.releaseCSharpSource?.(scope.sourceProjectId);
   }
 
   /** Runs `step` once every open and close of the source project enqueued before has settled. */

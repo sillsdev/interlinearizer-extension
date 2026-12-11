@@ -35,6 +35,9 @@ import { activeProjectKey, draftKey, projectKey } from './storageKeys';
  */
 const PENDING_CLEANUP_KEY = 'pendingCleanup';
 
+/** Storage key holding `"true"` while sessions open their interlinear projects on the C# store. */
+const C_SHARP_STORE_KEY = 'cSharpStore';
+
 /**
  * Serializes all read-modify-write operations on the shared project summaries. Every operation that
  * reads then writes them must be enqueued here so concurrent calls (e.g. from two open WebView
@@ -869,6 +872,26 @@ export function rememberActiveProject(
       ? userDataStorage(token).delete(key)
       : papi.storage.writeUserData(token, key, interlinearProjectId),
   );
+}
+
+/**
+ * Whether sessions open their interlinear projects on the C# store, as {@link setCSharpStore} last
+ * stored. `false` when it never stored a choice.
+ *
+ * @throws If `papi.storage.readUserData` rejects for any non-ENOENT reason.
+ */
+export async function getCSharpStore(token: ExecutionToken): Promise<boolean> {
+  return (await readRecord(token, C_SHARP_STORE_KEY)) === 'true';
+}
+
+/**
+ * Stores whether sessions open their interlinear projects on the C# store, so that the choice
+ * outlasts a restart.
+ *
+ * @throws If `papi.storage.writeUserData` rejects.
+ */
+export function setCSharpStore(token: ExecutionToken, on: boolean): Promise<void> {
+  return papi.storage.writeUserData(token, C_SHARP_STORE_KEY, String(on));
 }
 
 /**

@@ -38,7 +38,7 @@ import { RECENTER_FADE_MS } from '../../components/recenter-fade';
 import type { AnalysisLanguagesChange } from '../../types/analysis-languages-change';
 import type { SegmentPages } from '../../types/segment-pages';
 import { DraftRepository } from '../../services/draftRepository';
-import { ANALYSIS_CHANGED_EVENT, fakeHost } from '../cache/fake-host';
+import { ANALYSIS_CHANGED_EVENT, fakeHost, replyOnCSharpStore } from '../cache/fake-host';
 import useLexiconRegistry from '../../hooks/useLexiconRegistry';
 import useLostBoundaryDismissal from '../../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../../hooks/useOptimisticBooleanSetting';
@@ -346,6 +346,11 @@ let host: Awaited<ReturnType<typeof fakeHost>>;
  * `error`, or by never answering when there is none. Outlines `hostBook` while `undefined`.
  */
 let outlineAnswer: { error: string | undefined } | undefined;
+/**
+ * The error that the fake host rejects each `openSession` with, or `undefined` to let sessions
+ * open.
+ */
+let openSessionError: string | undefined;
 
 /** A command that the fake host fails with `host offline`, in place of serving it. */
 let failingCommand: string | undefined;
@@ -368,6 +373,7 @@ beforeEach(async () => {
   hostInterfaceLanguages = [];
   outlineAnswer = undefined;
   failingCommand = undefined;
+  openSessionError = undefined;
   otherCommands.mockResolvedValue(undefined);
   host = await fakeHost(
     async (command, args) => {
@@ -376,6 +382,8 @@ beforeEach(async () => {
     },
     (command) => {
       if (command === failingCommand) return Promise.reject(new Error('host offline'));
+      if (command === 'interlinearizer.openSession' && openSessionError !== undefined)
+        return Promise.reject(new Error(openSessionError));
       if (command !== 'interlinearizer.getBookOutline' || !outlineAnswer) return undefined;
       const { error } = outlineAnswer;
       return error === undefined ? new Promise(() => {}) : Promise.reject(new Error(error));
@@ -1364,6 +1372,20 @@ describe('InterlinearizerLoader', () => {
       screen.getByRole('heading', { name: '%interlinearizer_error_load_book_heading%' }),
     ).toBeInTheDocument();
     expect(screen.getByText(/project not found/i)).toBeInTheDocument();
+  });
+
+  it('shows why the session failed to open instead of Loading', async () => {
+    const message = 'interlinear-1 holds analysis both on the C# store and in its saved project';
+    openSessionError = message;
+    await flushHost(async () => {
+      renderLoader();
+    });
+
+    expect(
+      screen.getByRole('heading', { name: '%interlinearizer_error_open_heading%' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
   });
 
   describe('when the platform cannot find the source project', () => {
@@ -3251,6 +3273,90 @@ describe('InterlinearizerLoader', () => {
           'data-project-menu-commands',
           'interlinearizer.openSelectProjectModal',
         );
+      });
+    });
+
+    describe('on the C# store', () => {
+      /**
+       * Serves a project menu holding Save, Discard, Delete, and an item that is never filtered
+       * out.
+       */
+      function serveMenuWithDraftItems() {
+        const item = (command: string, order: number) => ({
+          command,
+          label: command,
+          group: 'interlinearizer.fileActions',
+          order,
+          localizeNotes: '',
+        });
+        const menu = {
+          topMenu: {
+            label: 'top',
+            items: [
+              item('interlinearizer.save', 1),
+              item('interlinearizer.openDiscardChangesModal', 2),
+              item('interlinearizer.openDeleteProjectModal', 3),
+              item('interlinearizer.openSelectProjectModal', 4),
+            ],
+          },
+          includeDefaults: true,
+          contextMenu: undefined,
+        };
+        jest
+          .mocked(useData)
+          .mockReturnValue(
+            new Proxy({}, { get: () => jest.fn().mockReturnValue([menu, jest.fn(), false]) }),
+          );
+      }
+
+      it('offers no Save, Discard or Delete while the session edits its project there', async () => {
+        serveMenuWithDraftItems();
+        replyOnCSharpStore();
+        await flushHost(async () => {
+          renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          });
+        });
+
+        expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+          'data-project-menu-commands',
+          'interlinearizer.openSelectProjectModal',
+        );
+      });
+
+      it('offers Save, Discard and Delete while the session edits a draft', async () => {
+        serveMenuWithDraftItems();
+        await flushHost(async () => {
+          renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          });
+        });
+
+        expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+          'data-project-menu-commands',
+          'interlinearizer.save interlinearizer.openDiscardChangesModal interlinearizer.openDeleteProjectModal interlinearizer.openSelectProjectModal',
+        );
+      });
+
+      it('shows no unsaved marker for an edit, which the store keeps at once', async () => {
+        replyOnCSharpStore();
+        mountStoreProbe = true;
+        let result: ReturnType<typeof renderLoader> | undefined;
+        await flushHost(async () => {
+          result = renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          });
+        });
+
+        await flushHost(() => {
+          probeWriteGloss?.('GEN 1:1:0', 'In', 'edited');
+        });
+        mountStoreProbe = false;
+
+        expect(editsSent()).not.toStrictEqual([]);
+        expect(result?.updateWebViewDefinition).not.toHaveBeenCalledWith({
+          title: 'Interlinearizer: WEB ●',
+        });
       });
     });
 

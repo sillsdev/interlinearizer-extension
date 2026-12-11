@@ -335,7 +335,10 @@ const STRING_KEYS = [
   '%interlinearizer_undone_deleteLanguageText%',
   '%interlinearizer_redone_deleteLanguageText%',
   '%interlinearizer_error_load_book_heading%',
+  '%interlinearizer_error_open_heading%',
   '%interlinearizer_loading%',
+  '%interlinearizer_loading_storeMove%',
+  '%interlinearizer_error_storeMoveStalled%',
   '%interlinearizer_error_projectUnavailable%',
   '%interlinearizer_sidePanel_resize%',
   '%interlinearizer_readonly_chip%',
@@ -598,13 +601,18 @@ function InterlinearizerLoaderInner({
       isCurrent = false;
     };
   }, [projectId]);
-  // The always-present draft, kept by the session, is the source of truth for the analysis being
-  // edited. Edits are stored to it (not to the active project); Save / Save As copy it into one.
+  // On a draft, edits land in the session's draft, which Save or Save As copies into a project. On
+  // the C# store, edits land in the active project itself.
   const {
     isDraftLoading,
+    openError,
+    moveProgress,
+    moveStalled,
     draft,
     draftVersion,
     dirty,
+    onCSharpStore,
+    projectsOpenOnCSharpStore,
     loadFromProject,
     newDraft,
     getDraftSnapshot,
@@ -701,8 +709,9 @@ function InterlinearizerLoaderInner({
 
   // Reflect the draft's unsaved-changes state in the tab title, since PAPI has no native dirty
   // indicator. The marker shows for both committed changes (`dirty`) and in-progress typing
-  // (`pendingEdits`).
-  const hasUnsavedChanges = dirty || pendingEdits;
+  // (`pendingEdits`). A session on the C# store saves each edit as it is made, so its tab
+  // shows no marker.
+  const hasUnsavedChanges = !onCSharpStore && (dirty || pendingEdits);
 
   const [sourceShortNameSetting, , , isSourceShortNameLoading] = useProjectSetting(
     projectId,
@@ -899,7 +908,8 @@ function InterlinearizerLoaderInner({
   }, [scrRef, pages]);
 
   const loadError = pagesError;
-  const hasError = isProjectUnavailable || isBookMissing || !!loadError;
+  const hasError =
+    isProjectUnavailable || isBookMissing || !!loadError || !!openError || moveStalled;
   const isSettingLoading =
     isContinuousScrollLoading || isShowMorphologyLoading || isShowFreeTranslationLoading;
   // True during a cross-book swap: the live `scrRef` already names the new book but the held pages are
@@ -1864,6 +1874,13 @@ function InterlinearizerLoaderInner({
     }
     if (!isImportView) inertCommands.add('interlinearizer.openCopyToEditableModal');
     if (!openLexiconChooser) inertCommands.add('interlinearizer.openLexiconChooser');
+    // The C# store keeps no draft, so there is nothing to save or discard. The host refuses to
+    // delete the project that a session edits there.
+    if (onCSharpStore) {
+      inertCommands.add('interlinearizer.save');
+      inertCommands.add('interlinearizer.openDiscardChangesModal');
+      inertCommands.add('interlinearizer.openDeleteProjectModal');
+    }
     if (!menu.topMenu || inertCommands.size === 0) return menu.topMenu;
     const { items } = menu.topMenu;
     /* v8 ignore next */ if (!Array.isArray(items)) return menu.topMenu;
@@ -1871,7 +1888,7 @@ function InterlinearizerLoaderInner({
       ...menu.topMenu,
       items: items.filter((item) => !('command' in item) || !inertCommands.has(item.command)),
     };
-  }, [webViewMenuPossiblyError, activeProject, isImportView, openLexiconChooser]);
+  }, [webViewMenuPossiblyError, activeProject, isImportView, openLexiconChooser, onCSharpStore]);
   const menuTemplateVars = useMemo(() => ({ webViewId }), [webViewId]);
   const projectMenuData = useEvaluatedMenu(filteredTopMenu, menuTemplateVars);
 
@@ -1890,6 +1907,29 @@ function InterlinearizerLoaderInner({
         </p>
       )}
 
+      {moveStalled && !stringsLoading && (
+        <div className="tw:flex tw:flex-col tw:gap-2" role="alert">
+          <h2 className="tw:error-heading">
+            {localizedStrings['%interlinearizer_error_open_heading%']}
+          </h2>
+          <p className="tw:text-sm">
+            {localizedStrings['%interlinearizer_error_storeMoveStalled%']}
+          </p>
+        </div>
+      )}
+
+      {openError && (
+        <div className="tw:flex tw:flex-col tw:gap-2">
+          {/* The error text is not localized, so it shows without waiting for the strings. */}
+          {!stringsLoading && (
+            <h2 className="tw:error-heading">
+              {localizedStrings['%interlinearizer_error_open_heading%']}
+            </h2>
+          )}
+          <pre className="tw:error-pre">{openError}</pre>
+        </div>
+      )}
+
       {loadError && (
         <div className="tw:flex tw:flex-col tw:gap-2">
           {/* The error text is not localized, so it shows here and below without waiting. */}
@@ -1905,7 +1945,12 @@ function InterlinearizerLoaderInner({
       {!hasError && showLoading && (
         <p className="tw:text-sm tw:text-muted-foreground" data-testid="loading-indicator">
           {/* This panel is the first paint of the view, before localization has resolved. */}
-          {resolvedOrEmpty(localizedStrings['%interlinearizer_loading%'])}
+          {moveProgress
+            ? formatReplacementString(
+                resolvedOrEmpty(localizedStrings['%interlinearizer_loading_storeMove%']),
+                { moved: moveProgress.moved, total: moveProgress.total },
+              )
+            : resolvedOrEmpty(localizedStrings['%interlinearizer_loading%'])}
         </p>
       )}
     </div>
@@ -2248,6 +2293,8 @@ function InterlinearizerLoaderInner({
         commitDraft={commitDraft}
         loadFromProject={loadFromProject}
         newDraft={newDraft}
+        onCSharpStore={onCSharpStore}
+        projectsOpenOnCSharpStore={projectsOpenOnCSharpStore}
         modal={modal}
         onImportPt9={() => runPt9Import('import')}
         onOpenImport={openImportedProject}

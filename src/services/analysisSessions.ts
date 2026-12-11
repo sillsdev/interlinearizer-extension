@@ -77,6 +77,11 @@ export type OpenedSession = {
    * {@link AnalysisSessions.setCSharpStore} turns on.
    */
   projectsOpenOnCSharpStore: boolean;
+  /**
+   * The interlinear project that the open created, because it named none while projects opened on
+   * the C# store; `undefined` when it created none.
+   */
+  createdProject?: InterlinearProjectSummary;
 };
 
 /** How a session applies an edit. */
@@ -150,6 +155,14 @@ export interface SessionHost {
     sourceProjectId: string,
     interlinearProjectId: string,
   ): Promise<InterlinearProjectSummary | undefined>;
+  /**
+   * Creates an interlinear project over the source project, with no analysis, in the analysis
+   * languages given.
+   */
+  createProject(
+    sourceProjectId: string,
+    analysisLanguages: string[],
+  ): Promise<InterlinearProjectSummary>;
   /**
    * The source project's draft repository. Every handle for a source reaches the same repository,
    * one call at a time.
@@ -528,17 +541,18 @@ export class AnalysisSessions {
    * A draft that holds analysis is then marked unsaved, unless the missing project was an import,
    * which the draft never saved to. While {@link setCSharpStore} is on and the host can open the C#
    * store, a session on a named interlinear project other than an import edits that project there
-   * rather than a draft. Opening closes the source's earlier session, if any. The new session
-   * starts on what storage holds, with nothing to undo. Opening builds the repository's indexes. It
-   * reads none of the source's text; {@link startTextRead} starts that.
+   * rather than a draft. While the store is on, an open that names no project creates a project
+   * there and edits it. Opening closes the source's earlier session, if any. The new session starts
+   * on what storage holds, with nothing to undo. Opening builds the repository's indexes. It reads
+   * none of the source's text; {@link startTextRead} starts that.
    *
    * The session starts on the opened scope's first analysis language. When the scope lists none, it
    * starts on the platform's first interface language, or {@link UNDETERMINED_LANGUAGE} when the
-   * platform lists none either.
+   * platform lists none either. A project that the open creates lists that same language.
    *
    * @throws {Error} If both ids are given, or an id names a project of the wrong kind.
-   * @throws Whatever finding the project, opening it on the C# store, loading the scope's analysis,
-   *   or marking the draft unsaved throws; the source is left with no session.
+   * @throws Whatever creating or finding the project, opening it on the C# store, loading the
+   *   scope's analysis, or marking the draft unsaved throws; the source is left with no session.
    */
   open(
     sourceProjectId: string,
@@ -554,8 +568,14 @@ export class AnalysisSessions {
       if (replaced) await this.closeNow(replaced);
 
       const named = importProjectId ?? interlinearProjectId;
+      // The C# store keeps no draft to hold work before a project exists.
+      const createdProject =
+        named === undefined && this.opensOnCSharpStore()
+          ? await this.host.createProject(sourceProjectId, [await this.fallbackLanguage()])
+          : undefined;
       const project =
-        named === undefined ? undefined : await this.host.findProject(sourceProjectId, named);
+        createdProject ??
+        (named === undefined ? undefined : await this.host.findProject(sourceProjectId, named));
       if (project && Boolean(project.pt9Import) !== (importProjectId !== undefined))
         throw new Error(
           importProjectId === undefined
@@ -576,8 +596,7 @@ export class AnalysisSessions {
           this.refuseWhileSyncLocked(session),
         ),
         analysisLanguage:
-          (await repository.getScope()).analysisLanguages[0] ??
-          ((await this.host.getInterfaceLanguages())[0] || UNDETERMINED_LANGUAGE),
+          (await repository.getScope()).analysisLanguages[0] ?? (await this.fallbackLanguage()),
       };
       const entry: OpenSession = {
         session,
@@ -602,6 +621,7 @@ export class AnalysisSessions {
         unreadableBooks: opened.unreadableBooks,
         onCSharpStore: store.scope.kind === 'csharp',
         projectsOpenOnCSharpStore: this.opensOnCSharpStore(),
+        ...(createdProject && { createdProject }),
       };
     });
   }
@@ -1206,6 +1226,14 @@ export class AnalysisSessions {
     );
     entry.readPasses = result.catch(() => {});
     return result;
+  }
+
+  /**
+   * The platform's first interface language, or {@link UNDETERMINED_LANGUAGE} when the platform
+   * lists none.
+   */
+  private async fallbackLanguage(): Promise<string> {
+    return (await this.host.getInterfaceLanguages())[0] || UNDETERMINED_LANGUAGE;
   }
 
   /**

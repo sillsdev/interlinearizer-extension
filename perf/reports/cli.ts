@@ -43,6 +43,9 @@ function sessionHost(
 ): SessionHost {
   return {
     findProject: async () => undefined,
+    createProject: async () => {
+      throw new Error('no projects created here');
+    },
     openDraftRepository: (sourceProjectId) => new DraftRepository(storage, sourceProjectId, SILENT),
     releaseDraftRepository: async () => {},
     openPt9ImportRepository: () => {

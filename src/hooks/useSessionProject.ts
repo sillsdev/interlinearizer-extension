@@ -11,6 +11,7 @@ import {
   type AnalysisLanguagesChange,
 } from '../types/analysis-languages-change';
 import type { EditStep } from '../types/edit-step';
+import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import { isTextCountsByTag, type TextCountsByTag } from '../utils/text-counts';
 import type {
   ProjectApi,
@@ -37,6 +38,7 @@ type OpenedSession = Readonly<{
   projectMissing: boolean;
   onCSharpStore: boolean;
   projectsOpenOnCSharpStore: boolean;
+  createdProject?: InterlinearProjectSummary;
   envelope: DraftEnvelopeStore;
 }>;
 
@@ -46,11 +48,13 @@ const NO_ENVELOPE = new DraftEnvelopeStore(async () => {
 });
 
 /**
- * Keeps the draft of `sourceProjectId` in a session on the host. The session saves to
- * `saveTargetId`, or views the Paratext 9 import `importProjectId` instead. It closes on unmount,
- * and when the source, the import, or the import's version changes. New and Open have the host
- * start the draft over, then open a fresh session, which has nothing to undo. Undo, redo, discards
- * and boundary edits are commands to the session.
+ * Keeps a session on the host over `sourceProjectId`: read-only on the Paratext 9 import
+ * `importProjectId` when given, otherwise on `saveTargetId`. While projects open on the C# store,
+ * the session edits that project itself, or creates one when the view names none. Otherwise it
+ * edits the draft that saves to `saveTargetId`. It closes on unmount, and when the source, the
+ * import, or the import's version changes. On a draft, New and Open have the host start the draft
+ * over, then open a fresh session, which has nothing to undo. Undo, redo, discards and boundary
+ * edits are commands to the session.
  *
  * Of the draft, the view holds only its envelope and the pages it shows. The whole analysis stays
  * on the host, which serves the view one page at a time.
@@ -64,6 +68,7 @@ export default function useSessionProject(
     bookId,
     scrRef,
     onProjectMissing,
+    onProjectCreated,
   }: ProjectViewOptions,
 ): ProjectApi {
   const [opened, setOpened] = useState<OpenedSession>();
@@ -95,6 +100,7 @@ export default function useSessionProject(
   const targetRef = useRef<string | undefined>(undefined);
   const saveTargetRef = useLatestRef(saveTargetId);
   const onProjectMissingRef = useLatestRef(onProjectMissing);
+  const onProjectCreatedRef = useLatestRef(onProjectCreated);
   /** The project the view names now, which New or Open may change while a session opens. */
   const namedProjectRef = useLatestRef(importProjectId ?? saveTargetId);
 
@@ -120,9 +126,11 @@ export default function useSessionProject(
         if (isCurrent) await envelope.refresh();
         // A view whose move stalled shows that failure. Its cleanup closes the session.
         if (!isCurrent || moveStalledRef.current) return reply.sessionId;
-        targetRef.current = interlinearProjectId;
+        targetRef.current = reply.createdProject?.id ?? interlinearProjectId;
         if (reply.projectMissing && namedProjectRef.current === interlinearProjectId)
           onProjectMissingRef.current?.();
+        if (reply.createdProject && namedProjectRef.current === undefined)
+          onProjectCreatedRef.current?.(reply.createdProject);
         setOpened({ ...reply, envelope });
         setHasFreeTranslations(reply.hasFreeTranslations);
         noteHistory({ canUndo: false, canRedo: false });
@@ -160,6 +168,7 @@ export default function useSessionProject(
     noteHistory,
     saveTargetRef,
     onProjectMissingRef,
+    onProjectCreatedRef,
     namedProjectRef,
     moveStalledRef,
   ]);

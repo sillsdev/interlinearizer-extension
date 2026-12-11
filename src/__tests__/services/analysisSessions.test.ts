@@ -77,6 +77,9 @@ function makeSessions(projects: InterlinearProject[] = []) {
       );
       return project && toProjectSummary(project);
     }),
+    createProject: jest.fn(async (sourceProjectId: string, analysisLanguages: string[]) =>
+      toProjectSummary({ ...makeStubProject('created'), sourceProjectId, analysisLanguages }),
+    ),
     openDraftRepository: jest.fn(
       (sourceProjectId: string) => new DraftRepository(storage, sourceProjectId, logger),
     ),
@@ -2818,13 +2821,59 @@ describe('AnalysisSessions on the C# store', () => {
     });
   });
 
-  it('replies that projects open on the C# store to a session with no project, on its draft', async () => {
+  it('creates a project and opens it on the C# store when the open names none', async () => {
+    const { host, sessions } = onCSharpStore();
+
+    const { sessionId } = await sessions.open(SOURCE);
+
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toStrictEqual({
+      kind: 'csharp',
+      sourceProjectId: SOURCE,
+      interlinearProjectId: 'created',
+    });
+    expect(host.openDraftRepository).not.toHaveBeenCalled();
+  });
+
+  it('replies with the project that it created', async () => {
     const { sessions } = onCSharpStore();
 
-    await expect(sessions.open(SOURCE)).resolves.toMatchObject({
-      onCSharpStore: false,
-      projectsOpenOnCSharpStore: true,
-    });
+    const opened = await sessions.open(SOURCE);
+
+    expect(opened.createdProject).toMatchObject({ id: 'created', sourceProjectId: SOURCE });
+  });
+
+  it('creates the project in the first interface language', async () => {
+    const { host, sessions } = onCSharpStore();
+    host.getInterfaceLanguages.mockResolvedValue(['fr', 'en']);
+
+    await sessions.open(SOURCE);
+
+    expect(host.createProject).toHaveBeenCalledWith(SOURCE, ['fr']);
+  });
+
+  it('creates the project in the undetermined language when the platform lists none', async () => {
+    const { host, sessions } = onCSharpStore();
+
+    await sessions.open(SOURCE);
+
+    expect(host.createProject).toHaveBeenCalledWith(SOURCE, [UNDETERMINED_LANGUAGE]);
+  });
+
+  it('creates no project when the open names one', async () => {
+    const { host, sessions } = onCSharpStore();
+
+    const opened = await sessions.open(SOURCE, 'proj-1');
+
+    expect(host.createProject).not.toHaveBeenCalled();
+    expect(opened.createdProject).toBeUndefined();
+  });
+
+  it('creates no project for an open that names none while the C# store is off', async () => {
+    const { host, sessions } = makeSessions();
+
+    await sessions.open(SOURCE);
+
+    expect(host.createProject).not.toHaveBeenCalled();
   });
 
   it('replies that projects do not open on the C# store when the host cannot reach it', async () => {
@@ -2886,18 +2935,6 @@ describe('AnalysisSessions on the C# store', () => {
     await expect(store.getTokenAnalyses(['ta-1'])).resolves.toMatchObject([
       { id: 'ta-1', surfaceText: 'In' },
     ]);
-  });
-
-  it('opens a source with no project on its draft, asking nothing of the C# store', async () => {
-    const { host, sessions } = onCSharpStore();
-
-    const { sessionId } = await sessions.open(SOURCE);
-
-    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toStrictEqual({
-      kind: 'draft',
-      sourceProjectId: SOURCE,
-    });
-    expect(host.openCSharpRepository).not.toHaveBeenCalled();
   });
 
   it('releases no draft when the session closes', async () => {

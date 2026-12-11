@@ -5,10 +5,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { useEvent } from 'platform-bible-react';
 import useSessionProject, { MOVE_STALL_MS } from '../../hooks/useSessionProject';
 import type { ScopeRecord } from '../../types/analysis-repository';
+import type { InterlinearProjectSummary } from '../../types/interlinear-project-summary';
 import {
   fakeHost,
   relayChange,
   replyOnCSharpStore,
+  CREATED_PROJECT,
   replyProjectMissing,
   STORED_PROJECT,
 } from '../cache/fake-host';
@@ -21,12 +23,14 @@ type ViewProps = Partial<Record<'saveTargetId' | 'importProjectId' | 'importVers
 
 /**
  * Renders the hook over the source `src`, saving to `saveTargetId` or viewing `importProjectId`,
- * and calling `onProjectMissing` when its session opens on a missing project.
+ * calling `onProjectMissing` when its session opens on a missing project, and `onProjectCreated`
+ * when its session creates a project.
  */
 function renderProject(
   saveTargetId?: string,
   importProjectId?: string,
   onProjectMissing?: () => void,
+  onProjectCreated?: (project: InterlinearProjectSummary) => void,
 ) {
   const initialProps: ViewProps = { saveTargetId, importProjectId };
   return renderHook(
@@ -38,6 +42,7 @@ function renderProject(
         bookId: 'GEN',
         scrRef: SCR_REF,
         onProjectMissing,
+        onProjectCreated,
       }),
     { initialProps },
   );
@@ -1369,6 +1374,24 @@ describe('useSessionProject on the C# store', () => {
     return rendered;
   }
 
+  /**
+   * Renders the hook with no project named while projects open on the C# store. Each project that
+   * its session creates goes to `onProjectCreated`, then the view names that project. Resolves once
+   * the session has opened.
+   */
+  async function renderAdopting(onProjectCreated: (project: InterlinearProjectSummary) => void) {
+    await fakeHost();
+    replyOnCSharpStore();
+    let adopt: (project: InterlinearProjectSummary) => void = () => {};
+    const rendered = renderProject(undefined, undefined, undefined, (project) => {
+      onProjectCreated(project);
+      adopt(project);
+    });
+    adopt = (project) => rendered.rerender({ saveTargetId: project.id });
+    await waitFor(() => expect(rendered.result.current.session?.sessionId).toBeDefined());
+    return rendered;
+  }
+
   it('tells the view that its session edits its project on the C# store', async () => {
     const { result } = await renderOnStore('proj-1');
 
@@ -1376,11 +1399,40 @@ describe('useSessionProject on the C# store', () => {
     expect(result.current.projectsOpenOnCSharpStore).toBe(true);
   });
 
-  it('tells the view that a session with no project edits a draft while projects open on the C# store', async () => {
-    const { result } = await renderOnStore();
+  it('tells the view the project that its session created when the view named none', async () => {
+    const onProjectCreated = jest.fn();
 
-    expect(result.current.onCSharpStore).toBe(false);
-    expect(result.current.projectsOpenOnCSharpStore).toBe(true);
+    await renderAdopting(onProjectCreated);
+
+    expect(onProjectCreated).toHaveBeenCalledWith(CREATED_PROJECT);
+  });
+
+  it('keeps the session that created a project once the view names that project', async () => {
+    await renderAdopting(jest.fn());
+
+    expect(
+      jest
+        .mocked(papi.commands.sendCommand)
+        .mock.calls.filter(([command]) => command === 'interlinearizer.openSession'),
+    ).toHaveLength(1);
+  });
+
+  it('tells the view nothing of a created project once the view names another meanwhile', async () => {
+    await fakeHost();
+    let open = () => {};
+    replyOnCSharpStore(
+      new Promise((resolve) => {
+        open = resolve;
+      }),
+    );
+    const onProjectCreated = jest.fn();
+    const { result, rerender } = renderProject(undefined, undefined, undefined, onProjectCreated);
+
+    rerender({ saveTargetId: 'proj-2' });
+    await act(async () => open());
+
+    await waitFor(() => expect(result.current.session).toBeDefined());
+    expect(onProjectCreated).not.toHaveBeenCalled();
   });
 
   it('opens a fresh session on the project that the view names next, rather than retargeting', async () => {

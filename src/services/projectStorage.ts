@@ -35,7 +35,7 @@ import { activeProjectKey, draftKey, projectKey } from './storageKeys';
  */
 const PENDING_CLEANUP_KEY = 'pendingCleanup';
 
-/** Storage key holding `"true"` while sessions open their interlinear projects on the C# store. */
+/** Storage key holding whether sessions open their interlinear projects on the C# store. */
 const C_SHARP_STORE_KEY = 'cSharpStore';
 
 /**
@@ -876,12 +876,12 @@ export function rememberActiveProject(
 
 /**
  * Whether sessions open their interlinear projects on the C# store, as {@link setCSharpStore} last
- * stored. `false` when it never stored a choice.
+ * stored. `true` when it never stored a choice.
  *
  * @throws If `papi.storage.readUserData` rejects for any non-ENOENT reason.
  */
 export async function getCSharpStore(token: ExecutionToken): Promise<boolean> {
-  return (await readRecord(token, C_SHARP_STORE_KEY)) === 'true';
+  return (await readRecord(token, C_SHARP_STORE_KEY)) !== 'false';
 }
 
 /**

@@ -68,20 +68,29 @@ describe('tokenizeBook', () => {
     expect(segments[0].verseStarts).toEqual([{ charStart: 0, number: '3-4', chapter: 1 }]);
   });
 
-  it('tokenizes front matter apart from the segments', () => {
+  it('tokenizes front matter apart from the segments, naming the heading a paragraph became', () => {
     const book = tokenizeBook(
       makeRawBook(
-        [{ sid: 'GEN 1:1', text: 'Light.' }],
+        [
+          { heading: 'mt1', verseId: 'GEN 1:0', text: 'The Book' },
+          { sid: 'GEN 1:1', text: 'Light.' },
+        ],
         [
           { marker: 'id', text: 'English' },
-          { marker: 'mt1', text: 'The Book' },
+          { marker: 'mt1', text: 'The Book', headingId: 'GEN 1:0/mt1' },
         ],
       ),
     );
-    expect(book.segments.map((segment) => segment.id)).toEqual(['GEN 1:1']);
-    expect(book.frontMatter?.map(({ marker, baselineText }) => [marker, baselineText])).toEqual([
-      ['id', 'English'],
-      ['mt1', 'The Book'],
+    expect(book.segments.map((segment) => segment.id)).toEqual(['GEN 1:0/mt1', 'GEN 1:1']);
+    expect(
+      book.frontMatter?.map(({ marker, baselineText, segmentId }) => [
+        marker,
+        baselineText,
+        segmentId,
+      ]),
+    ).toEqual([
+      ['id', 'English', undefined],
+      ['mt1', 'The Book', 'GEN 1:0/mt1'],
     ]);
     expect(book.frontMatter?.[1].tokens.map(({ ref, surfaceText }) => [ref, surfaceText])).toEqual([
       ['GEN front1:0', 'The'],

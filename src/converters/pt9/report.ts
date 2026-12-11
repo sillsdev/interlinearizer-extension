@@ -9,8 +9,8 @@
  * - `parseFormMismatch`: a parse's forms do not spell out the token that its word cluster anchored
  *   to. The word converts without its morphemes. Deliberate analyses land here too, such as a
  *   suffix written in one form across vowel harmony, a stem's citation form, or a zero morpheme.
- * - `frontMatter`: the cluster analyzes text ahead of the book's first chapter — its identification
- *   line, titles, or introduction — which the text layer leaves out.
+ * - `frontMatter`: the cluster analyzes unpublished text ahead of the book's first chapter, such as
+ *   its identification line or a remark. The text layer leaves that text out.
  * - `lemmaOrOther`: the cluster is a Lemma or Other-type cluster, inert legacy data in modern PT9.
  * - `duplicateCluster`: a second cluster of the same kind at the same range; only the first converts.
  * - `unparseableLexemeId`: a lexeme carries no id, or one that does not match PT9's

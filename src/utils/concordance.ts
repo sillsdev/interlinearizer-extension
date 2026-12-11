@@ -6,7 +6,7 @@ import type { OutlineSegment } from '../types/segment-pages';
 import { isWordToken } from '../types/type-guards';
 import { normalizeSurfaceForm } from './analysis-identity';
 import { multiStringText } from './multi-string';
-import { positionOf, segmentContainsVerse, verseOfId } from './verse-ref';
+import { positionOf, verseOfId } from './verse-ref';
 
 /** One place in the source text where a word form appears, carried with the verse it sits in. */
 export interface ConcordanceOccurrence {
@@ -302,9 +302,17 @@ export function outlineIndexOf(
   const heading = outline.findIndex((s) => s.heading && s.id === occurrence.segment);
   if (heading !== -1) return heading;
   const at = positionOf(occurrence.tokenRef);
-  const verse = verseOfId(occurrence.tokenRef);
+  const { book, chapterNum } = verseOfId(occurrence.tokenRef);
+  // The full verse label, part letter included: a word of `5a` must never resolve to a segment of
+  // `5b`.
+  const label = at.verse.slice(at.verse.indexOf(':') + 1);
   return outline.findLastIndex((s) => {
-    if (s.heading || !segmentContainsVerse(s, verse)) return false;
+    if (
+      s.heading ||
+      s.startRef.book !== book ||
+      !s.verseStarts.some(({ chapter, number }) => chapter === chapterNum && number === label)
+    )
+      return false;
     const start = positionOf(s.id);
     return start.verse !== at.verse || start.offset <= at.offset;
   });

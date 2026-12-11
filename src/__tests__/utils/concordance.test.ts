@@ -909,6 +909,20 @@ describe('outlineIndexOf', () => {
     ).toBe(1);
   });
 
+  it('finds the segment of a lettered verse part, not a later part of the verse', () => {
+    const parted = makeVerseBook([
+      { sid: 'GEN 1:5a', text: 'day' },
+      { sid: 'GEN 1:5b', text: 'night' },
+    ]);
+
+    expect(
+      outlineIndexOf(outlineOf(parted.segments), {
+        segment: 'GEN 1:5a',
+        tokenRef: tokenRefOf(parted, 'day'),
+      }),
+    ).toBe(0);
+  });
+
   it('finds a heading by its id', () => {
     const headed = makeVerseBook([
       { sid: 'GEN 1:1', text: 'light' },

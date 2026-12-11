@@ -203,6 +203,23 @@ describe('describeChange', () => {
     });
   });
 
+  it('names the concordance but not the catalog when the change moved boundaries, which move the words of a segment scope', async () => {
+    const scope = scopeRecordOf(emptyDraft('src'));
+    const merged = { removedVerseStarts: [ref('And')], addedStarts: [] };
+    const changes: AppliedChangeSet = {
+      intent: 'mergeSegments',
+      scope: { ...scope, segmentation: merged },
+    };
+    const inverse: ChangeSet = {
+      intent: 'mergeSegments',
+      scope: { before: { ...scope, segmentation: merged }, after: scope },
+    };
+
+    const change = await describeChange(await repositoryOver(), { changes, inverse }, held);
+
+    expect(change.queries).toStrictEqual(['getConcordance', 'getStaleSummary']);
+  });
+
   describe('a segment link', () => {
     async function rangesFor(segmentId: string, status: 'stale' | 'approved' = 'stale') {
       const link = makeSegmentLink('sa', segmentId, { id: 'sl', status });

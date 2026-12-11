@@ -248,8 +248,15 @@ function fakeHostCommands({ hostHolds = emptyAnalysis(), hostLanguages = ['en'] 
   return { sender, applied };
 }
 
-/** Saved projects holding `project`, if any, recording each emptying and each language write. */
+/**
+ * Saved projects holding `project`, if any, recording each mark, each emptying and each language
+ * write.
+ */
 function savedHolding(project?: InterlinearProject) {
+  const markStoreProject = jest.fn<
+    ReturnType<SavedProjects['markStoreProject']>,
+    Parameters<SavedProjects['markStoreProject']>
+  >(async () => {});
   const clearAnalysis = jest.fn<
     ReturnType<SavedProjects['clearAnalysis']>,
     Parameters<SavedProjects['clearAnalysis']>
@@ -260,10 +267,11 @@ function savedHolding(project?: InterlinearProject) {
   >(async () => {});
   const saved: SavedProjects = {
     getProject: async () => project,
+    markStoreProject,
     clearAnalysis,
     setAnalysisLanguages,
   };
-  return { saved, clearAnalysis, setAnalysisLanguages };
+  return { saved, markStoreProject, clearAnalysis, setAnalysisLanguages };
 }
 
 /** `proj-1` as saved, with the analysis of {@link analysisOfBeginning}. */
@@ -350,6 +358,26 @@ describe('openStoreProject', () => {
       },
     ]);
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
+  });
+
+  it('marks the saved project as on the store', async () => {
+    const { sender } = fakeHostCommands();
+    const { saved, markStoreProject } = savedHolding(makeStubProject('proj-1'));
+
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+
+    expect(markStoreProject).toHaveBeenCalledWith('proj-1');
+  });
+
+  it('rethrows, opening nothing on the host, when marking the saved project fails', async () => {
+    const { sender } = fakeHostCommands();
+    const { saved, markStoreProject } = savedHolding(makeStubProject('proj-1'));
+    markStoreProject.mockRejectedValue(new Error('storage refused the mark'));
+
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
+      'storage refused the mark',
+    );
+    expect(sender).not.toHaveBeenCalled();
   });
 
   it(`creates at most ${MOVE_CHUNK_RECORDS} records in each apply`, async () => {
@@ -539,6 +567,30 @@ describe('copyToStoreProject', () => {
       analysisLanguages: ['fr'],
       targetProjectId: 'tgt',
     });
+  });
+
+  it('marks the saved project as on the store', async () => {
+    const { sender } = fakeHostCommands();
+    const { saved, markStoreProject } = savedHolding(makeStubProject('proj-1'));
+    const from = memoryRepository();
+    await seedRepository(from, emptyDraft(SOURCE));
+
+    await copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY);
+
+    expect(markStoreProject).toHaveBeenCalledWith('proj-1');
+  });
+
+  it('rethrows, opening nothing on the host, when marking the saved project fails', async () => {
+    const { sender } = fakeHostCommands();
+    const { saved, markStoreProject } = savedHolding(makeStubProject('proj-1'));
+    markStoreProject.mockRejectedValue(new Error('storage refused the mark'));
+    const from = memoryRepository();
+    await seedRepository(from, emptyDraft(SOURCE));
+
+    await expect(copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY)).rejects.toThrow(
+      'storage refused the mark',
+    );
+    expect(sender).not.toHaveBeenCalled();
   });
 
   it('gives the saved project no target project when the copy has none', async () => {

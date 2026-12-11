@@ -2,9 +2,9 @@
 
 import papi, { logger } from '@papi/frontend';
 import type { EntryRef, SenseRef } from 'interlinearizer';
-import type { SenseQuery } from 'interlinearizer/lexicon';
+import type { LexiconProvider, SenseQuery } from 'interlinearizer/lexicon';
 import type { LexiconEntry, LexiconSense } from '../../types/lexicon-extension';
-import { fwLiteLexiconProvider, resetEntryServiceForTesting } from '../../utils/fw-lite-lexicon';
+import { createFwLiteLexiconProvider } from '../../utils/fw-lite-lexicon';
 import { FW_LITE_AUTHORITY } from '../../utils/lexicon-authorities';
 import {
   getMockedNetworkObjectGet,
@@ -28,7 +28,9 @@ const mockSendCommand = getMockedSendCommand(papi);
  * object.
  */
 function stubService(
-  overrides: Partial<Record<'getSense' | 'getEntry' | 'getEntries' | 'addEntry', jest.Mock>>,
+  overrides: Partial<
+    Record<'getSense' | 'getEntry' | 'getEntries' | 'addEntry' | 'getWritingSystems', jest.Mock>
+  >,
 ) {
   const handlers: (() => void)[] = [];
   return {
@@ -36,6 +38,7 @@ function stubService(
     getEntry: jest.fn(async () => undefined),
     getEntries: jest.fn(async () => undefined),
     addEntry: jest.fn(async () => undefined),
+    getWritingSystems: jest.fn(async () => undefined),
     onDidDispose: jest.fn((handler: () => void) => {
       handlers.push(handler);
       return () => true;
@@ -97,6 +100,12 @@ function senseRef(projectId?: string): SenseRef {
   return { authority: FW_LITE_AUTHORITY, projectId, senseId: 's-1' };
 }
 
+/**
+ * A provider fresh for each test, so that no test finds the entry service that an earlier one
+ * cached.
+ */
+let fwLiteLexiconProvider: LexiconProvider;
+
 /** The handlers the provider registered for network-object creation, in registration order. */
 let creationHandlers: ((details: { id: string }) => void)[];
 
@@ -133,7 +142,7 @@ async function flush() {
 }
 
 beforeEach(() => {
-  resetEntryServiceForTesting();
+  fwLiteLexiconProvider = createFwLiteLexiconProvider(papi, logger);
   creationHandlers = [];
   mockOnDidCreateNetworkObject.mockImplementation((handler: (details: { id: string }) => void) => {
     creationHandlers.push(handler);
@@ -310,6 +319,16 @@ describe('fwLiteLexiconProvider', () => {
       await expect(
         fwLiteLexiconProvider.connect().createEntry({ form: 'mayim', writingSystem: 'hbo' }),
       ).rejects.toThrow('No lexicon is connected');
+    });
+
+    it('lists no analysis languages, and asks no lexicon for any', async () => {
+      const service = stubService({});
+      serve(service);
+
+      await expect(
+        fwLiteLexiconProvider.connect().listAnalysisLanguages(),
+      ).resolves.toBeUndefined();
+      expect(service.getWritingSystems).not.toHaveBeenCalled();
     });
   });
 
@@ -533,6 +552,68 @@ describe('fwLiteLexiconProvider', () => {
       });
     });
 
+    describe('listAnalysisLanguages', () => {
+      it("lists the lexicon's analysis writing systems in its own order", async () => {
+        const service = stubService({
+          getWritingSystems: jest.fn(async () => ({
+            analysis: [
+              { wsId: 'fr', isAudio: false },
+              { wsId: 'en', isAudio: false },
+            ],
+            vernacular: [{ wsId: 'hbo', isAudio: false }],
+          })),
+        });
+        serve(service);
+
+        await expect(
+          fwLiteLexiconProvider.connect(LEXICON).listAnalysisLanguages(),
+        ).resolves.toEqual(['fr', 'en']);
+        expect(service.getWritingSystems).toHaveBeenCalledWith(LEXICON);
+      });
+
+      it('leaves out a writing system that records speech, since no gloss is typed in one', async () => {
+        serve(
+          stubService({
+            getWritingSystems: jest.fn(async () => ({
+              analysis: [
+                { wsId: 'en', isAudio: false },
+                { wsId: 'en-Zxxx-x-audio', isAudio: true },
+              ],
+              vernacular: [],
+            })),
+          }),
+        );
+
+        await expect(
+          fwLiteLexiconProvider.connect(LEXICON).listAnalysisLanguages(),
+        ).resolves.toEqual(['en']);
+      });
+
+      it('lists none for a lexicon that is not there', async () => {
+        serve(stubService({}));
+
+        await expect(
+          fwLiteLexiconProvider.connect(LEXICON).listAnalysisLanguages(),
+        ).resolves.toBeUndefined();
+      });
+
+      it('lists none where FieldWorks Lite cannot be reached', async () => {
+        serveNothing();
+
+        await expect(
+          fwLiteLexiconProvider.connect(LEXICON).listAnalysisLanguages(),
+        ).resolves.toBeUndefined();
+      });
+
+      it('rejects when asking the lexicon fails', async () => {
+        serve(stubService({ getWritingSystems: jest.fn().mockRejectedValue(new Error('lost')) }));
+
+        await expect(
+          fwLiteLexiconProvider.connect(LEXICON).listAnalysisLanguages(),
+        ).rejects.toThrow('lost');
+      });
+    });
+
     describe('createEntry', () => {
       it('creates the entry under one sense, so a gloss has a sense to link to', async () => {
         const service = stubService({
@@ -610,6 +691,14 @@ describe('fwLiteLexiconProvider on a record missing a field its type requires', 
     id: 'e-1',
     senses: [{ id: 's-1', entryId: 'e-1', gloss: { en: 'water' } }],
   };
+
+  it('lists no analysis languages for writing systems carrying no analysis list', async () => {
+    serve(stubService({ getWritingSystems: jest.fn(async () => ({ vernacular: [] })) }));
+
+    await expect(fwLiteLexiconProvider.connect(LEXICON).listAnalysisLanguages()).resolves.toEqual(
+      [],
+    );
+  });
 
   it('reads a sense carrying no gloss as unglossed, not as a gloss of nothing', async () => {
     serve(stubService({ getSense: jest.fn(async () => GLOSSLESS_SENSE) }));

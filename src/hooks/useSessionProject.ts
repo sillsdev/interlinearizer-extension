@@ -420,6 +420,7 @@ export default function useSessionProject(
           analysisLanguages: change.analysisLanguages,
           ...(change.retag && { retag: { ...change.retag } }),
           ...(change.deleteTextOf !== undefined && { deleteTextOf: change.deleteTextOf }),
+          ...(change.show && { show: { ...change.show } }),
         });
       if (sessionId === undefined)
         throw new Error('Interlinearizer: no session is open to change its analysis languages');

@@ -1,3 +1,4 @@
+import type { SerializedVerseRef } from '@sillsdev/scripture';
 import type {
   PhraseAnalysis,
   PhraseAnalysisLink,
@@ -41,6 +42,36 @@ export type OutlineSegment = Readonly<{
    */
   hasStaleFreeTranslation?: boolean;
 }>;
+
+/** A segment that needs review. */
+export type ReviewSegment = Readonly<{
+  segmentId: Segment['id'];
+  /**
+   * Ref of the segment's first word token with no approved, glossed analysis, else of its first
+   * word token showing a stale gloss; absent when it has neither.
+   */
+  tokenRef?: Token['ref'];
+  /** `true` when the segment needs review only for a stale free translation. Absent otherwise. */
+  staleFreeTranslationOnly?: true;
+}>;
+
+/** A jump to a segment to review, and the reader's place it starts from. */
+export type ReviewJump = Readonly<{
+  direction: 'next' | 'previous';
+  /** The verse the reader is in. */
+  scrRef: SerializedVerseRef;
+  /** The token the reader focuses; absent when they focus none. */
+  focusedTokenRef?: Token['ref'];
+  /**
+   * The segment that the reader's last jump landed on, while they have not moved from it; absent
+   * otherwise. When present, the reader's place is this segment, whatever `focusedTokenRef` and
+   * `scrRef` say.
+   */
+  landedSegmentId?: Segment['id'];
+}>;
+
+/** The segment that a jump to a segment to review lands on. */
+export type ReviewTarget = Omit<ReviewSegment, 'segmentId'> & Readonly<{ segment: OutlineSegment }>;
 
 /** What a book's boundary controls need to know of the draft's boundaries in it. */
 export type OutlineBoundaries = Readonly<{

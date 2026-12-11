@@ -44,6 +44,12 @@ declare module 'papi-shared-types' {
    */
   export interface CommandHandlers {
     /**
+     * Served by the interlinearizer's C# host: one method of its analysis repository, taking one
+     * object of named fields.
+     */
+    [command: `interlinearizer.repository.${string}`]: (args: object) => Promise<unknown>;
+
+    /**
      * Opens the Interlinearizer for the project associated with the given WebView ID. Called from
      * WebView context menus, which pass the tab's WebView ID as the argument. Falls back to a
      * project picker dialog if the WebView has no project or no ID is given.
@@ -199,6 +205,20 @@ declare module 'papi-shared-types' {
     'interlinearizer.toggleShowFreeTranslation': () => Promise<void>;
 
     /**
+     * Takes the Interlinearizer WebView to the next segment to review in its book. Registered in
+     * the backend only to make it visible to the platform menu system; all logic executes in the
+     * WebView.
+     */
+    'interlinearizer.nextSegmentToReview': () => Promise<void>;
+
+    /**
+     * Takes the Interlinearizer WebView to the previous segment to review in its book. Registered
+     * in the backend only to make it visible to the platform menu system; all logic executes in the
+     * WebView.
+     */
+    'interlinearizer.previousSegmentToReview': () => Promise<void>;
+
+    /**
      * Undoes the latest edit to the draft in the Interlinearizer WebView. The backend registers
      * this command to make it visible to the platform menu system; all logic executes in the
      * WebView.
@@ -319,6 +339,42 @@ declare module 'papi-shared-types' {
       sessionId: string;
       bookId: string;
     }) => Promise<string | undefined>;
+
+    /**
+     * Lists once each the senses named by approved analyses in a book that store no gloss in the
+     * session's analysis language. The view shows such an analysis's gloss only where its sense has
+     * one in that language. Only the lexicon can tell which senses do.
+     *
+     * @returns The `SenseRef` array as a JSON string, or `undefined` when the project has no text
+     *   for the book.
+     * @throws If the book cannot be read or segmented, the session is not open, or its analysis
+     *   cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.listSenseRefsToReview': (args: {
+      sessionId: string;
+      bookId: string;
+    }) => Promise<string | undefined>;
+
+    /**
+     * Finds the nearest segment of a book, segmented by the session's draft, that needs review,
+     * searching after or before the reader's place without wrapping around. A segment needs review
+     * when it shows a stale analysis. It also needs review when one of its words has no approved
+     * token or phrase analysis glossed in the session's analysis language. An analysis counts as
+     * glossed when it names a sense among `glossedSenseRefs`, the senses whose gloss the view shows
+     * in that language.
+     *
+     * @returns The `ReviewTarget` as a JSON string, or `undefined` when none needs review that way
+     *   or the project has no text for the book.
+     * @throws If the book cannot be read or segmented, the session is not open, or its analysis
+     *   cannot be read (logged before rethrowing).
+     */
+    'interlinearizer.findSegmentToReview': (
+      args: {
+        sessionId: string;
+        bookId: string;
+        glossedSenseRefs: readonly import('interlinearizer').SenseRef[];
+      } & import('./segment-pages').ReviewJump,
+    ) => Promise<string | undefined>;
 
     /**
      * Serves the segments at indexes `[start, end)` of the book's outline, with the analysis the
@@ -1099,8 +1155,9 @@ declare module 'papi-shared-types' {
      * Gives a session's draft new analysis languages, primary first, as one undoable step that
      * leaves the draft unsaved. With `retag`, the step also moves the glosses and free translations
      * under `retag.from` to `retag.to`; one that already has different text there stays where it
-     * is. With `deleteTextOf`, it deletes the glosses and free translations under that tag
-     * instead.
+     * is. With `deleteTextOf`, it deletes the glosses and free translations under that tag instead.
+     * Without either, `show` records the language the requesting view showed before and after, so
+     * undo and redo show each again.
      *
      * @returns A JSON string of the `CommandReply`, with `glossRetag` (how many glosses and free
      *   translations moved and how many were skipped) when `retag` was given, and `deletedText`
@@ -1115,6 +1172,7 @@ declare module 'papi-shared-types' {
         analysisLanguages: string[];
         retag?: { from: string; to: string };
         deleteTextOf?: string;
+        show?: { from: string; to: string };
       },
     ) => Promise<string>;
 
@@ -1154,14 +1212,15 @@ declare module 'papi-shared-types' {
     ) => Promise<string>;
 
     /**
-     * Serves one page of a session's concordance: of the forms of its source's whole text, the most
-     * frequent first, or of one form's occurrences, either joined to the draft's approved
-     * analyses.
+     * Serves a page of a session's concordance rows in the order that the request asks for, a page
+     * of one form's occurrences, or one form's row wherever it ranks, each joined to the draft's
+     * approved analyses.
      *
-     * @returns A JSON string of the `ConcordancePage`, or of the `ConcordanceOccurrencePage` when
-     *   the request names a form; `"null"` until the whole text has been read.
-     * @throws If the request's offset or count is not a non-negative integer (logged before
-     *   rethrowing).
+     * @returns A JSON string of the `ConcordancePage`, of the `ConcordanceOccurrencePage` when the
+     *   request asks for a form's occurrences, or of the `ConcordanceRowAnswer` when it asks for a
+     *   form's row; `"null"` until the whole text has been read.
+     * @throws If a page request's offset or count is not a non-negative integer, or its sort is
+     *   unknown (logged before rethrowing).
      * @throws If the session is not open, or its analysis or its source's language tag cannot be
      *   read (logged before rethrowing).
      */
@@ -1295,6 +1354,13 @@ declare module 'papi-shared-types' {
     'interlinearizer.csharpPing': (
       message: string,
     ) => Promise<{ message: string; runtimeVersion: string; processId: number }>;
+
+    /**
+     * Turns on or off opening interlinear projects other than Paratext 9 imports on the C# store,
+     * for sessions opened from now on. A session there edits the project itself rather than a
+     * draft. Off until turned on.
+     */
+    'interlinearizer.setCSharpStore': (on: boolean) => Promise<void>;
 
     /**
      * Turns the extension host's timing entries on or off, discarding any it holds. Off until

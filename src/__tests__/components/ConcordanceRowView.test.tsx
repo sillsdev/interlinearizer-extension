@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Collator } from 'platform-bible-utils';
 import ConcordanceRowView, {
@@ -44,17 +44,18 @@ function renderRow(options: RowOptions = {}) {
   };
   return render(
     withTooltipProvider(
-      <ul>
-        <ConcordanceRowView
-          detailId="test-detail"
-          isSelected={options.isSelected ?? false}
-          localizedStrings={options.localizedStrings ?? localizedStrings}
-          occurrenceCountInBookLabel="in Genesis"
-          onSelect={options.onSelect ?? (() => {})}
-          row={row}
-          sourceLanguageTag="hbo"
-        />
-      </ul>,
+      <table>
+        <tbody>
+          <ConcordanceRowView
+            detailId="test-detail"
+            isSelected={options.isSelected ?? false}
+            localizedStrings={options.localizedStrings ?? localizedStrings}
+            onSelect={options.onSelect ?? (() => {})}
+            row={row}
+            sourceLanguageTag="hbo"
+          />
+        </tbody>
+      </table>,
     ),
   );
 }
@@ -82,31 +83,6 @@ describe('ConcordanceRowView', () => {
     expect(screen.getByTestId('concordance-row-count-in-book')).toHaveTextContent('0');
   });
 
-  it('spells out what each count means for assistive tech', () => {
-    renderRow({ verses: LIGHT_VERSES });
-
-    expect(screen.getByTestId('concordance-row-count')).toHaveTextContent(
-      '%interlinearizer_concordance_occurrenceCount%',
-    );
-    expect(screen.getByTestId('concordance-row-count-in-book')).toHaveTextContent('in Genesis');
-  });
-
-  it('names each count on hover', () => {
-    renderRow({
-      verses: LIGHT_VERSES,
-      localizedStrings: {
-        ...localizedStrings,
-        '%interlinearizer_concordance_occurrenceCount%': 'occurrences',
-      },
-    });
-
-    expect(screen.getByTestId('concordance-row-count')).toHaveAttribute('title', 'occurrences');
-    expect(screen.getByTestId('concordance-row-count-in-book')).toHaveAttribute(
-      'title',
-      'in Genesis',
-    );
-  });
-
   it('marks the form with its status', () => {
     renderRow({ approved: { 'GEN 1:3:13': 'a1' } });
 
@@ -116,31 +92,40 @@ describe('ConcordanceRowView', () => {
   it('names the detail pane as what the row controls', () => {
     renderRow();
 
-    expect(screen.getByTestId('concordance-row-button')).toHaveAttribute(
-      'aria-controls',
-      'test-detail',
-    );
+    expect(screen.getByTestId('concordance-row')).toHaveAttribute('aria-controls', 'test-detail');
   });
 
-  it('marks the picked row', () => {
+  it('marks the picked row as selected', () => {
     renderRow({ isSelected: true });
 
     expect(screen.getByTestId('concordance-row')).toHaveAttribute('data-selected', 'true');
-    expect(screen.getByTestId('concordance-row-button')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByTestId('concordance-row')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByTestId('concordance-row')).toHaveAttribute('data-state', 'selected');
   });
 
   it('leaves a row that is not picked unmarked', () => {
     renderRow();
 
     expect(screen.getByTestId('concordance-row')).toHaveAttribute('data-selected', 'false');
-    expect(screen.getByTestId('concordance-row-button')).not.toHaveAttribute('aria-current');
+    expect(screen.getByTestId('concordance-row')).not.toHaveAttribute('aria-current');
+    expect(screen.getByTestId('concordance-row')).not.toHaveAttribute('data-state');
   });
 
   it('reports its form when picked', async () => {
     const onSelect = jest.fn();
     renderRow({ onSelect });
 
-    await userEvent.click(screen.getByTestId('concordance-row-button'));
+    await userEvent.click(screen.getByTestId('concordance-row-form'));
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('light');
+  });
+
+  it('reports its form when focused', () => {
+    const onSelect = jest.fn();
+    renderRow({ onSelect });
+
+    act(() => screen.getByTestId('concordance-row').focus());
 
     expect(onSelect).toHaveBeenCalledWith('light');
   });

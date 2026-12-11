@@ -7,6 +7,7 @@ import useSubmitGuard from '../../hooks/useSubmitGuard';
 import type { AnalysisLanguagesChange } from '../../types/analysis-languages-change';
 import type { TextCountsByTag } from '../../utils/text-counts';
 import AnalysisLanguageChips from '../controls/AnalysisLanguageChips';
+import LexiconLanguagesPopover from '../controls/LexiconLanguagesPopover';
 import { ModalShell } from './ModalShell';
 
 /** Localized string keys requested for this modal's rendered text. */
@@ -39,6 +40,15 @@ type ProjectMetadataModalProps = Readonly<{
   targetProjectId?: string;
   /** BCP 47 tags for the analysis languages, primary first. */
   analysisLanguages: string[];
+  /**
+   * The linked lexicon's analysis languages, in the lexicon's order. Empty while no lexicon is
+   * linked or its languages are unknown, which leaves the lexicon icon out.
+   */
+  lexiconLanguages?: readonly string[];
+  /** Interface languages to name languages in, most preferred first. */
+  locales?: readonly string[];
+  /** The language the view shows glosses in, which making a lexicon language primary changes. */
+  viewLanguage?: string;
   /** ISO 8601 creation timestamp. */
   createdAt: string;
   /** ISO 8601 timestamp of the most recent modification. */
@@ -84,6 +94,9 @@ export function ProjectMetadataModal({
   sourceShortName,
   targetProjectId,
   analysisLanguages,
+  lexiconLanguages = [],
+  locales,
+  viewLanguage,
   createdAt,
   updatedAt,
   pt9ImportedAt,
@@ -158,7 +171,20 @@ export function ProjectMetadataModal({
     [onChangeLanguages, runGuarded],
   );
 
+  const languagesDisabled = isSaveBlocked || isSyncLocked || isSubmitting;
+
   /* v8 ignore next */ if (stringsLoading) return undefined;
+
+  const lexiconIcon = lexiconLanguages.length > 0 && (
+    <LexiconLanguagesPopover
+      lexiconLanguages={lexiconLanguages}
+      languages={analysisLanguages}
+      locales={locales}
+      viewLanguage={viewLanguage}
+      onChange={handleChangeLanguages}
+      disabled={languagesDisabled}
+    />
+  );
 
   return (
     <ModalShell
@@ -189,6 +215,7 @@ export function ProjectMetadataModal({
               <AnalysisLanguageChips
                 languages={analysisLanguages}
                 labelledBy="metadata-languages-label"
+                trailing={lexiconIcon}
               />
             </dd>
           </div>
@@ -236,7 +263,8 @@ export function ProjectMetadataModal({
               countText={countLanguageText}
               subscribeToEdits={subscribeToDraftEdits}
               onChange={handleChangeLanguages}
-              disabled={isSaveBlocked || isSyncLocked || isSubmitting}
+              disabled={languagesDisabled}
+              trailing={lexiconIcon}
             />
             {!onChangeLanguages && (
               <p className="tw:text-xs tw:text-muted-foreground">

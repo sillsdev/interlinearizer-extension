@@ -20,6 +20,7 @@ import {
 } from 'react';
 import type {
   AriaRole,
+  ComponentProps,
   ChangeEventHandler,
   FocusEventHandler,
   CSSProperties,
@@ -171,11 +172,29 @@ export const MOCK_TOGGLE_CONTINUOUS_SCROLL_MENU_ITEM: MenuItemContainingCommand 
   localizeNotes: '',
 };
 
+/** Sentinel menu item passed by the mock toolbar when the next-to-review button is clicked. */
+export const MOCK_NEXT_TO_REVIEW_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_nextSegmentToReview%',
+  command: 'interlinearizer.nextSegmentToReview',
+  group: 'interlinearizer.navigateActions',
+  order: 1,
+  localizeNotes: '',
+};
+
 /** Sentinel menu item passed by the mock toolbar when its show-morphology button is clicked. */
 export const MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM: MenuItemContainingCommand = {
   label: '%interlinearizer_viewOption_showMorphology%',
   command: 'interlinearizer.toggleShowMorphology',
   group: 'interlinearizer.viewOptionToggles',
+  order: 2,
+  localizeNotes: '',
+};
+
+/** Sentinel menu item passed by the mock toolbar when the previous-to-review button is clicked. */
+export const MOCK_PREVIOUS_TO_REVIEW_MENU_ITEM: MenuItemContainingCommand = {
+  label: '%interlinearizer_previousSegmentToReview%',
+  command: 'interlinearizer.previousSegmentToReview',
+  group: 'interlinearizer.navigateActions',
   order: 2,
   localizeNotes: '',
 };
@@ -368,6 +387,15 @@ export function TabToolbar({
       {onSelectProjectMenuItem && (
         <button
           type="button"
+          data-testid="tab-toolbar-next-to-review"
+          onClick={() => onSelectProjectMenuItem(MOCK_NEXT_TO_REVIEW_MENU_ITEM)}
+        >
+          Next segment to review
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
           data-testid="tab-toolbar-toggle-show-morphology"
           onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_SHOW_MORPHOLOGY_MENU_ITEM)}
         >
@@ -381,6 +409,15 @@ export function TabToolbar({
           onClick={() => onSelectProjectMenuItem(MOCK_TOGGLE_SHOW_FREE_TRANSLATION_MENU_ITEM)}
         >
           Show free translation
+        </button>
+      )}
+      {onSelectProjectMenuItem && (
+        <button
+          type="button"
+          data-testid="tab-toolbar-previous-to-review"
+          onClick={() => onSelectProjectMenuItem(MOCK_PREVIOUS_TO_REVIEW_MENU_ITEM)}
+        >
+          Previous segment to review
         </button>
       )}
       {onSelectProjectMenuItem && (
@@ -1275,11 +1312,12 @@ export function SelectTrigger({
  * Stub select value. The real component renders the selected {@link SelectItem}'s own children,
  * which it reads from the root's internal item registry; this stub has no registry, so it renders
  * the selected **value** instead — enough to tell one selection from another, but not the label a
- * reader would see. Assert on an item's `aria-selected` when the label matters.
+ * reader would see. Assert on an item's `aria-selected` when the label matters. Like the real
+ * component, it renders `placeholder` while the value is `''`.
  */
 export function SelectValue({ placeholder }: Readonly<{ placeholder?: string }>): ReactElement {
   const { value } = useContext(SelectContext);
-  return <>{value ?? placeholder}</>;
+  return <>{value || placeholder}</>;
 }
 
 /**
@@ -1303,8 +1341,9 @@ export function SelectContent({
 }
 
 /**
- * Stub select item rendered as the `<button role="option">` the real component produces, reporting
- * its own value on click and marking itself selected when it matches the root's.
+ * Stub select item rendered as the `<button role="option">` the real component produces, marked
+ * selected when its value is the root's. Like the real component, a click reports the item's value
+ * only when that value is not already the root's.
  */
 export function SelectItem({
   children,
@@ -1326,7 +1365,9 @@ export function SelectItem({
       className={className}
       data-testid={testId}
       disabled={disabled}
-      onClick={() => onValueChange?.(value)}
+      onClick={() => {
+        if (value !== selectedValue) onValueChange?.(value);
+      }}
       role="option"
       type="button"
     >
@@ -2423,4 +2464,55 @@ export function ResizableHandle({
       tabIndex={0}
     />
   );
+}
+
+/** Stub for Table: the bare table, its sticky-header flag dropped. */
+export function Table({
+  stickyHeader: _stickyHeader,
+  ...props
+}: ComponentProps<'table'> & { stickyHeader?: boolean }): ReactElement {
+  return <table {...props} />;
+}
+
+/** Stub for TableHeader: the bare header group, its sticky-header flag dropped. */
+export function TableHeader({
+  stickyHeader: _stickyHeader,
+  ...props
+}: ComponentProps<'thead'> & { stickyHeader?: boolean }): ReactElement {
+  return <thead {...props} />;
+}
+
+/** Stub for TableBody. */
+export function TableBody(props: ComponentProps<'tbody'>): ReactElement {
+  return <tbody {...props} />;
+}
+
+/**
+ * Stub for TableRow: a row that takes focus, as the real one does, and runs `onSelect` when
+ * `setFocusAlsoRunsSelect` asks and the row itself takes focus, not a control inside it.
+ */
+export function TableRow({
+  onSelect,
+  setFocusAlsoRunsSelect,
+  ...props
+}: ComponentProps<'tr'> & { setFocusAlsoRunsSelect?: boolean }): ReactElement {
+  return (
+    <tr
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (setFocusAlsoRunsSelect && event.target === event.currentTarget) onSelect?.(event);
+      }}
+      {...props}
+    />
+  );
+}
+
+/** Stub for TableHead. */
+export function TableHead(props: ComponentProps<'th'>): ReactElement {
+  return <th {...props} />;
+}
+
+/** Stub for TableCell. */
+export function TableCell(props: ComponentProps<'td'>): ReactElement {
+  return <td {...props} />;
 }

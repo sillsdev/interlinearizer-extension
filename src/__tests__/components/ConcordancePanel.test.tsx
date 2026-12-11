@@ -8,7 +8,10 @@ import userEvent from '@testing-library/user-event';
 import type { Book, TextAnalysis } from 'interlinearizer';
 import { useEffect, type ReactNode } from 'react';
 import { useGlossDispatch } from '../../components/AnalysisStore';
-import ConcordancePanel, { CONCORDANCE_PANEL_STRING_KEYS } from '../../components/ConcordancePanel';
+import ConcordancePanel, {
+  CONCORDANCE_PANEL_STRING_KEYS,
+  INITIAL_FETCH_COUNT,
+} from '../../components/ConcordancePanel';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
 import { emptyAnalysis } from '../../types/empty-factories';
 import type { TextReadStatus } from '../../types/text-read-status';
@@ -146,6 +149,11 @@ function rowFor(form: string): HTMLElement {
   return row;
 }
 
+/** The forms the list shows, in order. */
+function listedForms(): (string | undefined)[] {
+  return screen.getAllByTestId('concordance-row').map((r) => r.dataset.form);
+}
+
 beforeEach(() => {
   claimedFocusRequest = undefined;
 });
@@ -259,21 +267,101 @@ describe('ConcordancePanel', () => {
   it('lists every form of the text, most frequent first', async () => {
     await renderPanel();
 
-    expect(screen.getAllByTestId('concordance-row').map((r) => r.dataset.form)).toEqual([
-      'light',
-      'be',
-      'had',
-      'let',
-      'there',
-    ]);
+    expect(listedForms()).toEqual(['light', 'be', 'had', 'let', 'there']);
+  });
+
+  it('shows the list as sorted by its total, most frequent first', async () => {
+    await renderPanel();
+
+    expect(
+      screen.getByRole('columnheader', { name: '%interlinearizer_concordance_column_total%' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  it('sorts by form, ascending, when the form header is clicked', async () => {
+    await renderPanel();
+
+    await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
+    await settle();
+
+    expect(listedForms()).toEqual(['be', 'had', 'let', 'light', 'there']);
+    expect(
+      screen.getByRole('columnheader', { name: '%interlinearizer_concordance_column_word%' }),
+    ).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('says the concordance could not be loaded when a re-sort fails, keeping the rows', async () => {
+    await renderPanel();
+    const before = listedForms();
+    failingOnce('interlinearizer.getConcordance');
+
+    await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
+    await settle();
+
+    expect(listedForms()).toEqual(before);
+    expect(screen.getByRole('alert')).toHaveTextContent('%interlinearizer_concordance_loadFailed%');
+  });
+
+  it('applies a failed re-sort once it is tried again', async () => {
+    await renderPanel();
+    failingOnce('interlinearizer.getConcordance');
+    await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
+    await settle();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '%interlinearizer_concordance_retry%' }),
+    );
+    await settle();
+
+    expect(listedForms()).toEqual(['be', 'had', 'let', 'light', 'there']);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it("reverses the order when the sorted column's header is clicked again", async () => {
+    await renderPanel();
+
+    await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
+    await settle();
+    await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
+    await settle();
+
+    expect(listedForms()).toEqual(['there', 'light', 'let', 'had', 'be']);
+    expect(
+      screen.getByRole('columnheader', { name: '%interlinearizer_concordance_column_word%' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  it("sorts by the current book's counts, most frequent first", async () => {
+    await renderPanel({ currentBook: 'EXO', currentBookName: 'Exodus' });
+
+    await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCountInBook'));
+    await settle();
+
+    expect(listedForms()).toEqual(['had', 'light', 'be', 'let', 'there']);
+  });
+
+  it('sorts in the direction a newly picked column sets, after reversing another', async () => {
+    await renderPanel();
+
+    await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCount'));
+    await settle();
+    await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
+    await settle();
+
+    expect(
+      screen.getByRole('columnheader', { name: '%interlinearizer_concordance_column_word%' }),
+    ).toHaveAttribute('aria-sort', 'ascending');
   });
 
   it('counts each form in the current book, naming the book', async () => {
     await renderPanel({ currentBook: 'EXO', currentBookName: 'Exodus' });
 
-    const count = within(rowFor('let')).getByTestId('concordance-row-count-in-book');
-    expect(count).toHaveTextContent('0');
-    expect(count).toHaveTextContent('in Exodus');
+    expect(within(rowFor('let')).getByTestId('concordance-row-count-in-book')).toHaveTextContent(
+      '0',
+    );
+    expect(
+      screen.getByTestId('concordance-sort-column-occurrenceCountInBook'),
+    ).toHaveAccessibleName('in Exodus');
   });
 
   it('reads a form as analyzed where its occurrences carry approved analyses', async () => {
@@ -304,7 +392,7 @@ describe('ConcordancePanel', () => {
 
   describe('jumping to an occurrence', () => {
     async function clickOccurrence(form: string, tokenRef: string): Promise<void> {
-      await userEvent.click(within(rowFor(form)).getByTestId('concordance-row-button'));
+      await userEvent.click(within(rowFor(form)).getByTestId('concordance-row-form'));
       await settle();
       const occurrence = within(screen.getByTestId('concordance-detail'))
         .getAllByTestId('concordance-occurrence')
@@ -345,9 +433,9 @@ describe('ConcordancePanel', () => {
 
   it('shows the detail of the form picked last', async () => {
     await renderPanel();
-    await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-button'));
+    await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
 
-    await userEvent.click(within(rowFor('light')).getByTestId('concordance-row-button'));
+    await userEvent.click(within(rowFor('light')).getByTestId('concordance-row-form'));
     await settle();
 
     expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('light');
@@ -364,7 +452,7 @@ describe('ConcordancePanel', () => {
   it('shows the first form once the picked one leaves the text', async () => {
     let books = [GENESIS, EXODUS];
     await renderPanel({ text: { ...textOf(), concordanceBooks: () => books.map(indexBook) } });
-    await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-button'));
+    await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
 
     books = [GENESIS];
     act(() =>
@@ -372,18 +460,16 @@ describe('ConcordancePanel', () => {
     );
     await settle();
 
-    expect(screen.getAllByTestId('concordance-row').map((row) => row.dataset.form)).not.toContain(
-      'had',
-    );
+    expect(listedForms()).not.toContain('had');
     expect(rowFor('be')).toHaveAttribute('data-selected', 'true');
     expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('be');
   });
 
   it('keeps the detail showing when its form is picked again', async () => {
     await renderPanel();
-    await userEvent.click(within(rowFor('be')).getByTestId('concordance-row-button'));
+    await userEvent.click(within(rowFor('be')).getByTestId('concordance-row-form'));
 
-    await userEvent.click(within(rowFor('be')).getByTestId('concordance-row-button'));
+    await userEvent.click(within(rowFor('be')).getByTestId('concordance-row-form'));
     await settle();
 
     expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('be');
@@ -448,6 +534,54 @@ describe('ConcordancePanel', () => {
       await settle();
 
       expect(screen.getAllByTestId('concordance-row')).toHaveLength(before * 2);
+    });
+
+    it('keeps a form picked past the first page when the view moves to another book', async () => {
+      const options = { text: textOf({ books: [MANY] }) };
+      const { rerender } = await renderPanel(options);
+      act(() => {
+        global.triggerIntersection(screen.getByTestId('concordance-rows-sentinel'), true);
+      });
+      await settle();
+      const rows = screen.getAllByTestId('concordance-row');
+      // Then the last row mounted came from a later page.
+      expect(rows.length).toBeGreaterThan(INITIAL_FETCH_COUNT);
+      const picked = rows[rows.length - 1].dataset.form ?? '';
+      await userEvent.click(within(rowFor(picked)).getByTestId('concordance-row-form'));
+
+      rerender(panelTree({ ...options, currentBook: 'EXO', currentBookName: 'Exodus' }));
+      await settle();
+
+      expect(rowFor(picked)).toHaveAttribute('data-selected', 'true');
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent(picked);
+    });
+
+    it('keeps a picked form that the per-book sort ranks past the rows fetched in another book', async () => {
+      // Enough Exodus forms that every Genesis form ranks past the panel's first fetch there.
+      const exodusWords = Array.from(
+        { length: INITIAL_FETCH_COUNT + 10 },
+        (_unused, index) => `x${index}`,
+      );
+      const manyInExodus = makeVerseBook([{ sid: 'EXO 1:1', text: exodusWords.join(' ') }]);
+      const options = {
+        text: textOf({ books: [MANY, manyInExodus] }),
+        localizedStrings: panelStrings({
+          '%interlinearizer_concordance_detailCounts%': '{inBook} in {book}',
+        }),
+      };
+      const { rerender } = await renderPanel(options);
+      await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCountInBook'));
+      await settle();
+      const picked = 'w1';
+      await userEvent.click(within(rowFor(picked)).getByTestId('concordance-row-form'));
+      await settle();
+
+      rerender(panelTree({ ...options, currentBook: 'EXO', currentBookName: 'Exodus' }));
+      await settle();
+
+      expect(listedForms()).not.toContain(picked);
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent(picked);
+      expect(screen.getByTestId('concordance-detail-counts')).toHaveTextContent('0 in Exodus');
     });
 
     it('fetches a failed page again when the end of the list comes back into view', async () => {

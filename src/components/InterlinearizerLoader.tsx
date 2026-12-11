@@ -43,8 +43,10 @@ import {
 } from 'react';
 import type { ComponentProps, ReactNode, RefObject } from 'react';
 import type { Pt9InterlinearProjectManifest } from 'platform-scripture';
+import type { SenseRef } from 'interlinearizer';
 import useLatestRef from '../hooks/useLatestRef';
 import useUndoRedoKeys from '../hooks/useUndoRedoKeys';
+import useReviewJumpKeys from '../hooks/useReviewJumpKeys';
 import useSessionProject from '../hooks/useSessionProject';
 import { whenSettled } from '../utils/settles';
 import type { AnalysisLanguagesChange } from '../types/analysis-languages-change';
@@ -54,15 +56,21 @@ import useSkippedVerseWarning, {
   DUPLICATE_VERSES,
   INVALID_VERSES,
 } from '../hooks/useSkippedVerseWarning';
+import useLexiconLanguageMismatch from '../hooks/useLexiconLanguageMismatch';
 import useLexiconRegistry from '../hooks/useLexiconRegistry';
+import LexiconLanguageNotice, {
+  LEXICON_LANGUAGE_NOTICE_STRING_KEYS,
+} from './LexiconLanguageNotice';
 import { LexiconSensesProvider } from './LexiconSenses';
+import { createSenseCache } from '../utils/sense-cache';
+import { multiStringTextByLanguage } from '../utils/multi-string';
 import useLostBoundaryDismissal from '../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../hooks/useOptimisticBooleanSetting';
 import useProjectBookIds from '../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../hooks/useStaleAnalysisDismissal';
 import useWritingSystem from '../hooks/useWritingSystem';
 import useProjectTextDirection from '../hooks/useProjectTextDirection';
-import type { OutlineSegment } from '../types/segment-pages';
+import type { ReviewTarget, OutlineSegment } from '../types/segment-pages';
 import { heldSurfaceText } from '../utils/page-indexes';
 import { perfMark, perfTrack } from '../utils/perf-marks';
 import { isInterlinearProjectSummary } from '../types/type-guards';
@@ -349,7 +357,11 @@ const STRING_KEYS = [
   '%interlinearizer_tabTitle%',
   ...ANALYSIS_CATALOG_PANEL_STRING_KEYS,
   ...CONCORDANCE_PANEL_STRING_KEYS,
+  ...LEXICON_LANGUAGE_NOTICE_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
+
+/** Shared so a draft yet to load keeps one language list identity across renders. */
+const NO_LANGUAGES: readonly string[] = [];
 
 /** The full-width strip every banner above the view area shares. */
 const BANNER_STRIP_CLASS =
@@ -665,13 +677,15 @@ function InterlinearizerLoaderInner({
 
   /**
    * Gives the draft new analysis languages, moving or deleting any text the change names. After a
-   * move, the draft is shown in the language the text moved to.
+   * move, the draft is shown in the language the text moved to; otherwise in the one the change
+   * asks to show, if any.
    */
   const changeDraftAnalysisLanguages = useCallback(
     async (change: AnalysisLanguagesChange) => {
       const outcome = await changeAnalysisLanguages(change);
-      if (change.retag)
-        setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: change.retag.to });
+      const shown = change.retag?.to ?? change.show?.to;
+      if (shown !== undefined)
+        setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: shown });
       return outcome;
     },
     [changeAnalysisLanguages, chosenLanguages, setChosenLanguages],
@@ -736,6 +750,36 @@ function InterlinearizerLoaderInner({
 
   const lexiconRegistry = useLexiconRegistry(projectId);
   const { openChooser: openLexiconChooser } = lexiconRegistry;
+  const lexiconSenses = useMemo(
+    () => createSenseCache(lexiconRegistry.resolveSense),
+    [lexiconRegistry],
+  );
+
+  const draftLanguages = draft?.analysisLanguages ?? NO_LANGUAGES;
+  const {
+    lexiconLanguages,
+    unsharedLanguages: unsharedLexiconLanguages,
+    onDismiss: handleDismissLexiconLanguages,
+  } = useLexiconLanguageMismatch(lexiconRegistry, draftLanguages, useWebViewState);
+
+  /**
+   * Adds the lexicon's analysis languages to the draft as one undoable step, and shows the draft in
+   * the lexicon's first, so lexicon glosses match the language the view glosses in. A failure is
+   * logged, and the reader is told.
+   */
+  const addLexiconLanguages = useCallback(async () => {
+    try {
+      await changeDraftAnalysisLanguages({
+        analysisLanguages: [...draftLanguages, ...unsharedLexiconLanguages],
+        show: { from: analysisLanguage, to: unsharedLexiconLanguages[0] },
+      });
+    } catch (e) {
+      logger.error("Interlinearizer: failed to add the lexicon's analysis languages", e);
+      await papi.notifications
+        .send({ message: '%interlinearizer_error_changeAnalysisLanguages%', severity: 'error' })
+        .catch(() => {});
+    }
+  }, [analysisLanguage, changeDraftAnalysisLanguages, draftLanguages, unsharedLexiconLanguages]);
 
   // The view's own copy of the morpheme-box setting, applied in a transition so the switch — which
   // reads the setting directly — paints without waiting on the chip re-render it triggers.
@@ -989,10 +1033,14 @@ function InterlinearizerLoaderInner({
         navigate(verseOfId(step.location));
       } else if (step?.summary) {
         const { kind, ...replacers } = step.summary;
-        if (step.summary.kind === 'retagGlosses') {
-          const shown = direction === 'undone' ? step.summary.from : step.summary.to;
+        const { summary } = step;
+        let shown: string | undefined;
+        if (summary.kind === 'retagGlosses')
+          shown = direction === 'undone' ? summary.from : summary.to;
+        else if (summary.kind === 'changeAnalysisLanguages')
+          shown = direction === 'undone' ? summary.shownFrom : summary.shownTo;
+        if (shown !== undefined)
           setChosenLanguages({ ...chosenLanguages, [DRAFT_LANGUAGE_KEY]: shown });
-        }
         if ('analysisId' in replacers) {
           const row = direction === 'undone' ? replacers.analysisId : replacers.survivingAnalysisId;
           if (row) catalogPanelRef.current?.revealRow(row);
@@ -1434,8 +1482,9 @@ function InterlinearizerLoaderInner({
   }, [pages, setSidePanel]);
 
   /**
-   * The segment the last jump to a stale free translation landed on and the focus published then,
-   * marking the reader's place where focus cannot, in a segment holding no words.
+   * The segment the last jump to a stale free translation landed on. When the segment holds no
+   * words, `focus` is the focus that the jump left in place. Otherwise `focus` is `undefined`,
+   * because the jump moved focus into the segment.
    */
   const lastStaleJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
     undefined,
@@ -1464,7 +1513,10 @@ function InterlinearizerLoaderInner({
     );
     /* v8 ignore next -- the notice offers this only while a segment of the book shows one */
     if (!target) return;
-    lastStaleJumpRef.current = { segment: target, focus };
+    lastStaleJumpRef.current = {
+      segment: target,
+      focus: target.wordTokenCount > 0 ? undefined : focus,
+    };
     if (!showFreeTranslation) handleShowFreeTranslationChange(true);
     if (target.wordTokenCount > 0) requestFocusToken(target.id);
     else cancelFocusRequest();
@@ -1484,6 +1536,137 @@ function InterlinearizerLoaderInner({
     requestRecenter,
     navigate,
   ]);
+
+  /**
+   * The segment that the last review jump landed on. When the segment holds no words, `focus` is
+   * the focus that the jump left in place. Otherwise `focus` is `undefined`, because the jump moved
+   * focus into the segment.
+   */
+  const lastReviewJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
+    undefined,
+  );
+  const scrRefBookRef = useLatestRef(scrRef.book);
+  const activeScrRefRef = useLatestRef(activeScrRef);
+  const sessionIdRef = useLatestRef(session?.sessionId);
+
+  /**
+   * Takes the reader to the nearest segment to review, searching after or before their place in the
+   * book, and focuses the word that needs review when the segment names one. It stops at the book's
+   * ends rather than wrapping around, announcing that nothing is left that way, so that the reader
+   * can tell when a book is done. Landing on a segment that needs review only for a stale free
+   * translation turns the free translation line on.
+   */
+  const jumpToSegmentToReview = useCallback(
+    async (direction: 'next' | 'previous') => {
+      if (!pages || !session) return;
+      const senseRefsJson = await papi.commands.sendCommand(
+        'interlinearizer.listSenseRefsToReview',
+        { sessionId: session.sessionId, bookId: pages.bookRef },
+      );
+      // A book with no text lists nothing, and the find that follows answers nothing for it too.
+      /* v8 ignore next */
+      const senseRefs: SenseRef[] = senseRefsJson ? JSON.parse(senseRefsJson) : [];
+      const senses = await Promise.all(senseRefs.map(lexiconSenses.resolve));
+      const glossedSenseRefs = senseRefs.filter(
+        (_, index) => multiStringTextByLanguage(senses[index]?.gloss, analysisLanguage) !== '',
+      );
+      const place = activeScrRefRef.current;
+      const focus = publishedFocus.get();
+      const lastJump = lastReviewJumpRef.current;
+      // A reseed on landing in another verse withdraws the published focus without the reader moving.
+      const stayedPut =
+        lastJump !== undefined &&
+        isSameVerse(lastJump.segment.startRef, place) &&
+        (focus === undefined || focus === lastJump.focus);
+      const json = await papi.commands.sendCommand('interlinearizer.findSegmentToReview', {
+        sessionId: session.sessionId,
+        bookId: pages.bookRef,
+        glossedSenseRefs,
+        direction,
+        scrRef: place,
+        focusedTokenRef: focus,
+        landedSegmentId: stayedPut ? lastJump.segment.id : undefined,
+      });
+      // A jump into a book that the reader has since left would drag them back into it.
+      // A lookup that the view's former session answered names a segment of another analysis.
+      if (scrRefBookRef.current !== pages.bookRef || sessionIdRef.current !== session.sessionId)
+        return;
+      if (json === undefined) {
+        papi.notifications
+          .send({
+            message:
+              direction === 'next'
+                ? '%interlinearizer_info_noNextSegmentToReview%'
+                : '%interlinearizer_info_noPreviousSegmentToReview%',
+            severity: 'info',
+            webViewId,
+          })
+          .catch((e) =>
+            logger.error('Interlinearizer: failed to announce that nothing is left to review', e),
+          );
+        return;
+      }
+      const {
+        segment: target,
+        tokenRef,
+        staleFreeTranslationOnly,
+      }: ReviewTarget = JSON.parse(json);
+      lastReviewJumpRef.current = {
+        segment: target,
+        focus: target.wordTokenCount > 0 ? undefined : focus,
+      };
+      if (staleFreeTranslationOnly && !showFreeTranslation) handleShowFreeTranslationChange(true);
+      if (tokenRef !== undefined) requestFocusToken(tokenRef);
+      else if (target.wordTokenCount > 0) requestFocusToken(target.id);
+      else cancelFocusRequest();
+      const targetRef = toSerializedVerseRef(target.startRef);
+      // Navigating to the active verse moves nothing, so the list is asked to frame the target.
+      requestRecenter(targetRef, target.id);
+      navigate(targetRef);
+    },
+    [
+      pages,
+      session,
+      scrRefBookRef,
+      sessionIdRef,
+      publishedFocus,
+      activeScrRefRef,
+      webViewId,
+      showFreeTranslation,
+      handleShowFreeTranslationChange,
+      requestFocusToken,
+      cancelFocusRequest,
+      requestRecenter,
+      navigate,
+      lexiconSenses,
+      analysisLanguage,
+    ],
+  );
+  /** Whether a jump to a segment to review is underway; a press meanwhile is dropped. */
+  const reviewJumpPendingRef = useRef(false);
+  const handleReviewJump = useCallback(
+    async (direction: 'next' | 'previous') => {
+      // A jump while a dialog is open would move the view where the reader cannot see it.
+      if (reviewJumpPendingRef.current || document.querySelector('[data-slot="dialog-content"]'))
+        return;
+      reviewJumpPendingRef.current = true;
+      try {
+        await jumpToSegmentToReview(direction);
+      } catch (e) {
+        logger.error(`Interlinearizer: failed to jump to the ${direction} segment to review`, e);
+        await papi.notifications
+          .send({ message: '%interlinearizer_error_segmentsToReview%', severity: 'error' })
+          .catch(() => {});
+      } finally {
+        reviewJumpPendingRef.current = false;
+      }
+    },
+    [jumpToSegmentToReview],
+  );
+  useReviewJumpKeys({
+    next: () => handleReviewJump('next'),
+    previous: () => handleReviewJump('previous'),
+  });
 
   /**
    * Records a layout the group reports, keeping the stored one naming both panels. A group reports
@@ -1624,6 +1807,10 @@ function InterlinearizerLoaderInner({
         handleShowMorphologyChange(!showMorphology);
       } else if (item.command === 'interlinearizer.toggleShowFreeTranslation') {
         handleShowFreeTranslationChange(!showFreeTranslation);
+      } else if (item.command === 'interlinearizer.nextSegmentToReview') {
+        handleReviewJump('next');
+      } else if (item.command === 'interlinearizer.previousSegmentToReview') {
+        handleReviewJump('previous');
       } else if (item.command === 'interlinearizer.openLexiconChooser') {
         handleOpenLexiconChooser();
       } else if (item.command === 'interlinearizer.undo') {
@@ -1638,6 +1825,7 @@ function InterlinearizerLoaderInner({
       handleOpenLexiconChooser,
       handleUndo,
       handleRedo,
+      handleReviewJump,
       isImportView,
       isSaving,
       editsBlocked,
@@ -2025,8 +2213,21 @@ function InterlinearizerLoaderInner({
           </div>
         )}
 
+      {isLoaded && !editsBlocked && unsharedLexiconLanguages.length > 0 && !stringsLoading && (
+        <LexiconLanguageNotice
+          className={BANNER_STRIP_CLASS}
+          languages={unsharedLexiconLanguages}
+          locales={interfaceLocales}
+          localizedStrings={localizedStrings}
+          onAdd={addLexiconLanguages}
+          onDismiss={handleDismissLexiconLanguages}
+        />
+      )}
+
       <div className="tw:flex tw:flex-1 tw:min-h-0">
-        <LexiconSensesProvider registry={lexiconRegistry}>{viewArea}</LexiconSensesProvider>
+        <LexiconSensesProvider registry={lexiconRegistry} senses={lexiconSenses}>
+          {viewArea}
+        </LexiconSensesProvider>
       </div>
 
       <ProjectModals
@@ -2039,6 +2240,9 @@ function InterlinearizerLoaderInner({
         hasUnsavedWork={hasUnsavedChanges}
         isDraftLoading={isDraftLoading}
         isSyncLocked={isSyncLocked}
+        lexiconLanguages={lexiconLanguages}
+        locales={interfaceLocales}
+        draftViewLanguage={isImportView ? undefined : analysisLanguage}
         getDraftSnapshot={getDraftSnapshot}
         detachFromProject={detachFromProject}
         commitDraft={commitDraft}

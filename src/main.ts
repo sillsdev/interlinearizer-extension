@@ -16,9 +16,10 @@ import {
 } from 'platform-bible-utils';
 import interlinearizerReact from './interlinearizer.web-view?inline';
 import interlinearizerStyles from './interlinearizer.web-view.scss?inline';
-import { AnalysisSessions, type OpenedSession } from './services/analysisSessions';
+import { AnalysisSessions, assertOnDraft, type OpenedSession } from './services/analysisSessions';
 import * as bookService from './services/bookService';
-import { startCSharpHost } from './services/csharpHost';
+import { sendRepositoryCommand, startCSharpHost } from './services/csharpHost';
+import { openHostProject } from './services/csharpRepository';
 import {
   readHostPerf,
   sessionReadsAreSkipped,
@@ -156,6 +157,7 @@ function createSessions(
       projectStorage.releaseDraftRepository(sourceProjectId),
     openPt9ImportRepository: (interlinearProjectId) =>
       projectStorage.openPt9ImportRepository(executionToken, interlinearProjectId),
+    openCSharpRepository: (project) => openHostProject(sendRepositoryCommand, project),
     getInterfaceLanguages: () => papi.settings.get('platform.interfaceLanguage'),
     startTextRead: async (sourceProjectId) => {
       if (!sessionReadsAreSkipped()) await bookService.startTextRead(sourceProjectId);
@@ -313,6 +315,10 @@ async function createInterlinearProject(
 
 async function deleteInterlinearProject(interlinearProjectId: string): Promise<void> {
   try {
+    if (sessions.editsOnCSharpStore(interlinearProjectId))
+      throw new Error(
+        `Interlinearizer: cannot delete ${interlinearProjectId} while a session edits it on the C# store`,
+      );
     await projectStorage.deleteProject(executionToken, interlinearProjectId);
   } catch (e) {
     await reportFailure(e, 'delete project', '%interlinearizer_error_delete_project_failed%');
@@ -443,14 +449,16 @@ async function reportUnreadableBooks(
  *
  * A failed mark is only logged, because the project holds the saved content either way.
  *
- * @throws If the session is not open, or whatever `save` throws.
+ * @throws If the session is not open or edits a project on the C# store, or whatever `save` throws.
  */
 async function savingInSession<T>(
   sessionId: string,
   save: () => Promise<T>,
   savedWhole: (result: T) => InterlinearProject | undefined,
 ): Promise<T> {
-  return sessions.run(sessionId, async ({ history }) => {
+  return sessions.run(sessionId, async (session) => {
+    assertOnDraft(session, 'save');
+    const { history } = session;
     const result = await save();
     const project = savedWhole(result);
     if (project) {
@@ -1011,6 +1019,7 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     'interlinearizer.checkIndexes': checkIndexes,
     'interlinearizer.setPerfMarks': async (enabled: boolean) => setHostPerfMarks(enabled),
     'interlinearizer.setSkipSessionReads': async (skip: boolean) => setSessionReadsSkipped(skip),
+    'interlinearizer.setCSharpStore': async (on: boolean) => sessions.setCSharpStore(on),
     'interlinearizer.sessionIdFor': async (sourceProjectId: string) =>
       sessions.sessionIdFor(sourceProjectId),
     'interlinearizer.readPerf': async () => {
@@ -1031,6 +1040,8 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     'interlinearizer.toggleContinuousScroll': handledInWebView,
     'interlinearizer.toggleShowMorphology': handledInWebView,
     'interlinearizer.toggleShowFreeTranslation': handledInWebView,
+    'interlinearizer.nextSegmentToReview': handledInWebView,
+    'interlinearizer.previousSegmentToReview': handledInWebView,
     'interlinearizer.undo': handledInWebView,
     'interlinearizer.redo': handledInWebView,
     'interlinearizer.undoFromNotification': async (notificationId) => {

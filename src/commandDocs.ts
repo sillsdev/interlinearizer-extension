@@ -5,7 +5,7 @@ import type { CommandNames } from 'papi-shared-types';
 export type ExtensionCommand = Exclude<
   Extract<CommandNames, `interlinearizer.${string}`>,
   // Registered by the C# host.
-  'interlinearizer.csharpPing'
+  'interlinearizer.csharpPing' | `interlinearizer.repository.${string}`
 >;
 
 /** A parameter in a command's documentation. */
@@ -496,6 +496,72 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       name: 'return value',
       summary:
         'JSON-stringified StaleSummary, or undefined when the project has no text for the book',
+      schema: { type: 'string' },
+    },
+  },
+  'interlinearizer.listSenseRefsToReview': {
+    summary:
+      "For a book of a session's source, list once each the senses named by approved analyses that store no gloss in the session's analysis language, as a JSON string",
+    params: sessionArgs({
+      name: 'bookId',
+      required: true,
+      summary: 'Book code, such as GEN',
+      schema: { type: 'string' },
+    }),
+    result: {
+      name: 'return value',
+      summary:
+        'JSON-stringified SenseRef array, or undefined when the project has no text for the book',
+      schema: { type: 'string' },
+    },
+  },
+  'interlinearizer.findSegmentToReview': {
+    summary:
+      "Find the nearest segment to review, searching after or before the reader's place in a book of a session's source, under the draft's boundaries, as a JSON string. A segment needs review when it shows a stale analysis. It also needs review when one of its words has no approved token or phrase analysis glossed in the session's analysis language. An analysis counts as glossed when it names a sense among glossedSenseRefs, the senses whose gloss the view shows in that language",
+    params: sessionArgs(
+      {
+        name: 'bookId',
+        required: true,
+        summary: 'Book code, such as GEN',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'glossedSenseRefs',
+        required: true,
+        summary:
+          "SenseRefs of the senses whose gloss the view shows in the session's analysis language",
+        schema: { type: 'array', items: { type: 'object' } },
+      },
+      {
+        name: 'direction',
+        required: true,
+        summary: 'Whether to look after or before the reader',
+        schema: { type: 'string', enum: ['next', 'previous'] },
+      },
+      {
+        name: 'scrRef',
+        required: true,
+        summary: 'SerializedVerseRef of the verse the reader is in',
+        schema: { type: 'object' },
+      },
+      {
+        name: 'focusedTokenRef',
+        required: false,
+        summary: 'Token.ref of the token the reader focuses; omit when they focus none',
+        schema: { type: 'string' },
+      },
+      {
+        name: 'landedSegmentId',
+        required: false,
+        summary:
+          "Segment.id of the segment that the reader's last jump landed on, while they have not moved from it; when given, the reader's place is this segment, whatever focusedTokenRef and scrRef say",
+        schema: { type: 'string' },
+      },
+    ),
+    result: {
+      name: 'return value',
+      summary:
+        'JSON-stringified ReviewTarget, or undefined when no segment needs review that way or the project has no text for the book',
       schema: { type: 'string' },
     },
   },
@@ -1064,6 +1130,17 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
         summary: 'The tag whose glosses and free translations are deleted',
         schema: { type: 'string' },
       },
+      {
+        name: 'show',
+        required: false,
+        summary:
+          'The language the requesting view showed before and after the change, shown again on undo and redo; unused with retag or deleteTextOf',
+        schema: {
+          type: 'object',
+          properties: { from: { type: 'string' }, to: { type: 'string' } },
+          required: ['from', 'to'],
+        },
+      },
       changeIdParam,
     ),
     result: editResult,
@@ -1246,18 +1323,18 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.getConcordance': {
     summary:
-      "Serve one page of a session's concordance: of the forms of its source's whole text, or of one form's occurrences",
+      "Serve one page of a session's concordance: of the forms of its source's whole text, or of one form's occurrences; or serve one form's row",
     params: sessionArgs({
       name: 'request',
       required: true,
       summary:
-        'ConcordanceRequest naming the page, and either the current book or the form whose occurrences are paged',
+        "ConcordanceRequest naming a page of rows and the current book, a page of one form's occurrences, or one form whose row is counted against the current book",
       schema: { type: 'object' },
     }),
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified ConcordancePage, or ConcordanceOccurrencePage for a form; "null" until the whole text has been read',
+        'JSON-stringified ConcordancePage, ConcordanceOccurrencePage for a form, or ConcordanceRowAnswer for a form\'s row; "null" until the whole text has been read',
       schema: { type: 'string' },
     },
   },
@@ -1300,6 +1377,19 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
         name: 'skip',
         required: true,
         summary: 'Whether sessions read no text, even when a feature needs it',
+        schema: { type: 'boolean' },
+      },
+    ],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.setCSharpStore': {
+    summary:
+      'Turn on or off opening interlinear projects other than Paratext 9 imports on the C# store, for sessions opened from now on',
+    params: [
+      {
+        name: 'on',
+        required: true,
+        summary: 'Whether a session edits its interlinear project on the C# store, not a draft',
         schema: { type: 'boolean' },
       },
     ],
@@ -1475,6 +1565,16 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.toggleShowFreeTranslation': {
     summary: 'Show or hide free translation in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.nextSegmentToReview': {
+    summary: 'Go to the next segment to review in the book open in the Interlinearizer WebView',
+    params: [],
+    result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
+  },
+  'interlinearizer.previousSegmentToReview': {
+    summary: 'Go to the previous segment to review in the book open in the Interlinearizer WebView',
     params: [],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },

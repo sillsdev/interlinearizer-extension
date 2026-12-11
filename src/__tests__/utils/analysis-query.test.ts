@@ -783,6 +783,17 @@ describe('applyCatalogQuery sort', () => {
       .toEqual(['ta-2', 'ta-3', 'ta-1']);
   });
 
+  it.each([
+    ['usageCount', ['ta-1', 'ta-3', 'ta-2']],
+    ['surfaceText', ['ta-3', 'ta-2', 'ta-1']],
+  ] as const)('orders by %s in reverse when reversed', (sort, expected) => {
+    const rows = buildCatalogRows(analysis, scope);
+
+    expect(
+      applyCatalogQuery(rows, makeQuery({ sort, reversed: true })).map((r) => r.analysisId),
+    ).toEqual(expected);
+  });
+
   it('collates surface forms by the source language rather than by code point', () => {
     const greek: TextAnalysis = {
       ...emptyAnalysis(),
@@ -858,6 +869,24 @@ describe('applyCatalogQuery sort', () => {
       .toEqual(['ta-3', 'ta-1', 'ta-2']);
   });
 
+  it('keeps a row with no gloss in the scope language last when the gloss sort is reversed', () => {
+    const partlyGlossed: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'a', gloss: { en: 'zebra' } },
+        { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'b', gloss: { fr: 'parole' } },
+        { ...FIXTURE_STAMPS, id: 'ta-3', surfaceText: 'c', gloss: { en: 'apple' } },
+      ],
+    };
+    const rows = buildCatalogRows(partlyGlossed, scope);
+
+    expect(
+      applyCatalogQuery(rows, makeQuery({ sort: 'gloss', reversed: true })).map(
+        (r) => r.analysisId,
+      ),
+    ).toEqual(['ta-1', 'ta-3', 'ta-2']);
+  });
+
   it('orders two rows that both lack a gloss by surface form', () => {
     const unglossed: TextAnalysis = {
       ...emptyAnalysis(),
@@ -929,6 +958,24 @@ describe('applyCatalogQuery sort', () => {
 
     expect(applyCatalogQuery(rows, makeQuery({ sort: 'usageCount' })).map((r) => r.analysisId)) //
       .toEqual(['ta-3', 'ta-2', 'ta-1']);
+  });
+
+  // Both rows are unused, so the reversed count sort separates neither.
+  it('keeps rows the reversed sort key cannot separate in surface form order', () => {
+    const tied: TextAnalysis = {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'γ' },
+        { ...FIXTURE_STAMPS, id: 'ta-2', surfaceText: 'β' },
+      ],
+    };
+    const rows = buildCatalogRows(tied, scope);
+
+    expect(
+      applyCatalogQuery(rows, makeQuery({ sort: 'usageCount', reversed: true })).map(
+        (r) => r.analysisId,
+      ),
+    ).toEqual(['ta-2', 'ta-1']);
   });
 
   it('orders two rows sharing a surface form by gloss', () => {

@@ -227,10 +227,11 @@ export class EditHistory {
 
   /**
    * Applies `changes`, a pass that re-anchors the stored draft to `book`'s current text, and
-   * records in the repository that the book is anchored to that text. Records the pass, so that
-   * what an undo or redo restores is re-anchored to that text too. A pass that changes nothing is
-   * still applied and recorded, because an undo or redo may restore analysis anchored to older
-   * text.
+   * records in the repository that the book is anchored to that text, as
+   * {@link ApplyOptions.anchoredTo} describes. Records the pass, so that what an undo or redo
+   * restores is re-anchored to that text too. A pass that changes nothing is still applied and
+   * recorded, because an undo or redo may restore analysis anchored to older text. The repository
+   * may store nothing for such a pass.
    *
    * The pass goes unrecorded when the history holds no steps to undo or redo. It also goes
    * unrecorded when the book's text is unchanged since its last recorded pass.

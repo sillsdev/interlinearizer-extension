@@ -12,6 +12,7 @@ import {
   useLinkedGloss,
 } from '../../components/LexiconSenses';
 import { createLexiconRegistry } from '../../utils/lexicon-resolvers';
+import { createSenseCache } from '../../utils/sense-cache';
 import { nullLexiconResolver } from '../test-helpers';
 import { stubLexiconRegistry, TEST_LEXICON_AUTHORITY, testSenseRef } from './test-helpers';
 
@@ -104,6 +105,24 @@ describe('useDisplayedGloss', () => {
 
     await waitFor(() => expect(result.current.text).toBe('rain'));
     expect(first.resolveSense).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the answer that a cache passed to the provider already holds, without asking again', async () => {
+    const { registry, resolveSense } = stubLexiconRegistry({ 's-1': { gloss: { en: 'water' } } });
+    const cache = createSenseCache(registry.resolveSense);
+    await cache.resolve(testSenseRef('s-1'));
+    const wrapper = ({ children }: Readonly<{ children: ReactNode }>) => (
+      <LexiconSensesProvider registry={registry} senses={cache}>
+        {children}
+      </LexiconSensesProvider>
+    );
+
+    const { result } = renderHook(() => useDisplayedGloss('', testSenseRef('s-1'), 'en'), {
+      wrapper,
+    });
+
+    expect(result.current).toEqual({ text: 'water', fromLexicon: true });
+    expect(resolveSense).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -65,6 +65,24 @@ export interface LexiconEntryQuery {
 }
 
 /**
+ * One writing system of a lexicon, narrowed to what tells a project whether it shares the writing
+ * system.
+ */
+export interface LexiconWritingSystem {
+  /** BCP 47 tag of the writing system. */
+  wsId: string;
+
+  /** Whether the writing system records speech rather than text. */
+  isAudio: boolean;
+}
+
+/** A lexicon's writing systems, each list in the lexicon's own order. */
+export interface LexiconWritingSystems {
+  analysis: LexiconWritingSystem[];
+  vernacular: LexiconWritingSystem[];
+}
+
+/**
  * Reads and writes one lexicon at a time, named by its FW Lite lexicon code. The service holds no
  * notion of a Paratext project, so which lexicon a project is linked to is recorded outside it -
  * for FieldWorks Lite, in the Lexicon extension's own project setting.
@@ -85,6 +103,9 @@ export interface LexiconEntryService {
 
   /** @returns The sense, or `undefined` when neither it nor its lexicon is there. */
   getSense(lexiconCode: string, id: string): Promise<LexiconSense | undefined>;
+
+  /** @returns The lexicon's writing systems, or `undefined` when the lexicon is not there. */
+  getWritingSystems(lexiconCode: string): Promise<LexiconWritingSystems | undefined>;
 
   /**
    * @returns The created entry, carrying the ids the lexicon minted for it, or `undefined` when the

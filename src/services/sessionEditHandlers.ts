@@ -6,11 +6,12 @@ import type {
   TokenSnapshot,
 } from 'interlinearizer';
 import type { CommandHandlers } from 'papi-shared-types';
-import type {
-  AnalysisSessions,
-  EditOutcome,
-  Session,
-  SessionEditOptions,
+import {
+  assertOnDraft,
+  type AnalysisSessions,
+  type EditOutcome,
+  type Session,
+  type SessionEditOptions,
 } from './analysisSessions';
 import type * as bookService from './bookService';
 import * as boundaryCommands from './commands/boundaryCommands';
@@ -873,6 +874,7 @@ export function sessionEditHandlers({
     analysisLanguages,
     retag,
     deleteTextOf,
+    show,
     changeId,
   }: ArgsOf<'interlinearizer.changeAnalysisLanguages'>): Promise<string> {
     return runSessionEdit(
@@ -899,7 +901,10 @@ export function sessionEditHandlers({
           now: editStamp().now,
         });
         const { glossRetag, deletedText } = outcome;
-        let summary: StepSummary = { kind: 'changeAnalysisLanguages' };
+        let summary: StepSummary = {
+          kind: 'changeAnalysisLanguages',
+          ...(show && { shownFrom: show.from, shownTo: show.to }),
+        };
         if (retag && glossRetag)
           summary = {
             kind: 'retagGlosses',
@@ -941,9 +946,9 @@ export function sessionEditHandlers({
    *   saves to a project.
    * @returns A JSON string of the {@link CommandReply}, with `hasFreeTranslations`: whether any
    *   segment of the draft the discard leaves has a free translation.
-   * @throws If the saved project cannot be read, the session is read-only or not open, Send/Receive
-   *   blocks edits on its source, or the edit is refused or fails. The error is logged before
-   *   rethrowing.
+   * @throws If the saved project cannot be read, the session is read-only or not open, edits a
+   *   project on the C# store, Send/Receive blocks edits on its source, or the edit is refused or
+   *   fails. The error is logged before rethrowing.
    */
   function runDiscard(
     target: EditTarget,
@@ -959,6 +964,7 @@ export function sessionEditHandlers({
       target,
       intent,
       async (buffer, session) => {
+        assertOnDraft(session, 'discard');
         const saved = await savedContentOf(session);
         const outcome = await stage(buffer, session.repository, saved);
         const { sourceProjectId } = session.scope;

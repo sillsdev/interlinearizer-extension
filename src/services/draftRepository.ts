@@ -1,6 +1,7 @@
 import type { DraftProject, TextAnalysis } from 'interlinearizer';
 import type {
   AnalysisRepository,
+  AppliedChangeSet,
   ApplyOptions,
   ApplyResult,
   ChangeSet,
@@ -23,9 +24,10 @@ import {
 } from '../types/type-guards';
 import { mergeAnalyses, splitAnalysisByBook } from '../utils/analysis-book';
 import { reportAnalysisViolations, reportInvariantViolations } from '../utils/analysis-violations';
-import { applyChangeSet } from '../utils/change-set';
+import { applyChangeSet, isEmptyChangeSet } from '../utils/change-set';
 import { jsonCopy } from '../utils/json-copy';
 import { perfTime, perfTimeAsync, perfTimeAsyncExcluding } from '../utils/perf-marks';
+import { segmentationForBook } from '../utils/segmentation';
 import { AnalysisIndex } from './analysisIndex';
 import { IndexedRepository, type IndexedDraft } from './indexedRepository';
 import { draftAnalysisKey, draftJournalKey, draftKey } from './storageKeys';
@@ -384,12 +386,17 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    * content the changes alter, so an edit to a payload rewrites every book linking it. A draft
    * loaded inline is written whole. Marks the draft unsaved unless `options` keeps the mark.
    *
-   * After a failed apply, the next apply to succeed also brings back in step any book the failure
-   * left out of step with the draft. In the same instance, the next apply restores the book as it
-   * was. After a reload or restart, the reloaded draft keeps the first copy of each payload in
-   * manifest order, so a book may take the failed edit instead. The next apply brings such a book
-   * back in step even when the shard journal won't parse or is malformed. If the journal is lost,
-   * {@link checkIndexes} still reports such a book.
+   * An apply writes nothing when it changes no record and no unsaved mark, and its only other
+   * effect would be to record the version that `options.anchoredTo` gives. The book must be one
+   * that the draft holds no analysis or boundary edits in and records no version for. So viewing
+   * text alone stores no draft.
+   *
+   * After a failed apply, the next apply that writes also brings back in step any book the failure
+   * left out of step with the draft. In the same instance, that apply restores the book as it was.
+   * After a reload or restart, the reloaded draft keeps the first copy of each payload in manifest
+   * order, so a book may take the failed edit instead. The next apply that writes brings such a
+   * book back in step even when the shard journal won't parse or is malformed. If the journal is
+   * lost, {@link checkIndexes} still reports such a book.
    *
    * What an apply stores matches a whole save of the same draft in content, not order. The manifest
    * may list the books in another order, and a link that an update moves into a book comes last in
@@ -406,10 +413,17 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    * @throws If storage rejects a read or a write; this instance's draft is left as it was.
    */
   async apply(changes: ChangeSet, options?: ApplyOptions): Promise<ApplyResult> {
-    const { draft: base, index } = await this.indexed();
+    const kept = await this.indexed();
+    const { draft: base, index } = kept;
     const copied = jsonCopy(changes);
     const { draft: changed, applied } = applyChangeSet(base, copied);
     const draft = options?.keepDirty ? { ...changed, dirty: base.dirty } : changed;
+    const result: ApplyResult = {
+      applied: jsonCopy(applied),
+      wasDirty: base.dirty,
+      dirty: draft.dirty,
+    };
+    if (this.storesNothing(applied, draft.dirty, kept, options)) return result;
     const reached = index.reach(applied);
     const storedBooks = await perfTimeAsync('saveDraft:read', () =>
       this.assertStoredDraftIsWritable(),
@@ -436,7 +450,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
     }
     this.current = { draft, index };
     this.anchored = anchored;
-    return { applied: jsonCopy(applied), wasDirty: base.dirty, dirty: draft.dirty };
+    return result;
   }
 
   /**
@@ -525,6 +539,29 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
     this.loaded = true;
     this.lastLoadReadable = readable;
     return exported;
+  }
+
+  /**
+   * Whether an apply has nothing to store, as {@link apply} describes, given what it `applied` to
+   * `kept` and whether it leaves the draft marked `dirty`.
+   */
+  private storesNothing(
+    applied: AppliedChangeSet,
+    dirty: boolean,
+    { draft, index }: IndexedDraft,
+    options: ApplyOptions | undefined,
+  ): boolean {
+    const bookCode = options?.anchoredTo?.bookCode;
+    return (
+      bookCode !== undefined &&
+      isEmptyChangeSet(applied) &&
+      dirty === draft.dirty &&
+      // A recorded version must still be replaced or dropped. Left as it was, it could name text
+      // that later analysis in the book is not anchored to.
+      ![bookCode, ...(options?.unanchored ?? [])].some((code) => this.anchored.has(code)) &&
+      !index.linkedBooks().includes(bookCode) &&
+      segmentationForBook(draft.segmentation, bookCode) === undefined
+    );
   }
 
   /**

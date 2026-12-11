@@ -94,10 +94,12 @@ async function renderDetail(options: DetailOptions = {}) {
         liveSurfaceText={() => undefined}
         localizedStrings={localizedStrings}
         onAdoptMorphemeSenseGloss={jest.fn()}
+        onAdoptSenseGloss={jest.fn()}
         onBreakdownDraftChange={jest.fn()}
         onDeleteRequest={jest.fn()}
         onGlossCommit={jest.fn()}
         onLinkMorphemeSense={jest.fn()}
+        onLinkSense={jest.fn()}
         onMergeRequest={options.onMergeRequest}
         onMorphemeGlossCommit={jest.fn()}
         onMorphemesCommit={jest.fn()}
@@ -106,6 +108,7 @@ async function renderDetail(options: DetailOptions = {}) {
         onStaleReapply={jest.fn()}
         onStaleSelect={jest.fn()}
         onUnlinkMorphemeSense={jest.fn()}
+        onUnlinkSense={jest.fn()}
         onUsageSelect={options.onUsageSelect ?? jest.fn()}
         row={options.row ?? pageRow(1, [usage(1)])}
         showMorphology

@@ -165,6 +165,10 @@ export type ApplyOptions = {
    * Records that once the changes apply, the analysis of the book `bookCode` is anchored to the
    * text whose `textVersion` is given, as a re-anchor pass leaves it. A repository that records no
    * such versions ignores it.
+   *
+   * A repository may leave the version unrecorded for a book that the draft holds no analysis or
+   * boundary edits in and records no version for. An apply that changes nothing else may then write
+   * nothing, so that viewing text alone stores no draft.
    */
   anchoredTo?: { bookCode: string; textVersion: string };
   /**

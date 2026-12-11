@@ -38,11 +38,17 @@ function stubResolver(
     capabilities,
     resolveSense: jest.fn(async () => SENSE),
     listEntrySenses: jest.fn(async () => ENTRY_SENSES),
+    listAnalysisLanguages: jest.fn(async () => undefined),
     searchSenses: jest.fn(async () => []),
     createEntry: jest.fn(async () => {
       throw new Error('unused');
     }),
   };
+}
+
+/** A lexicon answering for `authorities` that glosses in `languages`. */
+function glossingResolver(authorities: readonly string[], languages: string[]): LexiconResolver {
+  return { ...stubResolver(authorities), listAnalysisLanguages: jest.fn(async () => languages) };
 }
 
 function senseRef(authority: string): SenseRef {
@@ -122,6 +128,30 @@ describe('createLexiconRegistry', () => {
     ]);
 
     expect(registry.resolverWith('create')).toBeUndefined();
+  });
+
+  it("lists every connected lexicon's analysis languages once, in connection order", async () => {
+    const registry = createLexiconRegistry([
+      glossingResolver(['mine'], ['fr', 'en']),
+      glossingResolver(['other'], ['en', 'es']),
+    ]);
+
+    await expect(registry.listAnalysisLanguages()).resolves.toEqual(['fr', 'en', 'es']);
+  });
+
+  it('lists the analysis languages of the lexicons that answer, passing over one that cannot', async () => {
+    const registry = createLexiconRegistry([
+      stubResolver(['mine']),
+      glossingResolver(['other'], ['es']),
+    ]);
+
+    await expect(registry.listAnalysisLanguages()).resolves.toEqual(['es']);
+  });
+
+  it('lists no analysis languages when no connected lexicon answers', async () => {
+    const registry = createLexiconRegistry([stubResolver(['mine'])]);
+
+    await expect(registry.listAnalysisLanguages()).resolves.toBeUndefined();
   });
 
   describe('connected to the null lexicon alone', () => {

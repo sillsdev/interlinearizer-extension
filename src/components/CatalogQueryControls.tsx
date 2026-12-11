@@ -45,7 +45,12 @@ type CatalogQueryControlsProps = Readonly<{
   onSearchChange: (search: string) => void;
   /** The sort key the listing is ordered by. */
   sort: CatalogSort;
-  /** Records a new sort key. */
+  /** Whether the listing is in reverse of the order that `sort` sets. */
+  reversed: boolean;
+  /**
+   * Records a sort key picked from the menu, the current one included while the listing is
+   * reversed.
+   */
   onSortChange: (sort: CatalogSort) => void;
   /** The choices worth offering as filters. */
   facets: CatalogFacets;
@@ -75,6 +80,7 @@ export default function CatalogQueryControls({
   search,
   onSearchChange,
   sort,
+  reversed,
   onSortChange,
   facets,
   filters,
@@ -85,6 +91,8 @@ export default function CatalogQueryControls({
   localizedStrings,
 }: CatalogQueryControlsProps) {
   const sortKeys = Object.keys(SORT_LABEL_KEYS).filter(isSortKey);
+  const sortLabel = (sortKey: CatalogSort) =>
+    formatReplacementString(localizedStrings[SORT_LABEL_KEYS[sortKey]], { book: currentBookName });
 
   return (
     <div className="tw:flex tw:flex-col tw:gap-2 tw:border-b tw:border-border tw:px-3 tw:py-2">
@@ -101,7 +109,8 @@ export default function CatalogQueryControls({
             /* v8 ignore next -- the select only ever reports back one of the keys it was given */
             if (isSortKey(value)) onSortChange(value);
           }}
-          value={sort}
+          // Selects no option while reversed, so that picking the current key still reports a change.
+          value={reversed ? '' : sort}
         >
           <SelectTrigger
             aria-label={localizedStrings['%interlinearizer_analysisCatalog_sort%']}
@@ -110,7 +119,7 @@ export default function CatalogQueryControls({
             size="sm"
           >
             <ArrowUpDown className="tw:size-4 tw:shrink-0 tw:opacity-60" />
-            <SelectValue />
+            <SelectValue placeholder={sortLabel(sort)} />
           </SelectTrigger>
           <SelectContent>
             {sortKeys.map((sortKey) => (
@@ -120,9 +129,7 @@ export default function CatalogQueryControls({
                 key={sortKey}
                 value={sortKey}
               >
-                {formatReplacementString(localizedStrings[SORT_LABEL_KEYS[sortKey]], {
-                  book: currentBookName,
-                })}
+                {sortLabel(sortKey)}
               </SelectItem>
             ))}
           </SelectContent>

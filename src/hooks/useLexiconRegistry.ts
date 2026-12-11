@@ -1,9 +1,9 @@
-import { logger } from '@papi/frontend';
+import papi, { logger } from '@papi/frontend';
 import type { LexiconAuthority } from 'interlinearizer';
 import type { LexiconProvider } from 'interlinearizer/lexicon';
 import { useEffect, useMemo, useState } from 'react';
 import type { UnsubscriberAsync } from 'platform-bible-utils';
-import { fwLiteLexiconProvider } from '../utils/fw-lite-lexicon';
+import { createFwLiteLexiconProvider } from '../utils/fw-lite-lexicon';
 import type { LexiconLinks, LexiconRegistry } from '../utils/lexicon-resolvers';
 import { connectLexiconRegistry } from '../utils/lexicon-resolvers';
 
@@ -11,7 +11,7 @@ import { connectLexiconRegistry } from '../utils/lexicon-resolvers';
  * The lexicon software a project can be linked to, in the order an affordance is offered from: the
  * first provider that can serve a capability is the one behind it.
  */
-const PROVIDERS: readonly LexiconProvider[] = [fwLiteLexiconProvider];
+const PROVIDERS: readonly LexiconProvider[] = [createFwLiteLexiconProvider(papi, logger)];
 
 /** Shared so a project with no link keeps one object identity across renders. */
 const NO_LINKS: LexiconLinks = {};

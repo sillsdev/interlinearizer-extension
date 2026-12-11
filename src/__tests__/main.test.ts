@@ -2579,33 +2579,6 @@ describe('main', () => {
       );
     });
 
-    it('tells the user to update when the draft was saved by a newer build', async () => {
-      const repository = await seedDraft({});
-      jest.spyOn(repository, 'getDraftState').mockRejectedValue(new Error(NEWER_DRAFT_REFUSAL));
-      const { openSession } = await activateSessionCommands();
-
-      await expect(openSession({ sourceProjectId: 'src-project' })).rejects.toThrow(
-        NEWER_DRAFT_REFUSAL,
-      );
-      expect(__mockNotificationsSend).toHaveBeenCalledTimes(1);
-      expect(__mockNotificationsSend).toHaveBeenCalledWith({
-        message: '%interlinearizer_error_newer_model_version%',
-        severity: 'error',
-      });
-    });
-
-    it('sends no notification when the session fails to open for another reason', async () => {
-      jest
-        .mocked(projectStorage.getProjectSummariesForSource)
-        .mockRejectedValue(new Error('storage is down'));
-      const { openSession } = await activateSessionCommands();
-
-      await expect(
-        openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' }),
-      ).rejects.toThrow('storage is down');
-      expect(__mockNotificationsSend).not.toHaveBeenCalled();
-    });
-
     it("closes a session, releasing its draft's repository", async () => {
       const { openSession, closeSession } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));

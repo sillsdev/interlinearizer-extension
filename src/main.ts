@@ -40,11 +40,7 @@ import {
   type InterlinearProjectSummary,
   type SavedAsProject,
 } from './types/interlinear-project-summary';
-import {
-  CURRENT_MODEL_VERSION,
-  failureNotice,
-  isNewerModelVersionRefusal,
-} from './types/model-version';
+import { CURRENT_MODEL_VERSION, failureNotice } from './types/model-version';
 import type { TextReadStatus } from './types/text-read-status';
 import { isDraftProject, isInterlinearProjectSummary } from './types/type-guards';
 import { commandDocs, extensionCommands, type ExtensionCommand } from './commandDocs';
@@ -684,10 +680,6 @@ async function openSession({
     return JSON.stringify(opened);
   } catch (e) {
     logger.error(`Interlinearizer: failed to open a session on project ${sourceProjectId}`, e);
-    if (isNewerModelVersionRefusal(e))
-      await papi.notifications
-        .send({ message: '%interlinearizer_error_newer_model_version%', severity: 'error' })
-        .catch(() => {});
     throw e;
   }
 }

@@ -23,8 +23,10 @@ export type UseProjectsForSourceResult = {
  * the one the user is likeliest to want sits at the top and the modified date tells otherwise
  * identical unnamed projects apart.
  *
- * A malformed response reads as an empty list and is logged only, since the list is a convenience
- * the user can work without; a load that fails outright also raises an error notification.
+ * A reply that is not an array reads as an empty list. Malformed entries are skipped. Both are
+ * logged only, because the list is a convenience the user can work without. A load that fails
+ * outright, unparsable JSON included, sets {@link UseProjectsForSourceResult.loadFailed} and raises
+ * an error notification.
  *
  * A source change or unmount abandons an in-flight load, so neither its list nor its failure can
  * land on a modal that has moved on.

@@ -2809,6 +2809,15 @@ describe('main', () => {
             projectId: 'proj-1',
             changes: expect.objectContaining({ intent: 'moveSavedProject' }),
           }),
+          expect.objectContaining({
+            projectId: 'proj-1',
+            changes: expect.objectContaining({
+              intent: 'moveSavedProject',
+              segmentAnalysisLinks: expect.objectContaining({
+                creates: [expect.objectContaining({ segmentId: 'GEN 1:1' })],
+              }),
+            }),
+          }),
         ]);
         expect(projectStorage.updateAnalysis).toHaveBeenCalledWith(
           expect.anything(),

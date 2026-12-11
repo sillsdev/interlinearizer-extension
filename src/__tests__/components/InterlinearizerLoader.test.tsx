@@ -1529,6 +1529,20 @@ describe('InterlinearizerLoader', () => {
       expect(view).toHaveAttribute('data-project-id', testProjectId);
       expect(view).toHaveAttribute('data-web-view-id', testWebViewId);
     });
+
+    it('tells the user to update beside the missing-book view when a newer build stored the draft', async () => {
+      failingCommand = 'interlinearizer.openSession';
+      failingMessage =
+        'Interlinearizer: draft for source project p has model version 2, which is newer than this build supports (1)';
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      expect(screen.getByTestId('book-not-in-project')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        '%interlinearizer_error_newer_model_version%',
+      );
+    });
   });
 
   it('renders the book when the source project has it', async () => {

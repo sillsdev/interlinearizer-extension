@@ -1883,9 +1883,18 @@ function InterlinearizerLoaderInner({
   const menuTemplateVars = useMemo(() => ({ webViewId }), [webViewId]);
   const projectMenuData = useEvaluatedMenu(filteredTopMenu, menuTemplateVars);
 
+  const draftNewerAlert = isDraftNewer && !stringsLoading && (
+    <p className="tw:text-sm tw:text-destructive" data-testid="draft-newer" role="alert">
+      {localizedStrings['%interlinearizer_error_newer_model_version%']}
+    </p>
+  );
+
   const loadingOrErrorPanel = isBookMissing ? (
-    // Keyed so moving between two missing books re-announces the status message.
-    <BookNotInProjectView key={scrRef.book} projectId={projectId} webViewId={webViewId} />
+    <>
+      {draftNewerAlert && <div className="tw:p-4 tw:pb-0">{draftNewerAlert}</div>}
+      {/* Keyed so moving between two missing books re-announces the status message. */}
+      <BookNotInProjectView key={scrRef.book} projectId={projectId} webViewId={webViewId} />
+    </>
   ) : (
     <div className="tw:flex tw:flex-col tw:gap-4 tw:p-4">
       {isProjectUnavailable && !stringsLoading && (
@@ -1898,11 +1907,7 @@ function InterlinearizerLoaderInner({
         </p>
       )}
 
-      {isDraftNewer && !stringsLoading && (
-        <p className="tw:text-sm tw:text-destructive" data-testid="draft-newer" role="alert">
-          {localizedStrings['%interlinearizer_error_newer_model_version%']}
-        </p>
-      )}
+      {draftNewerAlert}
 
       {loadError && (
         <div className="tw:flex tw:flex-col tw:gap-2">

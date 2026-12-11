@@ -23,6 +23,12 @@ import useSessionPages from './useSessionPages';
 import useStoreMoveProgress from './useStoreMoveProgress';
 import { isNewerModelVersionRefusal } from '../types/model-version';
 
+/**
+ * How long a move to the C# store may go without reporting progress before the view gives up on the
+ * open.
+ */
+export const MOVE_STALL_MS = 60_000;
+
 /** The session open on the source, with what opening it answered. */
 type OpenedSession = Readonly<{
   sessionId: string;
@@ -63,6 +69,8 @@ export default function useSessionProject(
   const [opened, setOpened] = useState<OpenedSession>();
   const [isDraftNewer, setIsDraftNewer] = useState(false);
   const [openError, setOpenError] = useState<string>();
+  const [moveStalled, setMoveStalled] = useState(false);
+  const moveStalledRef = useLatestRef(moveStalled);
   /** Bumped to open a fresh session on the same project. */
   const [openCount, setOpenCount] = useState(0);
   const [draftVersion, setDraftVersion] = useState(0);
@@ -111,7 +119,8 @@ export default function useSessionProject(
           JSON.parse(await papi.commands.sendCommand('interlinearizer.getDraftEnvelope', address)),
         );
         if (isCurrent) await envelope.refresh();
-        if (!isCurrent) return reply.sessionId;
+        // A view whose move stalled shows that failure. Its cleanup closes the session.
+        if (!isCurrent || moveStalledRef.current) return reply.sessionId;
         targetRef.current = interlinearProjectId;
         if (reply.projectMissing && namedProjectRef.current === interlinearProjectId)
           onProjectMissingRef.current?.();
@@ -137,6 +146,7 @@ export default function useSessionProject(
       setOpened(undefined);
       setIsDraftNewer(false);
       setOpenError(undefined);
+      setMoveStalled(false);
       // Closed once opened, so a session still opening when the view moves on is not left open.
       opening
         .then((openedId) =>
@@ -155,6 +165,7 @@ export default function useSessionProject(
     saveTargetRef,
     onProjectMissingRef,
     namedProjectRef,
+    moveStalledRef,
   ]);
 
   const sessionId = opened?.sessionId;
@@ -200,6 +211,14 @@ export default function useSessionProject(
     sourceProjectId,
     importProjectId === undefined ? saveTargetId : undefined,
   );
+  const moving =
+    !opened && !moveStalled && !!moveProgress && moveProgress.moved < moveProgress.total;
+  const movedSoFar = moveProgress?.moved;
+  useEffect(() => {
+    if (!moving) return undefined;
+    const timer = setTimeout(() => setMoveStalled(true), MOVE_STALL_MS);
+    return () => clearTimeout(timer);
+  }, [moving, movedSoFar]);
   const pages = useSessionPages({ sessionId, bookId, scrRef });
   const { client, heldClient } = pages;
 
@@ -478,10 +497,8 @@ export default function useSessionProject(
     isDraftLoading: !opened || !draft,
     isDraftNewer,
     openError,
-    // Hides a finished move's last report, which the hook still holds when a later open of the
-    // project loads.
-    moveProgress:
-      !opened && moveProgress && moveProgress.moved < moveProgress.total ? moveProgress : undefined,
+    moveProgress: moving ? moveProgress : undefined,
+    moveStalled,
     draft,
     draftVersion,
     dirty: draft?.dirty ?? false,

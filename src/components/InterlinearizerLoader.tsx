@@ -361,6 +361,7 @@ const STRING_KEYS = [
   '%interlinearizer_error_open_heading%',
   '%interlinearizer_loading%',
   '%interlinearizer_loading_storeMove%',
+  '%interlinearizer_error_storeMoveStalled%',
   '%interlinearizer_error_projectUnavailable%',
   '%interlinearizer_error_newer_model_version%',
   '%interlinearizer_sidePanel_resize%',
@@ -631,6 +632,7 @@ function InterlinearizerLoaderInner({
     isDraftNewer,
     openError,
     moveProgress,
+    moveStalled,
     draft,
     draftVersion,
     dirty,
@@ -932,7 +934,12 @@ function InterlinearizerLoaderInner({
 
   const loadError = pagesError;
   const hasError =
-    isProjectUnavailable || isBookMissing || !!loadError || isDraftNewer || !!openError;
+    isProjectUnavailable ||
+    isBookMissing ||
+    !!loadError ||
+    isDraftNewer ||
+    !!openError ||
+    moveStalled;
   const isSettingLoading =
     isContinuousScrollLoading || isShowMorphologyLoading || isShowFreeTranslationLoading;
   // True during a cross-book swap: the live `scrRef` already names the new book but the held pages are
@@ -1961,6 +1968,17 @@ function InterlinearizerLoaderInner({
       )}
 
       {draftNewerAlert}
+
+      {moveStalled && !stringsLoading && (
+        <div className="tw:flex tw:flex-col tw:gap-2" role="alert">
+          <h2 className="tw:error-heading">
+            {localizedStrings['%interlinearizer_error_open_heading%']}
+          </h2>
+          <p className="tw:text-sm">
+            {localizedStrings['%interlinearizer_error_storeMoveStalled%']}
+          </p>
+        </div>
+      )}
 
       {openError && (
         <div className="tw:flex tw:flex-col tw:gap-2">

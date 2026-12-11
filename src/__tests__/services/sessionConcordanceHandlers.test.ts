@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 
-import type { TextAnalysis } from 'interlinearizer';
+import type { SegmentationDelta, TextAnalysis } from 'interlinearizer';
+import { resegmentBook } from '../../parsers/papi/resegmentBook';
 import {
   sessionConcordanceHandlers,
   type ConcordanceRequest,
@@ -8,23 +9,27 @@ import {
 } from '../../services/sessionConcordanceHandlers';
 import { ConcordanceEntryList, indexBook, type BookConcordance } from '../../utils/concordance';
 import * as languageTags from '../../utils/language-tags';
-import { BOOK, GLOSSED, sessionOver } from '../cache/session-source';
+import { segmentationForBook } from '../../utils/segmentation';
+import { BOOK, GLOSSED, ref, sessionOver } from '../cache/session-source';
 import { makeVerseBook } from '../test-helpers';
 
 /**
  * The concordance handlers over a session of a draft holding `analysis`, {@link GLOSSED} by default,
- * on a source whose whole text is `books`, {@link BOOK} alone by default, or still being read.
+ * on a source whose whole text is `books`, {@link BOOK} alone by default, or still being read. The
+ * session's draft sets `segmentation` in {@link BOOK}, the only book it segments.
  */
 async function handlersOver({
   analysis = GLOSSED,
   books = [indexBook(BOOK)],
   writingSystem = () => 'en',
+  segmentation,
 }: {
   analysis?: Partial<TextAnalysis>;
   books?: BookConcordance[] | 'unread' | (() => BookConcordance[]);
   writingSystem?: () => string;
+  segmentation?: SegmentationDelta;
 } = {}) {
-  const { sessions, sessionId, edit } = await sessionOver(analysis);
+  const { sessions, sessionId, edit } = await sessionOver(analysis, segmentation);
   const logger = { error: jest.fn() };
   const handlers = sessionConcordanceHandlers({
     sessions,
@@ -34,6 +39,10 @@ async function handlersOver({
       return typeof books === 'function' ? books() : books;
     },
     getWritingSystem: async () => writingSystem(),
+    getSegmentedBook: async (_sourceProjectId, bookId, segmentedBy) =>
+      bookId === BOOK.bookRef
+        ? resegmentBook(BOOK, segmentationForBook(segmentedBy, bookId))
+        : undefined,
   });
   return { handlers, sessionId, edit, logger };
 }
@@ -106,6 +115,54 @@ describe('getConcordance', () => {
     const page = JSON.parse(json);
     expect(page.rows.map((row: { form: string }) => row.form)).toEqual(['and', 'jacob', 'said']);
     expect(page.total).toBe(3);
+  });
+
+  /**
+   * The forms of the rows within the segment `segment` of a session whose draft sets
+   * `segmentation`, in collated order.
+   */
+  async function formsInSegment(segmentation: SegmentationDelta, segment: string) {
+    const { handlers, sessionId } = await handlersOver({ segmentation });
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: {
+        ...FIRST_ROW,
+        sort: 'form',
+        count: 40,
+        scope: { kind: 'segment', book: 'GEN', segment },
+      },
+    });
+    return JSON.parse(json).rows.map((row: { form: string }) => row.form);
+  }
+
+  it('serves the rows of every verse that a segment of the session merges', async () => {
+    const merged = { removedVerseStarts: ['GEN 29:4:0'], addedStarts: [] };
+
+    expect(await formsInSegment(merged, 'GEN 29:2')).toEqual([
+      'a',
+      'and',
+      'behold',
+      'he',
+      'jacob',
+      'looked',
+      'said',
+      'well',
+    ]);
+  });
+
+  it('serves the rows of the later piece of a verse that the session splits', async () => {
+    const split = {
+      removedVerseStarts: [],
+      addedStarts: [{ tokenRef: ref('went'), surfaceText: 'went' }],
+    };
+
+    expect(await formsInSegment(split, ref('went'))).toEqual(['his', 'journey', 'on', 'went']);
+  });
+
+  it("serves no rows for a segment that the session's book lacks", async () => {
+    expect(await formsInSegment({ removedVerseStarts: [], addedStarts: [] }, 'GEN 30:1')).toEqual(
+      [],
+    );
   });
 
   it('serves no rows in a book that the concordance lacks', async () => {

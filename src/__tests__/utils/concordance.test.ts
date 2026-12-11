@@ -3,24 +3,27 @@
 import type { TokenAnalysis } from 'interlinearizer';
 import { Collator } from 'platform-bible-utils';
 import type { ApprovalsByForm } from '../../types/analysis-repository';
-import { FIXTURE_STAMPS, makeVerseBook } from '../test-helpers';
+import { resegmentBook } from '../../parsers/papi/resegmentBook';
+import { FIXTURE_STAMPS, makeVerseBook, outlineOf, tokenRefOf } from '../test-helpers';
 import {
   CONTEXT_RADIUS,
   ConcordanceEntryList,
   KEPT_ORDERS,
-  type ConcordanceOrder,
   approvedAnalysisOf,
   buildConcordanceEntries,
   contextLine,
   deriveConcordanceRows,
   filterConcordanceEntries,
   indexBook,
+  outlineIndexOf,
   scopeAround,
   scopeReference,
   sectionAt,
+  segmentWords,
   tallyAnalyses,
   type ConcordanceEntry,
   type ConcordanceOccurrence,
+  type ListOrder,
   type ScopedEntry,
 } from '../../utils/concordance';
 
@@ -266,7 +269,7 @@ describe('ConcordanceEntryList', () => {
     const WHOLE_TEXT = { kind: 'text' } as const;
 
     /** The forms of the entries that `list` holds within `order`'s scope, in `order`. */
-    function formsIn(list: ConcordanceEntryList, order: ConcordanceOrder) {
+    function formsIn(list: ConcordanceEntryList, order: ListOrder) {
       return list.inOrder(order).map(({ entry }) => entry.form);
     }
 
@@ -365,7 +368,7 @@ describe('ConcordanceEntryList', () => {
       Array.from({ length: KEPT_ORDERS }, (_, verse) =>
         list.inOrder({
           sort: 'form',
-          scope: { kind: 'segment', book: 'GEN', segment: `GEN 1:${verse + 2}` },
+          scope: { kind: 'segment', book: 'GEN', start: verse, end: verse + 1 },
         }),
       );
       const compared = compare.mock.calls.length;
@@ -405,24 +408,11 @@ describe('ConcordanceEntryList', () => {
       expect(versesOf('light', scopeAround('chapter', 'GEN', 1, 2))).toEqual(['1:1', '1:2']);
     });
 
-    const SEGMENT_1_2 = { kind: 'segment', book: 'GEN', segment: 'GEN 1:2' } as const;
+    /** The words of GEN 1:2 in {@link list}. */
+    const SEGMENT_1_2 = { kind: 'segment', book: 'GEN', start: 2, end: 3 } as const;
 
-    it('finds the occurrences within a segment, leaving out another segment of its verse', () => {
-      const headed = new ConcordanceEntryList(
-        [
-          indexBook(
-            makeVerseBook([
-              { sid: 'GEN 1:2', text: 'light' },
-              { heading: 's1', verseId: 'GEN 1:2', text: 'Light' },
-            ]),
-          ),
-        ],
-        collator,
-      );
-
-      expect(headed.findInScope('light', SEGMENT_1_2)?.occurrences.map((o) => o.tokenRef)).toEqual([
-        'GEN 1:2:0',
-      ]);
+    it("finds the occurrences among a segment's words, leaving out the words before and after them", () => {
+      expect(versesOf('light', SEGMENT_1_2)).toEqual(['1:2']);
     });
 
     it('finds nothing for a form that does not occur within the scope', () => {
@@ -848,5 +838,95 @@ describe('contextLine', () => {
 
     expect(line.before).toBe(`${'𠀀'.repeat(CONTEXT_RADIUS / 2 - 1)}x`);
     expect(line.after).toBe(`x${'𠀀'.repeat(CONTEXT_RADIUS / 2 - 1)}`);
+  });
+});
+
+/**
+ * GEN 1:3 to 1:5 with verse 4 merged into 3 and verse 5 split before "night". Its words sit at
+ * positions 0–6 in the merged segment, 7–8 before the split, and 9 after it.
+ */
+function resegmentedBook() {
+  const book = makeVerseBook([
+    { sid: 'GEN 1:3', text: 'Let there be light' },
+    { sid: 'GEN 1:4', text: 'it was good' },
+    { sid: 'GEN 1:5', text: 'day and night' },
+  ]);
+  return resegmentBook(book, {
+    removedVerseStarts: [tokenRefOf(book, 'it')],
+    addedStarts: [{ tokenRef: tokenRefOf(book, 'night'), surfaceText: 'night' }],
+  });
+}
+
+const RESEGMENTED = resegmentedBook();
+const RESEGMENTED_OUTLINE = outlineOf(RESEGMENTED.segments);
+
+describe('segmentWords', () => {
+  it("finds the words of a segment that merges verses, by the first verse's id", () => {
+    expect(segmentWords(RESEGMENTED, 'GEN 1:3')).toEqual({ start: 0, end: 7 });
+  });
+
+  it('finds the words of the later piece of a split verse', () => {
+    expect(segmentWords(RESEGMENTED, tokenRefOf(RESEGMENTED, 'night'))).toEqual({
+      start: 9,
+      end: 10,
+    });
+  });
+
+  it('takes the SID of a merged verse for the segment where the verse begins', () => {
+    expect(segmentWords(RESEGMENTED, 'GEN 1:4')).toEqual({ start: 0, end: 7 });
+  });
+
+  it('finds no words for a segment the book lacks', () => {
+    expect(segmentWords(RESEGMENTED, 'GEN 2:1')).toBeUndefined();
+  });
+});
+
+describe('outlineIndexOf', () => {
+  it('finds the merged segment holding a word of a later verse', () => {
+    expect(
+      outlineIndexOf(RESEGMENTED_OUTLINE, {
+        segment: 'GEN 1:4',
+        tokenRef: tokenRefOf(RESEGMENTED, 'good'),
+      }),
+    ).toBe(0);
+  });
+
+  it('finds the later piece of a split verse holding a word after the split', () => {
+    expect(
+      outlineIndexOf(RESEGMENTED_OUTLINE, {
+        segment: 'GEN 1:5',
+        tokenRef: tokenRefOf(RESEGMENTED, 'night'),
+      }),
+    ).toBe(2);
+  });
+
+  it('finds the first piece of a split verse holding a word before the split', () => {
+    expect(
+      outlineIndexOf(RESEGMENTED_OUTLINE, {
+        segment: 'GEN 1:5',
+        tokenRef: tokenRefOf(RESEGMENTED, 'day'),
+      }),
+    ).toBe(1);
+  });
+
+  it('finds a heading by its id', () => {
+    const headed = makeVerseBook([
+      { sid: 'GEN 1:1', text: 'light' },
+      { heading: 's1', verseId: 'GEN 1:1', text: 'Light' },
+    ]);
+    const heading = headed.segments[1];
+
+    expect(
+      outlineIndexOf(outlineOf(headed.segments), {
+        segment: heading.id,
+        tokenRef: heading.tokens[0].ref,
+      }),
+    ).toBe(1);
+  });
+
+  it('finds nothing for a word of a verse the outline lacks', () => {
+    expect(outlineIndexOf(RESEGMENTED_OUTLINE, { segment: 'GEN 2:1', tokenRef: 'GEN 2:1:0' })).toBe(
+      -1,
+    );
   });
 });

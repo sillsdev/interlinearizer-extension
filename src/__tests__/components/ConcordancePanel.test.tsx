@@ -108,6 +108,11 @@ const PANEL_STRINGS = panelStrings();
 type PanelOptions = Partial<{
   /** The source text the host reads, {@link textOf}'s default by default. */
   text: FakeText;
+  /**
+   * The session's segmented book, which its pages and segment scopes follow; {@link GENESIS} by
+   * default.
+   */
+  book: Book;
   analysis: TextAnalysis;
   /**
    * The scope kind to pick once the panel has its rows. When absent, the panel keeps the book scope
@@ -186,6 +191,12 @@ const HEADED_BOOK = makeVerseBook([
   { sid: 'GEN 1:5', text: 'day' },
 ]);
 
+/** GEN 1:3 and 1:4, one segment per verse, as the whole-text read indexes them. */
+const TWO_VERSES = makeVerseBook([
+  { sid: 'GEN 1:3', text: 'Let there be light' },
+  { sid: 'GEN 1:4', text: 'it was good' },
+]);
+
 /**
  * Renders the panel over `options.analysis`, an empty analysis by default, once it has the host's
  * answers.
@@ -193,7 +204,7 @@ const HEADED_BOOK = makeVerseBook([
 async function renderPanel(options: PanelOptions = {}) {
   const rendered = await renderWithAnalysis(panelTree(options), {
     analysis: options.analysis ?? emptyAnalysis(),
-    book: GENESIS,
+    book: options.book ?? GENESIS,
     text: options.text ?? textOf(),
   });
   await rendered.settle();
@@ -361,19 +372,19 @@ describe('ConcordancePanel', () => {
   });
 
   describe('the segment scope', () => {
-    const TWO_VERSES = makeVerseBook([
+    /** GEN 1:3 to 1:5, one segment per verse, as the whole-text read indexes them. */
+    const THREE_VERSES = makeVerseBook([
       { sid: 'GEN 1:3', text: 'Let there be light' },
       { sid: 'GEN 1:4', text: 'it was good' },
+      { sid: 'GEN 1:5', text: 'day' },
     ]);
 
-    /** A book whose GEN 1:3 and 1:4 share one segment, with GEN 1:5 in its own. */
+    /** {@link THREE_VERSES} with GEN 1:3 and 1:4 sharing one segment. */
     function mergedBook() {
-      const book = makeVerseBook([
-        { sid: 'GEN 1:3', text: 'Let there be light' },
-        { sid: 'GEN 1:4', text: 'it was good' },
-        { sid: 'GEN 1:5', text: 'day' },
-      ]);
-      return resegmentBook(book, { removedVerseStarts: [tokenRefOf(book, 'it')], addedStarts: [] });
+      return resegmentBook(THREE_VERSES, {
+        removedVerseStarts: [tokenRefOf(THREE_VERSES, 'it')],
+        addedStarts: [],
+      });
     }
 
     const SEGMENT_STRINGS = panelStrings({
@@ -383,6 +394,7 @@ describe('ConcordancePanel', () => {
     it("lists only the forms of the verse's own segment before the outline arrives", async () => {
       await renderPanel({
         text: textOf({ books: [TWO_VERSES] }),
+        book: TWO_VERSES,
         currentRef: { book: 'GEN', chapterNum: 1, verseNum: 4 },
         scope: 'segment',
       });
@@ -403,7 +415,8 @@ describe('ConcordancePanel', () => {
     it('lists the forms of the outline segment holding the verse in view', async () => {
       const book = mergedBook();
       await renderPanel({
-        text: textOf({ books: [book] }),
+        text: textOf({ books: [THREE_VERSES] }),
+        book,
         outline: outlineOf(book.segments),
         currentRef: { book: 'GEN', chapterNum: 1, verseNum: 4 },
         scope: 'segment',
@@ -715,6 +728,7 @@ describe('ConcordancePanel', () => {
     it('keeps the segment that the jumped-to occurrence sits in', async () => {
       await renderPanel({
         text: textOf({ books: [HEADED_BOOK] }),
+        book: HEADED_BOOK,
         outline: outlineOf(HEADED_BOOK.segments),
         navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
         scope: 'book',
@@ -728,10 +742,59 @@ describe('ConcordancePanel', () => {
       expect(listedForms()).toEqual(['days']);
     });
 
+    /**
+     * Renders the panel over {@link TWO_VERSES} as the session segments them in `book`, jumps to the
+     * occurrence of `form`, then picks the segment scope.
+     */
+    async function jumpThenScopeSegment(book: Book, form: string): Promise<void> {
+      await renderPanel({
+        text: textOf({ books: [TWO_VERSES] }),
+        book,
+        outline: outlineOf(book.segments),
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 3 },
+        scope: 'book',
+        localizedStrings: panelStrings({
+          '%interlinearizer_concordance_scope_segment%': 'Segment {scope}',
+        }),
+      });
+      await clickOccurrence(form, tokenRefOf(TWO_VERSES, form));
+      await settle();
+      await userEvent.click(screen.getByTestId('concordance-scope-segment'));
+      await settle();
+    }
+
+    it('keeps the merged segment that holds the jumped-to occurrence', async () => {
+      await jumpThenScopeSegment(
+        resegmentBook(TWO_VERSES, {
+          removedVerseStarts: [tokenRefOf(TWO_VERSES, 'it')],
+          addedStarts: [],
+        }),
+        'good',
+      );
+
+      expect(listedForms()).toEqual(['be', 'good', 'it', 'let', 'light', 'there', 'was']);
+      expect(screen.getByTestId('concordance-scope-segment')).toHaveTextContent(
+        'Segment GEN 1:3–4',
+      );
+    });
+
+    it('keeps the later piece of a split verse that holds the jumped-to occurrence', async () => {
+      await jumpThenScopeSegment(
+        resegmentBook(TWO_VERSES, {
+          removedVerseStarts: [],
+          addedStarts: [{ tokenRef: tokenRefOf(TWO_VERSES, 'be'), surfaceText: 'be' }],
+        }),
+        'light',
+      );
+
+      expect(listedForms()).toEqual(['be', 'light']);
+    });
+
     it("takes the verse's first segment again on a return to the verse that a jump to a heading went to", async () => {
       await renderPanel({
         beside: <NavigateProbe />,
         text: textOf({ books: [HEADED_BOOK] }),
+        book: HEADED_BOOK,
         navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
         scope: 'book',
       });

@@ -1,6 +1,6 @@
 import type { CommandHandlers } from 'papi-shared-types';
 import type { AnalysisRepository } from '../types/analysis-repository';
-import type { AnalysisSessions } from './analysisSessions';
+import type { AnalysisSessions, Session } from './analysisSessions';
 import type * as bookService from './bookService';
 import {
   CONCORDANCE_SCOPE_KINDS,
@@ -10,6 +10,7 @@ import {
   approvedAnalysisOf,
   deriveConcordanceRows,
   filterConcordanceEntries,
+  segmentWords,
   tallyAnalyses,
   type BookConcordance,
   type ConcordanceAnalysisTally,
@@ -18,6 +19,7 @@ import {
   type ConcordanceOrder,
   type ConcordanceScope,
   type ConcordanceStatus,
+  type ListScope,
   type ScopedEntry,
   type SectionRange,
 } from '../utils/concordance';
@@ -131,6 +133,7 @@ export type SessionConcordanceHost = Readonly<{
   logger: Readonly<{ error: (message: string, error: unknown) => void }>;
   getConcordanceBooks: typeof bookService.getConcordanceBooks;
   getWritingSystem: typeof bookService.getWritingSystem;
+  getSegmentedBook: typeof bookService.getSegmentedBook;
 }>;
 
 /** The rows of `entries`, joined to the approvals of their forms. */
@@ -191,6 +194,7 @@ export function sessionConcordanceHandlers({
   logger,
   getConcordanceBooks,
   getWritingSystem,
+  getSegmentedBook,
 }: SessionConcordanceHost) {
   /**
    * The entries merged from each array of books, with the tag they were collated by. A page is
@@ -212,6 +216,25 @@ export function sessionConcordanceHandlers({
     const entries = new ConcordanceEntryList(books, collatorForTag(writingSystem));
     built.set(books, { writingSystem, entries });
     return entries;
+  }
+
+  /**
+   * `scope` as the entries read it, with a segment scope's segment found in the session's
+   * segmentation. A segment that the session's book lacks, or a book that the source lacks, covers
+   * no words.
+   *
+   * @throws If the session's segmentation cannot be read, or the book of a segment scope cannot be
+   *   read or tokenized.
+   */
+  async function listScopeOf(session: Session, scope: ConcordanceScope): Promise<ListScope> {
+    if (scope.kind !== 'segment') return scope;
+    const book = await getSegmentedBook(
+      session.scope.sourceProjectId,
+      scope.book,
+      (await session.repository.getScope()).segmentation,
+    );
+    const words = book && segmentWords(book, scope.segment);
+    return { kind: 'segment', book: scope.book, ...(words ?? { start: 0, end: 0 }) };
   }
 
   async function getConcordance({
@@ -238,8 +261,9 @@ export function sessionConcordanceHandlers({
         }
         const { repository } = session;
         assertScopeValid(request.scope);
+        const scope = await listScopeOf(session, request.scope);
         if ('form' in request) {
-          const scoped = entries.findInScope(request.form, request.scope);
+          const scoped = entries.findInScope(request.form, scope);
           const occurrences = scoped?.occurrences ?? [];
           const approved = scoped ? await repository.findApprovalsByForm([request.form]) : {};
           const analyses = await repository.getTokenAnalyses([
@@ -272,7 +296,7 @@ export function sessionConcordanceHandlers({
               )
             : scoped;
         if ('rowOf' in request) {
-          const scoped = entries.findInScope(request.rowOf, request.scope);
+          const scoped = entries.findInScope(request.rowOf, scope);
           const kept = scoped ? await filtered([scoped]) : [];
           const answer: ConcordanceRowAnswer =
             kept.length > 0 ? { row: (await summarizeRows(repository, kept))[0] } : {};
@@ -280,7 +304,7 @@ export function sessionConcordanceHandlers({
         }
         if (!CONCORDANCE_SORTS.includes(request.sort))
           throw new Error(`Unknown concordance sort ${request.sort}`);
-        const { offset, count, scope } = request;
+        const { offset, count } = request;
         let total: number;
         let pageEntries: readonly ScopedEntry[];
         if (
@@ -295,7 +319,7 @@ export function sessionConcordanceHandlers({
             .slice(offset, offset + count)
             .map((entry) => ({ entry, occurrences: entry.occurrences }));
         } else {
-          const kept = await filtered(entries.inOrder(request));
+          const kept = await filtered(entries.inOrder({ ...request, scope }));
           total = kept.length;
           pageEntries = kept.slice(offset, offset + count);
         }

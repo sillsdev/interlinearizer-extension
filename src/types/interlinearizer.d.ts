@@ -1227,6 +1227,8 @@ declare module 'papi-shared-types' {
      *   that is not a non-negative integer (logged before rethrowing).
      * @throws If the session is not open, or its analysis or its source's language tag cannot be
      *   read (logged before rethrowing).
+     * @throws If the book of a segment scope cannot be read or tokenized (logged before
+     *   rethrowing).
      */
     'interlinearizer.getConcordance': (
       args: import('interlinearizer').SessionCommandArgs & {

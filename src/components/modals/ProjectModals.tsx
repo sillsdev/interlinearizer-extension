@@ -320,12 +320,13 @@ export default function ProjectModals({
 
   /**
    * Called when the metadata modal saves changes. When the edited project is the active one, merges
-   * the saved fields into `activeProject`, the refreshed `updatedAt` included.
+   * the saved fields into `activeProject`, the refreshed `updatedAt` included. A cleared
+   * description leaves the key out, as in every other summary the state holds.
    */
   const handleMetadataProjectSaved = useCallback(
     (updated: { name?: string; description?: string; updatedAt?: string }) => {
       if (activeProject && resolvedMetadataProject?.id === activeProject.id)
-        setActiveProject({ ...activeProject, ...updated });
+        setActiveProject(toProjectSummary({ ...activeProject, ...updated }));
     },
     [activeProject, resolvedMetadataProject, setActiveProject],
   );

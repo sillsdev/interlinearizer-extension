@@ -803,6 +803,23 @@ describe('fwLiteLexiconProvider searchSenses by form', () => {
     expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-1']);
   });
 
+  it('drops an entry the lexicon matched by reading a letter with a stroke as the plain letter, when the search is exact', async () => {
+    serve(
+      stubService({
+        getEntries: jest.fn(async () => [
+          entry({ id: 'e-plain', lexemeForm: { pl: 'lodz' } }),
+          entry({ id: 'e-stroke', lexemeForm: { pl: 'Łódź' } }),
+        ]),
+      }),
+    );
+
+    const candidates = await fwLiteLexiconProvider
+      .connect(LEXICON)
+      .searchSenses(formQuery('lodz', { exact: true }));
+
+    expect(candidates.map((c) => c.entryRef.entryId)).toEqual(['e-plain']);
+  });
+
   it('keeps only an entry whose whole form, ignoring surrounding spaces, matches when the search is exact', async () => {
     serve(
       stubService({

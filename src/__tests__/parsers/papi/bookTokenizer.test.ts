@@ -74,14 +74,14 @@ describe('tokenizeBook', () => {
         [{ sid: 'GEN 1:1', text: 'Light.' }],
         [
           { marker: 'id', text: 'English' },
-          { marker: 'mt1', text: 'The Book' },
+          { marker: 'rem', text: 'The Book' },
         ],
       ),
     );
     expect(book.segments.map((segment) => segment.id)).toEqual(['GEN 1:1']);
     expect(book.frontMatter?.map(({ marker, baselineText }) => [marker, baselineText])).toEqual([
       ['id', 'English'],
-      ['mt1', 'The Book'],
+      ['rem', 'The Book'],
     ]);
     expect(book.frontMatter?.[1].tokens.map(({ ref, surfaceText }) => [ref, surfaceText])).toEqual([
       ['GEN front1:0', 'The'],

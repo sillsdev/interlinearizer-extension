@@ -587,20 +587,42 @@ describe('extractBookFromUsj', () => {
     expect(extractBookFromUsj(usj, WS).segments).toEqual([]);
   });
 
-  it('drops a heading in the introduction, ahead of any chapter', () => {
+  it("files a heading in the introduction under chapter 1's verse 0, ahead of the chapter's own and numbered with them", () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'GEN', content: [] },
         { type: 'para', marker: 's1', content: ['About This Book'] },
+        { type: 'chapter', number: '1', sid: 'GEN 1' },
+        { type: 'para', marker: 's1', content: ['The Creation'] },
       ],
     };
-    expect(extractBookFromUsj(usj, WS).segments).toEqual([]);
+    expect(extractBookFromUsj(usj, WS).segments).toEqual([
+      {
+        kind: 'heading',
+        id: 'GEN 1:0/s1',
+        verseId: 'GEN 1:0',
+        verseNumber: '0',
+        marker: 's1',
+        charIndex: 0,
+        text: 'About This Book',
+      },
+      {
+        kind: 'heading',
+        id: 'GEN 1:0/s1#2',
+        verseId: 'GEN 1:0',
+        verseNumber: '0',
+        marker: 's1',
+        charIndex: 0,
+        text: 'The Creation',
+      },
+    ]);
   });
 
-  it('keeps the identification line and every paragraph ahead of the first chapter as front matter', () => {
+  it('makes each published paragraph ahead of the first chapter a heading, leaving notes, blank lines, and empty paragraphs out', () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'GEN', content: ['English: Genesis'] },
+        { type: 'para', marker: 'h', content: ['Genesis'] },
         { type: 'para', marker: 'mt1', content: ['Genesis'] },
         { type: 'para', marker: 'is1', content: ['Introduction'] },
         { type: 'para', marker: 'ib' },
@@ -615,17 +637,64 @@ describe('extractBookFromUsj', () => {
             { type: 'note', marker: 'f', content: [' Or origins.'] },
           ],
         },
+        { type: 'para', marker: 'ie' },
         { type: 'chapter', number: '1', sid: 'GEN 1' },
-        { type: 'para', marker: 's1', content: ['The Creation'] },
         { type: 'para', marker: 'p', content: [{ type: 'verse', sid: 'GEN 1:1' }, 'Light.'] },
       ],
     };
-    expect(extractBookFromUsj(usj, WS).frontMatter).toEqual([
+    const introHeading = (marker: string, text: string) => ({
+      kind: 'heading',
+      id: `GEN 1:0/${marker}`,
+      verseId: 'GEN 1:0',
+      verseNumber: '0',
+      marker,
+      charIndex: 0,
+      text,
+    });
+    const rawBook = extractBookFromUsj(usj, WS);
+    expect(rawBook.segments).toEqual([
+      introHeading('h', 'Genesis'),
+      introHeading('mt1', 'Genesis'),
+      introHeading('is1', 'Introduction'),
+      introHeading('ip', 'Genesis tells of beginnings.'),
+      { kind: 'verse', sid: 'GEN 1:1', number: '1', text: 'Light.' },
+    ]);
+    expect(rawBook.frontMatter).toEqual([{ marker: 'id', text: 'GEN English: Genesis' }]);
+  });
+
+  it('keeps the identification line and the unpublished paragraphs ahead of the first chapter as front matter', () => {
+    const usj: UsjDocument = {
+      content: [
+        { type: 'book', code: 'GEN', content: ['English: Genesis'] },
+        { type: 'para', marker: 'usfm', content: ['3.0'] },
+        { type: 'para', marker: 'ide', content: ['UTF-8'] },
+        { type: 'para', marker: 'sts', content: ['2'] },
+        {
+          type: 'para',
+          marker: 'rem',
+          content: [
+            'Checked',
+            { type: 'optbreak' },
+            ' ',
+            { type: 'note', marker: 'f', content: ['once'] },
+          ],
+        },
+        { type: 'para', marker: 'rem' },
+        { type: 'chapter', number: '1', sid: 'GEN 1' },
+        { type: 'para', marker: 'p', content: [{ type: 'verse', sid: 'GEN 1:1' }, 'Light.'] },
+      ],
+    };
+    const rawBook = extractBookFromUsj(usj, WS);
+    expect(rawBook.frontMatter).toEqual([
       { marker: 'id', text: 'GEN English: Genesis' },
-      { marker: 'mt1', text: 'Genesis' },
-      { marker: 'is1', text: 'Introduction' },
-      { marker: 'ib', text: '' },
-      { marker: 'ip', text: 'Genesis tells of beginnings. Or origins.' },
+      { marker: 'usfm', text: '3.0' },
+      { marker: 'ide', text: 'UTF-8' },
+      { marker: 'sts', text: '2' },
+      { marker: 'rem', text: 'Checked once' },
+      { marker: 'rem', text: '' },
+    ]);
+    expect(rawBook.segments).toEqual([
+      { kind: 'verse', sid: 'GEN 1:1', number: '1', text: 'Light.' },
     ]);
   });
 

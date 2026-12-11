@@ -1735,9 +1735,10 @@ declare module 'interlinearizer' {
     invalidVerseIds: string[];
 
     /**
-     * Paragraphs ahead of the first chapter or verse — the identification line, headers, titles,
-     * and introduction — in document order, kept outside the text layer to recognize analyses other
-     * tools made of that text. Absent when the book has none.
+     * Paragraphs ahead of the first chapter or verse that never get published — the identification
+     * line and remarks — in document order, kept outside the text layer to recognize analyses other
+     * tools made of that text. Absent when the book has none. Headers, titles, and the introduction
+     * are heading segments instead.
      */
     frontMatter?: FrontMatterParagraph[];
   }
@@ -1844,13 +1845,14 @@ declare module 'interlinearizer' {
 
   /** Identifies the heading paragraph a {@link Segment} holds. */
   export interface SegmentHeading {
-    /** USFM marker of the heading paragraph, e.g. `"s1"`, `"ms"`, `"r"`. */
+    /** USFM marker of the heading paragraph, e.g. `"s1"`, `"ms"`, `"r"`, `"mt1"`, `"ip"`. */
     marker: string;
 
     /**
-     * SID of the verse the heading falls within — the verse before it, or `"<book> <chapter>:0"`
-     * for a heading ahead of a chapter's first verse. Paratext files the heading's interlinear data
-     * under this verse.
+     * SID of the verse the heading falls within — the verse before it, `"<book> <chapter>:0"` for a
+     * heading ahead of a chapter's first verse, or `"<book> 1:0"` for a header, title, or
+     * introduction paragraph ahead of the first chapter. Paratext files the heading's interlinear
+     * data under this verse.
      */
     verseId: string;
 

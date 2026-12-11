@@ -614,33 +614,40 @@ describe('anchorVerseClusters', () => {
     });
   });
 
-  describe('front matter', () => {
+  describe('front matter and the introduction', () => {
     /**
-     * The string PT9 indexes chapter 1's verse 0 against: the front matter, then the chapter's
-     * opening.
+     * The string PT9 indexes chapter 1's verse 0 against: the front matter, the introduction, then
+     * the chapter's opening.
      */
-    const pt9Verse = '\\id GEN English \\ip the story of the creation \\c 1 \\s1 The Creation';
+    const pt9Verse =
+      '\\id GEN the creation \\rem draft \\ip the story of the creation \\c 1 \\s1 The Creation';
     const frontMatter = [
-      { marker: 'id', text: 'English' },
-      { marker: 'ip', text: 'the story of the creation' },
+      { marker: 'id', text: 'GEN the creation' },
+      { marker: 'rem', text: 'draft' },
     ];
+    const introAt = (text: string) => pt9Verse.indexOf(text, pt9Verse.indexOf('\\ip'));
 
-    /** Chapter 1's opening heading, filed with the front matter under GEN 1:0. */
-    function openingHeading() {
+    /** The introduction and chapter 1's opening heading, filed with the front matter under GEN 1:0. */
+    function introAndOpening() {
       return makeVerseBook(
-        [{ heading: 's1', verseId: 'GEN 1:0', text: 'The Creation' }],
+        [
+          { heading: 'ip', verseId: 'GEN 1:0', text: 'the story of the creation' },
+          { heading: 's1', verseId: 'GEN 1:0', text: 'The Creation' },
+        ],
         frontMatter,
       );
     }
 
-    it('keeps clusters over the front matter off the chapter heading that shares their forms', () => {
-      const book = openingHeading();
+    it('anchors clusters to the introduction and the chapter heading, apart from the front matter that shares their forms', () => {
+      const book = introAndOpening();
 
       const result = anchorVerseClusters(
         book.segments,
         [
-          mkCluster(pt9Verse.indexOf('the story'), 3, [['Word:the', 'intro']]),
-          mkCluster(pt9Verse.indexOf('creation'), 8, [['Word:creation', 'intro']]),
+          mkCluster(pt9Verse.indexOf('the creation'), 3, [['Word:the', 'id']]),
+          mkCluster(pt9Verse.indexOf('creation'), 8, [['Word:creation', 'id']]),
+          mkCluster(introAt('the story'), 3, [['Word:the', 'intro']]),
+          mkCluster(introAt('creation'), 8, [['Word:creation', 'intro']]),
           mkCluster(pt9Verse.indexOf('The Creation'), 3, [['Word:the', 'heading']]),
           mkCluster(pt9Verse.indexOf('Creation'), 8, [['Word:creation', 'heading']]),
         ],
@@ -648,6 +655,8 @@ describe('anchorVerseClusters', () => {
       );
 
       expect(result.groups.map((g) => [g.token.ref, g.word?.lexeme.senseId])).toEqual([
+        ['GEN 1:0/ip:0', 'intro'],
+        ['GEN 1:0/ip:17', 'intro'],
         ['GEN 1:0/s1:0', 'heading'],
         ['GEN 1:0/s1:4', 'heading'],
       ]);
@@ -655,12 +664,27 @@ describe('anchorVerseClusters', () => {
       expect(countDrops(result, 'formMismatch')).toBe(0);
     });
 
-    it('counts a phrase over the front matter as a front-matter drop', () => {
-      const book = openingHeading();
+    it('anchors a phrase in the introduction', () => {
+      const book = introAndOpening();
 
       const result = anchorVerseClusters(
         book.segments,
-        [mkCluster(pt9Verse.indexOf('the story'), 9, [['Phrase:the story']])],
+        [mkCluster(introAt('the story'), 9, [['Phrase:the story']])],
+        book.frontMatter,
+      );
+
+      expect(result.phrases.map((p) => p.tokens.map((t) => t.ref))).toEqual([
+        ['GEN 1:0/ip:0', 'GEN 1:0/ip:4'],
+      ]);
+      expect(result.drops).toEqual([]);
+    });
+
+    it('counts a phrase over the front matter as a front-matter drop', () => {
+      const book = introAndOpening();
+
+      const result = anchorVerseClusters(
+        book.segments,
+        [mkCluster(pt9Verse.indexOf('the creation'), 12, [['Phrase:the creation']])],
         book.frontMatter,
       );
 
@@ -668,12 +692,12 @@ describe('anchorVerseClusters', () => {
       expect(countDrops(result, 'frontMatter')).toBe(1);
     });
 
-    it('accounts for front matter filed alone, with no chapter opening', () => {
+    it('accounts for front matter filed alone, with no introduction or chapter opening', () => {
       const book = makeVerseBook([{ sid: 'GEN 1:1', text: 'In the beginning.' }], frontMatter);
 
       const result = anchorVerseClusters(
         [],
-        [mkCluster(pt9Verse.indexOf('story'), 5, [['Word:story']])],
+        [mkCluster(pt9Verse.indexOf('creation'), 8, [['Word:creation']])],
         book.frontMatter,
       );
 

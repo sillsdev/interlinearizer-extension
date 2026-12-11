@@ -116,7 +116,7 @@ function retagMessage(
  *   analysis languages come from the draft.
  * @param props.isSyncLocked - Whether Send/Receive blocks edits on the source. Project Info
  *   disables the open project's language actions meanwhile, because the session refuses them. On
- *   the C# store it disables Save too, because the backend refuses a metadata edit meanwhile.
+ *   the C# store it disables Save too, because a metadata edit is refused meanwhile.
  * @param props.lexiconLanguages - The linked lexicon's analysis languages, which Project Info lists
  *   and offers to add. Empty while no lexicon is linked or its languages are unknown.
  * @param props.locales - Interface languages that Project Info names languages in.

@@ -6,9 +6,9 @@ import type {
   TokenSnapshot,
 } from 'interlinearizer';
 import type { CommandHandlers } from 'papi-shared-types';
-import { isDraftRepository } from '../types/analysis-repository';
 import {
   assertOnDraft,
+  draftStateOf,
   type AnalysisSessions,
   type EditOutcome,
   type Session,
@@ -889,10 +889,7 @@ export function sessionEditHandlers({
         if (retag && deleteTextOf !== undefined)
           throw new Error('Interlinearizer: a language change either moves text or deletes it');
         const draft = await session.repository.getWholeDraft();
-        const { repository } = session;
-        const unreadableBooks = isDraftRepository(repository)
-          ? (await repository.getDraftState()).unreadableBooks
-          : [];
+        const { unreadableBooks } = await draftStateOf(session);
         // A book that can't be read would keep the text that this change moves or deletes.
         if ((retag || deleteTextOf !== undefined) && unreadableBooks.length > 0)
           throw new Error(
@@ -968,7 +965,8 @@ export function sessionEditHandlers({
       target,
       intent,
       async (buffer, session) => {
-        const draft = assertOnDraft(session, 'discard');
+        assertOnDraft(session, 'discard');
+        const draft = session.repository;
         const saved = await savedContentOf(session);
         const outcome = await stage(buffer, draft, saved);
         const { sourceProjectId } = session.scope;

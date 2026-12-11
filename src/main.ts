@@ -1051,8 +1051,8 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
   sessions = activeSessions;
   activeSessions.setCSharpStore(
     await projectStorage.getCSharpStore(executionToken).catch((e) => {
-      logger.error('Interlinearizer: could not read whether the C# store is on; it stays on', e);
-      return true;
+      logger.error('Interlinearizer: could not read whether the C# store is on; it stays off', e);
+      return false;
     }),
   );
   context.registrations.add(

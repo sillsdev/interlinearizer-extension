@@ -516,7 +516,7 @@ export class AnalysisSessions {
   /**
    * Turns on or off opening each later session's interlinear project, other than a Paratext 9
    * import, on the C# store. A session there edits the project itself rather than a draft. Off
-   * until turned on.
+   * until turned on, which activation does unless the stored choice is off or cannot be read.
    */
   setCSharpStore(on: boolean): void {
     this.onCSharpStore = on;

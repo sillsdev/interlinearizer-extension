@@ -2421,7 +2421,7 @@ describe('AnalysisSessions', () => {
         const { sessions, sessionId, storage } = await reopenedAfterAnchoring();
         await sessions.run(sessionId, async (session) =>
           jest
-            .spyOn(session.repository, 'getDraftState')
+            .spyOn(session.repository, 'getState')
             .mockRejectedValueOnce(new Error('read failed')),
         );
         await expect(

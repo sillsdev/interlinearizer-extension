@@ -229,32 +229,41 @@ describe('copyAnalysisInto', () => {
 
 /**
  * A stand-in for the C# host's repository commands, recording every apply. Its project `proj-1`
- * holds `hostHolds`.
+ * holds `hostHolds`, and has `hostLanguages` as its analysis languages.
  */
-function fakeHostCommands({ hostHolds = emptyAnalysis() } = {}) {
+function fakeHostCommands({ hostHolds = emptyAnalysis(), hostLanguages = ['en'] } = {}) {
   const applied: unknown[] = [];
   const sender = jest.fn().mockImplementation(async (command: string, args: object) => {
     const method = command.slice(REPOSITORY_COMMAND_PREFIX.length);
     if (method === 'listProjects') return [{ id: 'proj-1' }];
+    if (method === 'getScope') return { analysisLanguages: hostLanguages };
     if (method === 'exportAll')
-      return { scope: { analysisLanguages: ['en'] }, analysis: hostHolds };
+      return { scope: { analysisLanguages: hostLanguages }, analysis: hostHolds };
     if (method === 'apply') {
       applied.push(args);
-      return { intent: 'copy' };
+      return { intent: 'copy', scope: { analysisLanguages: hostLanguages } };
     }
     return undefined;
   });
   return { sender, applied };
 }
 
-/** Saved projects holding `project`, if any, recording each emptying. */
+/** Saved projects holding `project`, if any, recording each emptying and each language write. */
 function savedHolding(project?: InterlinearProject) {
   const clearAnalysis = jest.fn<
     ReturnType<SavedProjects['clearAnalysis']>,
     Parameters<SavedProjects['clearAnalysis']>
   >(async () => project);
-  const saved: SavedProjects = { getProject: async () => project, clearAnalysis };
-  return { saved, clearAnalysis };
+  const setAnalysisLanguages = jest.fn<
+    ReturnType<SavedProjects['setAnalysisLanguages']>,
+    Parameters<SavedProjects['setAnalysisLanguages']>
+  >(async () => {});
+  const saved: SavedProjects = {
+    getProject: async () => project,
+    clearAnalysis,
+    setAnalysisLanguages,
+  };
+  return { saved, clearAnalysis, setAnalysisLanguages };
 }
 
 /** `proj-1` as saved, with the analysis of {@link analysisOfBeginning}. */
@@ -439,6 +448,44 @@ describe('openStoreProject', () => {
       'storage refused the write',
     );
     expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }, { tokenAnalysisLinks: 1 }]);
+  });
+
+  it("gives the saved project the host's analysis languages when they differ", async () => {
+    const { sender } = fakeHostCommands({ hostLanguages: ['fr'] });
+    const { saved, setAnalysisLanguages } = savedHolding(makeStubProject('proj-1'));
+
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+
+    expect(setAnalysisLanguages).toHaveBeenCalledWith('proj-1', ['fr']);
+  });
+
+  it("leaves the saved project's analysis languages alone when they match the host's", async () => {
+    const { sender } = fakeHostCommands();
+    const { saved, setAnalysisLanguages } = savedHolding(makeStubProject('proj-1'));
+
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+
+    expect(setAnalysisLanguages).not.toHaveBeenCalled();
+  });
+
+  it('gives the saved project the analysis languages that the host reports after an apply that changes them', async () => {
+    const { sender } = fakeHostCommands({ hostLanguages: ['de'] });
+    const { saved, setAnalysisLanguages } = savedHolding(makeStubProject('proj-1'));
+    const repository = await openStoreProject(
+      sender,
+      saved,
+      { ...PROJ_1_SUMMARY, analysisLanguages: ['de'] },
+      ignoreProgress,
+    );
+    const before = await repository.getScope();
+    expect(setAnalysisLanguages).not.toHaveBeenCalled();
+
+    await repository.apply({
+      intent: 'setAnalysisLanguage',
+      scope: { before, after: { ...before, analysisLanguages: ['es'] } },
+    });
+
+    expect(setAnalysisLanguages).toHaveBeenCalledWith('proj-1', ['de']);
   });
 
   it('keeps the saved project when the move fails', async () => {

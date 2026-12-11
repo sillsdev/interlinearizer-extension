@@ -265,6 +265,8 @@ function savedWithAnalysis(): InterlinearProject {
 /** {@link analysisOfBeginning}'s token analysis as the move gives it to the host. */
 const MOVED_BEGINNING: TokenAnalysis = { ...BEGINNING, id: movedId('proj-1', 'ta-1') };
 
+function ignoreProgress(): void {}
+
 /** `proj-1`'s summary, as the host opens it. */
 const PROJ_1_SUMMARY = toProjectSummary(makeStubProject('proj-1'));
 
@@ -294,7 +296,7 @@ describe('openStoreProject', () => {
     };
     const { saved, clearAnalysis } = savedHolding(project);
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
 
     expect(applied).toStrictEqual([
       {
@@ -352,7 +354,7 @@ describe('openStoreProject', () => {
       analysis: { ...emptyAnalysis(), tokenAnalyses },
     });
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
 
     expect(createsOf(applied)).toStrictEqual([
       {},
@@ -367,10 +369,39 @@ describe('openStoreProject', () => {
     });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
 
     expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalysisLinks: 1 }]);
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
+  });
+
+  it('reports the records that the host holds before the first apply of records and after each', async () => {
+    const { sender, applied } = fakeHostCommands({
+      hostHolds: { ...emptyAnalysis(), tokenAnalyses: [MOVED_BEGINNING] },
+    });
+    const tokenAnalysisLinks = Array.from({ length: MOVE_CHUNK_RECORDS + 1 }, (_, index) =>
+      makeTokenLink('ta-1', 'GEN 1:1:0', { id: `link-${index}` }),
+    );
+    const { saved } = savedHolding({
+      ...makeStubProject('proj-1'),
+      analysis: { ...emptyAnalysis(), tokenAnalyses: [BEGINNING], tokenAnalysisLinks },
+    });
+
+    // Reports join the applies in one log, so the log shows when each report came.
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, (progress) => applied.push(progress));
+
+    const total = MOVE_CHUNK_RECORDS + 2;
+    const log = applied.map((entry) =>
+      typeof entry === 'object' && entry && 'moved' in entry ? entry : 'apply',
+    );
+    expect(log).toStrictEqual([
+      'apply',
+      { moved: 1, total },
+      'apply',
+      { moved: MOVE_CHUNK_RECORDS + 1, total },
+      'apply',
+      { moved: total, total },
+    ]);
   });
 
   it('refuses to open when the host holds a record that the move would not create', async () => {
@@ -379,7 +410,7 @@ describe('openStoreProject', () => {
     });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
       'proj-1 holds analysis both on the C# store and in its saved project',
     );
     expect(applied).toStrictEqual([]);
@@ -393,7 +424,7 @@ describe('openStoreProject', () => {
     const { sender, applied } = fakeHostCommands();
     const { saved, clearAnalysis } = savedHolding(project);
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
 
     expect(applied).toStrictEqual([]);
     expect(clearAnalysis).not.toHaveBeenCalled();
@@ -404,7 +435,7 @@ describe('openStoreProject', () => {
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
     clearAnalysis.mockRejectedValue(new Error('storage refused the write'));
 
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
       'storage refused the write',
     );
     expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }, { tokenAnalysisLinks: 1 }]);
@@ -420,7 +451,7 @@ describe('openStoreProject', () => {
     });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY)).rejects.toThrow(
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
       'the host refused the changes',
     );
     expect(clearAnalysis).not.toHaveBeenCalled();

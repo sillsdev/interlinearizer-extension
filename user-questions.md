@@ -375,18 +375,20 @@ Questions we'd like answered:
 
 #227, #228, #514
 
-## Glossing book titles and introductions
+## How book titles and introductions look
 
-Headers, titles, and introduction paragraphs (`\h`, `\toc1`–`\toc3`, `\mt`, `\is`, `\ip`, and so
-on) can now be glossed, and their Paratext 9 glosses import. Each shows as a heading row above
-chapter 1, labeled by its marker. The identification line and remarks (`\id`, `\rem`) are not
-glossable.
+Book titles and introductions now show above chapter 1, one row per paragraph. Like section headings,
+each row is labeled by its USFM marker (`mt1`, `is1`, `ip`, ...) where a verse number would go, with
+no other styling. In Segment view, a divider line sits above the first of consecutive headings, and
+introduction paragraphs get none. In Continuous view, they all run inline with the text.
 
 Questions we'd like answered:
 
-1. **Should `\h` and `\toc1`–`\toc3` be glossable?** They usually repeat the book's name, which adds
-   a few near-identical rows ahead of the title.
-2. **Should titles and the introduction look different from section headings?** For now, only the
-   marker label tells them apart.
+1. **Should titles and headings stand out?** For example, larger or bold text, rather than only the
+   marker label.
+2. **Are marker labels clear?** Or should rows say what they are, such as "Title" or
+   "Introduction"?
+3. **Is one divider above a run of headings right?** Or should each heading get one, or should the
+   line's weight show the heading's level?
 
 #495, #925

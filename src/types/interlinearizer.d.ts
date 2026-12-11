@@ -105,7 +105,8 @@ declare module 'papi-shared-types' {
      *
      * @param sourceProjectId - Platform.Bible project ID of the source text to query.
      * @returns A JSON string containing the projects' summaries, with no analysis; `"[]"` when none
-     *   exist.
+     *   exist. A project whose saved copy holds no analysis is listed without an analysis count or
+     *   books when the C# host may hold its analysis.
      * @throws {SyntaxError} If the stored project summaries contain invalid JSON.
      * @throws {Error} If the stored project summaries were written by a newer build, or are
      *   corrupt.
@@ -1421,7 +1422,9 @@ declare module 'papi-shared-types' {
     'interlinearizer.readPerf': () => Promise<string | undefined>;
 
     /**
-     * Updates the metadata of an existing interlinearizer project.
+     * Updates the metadata of an existing interlinearizer project, and of any copy the C# host
+     * holds while the store is on or a session edits the project there. A failure to update the
+     * host's copy is only logged.
      *
      * @param interlinearProjectId - UUID of the interlinearizer project to update.
      * @param name - New user-facing name; omit or pass `undefined` to clear.
@@ -1432,6 +1435,8 @@ declare module 'papi-shared-types' {
      *   if no project with that ID exists.
      * @throws If storage fails. The error is logged and an error notification is sent before
      *   rethrowing so callers do not need to send a second notification.
+     * @throws If Send/Receive blocks edits on the project's source while the C# store is on, or
+     *   while a session edits the project there.
      */
     'interlinearizer.updateProjectMetadata': (
       interlinearProjectId: string,

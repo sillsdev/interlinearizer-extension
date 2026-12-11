@@ -252,6 +252,19 @@ type SegmentListViewProps = Readonly<{
   wordTokenByRef: ReadonlyMap<string, Token & { type: 'word' }>;
 }>;
 
+/** Whether `segment` is a heading, introduction prose aside. */
+function isHeadingRow(segment: OutlineSegment | undefined): boolean {
+  return segment?.heading !== undefined && !isIntroProse(segment.heading.marker);
+}
+
+/**
+ * Whether a divider line goes above the segment at `index` of `outline`: above a heading that opens
+ * a run of headings, unless it opens the book.
+ */
+function drawsHeadingDivider(outline: readonly OutlineSegment[], index: number): boolean {
+  return index > 0 && isHeadingRow(outline[index]) && !isHeadingRow(outline[index - 1]);
+}
+
 /**
  * Renders the scroll-anchored, infinitely-scrolling list of segments for the active book. Owns the
  * scroll container, the mounted window into the book's segments, the LocateFixed "scroll to active
@@ -769,7 +782,7 @@ export default function SegmentListView({
                     {/* Negative margins cancel the line's height and the extra `tw:gap-2` row gap that
                         the list adds for it. The divider then sits inside the gap that the height
                         table already charges. */}
-                    {seg.heading && !isIntroProse(seg.heading.marker) && bookIndex > 0 && (
+                    {drawsHeadingDivider(outline, bookIndex) && (
                       <div
                         aria-hidden="true"
                         className="tw:-my-1.25 tw:h-0.5 tw:w-full tw:flex-none tw:bg-muted-foreground/60"

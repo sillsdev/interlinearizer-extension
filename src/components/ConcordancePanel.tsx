@@ -33,6 +33,7 @@ import {
 import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
 import type { ConcordanceRowSummary } from '../services/sessionConcordanceHandlers';
 import {
+  outlineIndexOf,
   scopeAround,
   scopeReference,
   sectionAt,
@@ -159,11 +160,10 @@ export default function ConcordancePanel({
   const { book, chapterNum, verseNum } = currentRef;
 
   /**
-   * The verse that the last jump to an occurrence went to, with the section and segment that the
-   * occurrence sits in. A heading's words sit in the section that the heading opens, whereas a jump
-   * to them lands on the verse before the heading. A verse can also hold several segments, so while
-   * the view stays on that verse, the section and segment scopes keep the occurrence's section and
-   * segment.
+   * The verse that the last jump to an occurrence went to, with the occurrence and its section. A
+   * heading's words sit in the section that the heading opens, whereas a jump to them lands on the
+   * verse before the heading. A verse can also hold several segments, so while the view stays on
+   * that verse, the section and segment scopes keep the occurrence's section and segment.
    */
   const [jump, setJump] = useState<
     | Readonly<{
@@ -171,7 +171,7 @@ export default function ConcordancePanel({
         chapter: number;
         verse: number;
         section: number;
-        segment: string;
+        occurrence: Pick<ConcordanceOccurrence, 'segment' | 'tokenRef'>;
         /** Whether the view has reached the verse; once it has, leaving the verse ends the jump. */
         landed: boolean;
       }>
@@ -185,25 +185,27 @@ export default function ConcordancePanel({
   if (jump && atJump && !jump.landed) setJump({ ...jump, landed: true });
   if (jump && !atJump && jump.landed) setJump(undefined);
   const jumpedSection = atJump ? jump.section : undefined;
-  const jumpedSegment = atJump ? jump.segment : undefined;
+  const jumpedOccurrence = atJump ? jump.occurrence : undefined;
   /**
-   * Index in `outline` of the segment scope's segment: the one that the jump went to, else the
-   * first segment that holds the verse in view; -1 when there is no outline or it lacks that
-   * segment.
+   * Index in `outline` of the segment scope's segment: the one holding the jumped-to occurrence,
+   * else the first segment that holds the verse in view; -1 when there is no outline or it lacks
+   * that segment.
    */
   const segmentIndex = useMemo(
     () =>
-      outline?.findIndex((segment) =>
-        jumpedSegment !== undefined
-          ? segment.id === jumpedSegment
-          : segmentContainsVerse(segment, { book, chapterNum, verseNum }),
-      ) ?? -1,
-    [outline, jumpedSegment, book, chapterNum, verseNum],
+      (outline &&
+        (jumpedOccurrence
+          ? outlineIndexOf(outline, jumpedOccurrence)
+          : outline.findIndex((segment) =>
+              segmentContainsVerse(segment, { book, chapterNum, verseNum }),
+            ))) ??
+      -1,
+    [outline, jumpedOccurrence, book, chapterNum, verseNum],
   );
-  // Without an outline segment, the verse's SID stands in for the segment's id; the two match
-  // unless the verse is split or the segment is a heading.
+  // Without an outline segment, the host takes the first segment of the jumped-to occurrence's verse
+  // or heading, else of the verse in view.
   const segmentId =
-    jumpedSegment ?? outline?.[segmentIndex]?.id ?? `${book} ${chapterNum}:${verseNum}`;
+    outline?.[segmentIndex]?.id ?? jumpedOccurrence?.segment ?? `${book} ${chapterNum}:${verseNum}`;
   const sectionScope = useMemo(
     (): SectionScope => ({
       kind: 'section',
@@ -348,7 +350,7 @@ export default function ConcordancePanel({
         chapter: occurrence.chapter,
         verse: occurrence.verse,
         section: occurrence.section,
-        segment: occurrence.segment,
+        occurrence: { segment: occurrence.segment, tokenRef: occurrence.tokenRef },
         landed: false,
       });
       navigate({

@@ -1,10 +1,12 @@
 import { Canon } from '@sillsdev/scripture';
-import type { Book, SenseRef, TokenAnalysis } from 'interlinearizer';
+import type { Book, ReadonlyBook, SenseRef, TokenAnalysis } from 'interlinearizer';
 import type { Collator } from 'platform-bible-utils';
 import type { ApprovalsByForm } from '../types/analysis-repository';
+import type { OutlineSegment } from '../types/segment-pages';
 import { isWordToken } from '../types/type-guards';
 import { normalizeSurfaceForm } from './analysis-identity';
 import { multiStringText } from './multi-string';
+import { positionOf, segmentContainsVerse, verseOfId } from './verse-ref';
 
 /** One place in the source text where a word form appears, carried with the verse it sits in. */
 export interface ConcordanceOccurrence {
@@ -18,7 +20,7 @@ export interface ConcordanceOccurrence {
    * no verse text follows takes the index after the last section.
    */
   section: number;
-  /** Id of the segment the occurrence sits in. */
+  /** Id of the segment that the occurrence sits in when its book is segmented one per verse. */
   segment: string;
   /** Zero-based place of the occurrence among the book's words, in document order. */
   position: number;
@@ -85,7 +87,15 @@ export type ConcordanceScope =
   | Readonly<{ kind: 'text' }>
   | Readonly<{ kind: 'book'; book: string }>
   | Readonly<{ kind: 'chapter'; book: string; chapter: number }>
-  | Readonly<{ kind: 'segment'; book: string; segment: string }>
+  | Readonly<{
+      kind: 'segment';
+      book: string;
+      /**
+       * Id of a segment as the session segments the book, or a verse's SID for the segment where
+       * the verse begins.
+       */
+      segment: string;
+    }>
   | Readonly<{
       kind: 'section';
       book: string;
@@ -96,6 +106,22 @@ export type ConcordanceScope =
        * verse.
        */
       section?: number;
+    }>;
+
+/**
+ * A scope as {@link ConcordanceEntryList} reads it. A segment scope covers a run of its book's
+ * words, because a segment of the view can merge or split the verses that the list's books are
+ * segmented by.
+ */
+export type ListScope =
+  | Exclude<ConcordanceScope, Readonly<{ kind: 'segment' }>>
+  | Readonly<{
+      kind: 'segment';
+      book: string;
+      /** {@link ConcordanceOccurrence.position} of the segment's first word. */
+      start: number;
+      /** Position just past the segment's last word. */
+      end: number;
     }>;
 
 /** The scope of `kind` around the verse `chapter`:`verse` of `book`. */
@@ -168,6 +194,9 @@ export type ConcordanceOrder = Readonly<{
   scope: ConcordanceScope;
 }>;
 
+/** A {@link ConcordanceOrder} over a {@link ListScope}. */
+export type ListOrder = Omit<ConcordanceOrder, 'scope'> & Readonly<{ scope: ListScope }>;
+
 /** How much of a form's text has been analyzed. */
 export type ConcordanceStatus = 'analyzed' | 'partlyAnalyzed' | 'unanalyzed';
 
@@ -238,6 +267,47 @@ export const CONTEXT_RADIUS = 40;
 /** Orders two verses of a book. */
 function compareVerses(a: VersePlace, b: VersePlace): number {
   return a.chapter - b.chapter || a.verse - b.verse;
+}
+
+/**
+ * The run of words that `book`'s segment `segment` covers, numbered as {@link indexBook} numbers
+ * them. A verse's SID that names no segment stands for the segment where the verse begins.
+ *
+ * @returns The position of the segment's first word and the position just past its last;
+ *   `undefined` when `book` holds no such segment.
+ */
+export function segmentWords(
+  book: ReadonlyBook,
+  segment: string,
+): Readonly<{ start: number; end: number }> | undefined {
+  let index = book.segments.findIndex((s) => s.id === segment);
+  if (index === -1)
+    index = book.segments.findIndex(
+      (s) => !s.heading && s.tokens.some((token) => positionOf(token.ref).verse === segment),
+    );
+  if (index === -1) return undefined;
+  const wordsIn = (s: ReadonlyBook['segments'][number]) => s.tokens.filter(isWordToken).length;
+  const start = book.segments.slice(0, index).reduce((sum, s) => sum + wordsIn(s), 0);
+  return { start, end: start + wordsIn(book.segments[index]) };
+}
+
+/**
+ * Index in `outline` of the segment holding `occurrence`, whatever verses the outline's segments
+ * merge or split; -1 when no segment of `outline` holds the occurrence.
+ */
+export function outlineIndexOf(
+  outline: readonly OutlineSegment[],
+  occurrence: Pick<ConcordanceOccurrence, 'segment' | 'tokenRef'>,
+): number {
+  const heading = outline.findIndex((s) => s.heading && s.id === occurrence.segment);
+  if (heading !== -1) return heading;
+  const at = positionOf(occurrence.tokenRef);
+  const verse = verseOfId(occurrence.tokenRef);
+  return outline.findLastIndex((s) => {
+    if (s.heading || !segmentContainsVerse(s, verse)) return false;
+    const start = positionOf(s.id);
+    return start.verse !== at.verse || start.offset <= at.offset;
+  });
 }
 
 /** Files every word of a tokenized book under the form it matches under. */
@@ -400,12 +470,13 @@ function compareBySortKey(
  * scope against the section numbered `section`.
  */
 function inScope(
-  scope: Exclude<ConcordanceScope, Readonly<{ kind: 'text' | 'book' }>>,
+  scope: Exclude<ListScope, Readonly<{ kind: 'text' | 'book' }>>,
   section: number,
   occurrence: ConcordanceOccurrence,
 ): boolean {
   if (scope.kind === 'section') return occurrence.section === section;
-  if (scope.kind === 'segment') return occurrence.segment === scope.segment;
+  if (scope.kind === 'segment')
+    return occurrence.position >= scope.start && occurrence.position < scope.end;
   return occurrence.chapter === scope.chapter;
 }
 
@@ -458,7 +529,7 @@ export class ConcordanceEntryList {
   }
 
   /** The entry of the normalized `form` with its occurrences in `scope`, if it has any there. */
-  findInScope(form: string, scope: ConcordanceScope): ScopedEntry | undefined {
+  findInScope(form: string, scope: ListScope): ScopedEntry | undefined {
     const entry = this.byForm.get(form);
     if (!entry) return undefined;
     if (scope.kind === 'text') return { entry, occurrences: entry.occurrences };
@@ -497,7 +568,7 @@ export class ConcordanceEntryList {
    * Every entry with an occurrence in `order`'s scope, in `order`. The list keeps the last few
    * orders asked for, so that the pages of one listing sort once.
    */
-  inOrder(order: ConcordanceOrder): readonly ScopedEntry[] {
+  inOrder(order: ListOrder): readonly ScopedEntry[] {
     const key = orderKey(order);
     const kept = this.ordered.get(key);
     if (kept) return kept;
@@ -517,7 +588,7 @@ export class ConcordanceEntryList {
   }
 
   /** Every entry with an occurrence in `scope`, in no particular order. */
-  private scoped(scope: ConcordanceScope): ScopedEntry[] {
+  private scoped(scope: ListScope): ScopedEntry[] {
     if (scope.kind === 'text')
       return this.entries.map((entry) => ({ entry, occurrences: entry.occurrences }));
     const scoped: ScopedEntry[] = [];
@@ -555,7 +626,7 @@ export class ConcordanceEntryList {
 }
 
 /** A key that tells orders apart. */
-function orderKey({ sort, reversed, scope }: ConcordanceOrder): string {
+function orderKey({ sort, reversed, scope }: ListOrder): string {
   return JSON.stringify([sort, Boolean(reversed), scope]);
 }
 

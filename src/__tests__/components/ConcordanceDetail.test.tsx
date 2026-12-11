@@ -3,7 +3,7 @@
 
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
+import type { Book, TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
 import type { ResolvedSense } from 'interlinearizer/lexicon';
 import { Collator } from 'platform-bible-utils';
 import ConcordanceDetail, {
@@ -17,8 +17,10 @@ import {
   ConcordanceEntryList,
   deriveConcordanceRows,
   indexBook,
+  segmentWords,
   type ConcordanceOccurrence,
   type ConcordanceScope,
+  type ListScope,
 } from '../../utils/concordance';
 import { readText } from '../cache/fake-host';
 import { failingOnce } from '../cache/hook-sessions';
@@ -53,6 +55,14 @@ type DetailOptions = Partial<{
   failFirstFetch: boolean;
 }>;
 
+/** `scope` as the entry list reads it, with a segment scope's segment found in `book`. */
+function listScopeIn(book: Book, scope: ConcordanceScope): ListScope {
+  if (scope.kind !== 'segment') return scope;
+  const words = segmentWords(book, scope.segment);
+  if (!words) throw new Error(`the text has no segment ${scope.segment}`);
+  return { kind: 'segment', book: scope.book, ...words };
+}
+
 /**
  * Renders the detail of the form "light" in the given text, its occurrences served by a fake host
  * over a draft holding `analyses` and `links`. Waits for the first fetch of them to settle.
@@ -62,7 +72,7 @@ async function renderDetail(options: DetailOptions = {}) {
   const scope = options.scope ?? { kind: 'text' };
   const scoped = new ConcordanceEntryList([indexBook(book)], new Collator('en')).findInScope(
     'light',
-    scope,
+    listScopeIn(book, scope),
   );
   if (!scoped) throw new Error('the scope has no "light" to list');
   const analyses = options.analyses ?? [];

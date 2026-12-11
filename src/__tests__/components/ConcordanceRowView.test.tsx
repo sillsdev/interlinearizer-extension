@@ -11,7 +11,7 @@ import {
   ConcordanceEntryList,
   deriveConcordanceRows,
   indexBook,
-  type ConcordanceScope,
+  type ListScope,
 } from '../../utils/concordance';
 import { makeVerseBook } from '../test-helpers';
 import { withTooltipProvider } from './test-helpers';
@@ -22,8 +22,8 @@ type RowOptions = Partial<{
   verses: { sid: string; text: string }[];
   /** The analysis each approved occurrence of "light" is approved to, by token ref. */
   approved: Record<string, string>;
-  /** The part of the text the row is counted within; the whole text by default. */
-  scope: ConcordanceScope;
+  /** The part of the text that the row is counted within; the whole text by default. */
+  scope: ListScope;
   showsTotal: boolean;
   isSelected: boolean;
   onSelect: (form: string) => void;
@@ -88,7 +88,8 @@ describe('ConcordanceRowView', () => {
   it('shows how often the form occurs in the whole text and within the scope', () => {
     renderRow({
       verses: LIGHT_VERSES,
-      scope: { kind: 'segment', book: 'GEN', segment: 'GEN 1:4' },
+      // The word of GEN 1:4.
+      scope: { kind: 'segment', book: 'GEN', start: 1, end: 2 },
     });
 
     expect(screen.getByTestId('concordance-row-count')).toHaveTextContent('3');

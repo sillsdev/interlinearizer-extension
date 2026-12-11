@@ -5,6 +5,7 @@ import type { SegmentationDispatch } from '../components/SegmentationStore';
 import type { EditStep } from './edit-step';
 import type { SegmentPagesLoad } from './segment-pages';
 import type { TextCountsByTag } from '../utils/text-counts';
+import type { MoveProgress } from '../services/storeProjects';
 import type {
   AnalysisLanguagesChange,
   AnalysisLanguagesChangeOutcome,
@@ -55,6 +56,11 @@ export type ProjectApi = {
    * has opened.
    */
   openError: string | undefined;
+  /**
+   * How far opening the session has got in moving its saved project's analysis to the C# store, or
+   * `undefined` when no unfinished move has reported.
+   */
+  moveProgress: MoveProgress | undefined;
   /** The draft's envelope as last read from the session, or `undefined` until the first read. */
   draft: DraftEnvelope | undefined;
   /** Bumped each time the draft is replaced wholesale: New, Open, Discard, or an undo of one. */

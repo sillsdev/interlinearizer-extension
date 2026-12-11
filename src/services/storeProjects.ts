@@ -128,8 +128,9 @@ export async function copyAnalysisInto(
 }
 
 /**
- * The most records that one apply of a move creates. The host creates about one record per
- * millisecond, so each apply finishes well within PAPI's 30 s request timeout.
+ * The most records that one apply of a move creates, few enough that the apply finishes well within
+ * PAPI's 30 s request timeout. The host takes under half a millisecond a record, however large the
+ * record.
  */
 export const MOVE_CHUNK_RECORDS = 2000;
 
@@ -146,7 +147,9 @@ export function movedId(projectId: string, id: string): string {
 /**
  * Moves `project`'s analysis into `target` under ids from {@link movedId}, creating only the records
  * that `target` lacks, in applies of at most {@link MOVE_CHUNK_RECORDS} records. The target's scope
- * first takes `project`'s analysis languages, target project and boundaries.
+ * first takes `project`'s analysis languages, target project and boundaries. Reports to
+ * `onProgress` how many of the project's records `target` holds, before the first apply of records
+ * and after each one.
  *
  * @throws If `target` holds a record that the move would not create, because that record may be
  *   work that `project` lacks. Also whatever reading `target` or applying to it throws; the applies
@@ -155,6 +158,7 @@ export function movedId(projectId: string, id: string): string {
 async function moveAnalysisInto(
   target: AnalysisRepository,
   project: InterlinearProject,
+  onProgress: MoveProgressListener,
 ): Promise<void> {
   const { draft } = await target.exportAll();
   const moved = withFreshIds(project.analysis, (id) => movedId(project.id, id));
@@ -169,22 +173,39 @@ async function moveAnalysisInto(
   });
   const intent = 'moveSavedProject';
   await target.apply({ intent, scope: scopesFor(draft, project) });
-  const chunks: ChangeSet[] = pending.flatMap(([kind, records]) =>
-    Array.from({ length: Math.ceil(records.length / MOVE_CHUNK_RECORDS) }, (_, index) => ({
-      intent,
-      [kind]: {
-        creates: records.slice(index * MOVE_CHUNK_RECORDS, (index + 1) * MOVE_CHUNK_RECORDS),
-        updates: [],
-        deletes: [],
-      },
-    })),
+  const chunks = pending.flatMap(([kind, records]) =>
+    Array.from({ length: Math.ceil(records.length / MOVE_CHUNK_RECORDS) }, (_, index) => {
+      const creates = records.slice(index * MOVE_CHUNK_RECORDS, (index + 1) * MOVE_CHUNK_RECORDS);
+      const changes: ChangeSet = { intent, [kind]: { creates, updates: [], deletes: [] } };
+      return { changes, count: creates.length };
+    }),
   );
+  const total = RECORD_KINDS.reduce((sum, kind) => sum + moved[kind].length, 0);
+  let held = total - chunks.reduce((sum, { count }) => sum + count, 0);
+  onProgress({ moved: held, total });
   // One apply at a time, so that each finishes within the request timeout.
-  await chunks.reduce<Promise<unknown>>(
-    (previous, changes) => previous.then(() => target.apply(changes)),
+  await chunks.reduce<Promise<void>>(
+    (previous, { changes, count }) =>
+      previous
+        .then(() => target.apply(changes))
+        .then(() => {
+          held += count;
+          return onProgress({ moved: held, total });
+        }),
     Promise.resolve(),
   );
 }
+
+/** How far a move of a saved project to the C# store has got, in records. */
+export interface MoveProgress {
+  /** How many of the project's records the C# store holds. */
+  moved: number;
+  /** How many records the project holds. */
+  total: number;
+}
+
+/** Hears a move's {@link MoveProgress}. */
+export type MoveProgressListener = (progress: MoveProgress) => void;
 
 /** The projects that `papi.storage` saves, as the C# store's projects need them. */
 export interface SavedProjects {
@@ -204,7 +225,8 @@ export interface SavedProjects {
  * they move to the host in several applies, and the saved project is then emptied. A move that
  * fails, or whose emptying fails, leaves the saved project as it was, so the next open finishes the
  * move: each moved record keeps an id derived from its saved one, so the move skips what the host
- * already holds.
+ * already holds. Reports to `onProgress` how far a move has got, before its first apply of records
+ * and after each one.
  *
  * @throws If the host's project holds a record that the move would not create, because either
  *   project may hold work that the other lacks. Also whatever opening or reading the host's
@@ -214,11 +236,12 @@ export async function openStoreProject(
   send: CommandSender,
   saved: SavedProjects,
   summary: InterlinearProjectSummary,
+  onProgress: MoveProgressListener,
 ): Promise<CSharpRepository> {
   const repository = await openHostProject(send, summary);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
-    await moveAnalysisInto(repository, project);
+    await moveAnalysisInto(repository, project, onProgress);
     await saved.clearAnalysis(summary.id);
   }
   return repository;

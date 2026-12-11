@@ -2633,6 +2633,17 @@ describe('main', () => {
       );
     });
 
+    it('registers the interlinearizer.openSession command with no caller timeout', async () => {
+      await activate(createTestActivationContext());
+
+      expect(__mockRegisterCommand).toHaveBeenCalledWith(
+        'interlinearizer.openSession',
+        expect.any(Function),
+        expect.any(Object),
+        { timeoutMilliseconds: 0 },
+      );
+    });
+
     describe('a session on the C# store', () => {
       /** Opens a session on `proj-1` on the C# store, returning its id and the session commands. */
       async function openOnCSharpStore() {
@@ -2827,6 +2838,30 @@ describe('main', () => {
           null,
           undefined,
         );
+      });
+
+      it('reports how far the move has got as it moves the saved analysis', async () => {
+        const moveEmitter = { emit: jest.fn(), dispose: jest.fn() };
+        __mockCreateNetworkEventEmitterAsync.mockImplementation(async (eventType: string) =>
+          eventType === 'interlinearizer.onStoreMoveProgress'
+            ? moveEmitter
+            : { emit: jest.fn(), dispose: jest.fn() },
+        );
+        const saved = makeStubProject('proj-1');
+        saved.analysis.segmentAnalysisLinks.push(makeSegmentLink('seg-analysis', 'GEN 1:1'));
+        jest.mocked(projectStorage.getProject).mockResolvedValue(saved);
+
+        await openOnCSharpStore();
+
+        const progress = {
+          sourceProjectId: 'src-project',
+          interlinearProjectId: 'proj-1',
+          total: 1,
+        };
+        expect(moveEmitter.emit.mock.calls).toStrictEqual([
+          [{ ...progress, moved: 0 }],
+          [{ ...progress, moved: 1 }],
+        ]);
       });
 
       it('refuses to discard a book', async () => {

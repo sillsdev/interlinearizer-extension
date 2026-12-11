@@ -157,9 +157,13 @@ function savedProjects(): SavedProjects {
   };
 }
 
-/** Builds the sessions, reporting each change through `emitter`. */
+/**
+ * Builds the sessions, reporting each change through `emitter` and the progress of each move to the
+ * C# store through `moveEmitter`.
+ */
 function createSessions(
   emitter: PlatformEventEmitter<NetworkEvents['interlinearizer.onAnalysisChanged']>,
+  moveEmitter: PlatformEventEmitter<NetworkEvents['interlinearizer.onStoreMoveProgress']>,
 ): AnalysisSessions {
   return new AnalysisSessions({
     findProject: async (sourceProjectId, interlinearProjectId) =>
@@ -173,7 +177,13 @@ function createSessions(
     openPt9ImportRepository: (interlinearProjectId) =>
       projectStorage.openPt9ImportRepository(executionToken, interlinearProjectId),
     openCSharpRepository: (project) =>
-      openStoreProject(sendRepositoryCommand, savedProjects(), project),
+      openStoreProject(sendRepositoryCommand, savedProjects(), project, (progress) =>
+        moveEmitter.emit({
+          sourceProjectId: project.sourceProjectId,
+          interlinearProjectId: project.id,
+          ...progress,
+        }),
+      ),
     releaseCSharpSource: (sourceProjectId) =>
       sendRepositoryCommand(`${REPOSITORY_COMMAND_PREFIX}closeSource`, { sourceProjectId }),
     getInterfaceLanguages: () => papi.settings.get('platform.interfaceLanguage'),
@@ -991,7 +1001,10 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
   const emitter = await papi.network.createNetworkEventEmitterAsync(
     'interlinearizer.onAnalysisChanged',
   );
-  const activeSessions = createSessions(emitter);
+  const moveEmitter = await keep(
+    papi.network.createNetworkEventEmitterAsync('interlinearizer.onStoreMoveProgress'),
+  );
+  const activeSessions = createSessions(emitter, moveEmitter);
   sessions = activeSessions;
   activeSessions.setCSharpStore(
     await projectStorage.getCSharpStore(executionToken).catch((e) => {
@@ -1198,6 +1211,9 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     // Import time grows with the project's data, so any fixed timeout reports a false failure on a
     // large project while the host finishes the import.
     'interlinearizer.importPt9Project': { timeoutMilliseconds: 0 },
+    // Opening a saved project on the C# store first moves its analysis there, in applies that each
+    // finish within the timeout but together can take minutes.
+    'interlinearizer.openSession': { timeoutMilliseconds: 0 },
   };
 
   // Registered one at a time, so a failed registration leaves none in flight to leak.

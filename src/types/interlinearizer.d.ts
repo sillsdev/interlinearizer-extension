@@ -16,6 +16,18 @@ declare module 'papi-shared-types' {
      * touched, re-anchoring included. A Scripture edit is named as a book touched whole.
      */
     'interlinearizer.onAnalysisChanged': import('interlinearizer').SessionAnalysisChange;
+    /**
+     * Emitted while opening a session moves a saved project's analysis to the C# store: before the
+     * move's first apply of records and after each one.
+     */
+    'interlinearizer.onStoreMoveProgress': {
+      sourceProjectId: string;
+      interlinearProjectId: string;
+      /** How many of the project's records the C# store holds. */
+      moved: number;
+      /** How many records the project holds. */
+      total: number;
+    };
   }
 
   /** Project-level settings contributed by the Interlinearizer extension. */

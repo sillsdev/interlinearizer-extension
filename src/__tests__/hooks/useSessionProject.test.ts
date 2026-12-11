@@ -281,6 +281,62 @@ const EMPTY_REPLY = JSON.stringify({
   hasFreeTranslations: true,
 });
 
+describe('useSessionProject moving to the C# store', () => {
+  const MOVE_PROGRESS_EVENT = () => () => true;
+
+  /** Relays the host's progress of moving `proj-1` over `src` to the hook's latest listener. */
+  function relayMove(moved: number, total: number): void {
+    const handler = [...jest.mocked(useEvent).mock.calls]
+      .reverse()
+      .find(([event]) => event === MOVE_PROGRESS_EVENT)?.[1];
+    if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
+    act(() => handler({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved, total }));
+  }
+
+  /**
+   * Serves the move's progress event as `MOVE_PROGRESS_EVENT`, and every other network event as a
+   * fresh stand-in.
+   */
+  function serveMoveEvent(): void {
+    jest
+      .mocked(papi.network.getNetworkEvent)
+      .mockImplementation((name: string) =>
+        name === 'interlinearizer.onStoreMoveProgress' ? MOVE_PROGRESS_EVENT : () => () => true,
+      );
+  }
+
+  it('shows how far the move of the project it opens has got while the session opens', () => {
+    jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+    serveMoveEvent();
+    const { result } = renderProject('proj-1');
+
+    relayMove(5, 10);
+
+    expect(result.current.moveProgress).toStrictEqual({ moved: 5, total: 10 });
+  });
+
+  it('shows no progress once the move has finished', () => {
+    jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+    serveMoveEvent();
+    const { result } = renderProject('proj-1');
+
+    relayMove(10, 10);
+
+    expect(result.current.moveProgress).toBeUndefined();
+  });
+
+  it('shows no progress once the session has opened', async () => {
+    await fakeHost();
+    serveMoveEvent();
+    const { result } = renderProject('proj-1');
+    await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
+
+    relayMove(5, 10);
+
+    expect(result.current.moveProgress).toBeUndefined();
+  });
+});
+
 describe('useSessionProject history', () => {
   it('undoes an edit through the session, handing back its step', async () => {
     const { result } = await renderLoaded();

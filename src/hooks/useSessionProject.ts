@@ -20,6 +20,7 @@ import type {
 import useLatestRef from './useLatestRef';
 import useSessionChange from './useSessionChange';
 import useSessionPages from './useSessionPages';
+import useStoreMoveProgress from './useStoreMoveProgress';
 
 /** The session open on the source, with what opening it answered. */
 type OpenedSession = Readonly<{
@@ -190,6 +191,10 @@ export default function useSessionProject(
   const draft = useSyncExternalStore(
     useCallback((listener: () => void) => envelope.subscribe(listener), [envelope]),
     () => envelope.envelope,
+  );
+  const moveProgress = useStoreMoveProgress(
+    sourceProjectId,
+    importProjectId === undefined ? saveTargetId : undefined,
   );
   const pages = useSessionPages({ sessionId, bookId, scrRef });
   const { client, heldClient } = pages;
@@ -468,6 +473,10 @@ export default function useSessionProject(
   return {
     isDraftLoading: !opened || !draft,
     openError,
+    // Hides a finished move's last report, which the hook still holds when a later open of the
+    // project loads.
+    moveProgress:
+      !opened && moveProgress && moveProgress.moved < moveProgress.total ? moveProgress : undefined,
     draft,
     draftVersion,
     dirty: draft?.dirty ?? false,

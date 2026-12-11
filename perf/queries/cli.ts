@@ -89,6 +89,7 @@ async function benchTier(tier: TierSpec, books: readonly Book[]) {
     logger: quiet,
     getConcordanceBooks: () => concordanceBooks,
     getWritingSystem: async () => 'en',
+    getSegmentedBook: async (_s, id) => held(id),
   });
   const edits = sessionEditHandlers({
     sessions,

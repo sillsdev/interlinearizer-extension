@@ -61,6 +61,11 @@ const LOCALIZED: Record<string, string> = {
 
 /** The change the mocked metadata modal's language button applies; a test may set its own. */
 let mockChange: AnalysisLanguagesChange = { analysisLanguages: ['fr', 'en'] };
+/** The fields the mocked metadata modal's save button hands back; a test may set its own. */
+let mockSavedFields: { name?: string; description?: string; updatedAt?: string } = {
+  name: 'Updated',
+  updatedAt: '2026-06-15T09:00:00Z',
+};
 /** What the mocked metadata modal's count button last got. */
 let mockCounted: Promise<TextCountsByTag> | undefined;
 
@@ -294,7 +299,7 @@ jest.mock('../../../components/modals/ProjectMetadataModal', () => ({
         data-testid="metadata-save"
         disabled={isSaveBlocked}
         onClick={() => {
-          onProjectSaved?.({ name: 'Updated', updatedAt: '2026-06-15T09:00:00Z' });
+          onProjectSaved?.(mockSavedFields);
           onClose();
         }}
       >
@@ -465,6 +470,7 @@ function makeWebViewStateWithActiveProjectSpies({
 beforeEach(() => {
   jest.mocked(useLocalizedStrings).mockReturnValue([LOCALIZED, false]);
   mockChange = { analysisLanguages: ['fr', 'en'] };
+  mockSavedFields = { name: 'Updated', updatedAt: '2026-06-15T09:00:00Z' };
   mockCounted = undefined;
 });
 
@@ -1293,6 +1299,23 @@ describe('ProjectModals', () => {
         updatedAt: '2026-06-15T09:00:00Z',
       });
       expect(setModal).toHaveBeenCalledWith('none');
+    });
+
+    it('leaves the description key out when the saved description is cleared', async () => {
+      mockSavedFields = { name: 'Updated', description: undefined };
+      const setActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'metadata',
+            activeProject: { ...MOCK_PROJECT, description: 'Old' },
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ set: setActiveProject }),
+          })}
+        />,
+      );
+      await userEvent.click(screen.getByTestId('metadata-save'));
+      expect(setActiveProject).toHaveBeenCalledWith({ ...MOCK_PROJECT, name: 'Updated' });
+      expect(setActiveProject.mock.calls[0][0]).not.toHaveProperty('description');
     });
 
     it("shows the open project's languages from its draft", () => {

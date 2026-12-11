@@ -15,7 +15,13 @@ export function isWordToken(token: Token): token is Token & { type: 'word' } {
   return token.type === 'word';
 }
 
-/** Validates an {@link InterlinearProjectSummary} parsed from unknown JSON. */
+/**
+ * Validates an {@link InterlinearProjectSummary} parsed from unknown JSON.
+ *
+ * An optional field holding `undefined` counts as absent: PAPI's `serialize` writes `undefined` as
+ * `null` and `deserialize` reads it back as a key holding `undefined`, so a summary that crosses
+ * PAPI (as a WebView's state does) can carry one.
+ */
 export function isInterlinearProjectSummary(p: unknown): p is InterlinearProjectSummary {
   return (
     !!p &&
@@ -31,12 +37,18 @@ export function isInterlinearProjectSummary(p: unknown): p is InterlinearProject
     'analysisLanguages' in p &&
     Array.isArray(p.analysisLanguages) &&
     p.analysisLanguages.every((l) => typeof l === 'string') &&
-    (!('name' in p) || typeof p.name === 'string') &&
-    (!('description' in p) || typeof p.description === 'string') &&
-    (!('targetProjectId' in p) || typeof p.targetProjectId === 'string') &&
-    (!('pt9Import' in p) || isPt9ImportProvenance(p.pt9Import)) &&
-    (!('books' in p) || (Array.isArray(p.books) && p.books.every((b) => typeof b === 'string'))) &&
-    (!('analysisCount' in p) || typeof p.analysisCount === 'number')
+    (!('name' in p) || p.name === undefined || typeof p.name === 'string') &&
+    (!('description' in p) || p.description === undefined || typeof p.description === 'string') &&
+    (!('targetProjectId' in p) ||
+      p.targetProjectId === undefined ||
+      typeof p.targetProjectId === 'string') &&
+    (!('pt9Import' in p) || p.pt9Import === undefined || isPt9ImportProvenance(p.pt9Import)) &&
+    (!('books' in p) ||
+      p.books === undefined ||
+      (Array.isArray(p.books) && p.books.every((b) => typeof b === 'string'))) &&
+    (!('analysisCount' in p) ||
+      p.analysisCount === undefined ||
+      typeof p.analysisCount === 'number')
   );
 }
 

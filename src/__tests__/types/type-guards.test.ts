@@ -4,10 +4,12 @@ import type {
   TextAnalysis,
   TokenAnalysisLink,
 } from 'interlinearizer';
+import { deserialize, serialize } from 'platform-bible-utils';
 import { FIXTURE_STAMPS, makeTokenLink } from '../test-helpers';
 import { emptyAnalysis } from '../../types/empty-factories';
 import {
   hasLinkWithoutId,
+  isInterlinearProjectSummary,
   isPt9ImportProvenance,
   isSavedAsProject,
   isStringArray,
@@ -561,6 +563,36 @@ describe('isPt9ImportProvenance', () => {
 
   it('rejects a non-object', () => {
     expect(isPt9ImportProvenance('pt9')).toBe(false);
+  });
+});
+
+describe('isInterlinearProjectSummary', () => {
+  const project = {
+    id: 'p-1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    sourceProjectId: 'src',
+    analysisLanguages: ['en'],
+  };
+
+  it('accepts optional fields set to undefined after a PAPI round trip', () => {
+    const roundTripped: unknown = deserialize(
+      serialize({
+        ...project,
+        name: undefined,
+        description: undefined,
+        targetProjectId: undefined,
+        pt9Import: undefined,
+        books: undefined,
+        analysisCount: undefined,
+      }),
+    );
+    expect(roundTripped).toHaveProperty('description', undefined);
+    expect(isInterlinearProjectSummary(roundTripped)).toBe(true);
+  });
+
+  it('rejects an optional field of the wrong type', () => {
+    expect(isInterlinearProjectSummary({ ...project, description: 5 })).toBe(false);
   });
 });
 

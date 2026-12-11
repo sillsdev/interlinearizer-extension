@@ -188,6 +188,7 @@ jest.mock('../../../components/modals/SaveAsProjectModal', () => ({
     onSaveNew,
     onOverwrite,
     onClose,
+    onCSharpStore,
   }: {
     activeProjectId?: string;
     activeProjectName?: string;
@@ -195,9 +196,11 @@ jest.mock('../../../components/modals/SaveAsProjectModal', () => ({
     onSaveNew: (name?: string, description?: string) => void;
     onOverwrite: (p: InterlinearProjectSummary) => void;
     onClose: () => void;
+    onCSharpStore?: boolean;
   }) => (
     <div
       data-active-project-id={activeProjectId}
+      data-on-c-sharp-store={String(onCSharpStore)}
       data-active-project-name={activeProjectName}
       data-default-description={defaultDescription}
       data-testid="saveas-modal"
@@ -580,6 +583,21 @@ describe('ProjectModals', () => {
       );
       expect(screen.getByTestId('saveas-modal')).not.toHaveAttribute('data-default-description');
     });
+
+    it.each([true, false])(
+      'passes whether the session is on the C# store (%s) to the save-as modal',
+      (onCSharpStore) => {
+        render(
+          <ProjectModals
+            {...buildProps({ modal: 'saveAs', activeProject: MOCK_PROJECT, onCSharpStore })}
+          />,
+        );
+        expect(screen.getByTestId('saveas-modal')).toHaveAttribute(
+          'data-on-c-sharp-store',
+          String(onCSharpStore),
+        );
+      },
+    );
 
     it('renders the metadata modal when modal is metadata and activeProject is set', () => {
       render(<ProjectModals {...buildProps({ modal: 'metadata', activeProject: MOCK_PROJECT })} />);
@@ -1563,6 +1581,21 @@ describe('ProjectModals', () => {
 
         expect(screen.getByTestId('metadata-modal')).toHaveAttribute('data-sync-locked', 'true');
         expect(screen.getByTestId('metadata-save')).toBeEnabled();
+      });
+
+      it('blocks Save while Send/Receive blocks edits on the C# store', () => {
+        render(
+          <ProjectModals
+            {...buildProps({
+              modal: 'metadata',
+              activeProject: MOCK_PROJECT,
+              isSyncLocked: true,
+              projectsOpenOnCSharpStore: true,
+            })}
+          />,
+        );
+
+        expect(screen.getByTestId('metadata-save')).toBeDisabled();
       });
 
       it("gives Project Info the linked lexicon's analysis languages and the draft's view language", () => {

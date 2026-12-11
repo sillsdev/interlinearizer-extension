@@ -6,7 +6,12 @@ import type {
   SegmentationDelta,
   SessionAnalysisChange,
 } from 'interlinearizer';
-import type { AnalysisRepository, ChangeSet } from '../types/analysis-repository';
+import {
+  type AnalysisRepository,
+  type ChangeSet,
+  type DraftAnalysisRepository,
+  type DraftState,
+} from '../types/analysis-repository';
 import { ReadOnlyAnalysisError } from '../types/read-only-analysis-error';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import type { CommandReply } from '../types/command-reply';
@@ -112,12 +117,23 @@ export type EditReply = CommandReply &
     hasFreeTranslations?: boolean;
   };
 
+type DraftScope = Exclude<SessionScope, { kind: 'csharp' }>;
+
+/** A session's scope paired with the repository that the scope opens. */
+type SessionStore =
+  | {
+      /** Changes only when the project that the draft saves to changes. */
+      scope: DraftScope;
+      readonly repository: DraftAnalysisRepository;
+    }
+  | {
+      scope: Extract<SessionScope, { kind: 'csharp' }>;
+      readonly repository: AnalysisRepository;
+    };
+
 /** An open session, as seen by the commands sent to it. */
-export type Session = {
+export type Session = SessionStore & {
   readonly id: string;
-  /** Changes only when the project that the draft saves to changes. */
-  scope: SessionScope;
-  readonly repository: AnalysisRepository;
   /** Every edit to the session's analysis is applied through it, so that undo can revert each one. */
   readonly history: EditHistory;
   /** BCP 47 tag of the language that glosses are read and written in. */
@@ -138,11 +154,11 @@ export interface SessionHost {
    * The source project's draft repository. Every handle for a source reaches the same repository,
    * one call at a time.
    */
-  openDraftRepository(sourceProjectId: string): AnalysisRepository;
+  openDraftRepository(sourceProjectId: string): DraftAnalysisRepository;
   /** Releases the source project's draft repository once the calls already queued on it settle. */
   releaseDraftRepository(sourceProjectId: string): Promise<void>;
   /** A read-only repository over the Paratext 9 import `interlinearProjectId`. */
-  openPt9ImportRepository(interlinearProjectId: string): AnalysisRepository;
+  openPt9ImportRepository(interlinearProjectId: string): DraftAnalysisRepository;
   /**
    * A repository over the interlinear project `project` on the C# store. A host without it opens
    * each interlinear project other than an import on its draft.
@@ -353,20 +369,38 @@ async function applyStaged(
   return { ...applied, ...(step && { step }) };
 }
 
+/** A session whose repository keeps a draft, as it does everywhere but on the C# store. */
+export type DraftSession = Session & Extract<SessionStore, { scope: DraftScope }>;
+
+function isOnDraft(store: SessionStore): store is Extract<SessionStore, { scope: DraftScope }> {
+  return store.scope.kind !== 'csharp';
+}
+
 /**
- * Refuses a draft-only action, named by `act` in the error.
+ * Asserts that the session keeps a draft, for a draft-only action that `act` names in the error.
  *
- * @throws {Error} If the session edits a project on the C# store.
+ * @throws {Error} If the session keeps no draft, as on the C# store.
  */
-export function assertOnDraft({ id, scope }: Session, act: string): void {
-  if (scope.kind === 'csharp')
+export function assertOnDraft(session: Session, act: string): asserts session is DraftSession {
+  if (!isOnDraft(session))
     throw new Error(
-      `Interlinearizer: session ${id} edits ${scope.interlinearProjectId} on the C# store, which keeps no draft to ${act}`,
+      `Interlinearizer: session ${session.id} edits ${session.scope.interlinearProjectId} on the C# store, which keeps no draft to ${act}`,
     );
 }
 
+/**
+ * The state of the session's draft; a session with no draft reads as saved and whole.
+ *
+ * @throws Whatever {@link AnalysisRepository.exportAll} throws.
+ */
+export async function draftStateOf(store: SessionStore): Promise<DraftState> {
+  return isOnDraft(store)
+    ? store.repository.getDraftState()
+    : { ...(await store.repository.getState()), dirty: false, unreadableBooks: [] };
+}
+
 async function noteIfEmpty(session: Session): Promise<void> {
-  if ((await session.repository.getDraftState()).empty) session.history.noteEmpty();
+  if ((await session.repository.getState()).empty) session.history.noteEmpty();
 }
 
 /** Runs `step`, calling `markApplied` when the session's history applied anything meanwhile. */
@@ -454,6 +488,11 @@ export class AnalysisSessions {
     this.syncLockedProjectIds = projectIds;
   }
 
+  /** Whether Send/Receive blocks edits on `sourceProjectId`. */
+  blocksEditsOn(sourceProjectId: string): boolean {
+    return isSyncLocked(this.syncLockedProjectIds, sourceProjectId);
+  }
+
   /**
    * Turns on or off opening each later session's interlinear project, other than a Paratext 9
    * import, on the C# store. A session there edits the project itself rather than a draft. Off
@@ -524,15 +563,15 @@ export class AnalysisSessions {
             : `Interlinearizer: ${named} is not a Paratext 9 import`,
         );
       const projectMissing = named !== undefined && !project;
-      const { scope, repository } = await this.openScope(sourceProjectId, project);
-      const opened = await repository.getDraftState();
+      const store = await this.openScope(sourceProjectId, project);
+      const { repository } = store;
+      const opened = await draftStateOf(store);
       // Kept unsaved, because the draft is all that is left of the missing project's work.
       if (projectMissing && importProjectId === undefined && !opened.empty && !opened.dirty)
         await repository.apply({ intent: 'detachFromProject' });
       const session: Session = {
+        ...store,
         id: crypto.randomUUID(),
-        scope,
-        repository,
         history: new EditHistory(repository, reanchorRestored(repository), () =>
           this.refuseWhileSyncLocked(session),
         ),
@@ -561,7 +600,7 @@ export class AnalysisSessions {
         hasFreeTranslations: opened.hasFreeTranslations,
         projectMissing,
         unreadableBooks: opened.unreadableBooks,
-        onCSharpStore: scope.kind === 'csharp',
+        onCSharpStore: store.scope.kind === 'csharp',
         projectsOpenOnCSharpStore: this.opensOnCSharpStore(),
       };
     });
@@ -730,8 +769,7 @@ export class AnalysisSessions {
           const freeTranslations = async () =>
             reportsFreeTranslations
               ? {
-                  hasFreeTranslations: (await session.repository.getDraftState())
-                    .hasFreeTranslations,
+                  hasFreeTranslations: (await session.repository.getState()).hasFreeTranslations,
                 }
               : {};
           const staged = buffer.toChangeSet(intent);
@@ -899,10 +937,11 @@ export class AnalysisSessions {
   detachFromProject(sessionId: string): Promise<void> {
     return this.runEdit(sessionId, async (session) => {
       assertOnDraft(session, 'detach from its project');
+      const draft = session.repository;
       session.scope = { kind: 'draft', sourceProjectId: session.scope.sourceProjectId };
-      const { empty, dirty } = await session.repository.getDraftState();
+      const { empty, dirty } = await draft.getDraftState();
       session.history.forgetSaves(empty && !dirty);
-      if (!empty && !dirty) await session.repository.apply({ intent: 'detachFromProject' });
+      if (!empty && !dirty) await draft.apply({ intent: 'detachFromProject' });
     });
   }
 
@@ -1176,7 +1215,7 @@ export class AnalysisSessions {
   private async openScope(
     sourceProjectId: string,
     project: InterlinearProjectSummary | undefined,
-  ): Promise<Pick<Session, 'scope' | 'repository'>> {
+  ): Promise<SessionStore> {
     if (!project) {
       return {
         scope: { kind: 'draft', sourceProjectId },
@@ -1215,7 +1254,7 @@ export class AnalysisSessions {
   private async resolveScope(
     sourceProjectId: string,
     interlinearProjectId: string | undefined,
-  ): Promise<SessionScope | undefined> {
+  ): Promise<DraftScope | undefined> {
     if (interlinearProjectId === undefined) return { kind: 'draft', sourceProjectId };
     const project = await this.host.findProject(sourceProjectId, interlinearProjectId);
     if (!project) return undefined;

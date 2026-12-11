@@ -5,10 +5,10 @@ using Interlinearizer.Host.Papi;
 
 namespace Interlinearizer.Host.Services;
 
-/// <summary>What every command on a source names: the open source project it reaches.</summary>
+/// <summary>What every command on a source names: the source project it reaches.</summary>
 public record SourceArgs(string SourceProjectId);
 
-/// <summary>What every command on an interlinear project names: the project, in its open source.</summary>
+/// <summary>What every command on an interlinear project names: the project, in its source.</summary>
 public interface IProjectArgs
 {
     string SourceProjectId { get; }
@@ -43,10 +43,10 @@ public record LinksInBooksArgs(string SourceProjectId, string ProjectId, List<st
 /// <summary>
 /// Serves the C# <see cref="AnalysisRepository"/> and <see cref="InterlinearProjects"/> over the
 /// Platform.Bible network, one command per method, each taking one object of named fields as the
-/// TypeScript session commands do. Each command but <c>closeSource</c> and <c>deleteProject</c>
-/// opens its source project, which then stays open until
-/// <c>interlinearizer.repository.closeSource</c>. Commands on one source run one at a time, in the
-/// order they arrive, so callers may overlap them.
+/// TypeScript session commands do. A repository command opens its source, which then stays open
+/// until <c>interlinearizer.repository.closeSource</c>. A project command leaves its source as open
+/// or closed as it found it. Commands on one source run one at a time, in the order they arrive, so
+/// callers may overlap them.
 /// </summary>
 internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
 {
@@ -63,7 +63,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
             ("deleteProject", (Func<ProjectArgs, Task>)DeleteProject),
             ("apply", (Func<ApplyArgs, Task<AppliedChangeSet>>)Apply),
             ("getScope", (Func<ProjectArgs, Task<ProjectScope>>)GetScope),
-            ("getDraftState", (Func<ProjectArgs, Task<ProjectState>>)GetDraftState),
+            ("getState", (Func<ProjectArgs, Task<ProjectState>>)GetState),
             ("exportAll", (Func<ProjectArgs, Task<ProjectExport>>)ExportAll),
             ("getTokenAnalyses", (Func<IdsArgs, Task<List<TokenAnalysis>>>)GetTokenAnalyses),
             ("getPhraseAnalyses", (Func<IdsArgs, Task<List<PhraseAnalysis>>>)GetPhraseAnalyses),
@@ -146,7 +146,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
 
     private Task<ProjectScope> GetScope(ProjectArgs args) => OnRepository(args, r => r.ReadScope());
 
-    private Task<ProjectState> GetDraftState(ProjectArgs args) => OnRepository(args, r => r.ReadState());
+    private Task<ProjectState> GetState(ProjectArgs args) => OnRepository(args, r => r.ReadState());
 
     private Task<ProjectExport> ExportAll(ProjectArgs args) =>
         OnRepository(args, async r => new ProjectExport(await r.ReadScope(), await r.ReadAll()));
@@ -186,18 +186,13 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
     private static Guid ParseProjectId(string projectId) =>
         Guid.TryParse(projectId, out var id) ? id : throw new ArgumentException($"Project ids are GUIDs, not {projectId}", nameof(projectId));
 
-    private Task<T> OnProjects<T>(string sourceProjectId, Func<InterlinearProjects, Task<T>> call) =>
-        sources.Exclusive(sourceProjectId, async () =>
-        {
-            await sources.Open(sourceProjectId);
-            return await call(await sources.Projects(sourceProjectId));
-        });
+    private Task<T> OnProjects<T>(string sourceProjectId, Func<InterlinearProjects, Task<T>> call) => sources.OnProjects(sourceProjectId, call);
 
     private Task OnProjects(string sourceProjectId, Func<InterlinearProjects, Task> call) =>
-        sources.Exclusive(sourceProjectId, async () =>
+        sources.OnProjects(sourceProjectId, async p =>
         {
-            await sources.Open(sourceProjectId);
-            await call(await sources.Projects(sourceProjectId));
+            await call(p);
+            return true;
         });
 
     private Task<T> OnRepository<T>(IProjectArgs args, Func<AnalysisRepository, Task<T>> call) =>

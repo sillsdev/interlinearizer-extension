@@ -1,6 +1,7 @@
 import papi, { logger } from '@papi/frontend';
 import type { DraftEnvelope, DraftStart, SessionEditArgs } from 'interlinearizer';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { getErrorMessage } from 'platform-bible-utils';
 import type { HeardChange } from '../cache/pageClient';
 import { DraftEnvelopeStore } from '../cache/draftEnvelope';
 import type { SegmentationDispatch } from '../components/SegmentationStore';
@@ -132,8 +133,7 @@ export default function useSessionProject(
         // opened.
         if (isCurrent) {
           logger.error(`Interlinearizer: failed to open a session on ${sourceProjectId}`, e);
-          /* v8 ignore next -- PAPI rejects a failed command with an Error */
-          setOpenError(e instanceof Error ? e.message : String(e));
+          setOpenError(getErrorMessage(e));
         }
         return sessionId;
       }

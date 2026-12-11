@@ -115,7 +115,8 @@ function retagMessage(
  *   active project's language actions and Save until the draft loads, because the project's
  *   analysis languages come from the draft.
  * @param props.isSyncLocked - Whether Send/Receive blocks edits on the source. Project Info
- *   disables the open project's language actions meanwhile, because the session refuses them.
+ *   disables the open project's language actions meanwhile, because the session refuses them. On
+ *   the C# store it disables Save too, because a metadata edit is refused meanwhile.
  * @param props.lexiconLanguages - The linked lexicon's analysis languages, which Project Info lists
  *   and offers to add. Empty while no lexicon is linked or its languages are unknown.
  * @param props.locales - Interface languages that Project Info names languages in.
@@ -142,7 +143,7 @@ function retagMessage(
  * @param props.onCSharpStore - Whether the active project is open on the C# store, where the
  *   session edits it in place. The select modal then offers no Delete for that project. Save As
  *   prefills the active project's description, because the session's envelope misses Project Info
- *   edits.
+ *   edits. Save As's overwrite confirmation then mentions no draft.
  * @param props.projectsOpenOnCSharpStore - Whether interlinear projects open on the C# store, which
  *   keeps no draft. When true, Open only makes the project active, because that opens it. New then
  *   creates the project without seeding the draft.
@@ -698,6 +699,7 @@ export default function ProjectModals({
           sourceProjectId={projectId}
           activeProjectId={activeProject?.id}
           hasUnsavedWork={hasUnsavedWork}
+          onCSharpStore={onCSharpStore}
           activeProjectName={activeProject?.name}
           defaultDescription={
             onCSharpStore ? activeProject?.description : draftSnapshot?.suggestedDescription
@@ -722,7 +724,10 @@ export default function ProjectModals({
           createdAt={resolvedMetadataProject.createdAt}
           updatedAt={resolvedMetadataProject.updatedAt}
           pt9ImportedAt={resolvedMetadataProject.pt9Import?.importedAt}
-          isSaveBlocked={isDraftLoading && resolvedMetadataProject.id === activeProject?.id}
+          isSaveBlocked={
+            (isDraftLoading && resolvedMetadataProject.id === activeProject?.id) ||
+            (isSyncLocked && projectsOpenOnCSharpStore)
+          }
           isSyncLocked={isSyncLocked}
           countLanguageText={metadataLanguagesInDraft ? countDraftLanguageText : undefined}
           subscribeToDraftEdits={metadataLanguagesInDraft ? subscribeToDraftEdits : undefined}

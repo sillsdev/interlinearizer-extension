@@ -24,7 +24,7 @@ import {
 } from './services/analysisSessions';
 import * as bookService from './services/bookService';
 import { sendRepositoryCommand, startCSharpHost } from './services/csharpHost';
-import { REPOSITORY_COMMAND_PREFIX } from './services/csharpRepository';
+import { REPOSITORY_COMMAND_PREFIX, updateHostMetadata } from './services/csharpRepository';
 import {
   readHostPerf,
   sessionReadsAreSkipped,
@@ -154,6 +154,13 @@ function savedProjects(): SavedProjects {
     clearAnalysis: (id, config) =>
       // eslint-disable-next-line no-null/no-null -- null clears the project's stored boundaries
       projectStorage.updateAnalysis(executionToken, id, emptyAnalysis(), null, config),
+    setAnalysisLanguages: async (id, analysisLanguages) => {
+      try {
+        await projectStorage.updateAnalysisLanguages(executionToken, id, analysisLanguages);
+      } catch (e) {
+        logger.warn(`Interlinearizer: failed to save the analysis languages of ${id}`, e);
+      }
+    },
   };
 }
 
@@ -379,6 +386,15 @@ async function updateProjectMetadata(
   targetProjectId?: string,
 ): Promise<string | undefined> {
   try {
+    // A session that opened on the store before the store was turned off still edits the host's copy.
+    const onStore =
+      sessions.opensOnCSharpStore() || sessions.editsOnCSharpStore(interlinearProjectId);
+    const stored =
+      onStore && (await projectStorage.getProjectSummary(executionToken, interlinearProjectId));
+    if (stored && sessions.blocksEditsOn(stored.sourceProjectId))
+      throw new Error(
+        `Interlinearizer: cannot update ${interlinearProjectId} on the C# store while Send/Receive runs`,
+      );
     const updated = await projectStorage.updateProjectMetadata(
       executionToken,
       interlinearProjectId,
@@ -386,7 +402,14 @@ async function updateProjectMetadata(
       description,
       targetProjectId,
     );
-    return updated ? JSON.stringify(toProjectSummary(updated)) : undefined;
+    if (!updated) return undefined;
+    const summary = toProjectSummary(updated);
+    // Because the saved project keeps the metadata, the next open on the store copies it to the host again.
+    if (onStore)
+      await updateHostMetadata(sendRepositoryCommand, summary).catch((e) =>
+        logger.warn(`Interlinearizer: failed to update ${interlinearProjectId} on the C# store`, e),
+      );
+    return JSON.stringify(summary);
   } catch (e) {
     await reportFailure(
       e,
@@ -912,13 +935,24 @@ async function checkIndexes({
   }
 }
 
+/**
+ * `summary` without its analysis count and books when the C# host may hold the project's analysis.
+ * The host may hold it when the saved project holds none, as after a move to the store. The count
+ * and books are dropped only while projects open on the C# store, or while a session edits the
+ * project there. Asking the host for counts would open every listed project on it.
+ */
+function withHostAnalysisUnknown(summary: InterlinearProjectSummary): InterlinearProjectSummary {
+  if (summary.pt9Import || summary.analysisCount) return summary;
+  if (!sessions.opensOnCSharpStore() && !sessions.editsOnCSharpStore(summary.id)) return summary;
+  return toProjectSummary({ ...summary, analysisCount: undefined, books: undefined });
+}
+
 async function getProjectsForSource(sourceProjectId: string): Promise<string> {
   try {
     return await perfTimeAsync('getProjectsForSource', async () => {
-      const summaries = await projectStorage.getProjectSummariesForSource(
-        executionToken,
-        sourceProjectId,
-      );
+      const summaries = (
+        await projectStorage.getProjectSummariesForSource(executionToken, sourceProjectId)
+      ).map(withHostAnalysisUnknown);
       return perfTime('getProjectsForSource:serialize', () => JSON.stringify(summaries));
     });
   } catch (e) {

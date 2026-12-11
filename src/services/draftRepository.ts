@@ -1,13 +1,14 @@
 import type { DraftProject, TextAnalysis } from 'interlinearizer';
 import type {
-  AnalysisRepository,
   AppliedChangeSet,
   ApplyOptions,
-  ApplyResult,
+  DraftAnalysisRepository,
+  DraftApplyOptions,
+  DraftApplyResult,
   ChangeSet,
   DraftExport,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only for its doc links
-  DraftState,
+  AnalysisState,
   IndexDifference,
   KeyValueStorage,
   RepositoryCapabilities,
@@ -135,7 +136,7 @@ type StoredDraft = DraftProject & {
    */
   analysisBooks: string[];
   /**
-   * As {@link DraftState.anchoredVersions}. Kept in the envelope because the envelope lands only
+   * As {@link AnalysisState.anchoredVersions}. Kept in the envelope because the envelope lands only
    * after every shard that its save rewrites.
    */
   anchoredVersions?: Record<string, string>;
@@ -198,7 +199,7 @@ function describeLoadedDraft(sourceProjectId: string): string {
  * The repository imports nothing from PAPI and reaches storage only through a
  * {@link KeyValueStorage}. That keeps it runnable in plain Node, straight over the storage files.
  */
-export class DraftRepository extends IndexedRepository implements AnalysisRepository {
+export class DraftRepository extends IndexedRepository implements DraftAnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: false };
 
   private readonly storage: KeyValueStorage;
@@ -220,7 +221,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
   private unreadableShards = new Set<string>();
 
   /**
-   * As {@link DraftState.anchoredVersions}, as last loaded or saved. A whole save starts it over
+   * As {@link AnalysisState.anchoredVersions}, as last loaded or saved. A whole save starts it over
    * empty, because nothing says what text the saved draft was anchored to.
    */
   private anchored = new Map<string, string>();
@@ -364,8 +365,8 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    * Recovery survives a restart. The next load finds a shard the envelope never came to name, and a
    * later save retries a failed deletion. A book dropped from the analysis leaves no shard behind.
    *
-   * Starting over is not part of {@link AnalysisRepository}, because what starting a draft over from
-   * New or Open means for another backend is undecided.
+   * Starting over is not part of {@link DraftAnalysisRepository}: the host calls it on
+   * `DraftRepository` directly.
    *
    * A save that fails leaves no storage call of its own in flight. Once the draft has landed, a
    * wiped book's shard that could not be deleted, or a shard journal that could not be updated, is
@@ -412,13 +413,13 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    * @throws {Error} If the stored draft was written by a newer build; nothing is written.
    * @throws If storage rejects a read or a write; this instance's draft is left as it was.
    */
-  async apply(changes: ChangeSet, options?: ApplyOptions): Promise<ApplyResult> {
+  async apply(changes: ChangeSet, options?: DraftApplyOptions): Promise<DraftApplyResult> {
     const kept = await this.indexed();
     const { draft: base, index } = kept;
     const copied = jsonCopy(changes);
     const { draft: changed, applied } = applyChangeSet(base, copied);
     const draft = options?.keepDirty ? { ...changed, dirty: base.dirty } : changed;
-    const result: ApplyResult = {
+    const result: DraftApplyResult = {
       applied: jsonCopy(applied),
       wasDirty: base.dirty,
       dirty: draft.dirty,
@@ -608,7 +609,7 @@ export class DraftRepository extends IndexedRepository implements AnalysisReposi
    * @param books - The key of every partition the draft carries, less the books whose shard could
    *   not be read.
    * @param partitions - Keyed by book; every key is in `books`.
-   * @param anchored - As {@link DraftState.anchoredVersions}, by book code.
+   * @param anchored - As {@link AnalysisState.anchoredVersions}, by book code.
    * @throws If storage rejects a write before the envelope lands.
    */
   private async writeDraft(

@@ -2,8 +2,10 @@ import {
   CSharpRepository,
   openHostProject,
   REPOSITORY_COMMAND_PREFIX,
+  updateHostMetadata,
 } from '../../services/csharpRepository';
 import {
+  isDraftRepository,
   SUMMARY_PLACE_COUNT,
   type AnalysisRepository,
   type ScopeRecord,
@@ -34,9 +36,9 @@ const SCOPE: ScopeRecord = {
   segmentation: { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] },
 };
 
-function createRepository() {
+function createRepository(onLanguagesApplied?: (analysisLanguages: string[]) => Promise<void>) {
   const send = jest.fn();
-  return { send, repository: new CSharpRepository(send, SOURCE, PROJECT) };
+  return { send, repository: new CSharpRepository(send, SOURCE, PROJECT, onLanguagesApplied) };
 }
 
 describe('CSharpRepository', () => {
@@ -139,11 +141,7 @@ describe('CSharpRepository', () => {
       tokenAnalyses: deleting([{ id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' }]),
     };
 
-    await expect(repository.apply(changes)).resolves.toStrictEqual({
-      applied,
-      wasDirty: false,
-      dirty: false,
-    });
+    await expect(repository.apply(changes)).resolves.toStrictEqual({ applied });
 
     expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}apply`, {
       sourceProjectId: SOURCE,
@@ -184,6 +182,35 @@ describe('CSharpRepository', () => {
     });
 
     expect(applied).toStrictEqual({ intent: 'rescope', scope: SCOPE });
+  });
+
+  it('passes on the analysis languages that the host applied, when the changes alter them', async () => {
+    const onLanguagesApplied = jest.fn(async () => {});
+    const { send, repository } = createRepository(onLanguagesApplied);
+    send.mockResolvedValue({
+      intent: 'rescope',
+      scope: { ...HOST_SCOPE, analysisLanguages: ['fr'] },
+    });
+
+    await repository.apply({
+      intent: 'rescope',
+      scope: { before: { ...SCOPE, analysisLanguages: ['de'] }, after: SCOPE },
+    });
+
+    expect(onLanguagesApplied).toHaveBeenCalledWith(['fr']);
+  });
+
+  it('passes on no analysis languages when the changes leave them alone', async () => {
+    const onLanguagesApplied = jest.fn(async () => {});
+    const { send, repository } = createRepository(onLanguagesApplied);
+    send.mockResolvedValue({ intent: 'rescope', scope: HOST_SCOPE });
+
+    await repository.apply({
+      intent: 'rescope',
+      scope: { before: { ...SCOPE, targetProjectId: 'other-target' }, after: SCOPE },
+    });
+
+    expect(onLanguagesApplied).not.toHaveBeenCalled();
   });
 
   it("refuses a scope's record of another source project, sending nothing", async () => {
@@ -244,42 +271,23 @@ describe('CSharpRepository', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('marks the draft clean without asking the host, since every apply is stored', async () => {
-    const { send, repository } = createRepository();
-
-    await expect(repository.markClean()).resolves.toBeUndefined();
-
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("reads the draft's state from the project, as never unsaved, with no book unreadable and no anchor versions", async () => {
+  it("reads the analysis's state from the project, with no anchor versions", async () => {
     const { send, repository } = createRepository();
     send.mockResolvedValue({ empty: false, hasFreeTranslations: true });
 
-    await expect(repository.getDraftState()).resolves.toStrictEqual({
-      dirty: false,
+    await expect(repository.getState()).resolves.toStrictEqual({
       empty: false,
       hasFreeTranslations: true,
-      unreadableBooks: [],
       anchoredVersions: {},
     });
-    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getDraftState`, {
+    expect(send).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getState`, {
       sourceProjectId: SOURCE,
       projectId: PROJECT,
     });
   });
 
-  const unsupported: { method: string; call: (r: AnalysisRepository) => Promise<unknown> }[] = [
-    { method: 'exportForCopy', call: (r) => r.exportForCopy() },
-    { method: 'findUnlinkedPayloads', call: (r) => r.findUnlinkedPayloads() },
-  ];
-
-  it.each(unsupported)('$method throws without asking the host', async (c) => {
-    const { send, repository } = createRepository();
-
-    await expect(c.call(repository)).rejects.toThrow(`${c.method} is not supported`);
-
-    expect(send).not.toHaveBeenCalled();
+  it('keeps no draft', () => {
+    expect(isDraftRepository(createRepository().repository)).toBe(false);
   });
 });
 
@@ -311,16 +319,28 @@ describe('openHostProject', () => {
     });
   });
 
-  it('stores nothing when the host stores the project already with its target', async () => {
-    const send = jest.fn().mockResolvedValue([{ id: PROJECT, targetProjectId: 'target-project' }]);
+  /** `summary` as the host lists it. */
+  const HOSTED = {
+    id: PROJECT,
+    name: 'Draft one',
+    description: 'Notes',
+    targetProjectId: 'target-project',
+  };
+
+  it('stores nothing when the host stores the project already with its metadata', async () => {
+    const send = jest.fn().mockResolvedValue([HOSTED]);
 
     await openHostProject(send, summary);
 
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("replaces the host's target with the summary's when they differ", async () => {
-    const send = jest.fn().mockResolvedValue([{ id: PROJECT, targetProjectId: 'old-target' }]);
+  it.each([
+    ['name', 'Old name', 'Draft one'],
+    ['description', 'Old notes', 'Notes'],
+    ['targetProjectId', 'old-target', 'target-project'],
+  ])("replaces the host's %s with the summary's when they differ", async (field, old, wanted) => {
+    const send = jest.fn().mockResolvedValue([{ ...HOSTED, [field]: old }]);
 
     await openHostProject(send, summary);
 
@@ -328,26 +348,38 @@ describe('openHostProject', () => {
     expect(send).toHaveBeenLastCalledWith(`${REPOSITORY_COMMAND_PREFIX}updateProject`, {
       sourceProjectId: SOURCE,
       projectId: PROJECT,
-      targetProjectId: 'target-project',
+      [field]: wanted,
     });
   });
 
-  it("clears the host's target when the summary has none", async () => {
-    const send = jest.fn().mockResolvedValue([{ id: PROJECT, targetProjectId: 'old-target' }]);
+  it('clears each field on the host that the summary lacks', async () => {
+    const send = jest.fn().mockResolvedValue([HOSTED]);
 
     await openHostProject(send, makeProjectSummary({ id: PROJECT, sourceProjectId: SOURCE }));
 
-    expect(send).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenLastCalledWith(`${REPOSITORY_COMMAND_PREFIX}updateProject`, {
       sourceProjectId: SOURCE,
       projectId: PROJECT,
+      // eslint-disable-next-line no-null/no-null
+      name: null,
+      // eslint-disable-next-line no-null/no-null
+      description: null,
       // eslint-disable-next-line no-null/no-null
       targetProjectId: null,
     });
   });
 
+  it("stores nothing when the host's nulls match the summary's absent fields", async () => {
+    // eslint-disable-next-line no-null/no-null
+    const send = jest.fn().mockResolvedValue([{ id: PROJECT, name: null, description: null }]);
+
+    await openHostProject(send, makeProjectSummary({ id: PROJECT, sourceProjectId: SOURCE }));
+
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a repository over the project in its source', async () => {
-    const send = jest.fn().mockResolvedValue([{ id: PROJECT, targetProjectId: 'target-project' }]);
+    const send = jest.fn().mockResolvedValue([HOSTED]);
     const repository = await openHostProject(send, summary);
     send.mockResolvedValue({ analysisLanguages: ['fr'] });
 
@@ -357,5 +389,29 @@ describe('openHostProject', () => {
       sourceProjectId: SOURCE,
       projectId: PROJECT,
     });
+  });
+});
+
+describe('updateHostMetadata', () => {
+  const summary = makeProjectSummary({ id: PROJECT, sourceProjectId: SOURCE, name: 'New name' });
+
+  it("gives the host's project the summary's metadata", async () => {
+    const send = jest.fn().mockResolvedValue([{ id: PROJECT, name: 'Old name' }]);
+
+    await updateHostMetadata(send, summary);
+
+    expect(send).toHaveBeenLastCalledWith(`${REPOSITORY_COMMAND_PREFIX}updateProject`, {
+      sourceProjectId: SOURCE,
+      projectId: PROJECT,
+      name: 'New name',
+    });
+  });
+
+  it('stores nothing when the host stores no project of its id', async () => {
+    const send = jest.fn().mockResolvedValue([{ id: 'other-project' }]);
+
+    await updateHostMetadata(send, summary);
+
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

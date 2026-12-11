@@ -383,7 +383,8 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     ],
     result: {
       name: 'return value',
-      summary: 'JSON-stringified InterlinearProjectSummary[] for the given source',
+      summary:
+        'JSON-stringified InterlinearProjectSummary[] for the given source. A project whose saved copy holds no analysis is listed without an analysis count or books when the C# host may hold its analysis',
       schema: { type: 'string' },
     },
   },
@@ -1452,7 +1453,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified InterlinearProjectSummary of the updated project, or undefined if no project with that ID exists; rejects (throws) on storage failure',
+        "JSON-stringified InterlinearProjectSummary of the updated project, or undefined if no project with that ID exists; rejects (throws) on storage failure, or on the C# store while Send/Receive blocks edits on the project's source",
       schema: { type: 'string' },
     },
   },

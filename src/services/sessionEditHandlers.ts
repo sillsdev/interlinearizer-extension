@@ -8,6 +8,7 @@ import type {
 import type { CommandHandlers } from 'papi-shared-types';
 import {
   assertOnDraft,
+  draftStateOf,
   type AnalysisSessions,
   type EditOutcome,
   type Session,
@@ -888,7 +889,7 @@ export function sessionEditHandlers({
         if (retag && deleteTextOf !== undefined)
           throw new Error('Interlinearizer: a language change either moves text or deletes it');
         const draft = await session.repository.getWholeDraft();
-        const { unreadableBooks } = await session.repository.getDraftState();
+        const { unreadableBooks } = await draftStateOf(session);
         // A book that can't be read would keep the text that this change moves or deletes.
         if ((retag || deleteTextOf !== undefined) && unreadableBooks.length > 0)
           throw new Error(
@@ -965,8 +966,9 @@ export function sessionEditHandlers({
       intent,
       async (buffer, session) => {
         assertOnDraft(session, 'discard');
+        const draft = session.repository;
         const saved = await savedContentOf(session);
-        const outcome = await stage(buffer, session.repository, saved);
+        const outcome = await stage(buffer, draft, saved);
         const { sourceProjectId } = session.scope;
         const reanchorTo = await Promise.all(
           outcome.changedBooks.map(

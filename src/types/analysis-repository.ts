@@ -58,22 +58,17 @@ export type DraftExport = {
   unreadableBooks: string[];
 };
 
-/**
- * A draft's own record: everything in it but its analysis and its `dirty` flag, which every apply
- * sets.
- */
+/** A draft's own record: everything in it but its analysis and its `dirty` flag. */
 export type ScopeRecord = Omit<DraftProject, 'analysis' | 'dirty'>;
 
-/** A summary of a stored draft, read without returning its records. */
-export type DraftState = {
-  /** Whether the draft holds changes not saved to its project. */
-  dirty: boolean;
-  /** Whether the draft holds no records and moves no boundaries. */
+/** A summary of the stored analysis, read without returning its records. */
+export type AnalysisState = {
+  /** Whether the analysis holds no records and moves no boundaries. */
   empty: boolean;
+
   /** Whether any segment analysis has a free translation. */
   hasFreeTranslations: boolean;
-  /** As {@link DraftExport.unreadableBooks}. */
-  unreadableBooks: string[];
+
   /**
    * The `textVersion` that each book's analysis was last re-anchored to, by book code, as
    * {@link ApplyOptions.anchoredTo} recorded it. A later {@link ApplyOptions.unanchored} drops a
@@ -81,6 +76,15 @@ export type DraftState = {
    * such versions lists none.
    */
   anchoredVersions: Record<string, string>;
+};
+
+/** A summary of a stored draft, read without returning its records. */
+export type DraftState = AnalysisState & {
+  /** Whether the draft holds changes not saved to its project. */
+  dirty: boolean;
+
+  /** As {@link DraftExport.unreadableBooks}. */
+  unreadableBooks: string[];
 };
 
 /** Payloads of every kind, one list per kind. */
@@ -153,14 +157,8 @@ export type AppliedChangeSet = {
   [Kind in keyof TextAnalysis]?: AppliedRecords<TextAnalysis[Kind][number]>;
 };
 
-/** How an apply treats the draft's unsaved mark and its recorded anchor versions. */
+/** How an apply treats the recorded anchor versions. */
 export type ApplyOptions = {
-  /**
-   * Leave the draft as saved or unsaved as it was, for bookkeeping such as a re-anchor pass rather
-   * than an edit. Absent, the draft is marked unsaved. A repository with no unsaved mark ignores
-   * it.
-   */
-  keepDirty?: boolean;
   /**
    * Records that once the changes apply, the analysis of the book `bookCode` is anchored to the
    * text whose `textVersion` is given, as a re-anchor pass leaves it. A repository that records no
@@ -171,12 +169,22 @@ export type ApplyOptions = {
    * nothing, so that viewing text alone stores no draft.
    */
   anchoredTo?: { bookCode: string; textVersion: string };
+
   /**
    * Book codes whose recorded `textVersion` is dropped once the changes apply, so that no later
    * session skips the book's next re-anchor pass. A repository that records no such versions
    * ignores it.
    */
   unanchored?: readonly string[];
+};
+
+/** How an apply to a draft treats its unsaved mark and its recorded anchor versions. */
+export type DraftApplyOptions = ApplyOptions & {
+  /**
+   * Leave the draft as saved or unsaved as it was, for bookkeeping such as a re-anchor pass rather
+   * than an edit. Absent, the draft is marked unsaved.
+   */
+  keepDirty?: boolean;
 };
 
 /** What applying a {@link ChangeSet} tells its caller. */
@@ -187,8 +195,13 @@ export type ApplyResult = {
    * delete is added for each link that a deleted analysis took with it.
    */
   applied: AppliedChangeSet;
+};
+
+/** What applying a {@link ChangeSet} to a draft tells its caller. */
+export type DraftApplyResult = ApplyResult & {
   /** Whether the draft was marked unsaved before the changes applied. */
   wasDirty: boolean;
+
   /** Whether the draft is marked unsaved once the changes apply. */
   dirty: boolean;
 };
@@ -256,63 +269,40 @@ export type IndexDifference = {
 };
 
 /**
- * Reads and writes one source project's draft, or, when read-only, reads analysis in a draft's
- * shape. Every call is async and takes and returns only JSON-plain values, so an implementation may
- * sit behind a network boundary or another language. Once a call settles, the caller may change a
- * draft or records it passed in or got back without changing what is stored. Lists of records come
- * back in no promised order, and a lookup by several keys returns each record once.
+ * Reads and writes the analysis of one interlinear project or of one source project's draft; a
+ * read-only repository only reads, as for a Paratext 9 import. Every repository returns the
+ * analysis in a draft's shape. Every call is async and takes and returns only JSON-plain values, so
+ * an implementation may sit behind a network boundary or another language. Once a call settles, the
+ * caller may change an analysis or records it passed in or got back without changing what is
+ * stored. Lists of records come back in no promised order, and a lookup by several keys returns
+ * each record once.
  *
- * Calls for one draft must not overlap, whether on one repository or several. After one repository
- * saves a draft, any other that had already loaded or saved it must load it again through
- * {@link exportAll} before its next save or lookup; {@link exportForCopy} does not count.
+ * Calls for one stored analysis must not overlap, whether on one repository or several. After one
+ * repository writes it, any other that had already loaded or written it must load it again through
+ * {@link exportAll} before its next write or lookup; {@link DraftAnalysisRepository.exportForCopy}
+ * does not count.
  */
 export interface AnalysisRepository {
   /** Fixed for the repository's lifetime. */
   readonly capabilities: RepositoryCapabilities;
 
   /**
-   * Loads the whole stored draft, or, from a writable repository, an empty one for the source
-   * project when none is stored. Stored content that cannot be read loads as empty, so one damaged
-   * record never hides the rest.
+   * Loads the whole stored analysis with its project's own record. When nothing is stored, a
+   * writable repository loads an empty one for the source project. A repository that cannot read
+   * part of what is stored loads that part as empty, so one damaged record never hides the rest.
    *
    * @throws {Error} If the repository is read-only and nothing is stored for it to read.
-   * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
-   * @throws {Error} If the stored draft was written by a newer build.
+   * @throws {SyntaxError} If a stored value contains invalid JSON.
+   * @throws {Error} If what is stored was written by a newer build.
    * @throws If storage rejects a read.
    */
   exportAll(): Promise<DraftExport>;
 
   /**
-   * Loads the whole stored draft for copying into a project, or, from a writable repository, an
-   * empty one for the source project when none is stored.
-   *
-   * @throws {Error} If the repository is read-only and nothing is stored for it to read.
-   * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
-   * @throws {Error} If the stored draft was written by a newer build.
-   * @throws {Error} If the draft itself is unreadable, so no book in it can be vouched for.
-   * @throws If storage rejects a read.
-   */
-  exportForCopy(): Promise<DraftExport>;
-
-  /**
-   * Records the stored draft as saved to its project, leaving its content as it stands. A draft
-   * never saved, or already clean, is left alone.
-   *
-   * @throws {ReadOnlyAnalysisError} If the repository is read-only; nothing is written.
-   * @throws {Error} If the stored draft was written by a newer build, or is unreadable; nothing is
-   *   written.
-   * @throws If storage rejects a read or a write.
-   */
-  markClean(): Promise<void>;
-
-  /**
-   * Applies `changes` to the stored draft whole or not at all. A draft never saved counts as an
-   * empty one. Deleting an analysis also deletes each stored link that names it and that the
-   * changes leave alone.
-   *
-   * A repository with an unsaved mark marks the draft unsaved, unless `options` keeps the mark. A
-   * repository that stores the draft's envelope stamps the envelope with this build's model
-   * version.
+   * Applies `changes` to the stored analysis whole or not at all. Nothing stored counts as an empty
+   * analysis. Deleting an analysis also deletes each stored link that names it and that the changes
+   * leave alone. A repository that stores the draft's envelope stamps the envelope with this
+   * build's model version.
    *
    * @throws {ReadOnlyAnalysisError} If the repository is read-only; nothing is applied.
    * @throws {Error} If an id appears more than once in one record kind's changes, an update's
@@ -324,33 +314,33 @@ export interface AnalysisRepository {
    *   delete; nothing is applied.
    * @throws {Error} If the changes create or update a link that names an analysis not stored, in an
    *   implementation that refuses such a link rather than storing it; nothing is applied.
-   * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
-   * @throws {Error} If the stored draft was written by a newer build; nothing is applied.
-   * @throws If storage rejects a read or a write. The draft as this repository holds it is
-   *   unchanged, though storage may hold some of the changes until a later save.
+   * @throws {SyntaxError} If a stored value contains invalid JSON.
+   * @throws {Error} If what is stored was written by a newer build; nothing is applied.
+   * @throws If storage rejects a read or a write. The analysis as this repository holds it is
+   *   unchanged, though storage may hold some of the changes.
    */
   apply(changes: ChangeSet, options?: ApplyOptions): Promise<ApplyResult>;
 
   /**
-   * The whole draft, read from the records that the lookups answer from, not loaded afresh.
+   * The whole analysis and its project's own record, as the lookups read them.
    *
    * @throws Whatever {@link AnalysisRepository.exportAll} throws.
    */
   getWholeDraft(): Promise<DraftProject>;
 
   /**
-   * The draft's own record, as {@link AnalysisRepository.exportAll} would load it.
+   * The project's own record, as {@link AnalysisRepository.exportAll} would load it.
    *
    * @throws Whatever {@link AnalysisRepository.exportAll} throws.
    */
   getScope(): Promise<ScopeRecord>;
 
   /**
-   * The state of the draft, as {@link AnalysisRepository.exportAll} would load it.
+   * The state of the stored analysis, as {@link AnalysisRepository.exportAll} would load it.
    *
    * @throws Whatever {@link AnalysisRepository.exportAll} throws.
    */
-  getDraftState(): Promise<DraftState>;
+  getState(): Promise<AnalysisState>;
 
   /**
    * The token analyses stored under `ids`; an id with none stored under it is skipped.
@@ -419,13 +409,6 @@ export interface AnalysisRepository {
   findLinkedBooks(): Promise<string[]>;
 
   /**
-   * The payloads of every kind that no link names.
-   *
-   * @throws Whatever {@link AnalysisRepository.exportAll} throws.
-   */
-  findUnlinkedPayloads(): Promise<AnalysisPayloads>;
-
-  /**
    * The token analyses whose surface text {@link normalizeSurfaceForm} maps to one of
    * `normalizedForms`.
    *
@@ -482,7 +465,65 @@ export interface AnalysisRepository {
    * nothing. A repository that stores its records in shards also reports where a stored shard
    * differs from the records it should hold.
    *
-   * @throws If storage rejects a read, or a sharded repository's stored draft is not valid JSON.
+   * @throws If storage rejects a read, or a sharded repository's stored value is not valid JSON.
    */
   checkIndexes(): Promise<IndexDifference[]>;
+}
+
+/**
+ * An {@link AnalysisRepository} over a draft, or over a read-only import read in a draft's shape. It
+ * adds the draft's unsaved mark and the copy that Save takes.
+ */
+export interface DraftAnalysisRepository extends AnalysisRepository {
+  /**
+   * Loads the whole stored draft for copying into a project, or, from a writable repository, an
+   * empty one for the source project when none is stored.
+   *
+   * @throws {Error} If the repository is read-only and nothing is stored for it to read.
+   * @throws {SyntaxError} If the draft's stored value contains invalid JSON.
+   * @throws {Error} If the stored draft was written by a newer build.
+   * @throws {Error} If the draft itself is unreadable, so no book in it can be vouched for.
+   * @throws If storage rejects a read.
+   */
+  exportForCopy(): Promise<DraftExport>;
+
+  /**
+   * Records the stored draft as saved to its project, leaving its content as it stands. A draft
+   * never saved, or already clean, is left alone.
+   *
+   * @throws {ReadOnlyAnalysisError} If the repository is read-only; nothing is written.
+   * @throws {Error} If the stored draft was written by a newer build, or is unreadable; nothing is
+   *   written.
+   * @throws If storage rejects a read or a write.
+   */
+  markClean(): Promise<void>;
+
+  /**
+   * As {@link AnalysisRepository.apply}, and marks the draft unsaved unless `options` keeps the
+   * mark.
+   *
+   * @throws Whatever {@link AnalysisRepository.apply} throws.
+   */
+  apply(changes: ChangeSet, options?: DraftApplyOptions): Promise<DraftApplyResult>;
+
+  /**
+   * The state of the draft, as {@link AnalysisRepository.exportAll} would load it.
+   *
+   * @throws Whatever {@link AnalysisRepository.exportAll} throws.
+   */
+  getDraftState(): Promise<DraftState>;
+
+  /**
+   * The payloads of every kind that no link names.
+   *
+   * @throws Whatever {@link AnalysisRepository.exportAll} throws.
+   */
+  findUnlinkedPayloads(): Promise<AnalysisPayloads>;
+}
+
+/** Whether `repository` is a {@link DraftAnalysisRepository}. */
+export function isDraftRepository(
+  repository: AnalysisRepository,
+): repository is DraftAnalysisRepository {
+  return 'markClean' in repository;
 }

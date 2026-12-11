@@ -1844,6 +1844,16 @@ describe('main', () => {
       expect(JSON.parse(result ?? '')).toStrictEqual(toProjectSummary(updated));
     });
 
+    it('updates a project off the C# store while Send/Receive blocks edits on its source', async () => {
+      mockUpdateProjectMetadata.mockResolvedValue(stubProject);
+      jest.spyOn(AnalysisSessions.prototype, 'blocksEditsOn').mockReturnValue(true);
+      const handler = await getUpdateProjectMetadataHandler();
+
+      await expect(handler('proj-id', 'My Name', undefined)).resolves.toBe(
+        JSON.stringify(toProjectSummary(stubProject)),
+      );
+    });
+
     it('returns undefined when the project does not exist', async () => {
       mockUpdateProjectMetadata.mockResolvedValue(undefined);
       const handler = await getUpdateProjectMetadataHandler();
@@ -2335,6 +2345,15 @@ describe('main', () => {
         setCSharpStore: handler<CommandHandlers['interlinearizer.setCSharpStore']>(
           'interlinearizer.setCSharpStore',
         ),
+        updateProjectMetadata: handler<CommandHandlers['interlinearizer.updateProjectMetadata']>(
+          'interlinearizer.updateProjectMetadata',
+        ),
+        getProjectsForSource: handler<CommandHandlers['interlinearizer.getProjectsForSource']>(
+          'interlinearizer.getProjectsForSource',
+        ),
+        changeAnalysisLanguages: handler<
+          CommandHandlers['interlinearizer.changeAnalysisLanguages']
+        >('interlinearizer.changeAnalysisLanguages'),
         deleteProject: handler<CommandHandlers['interlinearizer.deleteProject']>(
           'interlinearizer.deleteProject',
         ),
@@ -2569,7 +2588,7 @@ describe('main', () => {
         .mockResolvedValue([toProjectSummary(makeStubProject('proj-1'))]);
       const replies: Record<string, unknown> = {
         listProjects: [{ id: 'proj-1' }],
-        getDraftState: { empty: true, hasFreeTranslations: false },
+        getState: { empty: true, hasFreeTranslations: false },
         getScope: { analysisLanguages: ['en'] },
       };
       jest
@@ -2586,10 +2605,10 @@ describe('main', () => {
       await setCSharpStore(true);
       await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' });
 
-      expect(sendRepositoryCommand).toHaveBeenCalledWith(
-        `${REPOSITORY_COMMAND_PREFIX}getDraftState`,
-        { sourceProjectId: 'src-project', projectId: 'proj-1' },
-      );
+      expect(sendRepositoryCommand).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getState`, {
+        sourceProjectId: 'src-project',
+        projectId: 'proj-1',
+      });
       expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
     });
 
@@ -2608,10 +2627,10 @@ describe('main', () => {
 
       await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' });
 
-      expect(sendRepositoryCommand).toHaveBeenCalledWith(
-        `${REPOSITORY_COMMAND_PREFIX}getDraftState`,
-        { sourceProjectId: 'src-project', projectId: 'proj-1' },
-      );
+      expect(sendRepositoryCommand).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getState`, {
+        sourceProjectId: 'src-project',
+        projectId: 'proj-1',
+      });
       expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
     });
 
@@ -2652,7 +2671,7 @@ describe('main', () => {
           .mockResolvedValue([toProjectSummary(makeStubProject('proj-1'))]);
         const replies: Record<string, unknown> = {
           listProjects: [{ id: 'proj-1' }],
-          getDraftState: { empty: true, hasFreeTranslations: false },
+          getState: { empty: true, hasFreeTranslations: false },
           getScope: { analysisLanguages: ['en'] },
           exportAll: { scope: { analysisLanguages: ['en'] }, analysis: emptyAnalysis() },
           apply: { intent: 'copyProject' },
@@ -2672,6 +2691,64 @@ describe('main', () => {
         );
         return { ...commands, sessionId };
       }
+
+      describe('listing projects', () => {
+        /** The stored summary of project `id`, which lists no analysis count or books. */
+        const uncounted = (id: string) => toProjectSummary(makeStubProject(id));
+        /** The stored summary of project `id` once its saved copy holds no analysis. */
+        const emptied = (id: string) => ({ ...uncounted(id), books: [], analysisCount: 0 });
+
+        it('lists a project whose saved copy holds no analysis without a count or books', async () => {
+          const { getProjectsForSource } = await openOnCSharpStore();
+          jest
+            .mocked(projectStorage.getProjectSummariesForSource)
+            .mockResolvedValue([emptied('proj-2')]);
+
+          const [listed] = JSON.parse(await getProjectsForSource('src-project'));
+
+          expect(listed).toStrictEqual(uncounted('proj-2'));
+        });
+
+        it('lists the project that a session edits without a count or books after the store is turned off', async () => {
+          const { getProjectsForSource, setCSharpStore } = await openOnCSharpStore();
+          await setCSharpStore(false);
+          jest
+            .mocked(projectStorage.getProjectSummariesForSource)
+            .mockResolvedValue([emptied('proj-1')]);
+
+          const [listed] = JSON.parse(await getProjectsForSource('src-project'));
+
+          expect(listed).toStrictEqual(uncounted('proj-1'));
+        });
+
+        it('keeps the count of another empty project once the store is turned off', async () => {
+          const { getProjectsForSource, setCSharpStore } = await openOnCSharpStore();
+          await setCSharpStore(false);
+          const other = emptied('proj-2');
+          jest.mocked(projectStorage.getProjectSummariesForSource).mockResolvedValue([other]);
+
+          expect(JSON.parse(await getProjectsForSource('src-project'))).toStrictEqual([other]);
+        });
+
+        it('keeps the count and books of a saved project that still holds analysis', async () => {
+          const { getProjectsForSource } = await openOnCSharpStore();
+          const unmoved = { ...uncounted('proj-2'), books: ['GEN'], analysisCount: 3 };
+          jest.mocked(projectStorage.getProjectSummariesForSource).mockResolvedValue([unmoved]);
+
+          expect(JSON.parse(await getProjectsForSource('src-project'))).toStrictEqual([unmoved]);
+        });
+
+        it('keeps the count of a Paratext 9 import', async () => {
+          const { getProjectsForSource } = await openOnCSharpStore();
+          const pt9Import = {
+            ...emptied('proj-2'),
+            pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
+          };
+          jest.mocked(projectStorage.getProjectSummariesForSource).mockResolvedValue([pt9Import]);
+
+          expect(JSON.parse(await getProjectsForSource('src-project'))).toStrictEqual([pt9Import]);
+        });
+      });
 
       /** The arguments of each repository command sent as `method`, in order. */
       function sentAs(method: string): unknown[] {
@@ -2979,6 +3056,109 @@ describe('main', () => {
           expect(sentAs('deleteProject')).toStrictEqual([]);
           expect(projectStorage.deleteProject).not.toHaveBeenCalled();
         });
+      });
+
+      /** Has the host answer each apply as one that leaves `analysisLanguages`. */
+      function hostAppliesLanguages(analysisLanguages: string[]): void {
+        const reply = jest.mocked(sendRepositoryCommand).getMockImplementation();
+        jest.mocked(sendRepositoryCommand).mockImplementation(async (command, args) => {
+          const method = command.slice(REPOSITORY_COMMAND_PREFIX.length);
+          if (method === 'apply')
+            return { intent: 'changeAnalysisLanguages', scope: { analysisLanguages } };
+          if (method === 'findLinksByToken')
+            return { tokenAnalysisLinks: [], phraseAnalysisLinks: [] };
+          if (method === 'findLinksBySegment') return [];
+          return reply?.(command, args);
+        });
+      }
+
+      it("saves a change of the project's analysis languages to the saved project", async () => {
+        const { sessionId, changeAnalysisLanguages } = await openOnCSharpStore();
+        hostAppliesLanguages(['fr']);
+
+        await changeAnalysisLanguages({ sessionId, analysisLanguages: ['fr'] });
+
+        expect(projectStorage.updateAnalysisLanguages).toHaveBeenCalledWith(
+          expect.anything(),
+          'proj-1',
+          ['fr'],
+        );
+      });
+
+      it('logs a failed save of the analysis languages, keeping the change', async () => {
+        const { sessionId, changeAnalysisLanguages } = await openOnCSharpStore();
+        hostAppliesLanguages(['fr']);
+        jest
+          .mocked(projectStorage.updateAnalysisLanguages)
+          .mockRejectedValue(new Error('disk full'));
+        const warn = jest.spyOn(__mockLogger, 'warn').mockImplementation(() => {});
+
+        const reply = await changeAnalysisLanguages({ sessionId, analysisLanguages: ['fr'] });
+
+        expect(JSON.parse(reply)).toMatchObject({ changes: { intent: 'changeAnalysisLanguages' } });
+        expect(warn).toHaveBeenCalledWith(
+          'Interlinearizer: failed to save the analysis languages of proj-1',
+          expect.any(Error),
+        );
+      });
+
+      it("gives the host's project a metadata edit", async () => {
+        const { updateProjectMetadata } = await openOnCSharpStore();
+        jest
+          .mocked(projectStorage.updateProjectMetadata)
+          .mockResolvedValue({ ...makeStubProject('proj-1'), name: 'Renamed' });
+
+        await updateProjectMetadata('proj-1', 'Renamed', undefined);
+
+        expect(sentAs('updateProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-1', name: 'Renamed' },
+        ]);
+      });
+
+      it("gives the host's project a metadata edit after the store is turned off", async () => {
+        const { updateProjectMetadata, setCSharpStore } = await openOnCSharpStore();
+        await setCSharpStore(false);
+        jest
+          .mocked(projectStorage.updateProjectMetadata)
+          .mockResolvedValue({ ...makeStubProject('proj-1'), name: 'Renamed' });
+
+        await updateProjectMetadata('proj-1', 'Renamed', undefined);
+
+        expect(sentAs('updateProject')).toStrictEqual([
+          { sourceProjectId: 'src-project', projectId: 'proj-1', name: 'Renamed' },
+        ]);
+      });
+
+      it('refuses a metadata edit while Send/Receive blocks edits on its source', async () => {
+        const { updateProjectMetadata } = await openOnCSharpStore();
+        jest
+          .mocked(projectStorage.getProjectSummary)
+          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
+        jest
+          .spyOn(AnalysisSessions.prototype, 'blocksEditsOn')
+          .mockImplementation((sourceProjectId) => sourceProjectId === 'src-project');
+
+        await expect(updateProjectMetadata('proj-1', 'Renamed', undefined)).rejects.toThrow(
+          'while Send/Receive runs',
+        );
+        expect(projectStorage.updateProjectMetadata).not.toHaveBeenCalled();
+        expect(sentAs('updateProject')).toStrictEqual([]);
+      });
+
+      it("logs a failed metadata edit on the host, keeping the saved project's", async () => {
+        const { updateProjectMetadata } = await openOnCSharpStore();
+        const renamed = { ...makeStubProject('proj-1'), name: 'Renamed' };
+        jest.mocked(projectStorage.updateProjectMetadata).mockResolvedValue(renamed);
+        jest.mocked(sendRepositoryCommand).mockRejectedValue(new Error('the host is gone'));
+        const warn = jest.spyOn(__mockLogger, 'warn').mockImplementation(() => {});
+
+        await expect(updateProjectMetadata('proj-1', 'Renamed', undefined)).resolves.toBe(
+          JSON.stringify(toProjectSummary(renamed)),
+        );
+        expect(warn).toHaveBeenCalledWith(
+          'Interlinearizer: failed to update proj-1 on the C# store',
+          expect.any(Error),
+        );
       });
     });
 

@@ -152,33 +152,13 @@ type SerializedVerseRef = { book: string; chapterNum: number; verseNum: number }
 const formatScrRef = (scrRef: SerializedVerseRef): string =>
   `${scrRef.book} ${scrRef.chapterNum}:${scrRef.verseNum}`;
 
-/** Writes `undefined` as `null`, as the real one does. */
-const serialize = (value: unknown): string =>
-  JSON.stringify(value, (_key, v: unknown) => (v === undefined ? null : v));
-
-/** Reads every `null` back as `undefined`, keeping the key, as the real one does. */
-const deserialize = (value: string): unknown => {
-  const replaceNull = (obj: Record<string, unknown>): Record<string, unknown> => {
-    Object.keys(obj).forEach((key) => {
-      if (obj[key] === null) obj[key] = undefined;
-      else if (typeof obj[key] === 'object') obj[key] = replaceNull(obj[key] as Record<string, unknown>);
-    });
-    return obj;
-  };
-  const parsed: unknown = JSON.parse(value);
-  if (parsed === null) return undefined;
-  return typeof parsed === 'object' ? replaceNull(parsed as Record<string, unknown>) : parsed;
-};
-
 export {
   Collator,
   UnsubscriberAsyncList,
   formatProjectTitle,
   formatReplacementString,
   formatReplacementStringToArray,
-  deserialize,
   formatScrRef,
   getProjectDisplayName,
   isPlatformError,
-  serialize,
 };

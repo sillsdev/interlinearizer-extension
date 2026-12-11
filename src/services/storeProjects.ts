@@ -7,6 +7,7 @@ import type {
 } from 'interlinearizer';
 import type { AnalysisRepository, ChangeSet, ScopeRecord } from '../types/analysis-repository';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
+import { deepEqual } from '../utils/analysis-identity';
 import { isEmptyDraft } from '../utils/empty-draft';
 import { type CommandSender, type CSharpRepository, openHostProject } from './csharpRepository';
 
@@ -217,6 +218,11 @@ export interface SavedProjects {
    * under `id`.
    */
   clearAnalysis(id: string, config?: ProjectConfig): Promise<InterlinearProject | undefined>;
+  /**
+   * Sets the analysis languages of the saved project `id` to `analysisLanguages`. Never rejects; a
+   * failed write is logged.
+   */
+  setAnalysisLanguages(id: string, analysisLanguages: string[]): Promise<void>;
 }
 
 /**
@@ -226,7 +232,9 @@ export interface SavedProjects {
  * fails, or whose emptying fails, leaves the saved project as it was, so the next open finishes the
  * move: each moved record keeps an id derived from its saved one, so the move skips what the host
  * already holds. Reports to `onProgress` how far a move has got, before its first apply of records
- * and after each one.
+ * and after each one. The saved project takes the host's analysis languages when they differ from
+ * the summary's. It takes them again after each apply that changes them, so that the project list
+ * shows them.
  *
  * @throws If the host's project holds a record that the move would not create, because either
  *   project may hold work that the other lacks. Also whatever opening or reading the host's
@@ -238,12 +246,17 @@ export async function openStoreProject(
   summary: InterlinearProjectSummary,
   onProgress: MoveProgressListener,
 ): Promise<CSharpRepository> {
-  const repository = await openHostProject(send, summary);
+  const setLanguages = (analysisLanguages: string[]) =>
+    saved.setAnalysisLanguages(summary.id, analysisLanguages);
+  const repository = await openHostProject(send, summary, setLanguages);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
     await moveAnalysisInto(repository, project, onProgress);
     await saved.clearAnalysis(summary.id);
   }
+  const { analysisLanguages } = await repository.getScope();
+  if (!deepEqual(analysisLanguages, summary.analysisLanguages))
+    await setLanguages(analysisLanguages);
   return repository;
 }
 

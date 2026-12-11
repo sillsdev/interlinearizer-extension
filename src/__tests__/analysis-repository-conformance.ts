@@ -1,11 +1,12 @@
 /// <reference types="jest" />
 
 import type { DraftProject, TextAnalysis, TokenAnalysis, TokenAnalysisLink } from 'interlinearizer';
-import type {
-  AnalysisLinks,
-  AnalysisRepository,
-  ChangeSet,
-  TokenAnalysisSummary,
+import {
+  type AnalysisLinks,
+  type AnalysisRepository,
+  type ChangeSet,
+  type DraftAnalysisRepository,
+  type TokenAnalysisSummary,
 } from '../types/analysis-repository';
 import { emptyAnalysis, emptyDraft } from '../types/empty-factories';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
@@ -13,6 +14,7 @@ import { ReadOnlyAnalysisError } from '../types/read-only-analysis-error';
 import { normalizeSurfaceForm } from '../utils/analysis-identity';
 import { invertChangeSet, scopeRecordOf } from '../utils/change-set';
 import {
+  asDraftRepository,
   creating,
   deleting,
   FIXTURE_STAMPS,
@@ -31,10 +33,8 @@ import {
  * - `undo`: applying the changes that {@link invertChangeSet} builds from an apply. They undo its
  *   creates and deletes as well as its updates, and bring back the links that a deleted analysis
  *   took with it.
- * - `draftState`: the unsaved mark (`dirty`, `keepDirty`, `wasDirty`, and
- *   {@link AnalysisRepository.markClean}), {@link AnalysisRepository.exportForCopy},
- *   {@link AnalysisRepository.getDraftState}, and {@link AnalysisRepository.findUnlinkedPayloads}.
- *   Without it, `apply` may report `wasDirty` and `dirty` as false; no other group reads them.
+ * - `draftState`: the members that {@link DraftAnalysisRepository} adds; the implementation must be
+ *   one.
  * - `wholeRead`: {@link AnalysisRepository.exportAll} and {@link AnalysisRepository.getWholeDraft}
  *   themselves, and loading a draft again through `exportAll` after another repository changes it.
  * - `danglingLinks`: storing a link that names an analysis not stored, and passing over it in
@@ -109,7 +109,7 @@ export type ReadOnlyConformanceStore = ConformanceStore & {
    * Stores `draft`'s analysis where only a read-only repository reaches it, as for a Paratext 9
    * import of `draft`'s source project, and opens that repository.
    */
-  openReadOnly: (draft: DraftProject) => Promise<AnalysisRepository>;
+  openReadOnly: (draft: DraftProject) => Promise<DraftAnalysisRepository>;
 };
 
 /** The timestamps on every record, which an implementation may stamp itself rather than keep. */
@@ -802,8 +802,13 @@ export function describeAnalysisRepositoryConformance(
 
     /** Loads the draft for copying through a newly opened repository, as compared. */
     async function reloadForCopy() {
-      const { draft, unreadableBooks } = await (await store.open(SOURCE)).exportForCopy();
+      const { draft, unreadableBooks } = await (await openDraft()).exportForCopy();
       return { draft: comparable(draft), unreadableBooks };
+    }
+
+    /** Opens a repository for {@link SOURCE}, as one over a draft. */
+    async function openDraft(): Promise<DraftAnalysisRepository> {
+      return asDraftRepository(await store.open(SOURCE));
     }
 
     /**
@@ -1800,6 +1805,56 @@ export function describeAnalysisRepositoryConformance(
         });
       });
 
+      describe('getState', () => {
+        it('tells the state of stored analysis', async () => {
+          const repository = await overFullDraft();
+
+          await expect(repository.getState()).resolves.toStrictEqual({
+            empty: false,
+            hasFreeTranslations: true,
+            anchoredVersions: {},
+          });
+        });
+
+        it('tells an empty state when nothing is stored', async () => {
+          await expect((await store.open(SOURCE)).getState()).resolves.toStrictEqual({
+            empty: true,
+            hasFreeTranslations: false,
+            anchoredVersions: {},
+          });
+        });
+
+        if (supports.has('scope')) {
+          it('tells analysis that only moves boundaries as not empty', async () => {
+            await store.seed(SOURCE, {
+              ...emptyDraft(SOURCE),
+              segmentation: { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] },
+            });
+
+            await expect((await store.open(SOURCE)).getState()).resolves.toMatchObject({
+              empty: false,
+            });
+          });
+        }
+
+        it('tells a free translation that its own apply creates', async () => {
+          const repository = await store.open(SOURCE);
+          await expect(repository.getState()).resolves.toMatchObject({
+            hasFreeTranslations: false,
+          });
+          const [segment] = fullAnalysis().segmentAnalyses;
+
+          await repository.apply({
+            intent: 'writeFreeTranslation',
+            segmentAnalyses: creating([{ ...segment, freeTranslation: { en: 'And then.' } }]),
+          });
+
+          await expect(repository.getState()).resolves.toMatchObject({
+            hasFreeTranslations: true,
+          });
+        });
+      });
+
       describe('capabilities', () => {
         it("lets a source project's draft be written", async () => {
           expect((await store.open(SOURCE)).capabilities.readOnly).toBe(false);
@@ -2047,7 +2102,7 @@ export function describeAnalysisRepositoryConformance(
 
         describe('getDraftState', () => {
           it('tells the state of a saved draft', async () => {
-            const repository = await overFullDraft();
+            const repository = asDraftRepository(await overFullDraft());
 
             await expect(repository.getDraftState()).resolves.toStrictEqual({
               dirty: true,
@@ -2058,48 +2113,17 @@ export function describeAnalysisRepositoryConformance(
             });
           });
 
-          it('tells an empty, saved state when no draft is saved', async () => {
-            await expect((await store.open(SOURCE)).getDraftState()).resolves.toStrictEqual({
+          it('tells a saved state when no draft is saved', async () => {
+            await expect((await openDraft()).getDraftState()).resolves.toMatchObject({
               dirty: false,
-              empty: true,
-              hasFreeTranslations: false,
               unreadableBooks: [],
-              anchoredVersions: {},
-            });
-          });
-
-          it('tells a draft that only moves boundaries as not empty', async () => {
-            await store.seed(SOURCE, {
-              ...emptyDraft(SOURCE),
-              segmentation: { removedVerseStarts: ['GEN 1:2:0'], addedStarts: [] },
-            });
-
-            await expect((await store.open(SOURCE)).getDraftState()).resolves.toMatchObject({
-              empty: false,
-            });
-          });
-
-          it('tells a free translation that its own apply creates', async () => {
-            const repository = await store.open(SOURCE);
-            await expect(repository.getDraftState()).resolves.toMatchObject({
-              hasFreeTranslations: false,
-            });
-            const [segment] = fullAnalysis().segmentAnalyses;
-
-            await repository.apply({
-              intent: 'writeFreeTranslation',
-              segmentAnalyses: creating([{ ...segment, freeTranslation: { en: 'And then.' } }]),
-            });
-
-            await expect(repository.getDraftState()).resolves.toMatchObject({
-              hasFreeTranslations: true,
             });
           });
         });
 
         describe('findUnlinkedPayloads', () => {
           it('finds the payloads that no link names', async () => {
-            const repository = await overFullDraft();
+            const repository = asDraftRepository(await overFullDraft());
 
             await expect(repository.findUnlinkedPayloads()).resolves.toStrictEqual({
               tokenAnalyses: fullAnalysis().tokenAnalyses.filter(({ id }) => id === ID.taUnlinked),
@@ -2113,7 +2137,7 @@ export function describeAnalysisRepositoryConformance(
           it('records the stored draft as clean, leaving its content as it stands', async () => {
             await store.seed(SOURCE, fullDraft());
 
-            await (await store.open(SOURCE)).markClean();
+            await (await openDraft()).markClean();
 
             await expect(readStored()).resolves.toStrictEqual(
               comparable({ ...fullDraft(), dirty: false }),
@@ -2123,13 +2147,13 @@ export function describeAnalysisRepositoryConformance(
           it('leaves an already-clean draft as it stands', async () => {
             await store.seed(SOURCE, exodusOnlyDraft());
 
-            await (await store.open(SOURCE)).markClean();
+            await (await openDraft()).markClean();
 
             await expect(readStored()).resolves.toStrictEqual(comparable(exodusOnlyDraft()));
           });
 
           it('resolves when no draft is saved, which still loads as empty', async () => {
-            await (await store.open(SOURCE)).markClean();
+            await (await openDraft()).markClean();
 
             await expect(readStored()).resolves.toStrictEqual(comparable(emptyDraft(SOURCE)));
           });
@@ -2139,7 +2163,7 @@ export function describeAnalysisRepositoryConformance(
           it('marks a clean draft unsaved, and reports it so', async () => {
             await store.seed(SOURCE, exodusOnlyDraft());
 
-            const result = await (await store.open(SOURCE)).apply(translatingExodus());
+            const result = await (await openDraft()).apply(translatingExodus());
 
             const { dirty } = await readStored();
             expect(dirty).toBe(true);
@@ -2152,7 +2176,7 @@ export function describeAnalysisRepositoryConformance(
               await store.seed(SOURCE, { ...exodusOnlyDraft(), dirty });
 
               const result = await (
-                await store.open(SOURCE)
+                await openDraft()
               ).apply(translatingExodus(), {
                 keepDirty: true,
               });
@@ -2174,15 +2198,15 @@ export function describeAnalysisRepositoryConformance(
             async (dirty) => {
               await store.seed(SOURCE, { ...exodusOnlyDraft(), dirty });
 
-              await expect(
-                (await store.open(SOURCE)).apply(translatingExodus()),
-              ).resolves.toMatchObject({ wasDirty: dirty });
+              await expect((await openDraft()).apply(translatingExodus())).resolves.toMatchObject({
+                wasDirty: dirty,
+              });
             },
           );
 
           it('keeps the clean mark markClean left when asked to keep the mark', async () => {
             await store.seed(SOURCE, exodusOnlyDraft());
-            const repository = await store.open(SOURCE);
+            const repository = await openDraft();
             await repository.apply(translatingExodus());
             await repository.markClean();
 
@@ -2195,7 +2219,7 @@ export function describeAnalysisRepositoryConformance(
           if (supports.has('wholeRead')) {
             it('keeps the clean mark markClean left after a load when asked to keep the mark', async () => {
               await store.seed(SOURCE, { ...exodusOnlyDraft(), dirty: true });
-              const repository = await store.open(SOURCE);
+              const repository = await openDraft();
               await repository.exportAll();
               await repository.markClean();
 
@@ -2209,7 +2233,7 @@ export function describeAnalysisRepositoryConformance(
           if (supports.has('undo')) {
             it('leaves the draft unsaved when undoing an edit made before it was marked clean', async () => {
               await store.seed(SOURCE, exodusOnlyDraft());
-              const repository = await store.open(SOURCE);
+              const repository = await openDraft();
               const inverse = await applyUndoably(repository, translatingExodus());
               await repository.markClean();
 
@@ -2225,7 +2249,7 @@ export function describeAnalysisRepositoryConformance(
         if (supports.has('wholeRead')) {
           describe('getWholeDraft', () => {
             it('reads the whole draft as saved once marked clean', async () => {
-              const repository = await overFullDraft();
+              const repository = asDraftRepository(await overFullDraft());
               await repository.apply({
                 intent: 'unlinkExodus',
                 tokenAnalysisLinks: deleting([fixture('tokenAnalysisLinks', ID.tlExoAnd)]),
@@ -2394,7 +2418,7 @@ export function describeAnalysisRepositoryConformance(
         async function loadedWithUnreadableGenesis(): Promise<AnalysisRepository> {
           await store.seed(SOURCE, fullDraft());
           await hooks.damageBook(SOURCE, 'GEN', 'corrupt');
-          const repository = await store.open(SOURCE);
+          const repository = await openDraft();
           await repository.exportAll();
           return repository;
         }
@@ -2403,7 +2427,7 @@ export function describeAnalysisRepositoryConformance(
           it('refuses a draft written by a newer build', async () => {
             await hooks.storeNewerBuildDraft(SOURCE);
 
-            await expect((await store.open(SOURCE)).exportAll()).rejects.toThrow();
+            await expect((await openDraft()).exportAll()).rejects.toThrow();
           });
 
           it.each(['corrupt', 'lost'] as const)(
@@ -2412,7 +2436,7 @@ export function describeAnalysisRepositoryConformance(
               await store.seed(SOURCE, fullDraft());
               await hooks.damageBook(SOURCE, 'GEN', damage);
 
-              const { draft, unreadableBooks } = await (await store.open(SOURCE)).exportAll();
+              const { draft, unreadableBooks } = await (await openDraft()).exportAll();
 
               expect(unreadableBooks).toStrictEqual(['GEN']);
               expect(comparable(draft)).toStrictEqual(comparable(fullDraftWithoutGenesis()));
@@ -2423,7 +2447,7 @@ export function describeAnalysisRepositoryConformance(
             await store.seed(SOURCE, fullDraft());
             await hooks.damageBook(SOURCE, 'GEN', 'corrupt');
 
-            await expect((await store.open(SOURCE)).getDraftState()).resolves.toMatchObject({
+            await expect((await openDraft()).getDraftState()).resolves.toMatchObject({
               unreadableBooks: ['GEN'],
             });
           });
@@ -2454,13 +2478,13 @@ export function describeAnalysisRepositoryConformance(
             await store.seed(SOURCE, fullDraft());
             await hooks.damageDraft(SOURCE);
 
-            await expect((await store.open(SOURCE)).exportForCopy()).rejects.toThrow();
+            await expect((await openDraft()).exportForCopy()).rejects.toThrow();
           });
 
           it('refuses a draft written by a newer build', async () => {
             await hooks.storeNewerBuildDraft(SOURCE);
 
-            await expect((await store.open(SOURCE)).exportForCopy()).rejects.toThrow();
+            await expect((await openDraft()).exportForCopy()).rejects.toThrow();
           });
         });
 
@@ -2469,7 +2493,7 @@ export function describeAnalysisRepositoryConformance(
             await store.seed(SOURCE, fullDraft());
             await hooks.damageBook(SOURCE, 'GEN', 'corrupt');
 
-            await (await store.open(SOURCE)).markClean();
+            await (await openDraft()).markClean();
 
             await expect(reloadForCopy()).resolves.toStrictEqual({
               draft: comparable({ ...fullDraftWithoutGenesis(), dirty: false }),
@@ -2480,18 +2504,18 @@ export function describeAnalysisRepositoryConformance(
           it('refuses a draft written by a newer build, leaving it in place', async () => {
             await hooks.storeNewerBuildDraft(SOURCE);
 
-            await expect((await store.open(SOURCE)).markClean()).rejects.toThrow();
+            await expect((await openDraft()).markClean()).rejects.toThrow();
 
-            await expect((await store.open(SOURCE)).exportAll()).rejects.toThrow();
+            await expect((await openDraft()).exportAll()).rejects.toThrow();
           });
 
           it('refuses an unusable draft, leaving it in place', async () => {
             await store.seed(SOURCE, fullDraft());
             await hooks.damageDraft(SOURCE);
 
-            await expect((await store.open(SOURCE)).markClean()).rejects.toThrow();
+            await expect((await openDraft()).markClean()).rejects.toThrow();
 
-            await expect((await store.open(SOURCE)).exportForCopy()).rejects.toThrow();
+            await expect((await openDraft()).exportForCopy()).rejects.toThrow();
           });
         });
 
@@ -2535,21 +2559,21 @@ export function describeAnalysisRepositoryConformance(
             await store.seed(SOURCE, fullDraft());
             const restore = hooks.failCleanup(SOURCE);
 
-            await (await store.open(SOURCE)).apply(deletingExodus());
+            await (await openDraft()).apply(deletingExodus());
             await expect(hooks.holdsLeftovers(SOURCE)).resolves.toBe(true);
 
             restore();
             await expect(reload()).resolves.toStrictEqual(comparable(fullDraftWithoutExodus()));
-            await (await store.open(SOURCE)).apply({ intent: 'nothing' });
+            await (await openDraft()).apply({ intent: 'nothing' });
             await expect(hooks.holdsLeftovers(SOURCE)).resolves.toBe(false);
           });
 
           it('leaves a draft written by a newer build in place, refusing to apply over it', async () => {
             await hooks.storeNewerBuildDraft(SOURCE);
 
-            await expect((await store.open(SOURCE)).apply(creatingNewRecords())).rejects.toThrow();
+            await expect((await openDraft()).apply(creatingNewRecords())).rejects.toThrow();
 
-            await expect((await store.open(SOURCE)).exportAll()).rejects.toThrow();
+            await expect((await openDraft()).exportAll()).rejects.toThrow();
           });
         });
 

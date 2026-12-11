@@ -948,6 +948,14 @@ describe('useSessionProject starting over', () => {
     await waitFor(() => expect(result.current.openError).toBe('no draft'));
   });
 
+  it('reports why a session failed to open when the command rejects with a plain object', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue({ code: 0, message: 'held twice' });
+
+    const { result } = renderProject();
+
+    await waitFor(() => expect(result.current.openError).toBe('held twice'));
+  });
+
   it('clears the open error when the view opens a session again', async () => {
     jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('no draft'));
     const { result, rerender } = renderProject();

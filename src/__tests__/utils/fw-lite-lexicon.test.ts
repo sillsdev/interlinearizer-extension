@@ -87,7 +87,10 @@ function glossQuery(text: string, overrides: Partial<SenseQuery> = {}): SenseQue
   return { text, field: 'gloss', exact: false, ...overrides };
 }
 
-/** What a search for forms matching `text`, whole or in part as `match` says, asks the lexicon for. */
+/**
+ * The query that a form search for `text` sends the lexicon, matching whole or in part as `match`
+ * says.
+ */
 function formFilter(text: string, match: 'contains' | 'exact' = 'contains') {
   return { fieldFilter: { text, fields: ['lexemeForm', 'citationForm'], match } };
 }

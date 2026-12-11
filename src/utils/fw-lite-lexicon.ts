@@ -59,8 +59,7 @@ function toResolvedSense(sense: LexiconSense): ResolvedSense {
  * spelled the way it was queried.
  *
  * The test can only narrow what the lexicon matched. It drops a candidate the lexicon matched on a
- * likeness the test does not see. That loss is the price of re-checking results from a lexicon that
- * matches more loosely than asked.
+ * likeness the test does not see, such as `ł` read as `l`.
  */
 function textMatcher({ text, exact }: SenseQuery): (value: string) => boolean {
   const folded = foldForSearch(text).trim();
@@ -172,14 +171,14 @@ function toCandidates(
  * every sense of an entry whose form matches, or each sense whose own gloss matches.
  *
  * The lexicon is asked for no writing system, because `query` names one by the project's tag. The
- * lexicon may key the same language under another tag (`en` for `en-US`).
+ * lexicon may key the same language under another tag (`en` for `en-US`). So the writing system is
+ * checked here.
  *
- * The lexicon's whole-value match also ignores more than the fold here does: it reads `ł` as `l`,
- * for one, where the fold keeps them apart.
+ * The lexicon's whole-value match ignores more than the fold here does: it reads `ł` as `l`, for
+ * one, where the fold keeps them apart. So exactness is checked here too.
  *
- * So the writing system and exactness are checked here, and an entry matched by a gloss keeps only
- * the senses whose gloss matches. An entry matched by part of a form in any writing system needs no
- * second look.
+ * The lexicon matches whole entries, so an entry matched by a gloss keeps only the senses whose
+ * gloss matches. An entry matched by part of a form in any writing system needs no second look.
  */
 function matchingSenses(entry: LexiconEntry, query: SenseQuery): LexiconSense[] {
   const senses = entry.senses ?? [];

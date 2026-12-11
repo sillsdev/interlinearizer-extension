@@ -670,7 +670,7 @@ export default function AnalysisCatalogPanel({
     [breakdownDrafts, rowHasUnsavedBreakdown],
   );
 
-  /** Whether leaving the panel would discard a breakdown draft or a gloss that is not saved. */
+  /** Whether the panel holds a breakdown draft or a gloss that is not saved. */
   const hasUnsavedEdits = hasUnsavedBreakdown || holdsUnsavedGloss;
 
   // No flush on unmount: a breakdown draft is saved or discarded explicitly, and an unsent gloss
@@ -710,8 +710,8 @@ export default function AnalysisCatalogPanel({
   /**
    * Closes the panel, or asks first when a breakdown draft or an unsent gloss would go with it.
    *
-   * Neither commits on the way out, so leaving the panel is the one route that can drop typed text
-   * the reader never asked to discard.
+   * Neither commits on the way out, so closing the panel would drop typed text that the reader
+   * never asked to discard.
    *
    * Waits first for the gloss commits in flight, the focused field's included, whatever triggered
    * the request. A commit that fails leaves its draft for the ask to cover.

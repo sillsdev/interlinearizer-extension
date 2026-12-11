@@ -288,22 +288,18 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// <summary>
     /// How many tokens approve each of <paramref name="analysisIds"/>. A token approves the
     /// analysis that its approved link names. Where a token has several approved links naming
-    /// stored payloads, <see cref="PrefersLink"/> picks one. An id that no token approves is left
-    /// out.
+    /// stored payloads, the later-updated link wins, then the smaller id, as in the TypeScript pick
+    /// rules. An id that no token approves is left out.
     /// </summary>
     public async Task<Dictionary<Guid, int>> CountApprovals(IReadOnlyCollection<Guid> analysisIds)
     {
         var wanted = analysisIds.ToHashSet();
-        var tokenRefs = await Query<TokenAnalysisLink, string>(q => q
-            .Where(l => l.Status == AssignmentStatus.Approved && wanted.Contains(l.AnalysisId))
-            .Select(l => l.TokenRef)
-            .Distinct());
+        var tokenRefs = await DistinctTokenRefs(q => q.Where(l => l.Status == AssignmentStatus.Approved && wanted.Contains(l.AnalysisId)));
         if (tokenRefs.Count == 0) return [];
         // Every approved link on those tokens takes part in the tie-break, whichever payload it names.
-        var approved = await Query<TokenAnalysisLink>(q => q
-            .Where(l => l.Status == AssignmentStatus.Approved && tokenRefs.Contains(l.TokenRef)));
+        var approved = await ApprovalsOn(tokenRefs);
         var named = approved.Select(l => l.AnalysisId).Distinct().ToList();
-        var stored = (await Query<TokenAnalysis, Guid>(q => q.Where(a => named.Contains(a.Id)).Select(a => a.Id))).ToHashSet();
+        var stored = await StoredIds<TokenAnalysis>(named);
 
         var counts = new Dictionary<Guid, int>();
         foreach (var token in approved.Where(l => stored.Contains(l.AnalysisId)).GroupBy(l => l.TokenRef))
@@ -317,23 +313,19 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     /// <summary>
     /// The approvals filed under each of <paramref name="normalizedForms"/>, by approving token
     /// ref, leaving out a form with none. A token approves the analysis that its approved link
-    /// names. Where a token has several approved links naming stored payloads,
-    /// <see cref="PrefersLink"/> picks one. The approval is filed under that link's
+    /// names. Where a token has several approved links naming stored payloads, the later-updated link
+    /// wins, then the smaller id, as in the TypeScript pick rules. The approval is filed under that link's
     /// <see cref="TokenAnalysisLink.NormalizedForm"/>.
     /// </summary>
     public async Task<Dictionary<string, Dictionary<string, Guid>>> FindApprovalsByForm(IReadOnlyCollection<string> normalizedForms)
     {
         var wanted = normalizedForms.ToHashSet();
-        var tokenRefs = await Query<TokenAnalysisLink, string>(q => q
-            .Where(l => l.Status == AssignmentStatus.Approved && wanted.Contains(l.NormalizedForm))
-            .Select(l => l.TokenRef)
-            .Distinct());
+        var tokenRefs = await DistinctTokenRefs(q => q.Where(l => l.Status == AssignmentStatus.Approved && wanted.Contains(l.NormalizedForm)));
         if (tokenRefs.Count == 0) return [];
         // Every approved link on those tokens takes part in the tie-break, whichever form it reads.
-        var approved = await Query<TokenAnalysisLink>(q => q
-            .Where(l => l.Status == AssignmentStatus.Approved && tokenRefs.Contains(l.TokenRef)));
+        var approved = await ApprovalsOn(tokenRefs);
         var named = approved.Select(l => l.AnalysisId).Distinct().ToList();
-        var stored = (await Query<TokenAnalysis, Guid>(q => q.Where(a => named.Contains(a.Id)).Select(a => a.Id))).ToHashSet();
+        var stored = await StoredIds<TokenAnalysis>(named);
 
         var byForm = new Dictionary<string, Dictionary<string, Guid>>();
         foreach (var token in approved.Where(l => stored.Contains(l.AnalysisId)).GroupBy(l => l.TokenRef))
@@ -413,15 +405,29 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     private static bool IsBlank(string value) => value.All(c => c == '\uFEFF' || (c != '\u0085' && char.IsWhiteSpace(c)));
 
     /// <summary>
-    /// Whether <paramref name="link"/> beats <paramref name="rival"/> where one link must be
-    /// picked from several, as an approval tie picks: the later update, then the smaller id, as
-    /// the TypeScript pick rules compare them.
+    /// Whether <paramref name="link"/> beats <paramref name="rival"/> in an approval tie: the later
+    /// update wins, then the smaller id, as the TypeScript pick rules compare them.
     /// </summary>
-    public static bool PrefersLink(AnalysisLink link, AnalysisLink rival)
+    private static bool PrefersLink(Approval link, Approval rival)
     {
         if (link.UpdatedAt != rival.UpdatedAt) return link.UpdatedAt > rival.UpdatedAt;
         return string.CompareOrdinal(link.Id.ToString(), rival.Id.ToString()) < 0;
     }
+
+    /// <summary>The token refs of the links that <paramref name="filter"/> keeps, each once.</summary>
+    private async Task<List<string>> DistinctTokenRefs(Func<IQueryable<TokenAnalysisLink>, IQueryable<TokenAnalysisLink>> filter) =>
+        // A SQL DISTINCT lets SQLite walk the project's whole token index rather than sort.
+        (await Query<TokenAnalysisLink, string>(q => filter(q).Select(l => l.TokenRef))).Distinct().ToList();
+
+    /// <summary>The fields of an approved token link that approval counts and lookups read.</summary>
+    private sealed record Approval(Guid Id, Guid AnalysisId, string TokenRef, string NormalizedForm, DateTimeOffset UpdatedAt);
+
+    /// <summary>The approved links on <paramref name="tokenRefs"/>.</summary>
+    private Task<List<Approval>> ApprovalsOn(List<string> tokenRefs) =>
+        // A common form's tokens can hold thousands of links.
+        Query<TokenAnalysisLink, Approval>(q => q
+            .Where(l => l.Status == AssignmentStatus.Approved && tokenRefs.Contains(l.TokenRef))
+            .Select(l => new Approval(l.Id, l.AnalysisId, l.TokenRef, l.NormalizedForm, l.UpdatedAt)));
 
     private static IQueryable<T> InBooks<T>(IQueryable<T> links, List<string> books, List<AssignmentStatus>? statuses)
         where T : AnalysisLink
@@ -430,11 +436,18 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         return statuses is null ? inBooks : inBooks.Where(l => statuses.Contains(l.Status));
     }
 
-    private Task<List<T>> ByIds<T>(IReadOnlyCollection<Guid> ids) where T : AnalysisRecord, IObjectBase
-    {
-        var wanted = ids.ToList();
-        return Query<T>(q => q.Where(e => wanted.Contains(e.Id)));
-    }
+    /// <summary>This project's stored records of one kind under <paramref name="ids"/>.</summary>
+    private async Task<List<T>> ByIds<T>(IReadOnlyCollection<Guid> ids) where T : AnalysisRecord, IObjectBase =>
+        // Filtering on the project in SQL lets SQLite pick a project-leading index over the primary
+        // key, and then it scans every record of the project.
+        (await StoredInAnyProject<T>(ids)).Where(r => r.ProjectId == projectId).ToList();
+
+    /// <summary>Those of <paramref name="ids"/> under which this project stores a record of one kind.</summary>
+    private async Task<HashSet<Guid>> StoredIds<T>(IReadOnlyCollection<Guid> ids) where T : AnalysisRecord, IObjectBase =>
+        // The project is checked after the read, as in ByIds.
+        (await dataModel.QueryLatest<T, (Guid Id, Guid ProjectId)>(q => q.Where(e => ids.Contains(e.Id)).Select(e => new ValueTuple<Guid, Guid>(e.Id, e.ProjectId)))
+            .ToListAsync())
+        .Where(r => r.ProjectId == projectId).Select(r => r.Id).ToHashSet();
 
     /// <summary>Whether the project stores any record of one kind.</summary>
     private async Task<bool> Stores<T>() where T : AnalysisRecord, IObjectBase =>
@@ -456,7 +469,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     {
         if (before.Count == 0) return before;
         var ids = before.Select(l => l.Id).ToList();
-        var still = (await Query<T, Guid>(q => q.Where(l => ids.Contains(l.Id)).Select(l => l.Id))).ToHashSet();
+        var still = await StoredIds<T>(ids);
         still.UnionWith(deleted);
         return before.Where(l => !still.Contains(l.Id)).ToList();
     }

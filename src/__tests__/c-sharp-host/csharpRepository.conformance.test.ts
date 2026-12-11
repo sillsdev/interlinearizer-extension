@@ -4,8 +4,11 @@ import { mkdtempSync, rmSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import type { TokenAnalysis } from 'interlinearizer';
+import { AnalysisSessions } from '../../services/analysisSessions';
+import type { ChangeBuffer } from '../../services/commands/changeBuffer';
 import {
   CSharpRepository,
+  openHostProject,
   REPOSITORY_COMMAND_PREFIX,
   type CommandSender,
 } from '../../services/csharpRepository';
@@ -21,7 +24,14 @@ import {
   describeAnalysisRepositoryConformance,
   type ConformanceStore,
 } from '../analysis-repository-conformance';
-import { creating, deleting, FIXTURE_STAMPS, makeTokenLink, updating } from '../test-helpers';
+import {
+  creating,
+  deleting,
+  FIXTURE_STAMPS,
+  makeProjectSummary,
+  makeTokenLink,
+  updating,
+} from '../test-helpers';
 import { FakePapi } from './fake-papi';
 
 let dataDirectory: string;
@@ -217,5 +227,99 @@ describe('EditHistory over CSharpRepository', () => {
 
     const { tokenAnalysisLinks } = await repository.findLinksToAnalyses([analysis.id]);
     expect(tokenAnalysisLinks.map(({ id }) => id)).toStrictEqual([link.id]);
+  });
+});
+
+describe('AnalysisSessions over the C# store', () => {
+  const analysis: TokenAnalysis = {
+    id: crypto.randomUUID(),
+    ...FIXTURE_STAMPS,
+    surfaceText: 'beginning',
+    gloss: { en: 'start' },
+  };
+  const link = makeTokenLink(analysis.id, 'GEN 1:1:9', { id: crypto.randomUUID() });
+  const glossing = async (buffer: ChangeBuffer) =>
+    buffer.update('tokenAnalyses', analysis, { ...analysis, gloss: { en: 'origin' } });
+  let sourceCount = 0;
+
+  /**
+   * A session on a new host project holding `analysis` and `link`. A second repository over the
+   * project stands in for a teammate.
+   */
+  async function sessionOnHost() {
+    sourceCount += 1;
+    const sourceProjectId = `session-${sourceCount}`;
+    opened = new Set([sourceProjectId]);
+    const project = makeProjectSummary({ id: crypto.randomUUID(), sourceProjectId });
+    const send: CommandSender = (command, args) => papi.invoke(`command:${command}`, args);
+    const teammate = await openHostProject(send, project);
+    await teammate.apply({
+      intent: 'seed',
+      tokenAnalyses: creating([analysis]),
+      tokenAnalysisLinks: creating([link]),
+    });
+    const sessions = new AnalysisSessions({
+      findProject: async () => project,
+      openDraftRepository: () => {
+        throw new Error('no drafts here');
+      },
+      releaseDraftRepository: async () => {},
+      openPt9ImportRepository: () => {
+        throw new Error('no imports here');
+      },
+      openCSharpRepository: (summary) => openHostProject(send, summary),
+      getInterfaceLanguages: async () => ['en'],
+      startTextRead: async () => {},
+      stopTextRead: async () => {},
+      holdTextRead: () => {},
+      heldBook: () => undefined,
+      getOpenVerseBook: async () => undefined,
+      reportChange: () => {},
+    });
+    sessions.setCSharpStore(true);
+    const { sessionId } = await sessions.open(sourceProjectId, project.id);
+    return { sessions, sessionId, teammate };
+  }
+
+  async function storedAnalysis(teammate: CSharpRepository) {
+    const [stored] = await teammate.getTokenAnalyses([analysis.id]);
+    return stored;
+  }
+
+  it('undoes an edit', async () => {
+    const { sessions, sessionId, teammate } = await sessionOnHost();
+    await sessions.edit(sessionId, 'gloss', glossing);
+    await expect(storedAnalysis(teammate)).resolves.toMatchObject({ gloss: { en: 'origin' } });
+
+    await sessions.undo(sessionId);
+
+    await expect(storedAnalysis(teammate)).resolves.toMatchObject({ gloss: { en: 'start' } });
+  });
+
+  it('redoes an undone edit', async () => {
+    const { sessions, sessionId, teammate } = await sessionOnHost();
+    await sessions.edit(sessionId, 'gloss', glossing);
+    await sessions.undo(sessionId);
+
+    await sessions.redo(sessionId);
+
+    await expect(storedAnalysis(teammate)).resolves.toMatchObject({ gloss: { en: 'origin' } });
+  });
+
+  it("undoes only the fields that its edit changed, keeping a teammate's later commit", async () => {
+    const { sessions, sessionId, teammate } = await sessionOnHost();
+    await sessions.edit(sessionId, 'gloss', glossing);
+    const glossed = await storedAnalysis(teammate);
+    await teammate.apply({
+      intent: 'tag',
+      tokenAnalyses: updating({ before: glossed, after: { ...glossed, pos: 'noun' } }),
+    });
+
+    await sessions.undo(sessionId);
+
+    await expect(storedAnalysis(teammate)).resolves.toMatchObject({
+      gloss: { en: 'start' },
+      pos: 'noun',
+    });
   });
 });

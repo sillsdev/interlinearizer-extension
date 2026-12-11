@@ -17,6 +17,8 @@ import type { CommandHandlers } from 'papi-shared-types';
 import { AnalysisSessions } from '../services/analysisSessions';
 import { ApprovalRuleError } from '../services/commands/approvalRule';
 import * as bookService from '../services/bookService';
+import { sendRepositoryCommand } from '../services/csharpHost';
+import { REPOSITORY_COMMAND_PREFIX } from '../services/csharpRepository';
 import { DraftRepository } from '../services/draftRepository';
 import * as hostPerf from '../services/hostPerf';
 import * as projectStorage from '../services/projectStorage';
@@ -2284,6 +2286,12 @@ describe('main', () => {
         setSaveTarget: handler<CommandHandlers['interlinearizer.setSaveTarget']>(
           'interlinearizer.setSaveTarget',
         ),
+        setCSharpStore: handler<CommandHandlers['interlinearizer.setCSharpStore']>(
+          'interlinearizer.setCSharpStore',
+        ),
+        deleteProject: handler<CommandHandlers['interlinearizer.deleteProject']>(
+          'interlinearizer.deleteProject',
+        ),
         detachFromProject: handler<CommandHandlers['interlinearizer.detachFromProject']>(
           'interlinearizer.detachFromProject',
         ),
@@ -2503,6 +2511,110 @@ describe('main', () => {
       expect(__mockNotificationsSend).toHaveBeenCalledWith({
         message: 'Opened without: JHN',
         severity: 'warning',
+      });
+    });
+
+    it('opens a session on the interlinear project on the C# store once that is turned on', async () => {
+      jest
+        .mocked(projectStorage.getProjectSummariesForSource)
+        .mockResolvedValue([toProjectSummary(makeStubProject('proj-1'))]);
+      const replies: Record<string, unknown> = {
+        listProjects: [{ id: 'proj-1' }],
+        getDraftState: { empty: true, hasFreeTranslations: false },
+        getScope: { analysisLanguages: ['en'] },
+      };
+      jest
+        .mocked(sendRepositoryCommand)
+        .mockImplementation(
+          async (command) => replies[command.slice(REPOSITORY_COMMAND_PREFIX.length)],
+        );
+      const { openSession, setCSharpStore } = await activateSessionCommands();
+
+      await setCSharpStore(true);
+      await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' });
+
+      expect(sendRepositoryCommand).toHaveBeenCalledWith(
+        `${REPOSITORY_COMMAND_PREFIX}getDraftState`,
+        { sourceProjectId: 'src-project', projectId: 'proj-1' },
+      );
+      expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
+    });
+
+    describe('a session on the C# store', () => {
+      /** Opens a session on `proj-1` on the C# store, returning its id and the session commands. */
+      async function openOnCSharpStore() {
+        jest
+          .mocked(projectStorage.getProjectSummariesForSource)
+          .mockResolvedValue([toProjectSummary(makeStubProject('proj-1'))]);
+        const replies: Record<string, unknown> = {
+          listProjects: [{ id: 'proj-1' }],
+          getDraftState: { empty: true, hasFreeTranslations: false },
+          getScope: { analysisLanguages: ['en'] },
+        };
+        jest
+          .mocked(sendRepositoryCommand)
+          .mockImplementation(
+            async (command) => replies[command.slice(REPOSITORY_COMMAND_PREFIX.length)],
+          );
+        const commands = await activateSessionCommands();
+        await commands.setCSharpStore(true);
+        const { sessionId } = JSON.parse(
+          await commands.openSession({
+            sourceProjectId: 'src-project',
+            interlinearProjectId: 'proj-1',
+          }),
+        );
+        return { ...commands, sessionId };
+      }
+
+      it('refuses to save the draft to its project', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+
+        await expect(saveDraftToProject(sessionId, 'src-project', 'proj-1')).rejects.toThrow(
+          'keeps no draft to save',
+        );
+        expect(projectStorage.saveDraftToProject).not.toHaveBeenCalled();
+      });
+
+      it('refuses to save the draft as a new project', async () => {
+        const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
+
+        await expect(saveDraftAsProject(sessionId, 'src-project', ['en'])).rejects.toThrow(
+          'keeps no draft to save',
+        );
+        expect(projectStorage.saveDraftAsNewProject).not.toHaveBeenCalled();
+      });
+
+      it('refuses to discard a book', async () => {
+        const { sessionId, discardBook } = await openOnCSharpStore();
+
+        await expect(discardBook({ sessionId, bookCode: 'GEN' })).rejects.toThrow(
+          'keeps no draft to discard',
+        );
+      });
+
+      it('refuses to discard every change', async () => {
+        const { sessionId, discardAll } = await openOnCSharpStore();
+
+        await expect(discardAll({ sessionId })).rejects.toThrow('keeps no draft to discard');
+      });
+
+      it('refuses to delete the project that it edits', async () => {
+        const { deleteProject } = await openOnCSharpStore();
+
+        await expect(deleteProject('proj-1')).rejects.toThrow(
+          'cannot delete proj-1 while a session edits it on the C# store',
+        );
+        expect(projectStorage.deleteProject).not.toHaveBeenCalled();
+      });
+
+      it('deletes the project once the session closes', async () => {
+        const { sessionId, closeSession, deleteProject } = await openOnCSharpStore();
+        await closeSession({ sessionId });
+
+        await deleteProject('proj-1');
+
+        expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-1');
       });
     });
 

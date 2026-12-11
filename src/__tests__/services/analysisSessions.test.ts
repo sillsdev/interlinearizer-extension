@@ -20,10 +20,14 @@ import type { EditOptions } from '../../services/editHistory';
 import { Pt9ImportRepository } from '../../services/pt9ImportRepository';
 import { draftAnalysisKey, draftKey } from '../../services/storageKeys';
 import * as sessionPages from '../../services/sessionPages';
+import type { AnalysisRepository } from '../../types/analysis-repository';
 import { LinkedAnalysisDeleteError } from '../../types/linked-analysis-delete-error';
 import { ReadOnlyAnalysisError } from '../../types/read-only-analysis-error';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
-import { toProjectSummary } from '../../types/interlinear-project-summary';
+import {
+  toProjectSummary,
+  type InterlinearProjectSummary,
+} from '../../types/interlinear-project-summary';
 import { CURRENT_MODEL_VERSION } from '../../types/model-version';
 import {
   creating,
@@ -88,6 +92,7 @@ function makeSessions(projects: InterlinearProject[] = []) {
           () => 0,
         ),
     ),
+    openCSharpRepository: jest.fn<Promise<AnalysisRepository>, [InterlinearProjectSummary]>(),
     getInterfaceLanguages: jest.fn(async (): Promise<string[]> => []),
     startTextRead: jest.fn<Promise<void>, [string]>(async () => {}),
     stopTextRead: jest.fn<Promise<void>, [string]>(async () => {}),
@@ -2746,5 +2751,175 @@ describe('AnalysisSessions save targets', () => {
     await sessions.detachFromProject(sessionId);
 
     await expect(storedDraft(storage)).resolves.toMatchObject({ dirty: false });
+  });
+});
+
+describe('AnalysisSessions on the C# store', () => {
+  /**
+   * Sessions turned onto the C# store. Their host opens `proj-1` on an in-memory store apart from
+   * the drafts.
+   */
+  function onCSharpStore() {
+    const made = makeSessions([makeStubProject('proj-1')]);
+    const store = new DraftRepository(memoryStorage().storage, SOURCE, silentLogger());
+    made.host.openCSharpRepository.mockResolvedValue(store);
+    made.sessions.setCSharpStore(true);
+    return { ...made, store };
+  }
+
+  it('opens the named project on the C# store rather than a draft', async () => {
+    const { host, sessions } = onCSharpStore();
+
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toStrictEqual({
+      kind: 'csharp',
+      sourceProjectId: SOURCE,
+      interlinearProjectId: 'proj-1',
+    });
+    expect(host.openCSharpRepository).toHaveBeenCalledWith(
+      toProjectSummary(makeStubProject('proj-1')),
+    );
+    expect(host.openDraftRepository).not.toHaveBeenCalled();
+  });
+
+  it('opens the named project on its draft until turned on', async () => {
+    const { host, sessions } = makeSessions([makeStubProject('proj-1')]);
+
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toMatchObject({
+      kind: 'draft',
+    });
+    expect(host.openCSharpRepository).not.toHaveBeenCalled();
+  });
+
+  it('opens the named project on its draft once turned off again', async () => {
+    const { host, sessions } = onCSharpStore();
+    sessions.setCSharpStore(false);
+
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toMatchObject({
+      kind: 'draft',
+    });
+    expect(host.openCSharpRepository).not.toHaveBeenCalled();
+  });
+
+  it('opens the named project on its draft when the host offers no C# store', async () => {
+    const { host } = makeSessions([makeStubProject('proj-1')]);
+    const sessions = new AnalysisSessions({ ...host, openCSharpRepository: undefined });
+    sessions.setCSharpStore(true);
+
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toStrictEqual({
+      kind: 'draft',
+      sourceProjectId: SOURCE,
+      interlinearProjectId: 'proj-1',
+    });
+  });
+
+  it('stores each edit in the project on the C# store', async () => {
+    const { sessions, store } = onCSharpStore();
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await sessions.edit(sessionId, 'add', async (buffer) => {
+      buffer.create('tokenAnalyses', { id: 'ta-1', ...FIXTURE_STAMPS, surfaceText: 'In' });
+    });
+
+    await expect(store.getTokenAnalyses(['ta-1'])).resolves.toMatchObject([
+      { id: 'ta-1', surfaceText: 'In' },
+    ]);
+  });
+
+  it('opens a source with no project on its draft, asking nothing of the C# store', async () => {
+    const { host, sessions } = onCSharpStore();
+
+    const { sessionId } = await sessions.open(SOURCE);
+
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toStrictEqual({
+      kind: 'draft',
+      sourceProjectId: SOURCE,
+    });
+    expect(host.openCSharpRepository).not.toHaveBeenCalled();
+  });
+
+  it('releases no draft when the session closes', async () => {
+    const { host, sessions } = onCSharpStore();
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await sessions.close(sessionId);
+
+    expect(host.releaseDraftRepository).not.toHaveBeenCalled();
+  });
+
+  it('replies to each edit that the project holds it saved, since the C# store commits it', async () => {
+    const { sessions } = onCSharpStore();
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    const reply = await sessions.edit(sessionId, 'add', async (buffer) => {
+      buffer.create('tokenAnalyses', { id: 'ta-1', ...FIXTURE_STAMPS, surfaceText: 'In' });
+    });
+
+    expect(reply).toMatchObject({ dirty: false });
+  });
+
+  it("leaves the saved mark out of an edit's reply on a draft", async () => {
+    const { sessions } = makeSessions([makeStubProject('proj-1')]);
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    const reply = await sessions.edit(sessionId, 'add', async (buffer) => {
+      buffer.create('tokenAnalyses', { id: 'ta-1', ...FIXTURE_STAMPS, surfaceText: 'In' });
+    });
+
+    expect(reply).not.toHaveProperty('dirty');
+  });
+
+  it('tells that a session edits the project on the C# store', async () => {
+    const { sessions } = onCSharpStore();
+    await sessions.open(SOURCE, 'proj-1');
+
+    expect(sessions.editsOnCSharpStore('proj-1')).toBe(true);
+  });
+
+  it('tells that no session edits another project on the C# store', async () => {
+    const { sessions } = onCSharpStore();
+    await sessions.open(SOURCE, 'proj-1');
+
+    expect(sessions.editsOnCSharpStore('proj-2')).toBe(false);
+  });
+
+  it('tells that no session edits the project on the C# store while it is open on its draft', async () => {
+    const { sessions } = makeSessions([makeStubProject('proj-1')]);
+    await sessions.open(SOURCE, 'proj-1');
+
+    expect(sessions.editsOnCSharpStore('proj-1')).toBe(false);
+  });
+
+  it('refuses to save to another project, keeping the one it edits', async () => {
+    const { sessions } = onCSharpStore();
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await expect(sessions.setSaveTarget(sessionId, 'proj-2')).rejects.toThrow(
+      'keeps no draft to save to another project',
+    );
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toMatchObject({
+      kind: 'csharp',
+      interlinearProjectId: 'proj-1',
+    });
+  });
+
+  it('refuses to detach from its project, keeping the one it edits', async () => {
+    const { sessions } = onCSharpStore();
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await expect(sessions.detachFromProject(sessionId)).rejects.toThrow(
+      'keeps no draft to detach from its project',
+    );
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toMatchObject({
+      kind: 'csharp',
+      interlinearProjectId: 'proj-1',
+    });
   });
 });

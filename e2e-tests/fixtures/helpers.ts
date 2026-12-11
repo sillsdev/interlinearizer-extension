@@ -1652,24 +1652,16 @@ async function rescueDraftToNewProject(page: Page): Promise<void> {
 /**
  * Make the dedicated e2e project ({@link E2E_PROJECT_NAME}) the active project, creating it if it
  * does not exist yet, so mutating tests never touch a developer's own projects. On the draft
- * backend, opening a project replaces the draft (the single per-source working buffer), so when the
- * draft is dirty and the active project is NOT the e2e project — i.e. the unsaved work may be a
- * developer's, not leftover test data — it is first rescued into a new `e2e-rescued-work-*` project
- * instead of being discarded. Dirty state left while the e2e project is active is treated as
- * leftover test data and discarded via the confirm dialog.
+ * backend, opening a project replaces the draft. A dirty draft is rescued into a new
+ * `e2e-rescued-work-*` project when the e2e project is not active, because that work may be a
+ * developer's. Dirty state left while the e2e project is active is treated as leftover test data
+ * and discarded via the confirm dialog.
  *
  * @param page - The renderer page whose modals and draft state are driven.
- * @param opts.rescueDirtyDraft - Whether a dirty draft not owned by the e2e project is rescued
- *   before being replaced (default `true`).
- * @throws If the modals do not open/close or the project cannot be selected or created within the
- *   timeouts.
+ * @throws If a modal does not open or close, the rescue does not clear the unsaved marker, or the
+ *   project cannot be selected or created within the timeouts.
  */
-export async function ensureE2eProjectActive(
-  page: Page,
-  opts: { rescueDirtyDraft?: boolean } = {},
-): Promise<void> {
-  const { rescueDirtyDraft = true } = opts;
-
+export async function ensureE2eProjectActive(page: Page): Promise<void> {
   let dirty = await isDraftDirty(page);
   let frame = await openSelectProjectModal(page);
   let dialog = modalDialog(frame);
@@ -1683,7 +1675,7 @@ export async function ensureE2eProjectActive(
     (await activeEntry.count()) > 0 &&
     (await activeEntry.first().getByText(E2E_PROJECT_NAME, { exact: true }).count()) > 0;
 
-  if (dirty && !activeIsE2e && rescueDirtyDraft) {
+  if (dirty && !activeIsE2e) {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(frame.getByTestId('select-project-modal-title')).not.toBeVisible({
       timeout: 5_000,

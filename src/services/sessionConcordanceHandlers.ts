@@ -96,7 +96,10 @@ export type ConcordancePage = Readonly<{
 
 /** One form's row, wherever it ranks. */
 export type ConcordanceRowAnswer = Readonly<{
-  /** Absent when the form has no occurrence within the scope. */
+  /**
+   * Absent when the form has no occurrence within the scope, or the request's filters reject its
+   * row.
+   */
   row?: ConcordanceRowSummary;
 }>;
 

@@ -4750,7 +4750,7 @@ describe('InterlinearizerLoader', () => {
       expect(screen.getByTestId('interlinearizer')).toBeInTheDocument();
     });
 
-    it('scopes the concordance to the verse that the view resolves a verse-0 reference to', async () => {
+    it('scopes the concordance to the segment of the verse that the view resolves a verse-0 reference to', async () => {
       mockBookData({
         book: makeVerseBook([
           { sid: 'GEN 3:2', text: 'And the woman said.' },
@@ -4768,7 +4768,7 @@ describe('InterlinearizerLoader', () => {
       });
       await userEvent.click(screen.getByTestId('tab-toolbar-concordance'));
 
-      await userEvent.click(screen.getByTestId('concordance-scope-verse'));
+      await userEvent.click(screen.getByTestId('concordance-scope-segment'));
       await flushHost();
 
       expect(mockSendCommand).toHaveBeenLastCalledWith(
@@ -4776,7 +4776,7 @@ describe('InterlinearizerLoader', () => {
         expect.objectContaining({
           request: expect.objectContaining({
             sort: expect.any(String),
-            scope: { kind: 'verse', book: 'GEN', chapter: 3, verse: 2 },
+            scope: { kind: 'segment', book: 'GEN', segment: 'GEN 3:2' },
           }),
         }),
       );

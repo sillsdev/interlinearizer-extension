@@ -136,13 +136,13 @@ describe('ConcordanceDetail', () => {
     expect(form).toHaveAttribute('lang', 'hbo');
   });
 
-  /** The scope of the verse GEN 1:4, which holds one of {@link LIGHT_VERSES}' occurrences. */
-  const VERSE_4: ConcordanceScope = { kind: 'verse', book: 'GEN', chapter: 1, verse: 4 };
+  /** The scope of the segment GEN 1:4, which holds one of {@link LIGHT_VERSES}' occurrences. */
+  const SEGMENT_1_4: ConcordanceScope = { kind: 'segment', book: 'GEN', segment: 'GEN 1:4' };
 
   it('counts the occurrences within the scope beside those in the whole text', async () => {
     await renderDetail({
       verses: LIGHT_VERSES,
-      scope: VERSE_4,
+      scope: SEGMENT_1_4,
       scopeLabel: 'GEN 1:4',
       localizedStrings: {
         ...localizedStrings,
@@ -166,7 +166,7 @@ describe('ConcordanceDetail', () => {
   });
 
   it('lists only the occurrences within the scope', async () => {
-    await renderDetail({ verses: LIGHT_VERSES, scope: VERSE_4 });
+    await renderDetail({ verses: LIGHT_VERSES, scope: SEGMENT_1_4 });
 
     expect(screen.getAllByTestId('concordance-occurrence').map((o) => o.dataset.tokenRef)).toEqual([
       'GEN 1:4:0',

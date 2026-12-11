@@ -100,7 +100,7 @@
       "%interlinearizer_concordance_column_total%": "Total",
       "%interlinearizer_concordance_occurrenceCountInScope%": "Occurrences in {scope}",
       "%interlinearizer_concordance_scope%": "Portion of Scripture",
-      "%interlinearizer_concordance_scope_verse%": "Current verse ({scope})",
+      "%interlinearizer_concordance_scope_segment%": "Current segment ({scope})",
       "%interlinearizer_concordance_scope_section%": "Current section ({scope})",
       "%interlinearizer_concordance_scope_chapter%": "Current chapter ({scope})",
       "%interlinearizer_concordance_scope_book%": "Current book ({scope})",

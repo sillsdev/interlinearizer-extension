@@ -42,7 +42,10 @@ import {
   type ConcordanceScopeKind,
   type ConcordanceSort,
 } from '../utils/concordance';
+import { runVerses } from '../utils/page-failures';
 import { perfMark, perfMeasure } from '../utils/perf-marks';
+import { segmentContainsVerse } from '../utils/verse-ref';
+import type { OutlineSegment } from '../types/segment-pages';
 
 /**
  * Localized string keys the panel needs, the rows' among them so the list resolves once rather than
@@ -84,6 +87,8 @@ const DETAIL_ID = sidePanelDetailId(SPLIT_ID_PREFIX);
 type ConcordancePanelProps = Readonly<{
   /** The reference in view, which every scope but the whole text is taken around. */
   currentRef: Readonly<{ book: string; chapterNum: number; verseNum: number }>;
+  /** The outline of the book in view, which the segment scope is found in; absent until loaded. */
+  outline: readonly OutlineSegment[] | undefined;
   /** BCP 47 tag of the source text, so forms render as their own language. */
   sourceLanguageTag: string;
   /** Dismisses the side panel. */
@@ -106,6 +111,7 @@ type SectionScope = Extract<ConcordanceScope, Readonly<{ kind: 'section' }>>;
  */
 export default function ConcordancePanel({
   currentRef,
+  outline,
   sourceLanguageTag,
   onClose,
   onShowCatalog,
@@ -153,10 +159,11 @@ export default function ConcordancePanel({
   const { book, chapterNum, verseNum } = currentRef;
 
   /**
-   * The verse that the last jump to an occurrence went to, with the section the occurrence sits in.
-   * A heading's words sit in the section that the heading opens, whereas a jump to them lands on
-   * the verse before the heading. The section scope keeps the occurrence's section while the view
-   * stays on that verse.
+   * The verse that the last jump to an occurrence went to, with the section and segment that the
+   * occurrence sits in. A heading's words sit in the section that the heading opens, whereas a jump
+   * to them lands on the verse before the heading. A verse can also hold several segments, so while
+   * the view stays on that verse, the section and segment scopes keep the occurrence's section and
+   * segment.
    */
   const [jump, setJump] = useState<
     | Readonly<{
@@ -164,6 +171,7 @@ export default function ConcordancePanel({
         chapter: number;
         verse: number;
         section: number;
+        segment: string;
         /** Whether the view has reached the verse; once it has, leaving the verse ends the jump. */
         landed: boolean;
       }>
@@ -177,6 +185,25 @@ export default function ConcordancePanel({
   if (jump && atJump && !jump.landed) setJump({ ...jump, landed: true });
   if (jump && !atJump && jump.landed) setJump(undefined);
   const jumpedSection = atJump ? jump.section : undefined;
+  const jumpedSegment = atJump ? jump.segment : undefined;
+  /**
+   * Index in `outline` of the segment scope's segment: the one that the jump went to, else the
+   * first segment that holds the verse in view; -1 when there is no outline or it lacks that
+   * segment.
+   */
+  const segmentIndex = useMemo(
+    () =>
+      outline?.findIndex((segment) =>
+        jumpedSegment !== undefined
+          ? segment.id === jumpedSegment
+          : segmentContainsVerse(segment, { book, chapterNum, verseNum }),
+      ) ?? -1,
+    [outline, jumpedSegment, book, chapterNum, verseNum],
+  );
+  // Without an outline segment, the verse's SID stands in for the segment's id; the two match
+  // unless the verse is split or the segment is a heading.
+  const segmentId =
+    jumpedSegment ?? outline?.[segmentIndex]?.id ?? `${book} ${chapterNum}:${verseNum}`;
   const sectionScope = useMemo(
     (): SectionScope => ({
       kind: 'section',
@@ -187,11 +214,11 @@ export default function ConcordancePanel({
     }),
     [book, chapterNum, verseNum, jumpedSection],
   );
-  const scope = useMemo(
-    () =>
-      scopeKind === 'section' ? sectionScope : scopeAround(scopeKind, book, chapterNum, verseNum),
-    [scopeKind, sectionScope, book, chapterNum, verseNum],
-  );
+  const scope = useMemo((): ConcordanceScope => {
+    if (scopeKind === 'section') return sectionScope;
+    if (scopeKind === 'segment') return { kind: 'segment', book, segment: segmentId };
+    return scopeAround(scopeKind, book, chapterNum, verseNum);
+  }, [scopeKind, sectionScope, segmentId, book, chapterNum, verseNum]);
   const order = useMemo(() => ({ sort, reversed, scope }), [sort, reversed, scope]);
 
   // Asked for as many rows as the window mounts, so the window can grow past what has arrived.
@@ -249,19 +276,23 @@ export default function ConcordancePanel({
 
   /**
    * The reference each scope covers around the one in view. A section is named by its verse until
-   * the host has said which verses the section spans.
+   * the host has said which verses the section spans. A segment is named by its verse until the
+   * outline holds it.
    */
   const scopeReferences = useMemo(() => {
-    const around = (kind: ConcordanceScopeKind) =>
-      scopeReference(scopeAround(kind, book, chapterNum, verseNum), section) ??
-      `${book} ${chapterNum}:${verseNum}`;
+    const verseReference = `${book} ${chapterNum}:${verseNum}`;
+    const around = (kind: Exclude<ConcordanceScopeKind, 'segment' | 'text'>) =>
+      scopeReference(scopeAround(kind, book, chapterNum, verseNum), section) ?? verseReference;
     return {
-      verse: around('verse'),
+      segment:
+        outline && segmentIndex !== -1
+          ? `${book} ${runVerses(outline, { start: segmentIndex, end: segmentIndex + 1 })}`
+          : verseReference,
       section: around('section'),
       chapter: around('chapter'),
       book: around('book'),
     };
-  }, [book, chapterNum, verseNum, section]);
+  }, [book, chapterNum, verseNum, section, outline, segmentIndex]);
   const scopeLabel = isWholeText ? '' : scopeReferences[scopeKind];
 
   /** Label of the column of each row's count within the scope. */
@@ -317,6 +348,7 @@ export default function ConcordancePanel({
         chapter: occurrence.chapter,
         verse: occurrence.verse,
         section: occurrence.section,
+        segment: occurrence.segment,
         landed: false,
       });
       navigate({

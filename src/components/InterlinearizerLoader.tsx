@@ -360,6 +360,7 @@ const STRING_KEYS = [
   '%interlinearizer_error_load_book_heading%',
   '%interlinearizer_error_open_heading%',
   '%interlinearizer_loading%',
+  '%interlinearizer_loading_storeMove%',
   '%interlinearizer_error_projectUnavailable%',
   '%interlinearizer_error_newer_model_version%',
   '%interlinearizer_sidePanel_resize%',
@@ -629,6 +630,7 @@ function InterlinearizerLoaderInner({
     isDraftLoading,
     isDraftNewer,
     openError,
+    moveProgress,
     draft,
     draftVersion,
     dirty,
@@ -1987,7 +1989,12 @@ function InterlinearizerLoaderInner({
       {!hasError && showLoading && (
         <p className="tw:text-sm tw:text-muted-foreground" data-testid="loading-indicator">
           {/* This panel is the first paint of the view, before localization has resolved. */}
-          {resolvedOrEmpty(localizedStrings['%interlinearizer_loading%'])}
+          {moveProgress
+            ? formatReplacementString(
+                resolvedOrEmpty(localizedStrings['%interlinearizer_loading_storeMove%']),
+                { moved: moveProgress.moved, total: moveProgress.total },
+              )
+            : resolvedOrEmpty(localizedStrings['%interlinearizer_loading%'])}
         </p>
       )}
     </div>

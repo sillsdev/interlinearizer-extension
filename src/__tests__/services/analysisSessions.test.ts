@@ -2876,6 +2876,41 @@ describe('AnalysisSessions on the C# store', () => {
     expect(host.createProject).not.toHaveBeenCalled();
   });
 
+  it('reopens the project that a failed open created, replying with it, rather than creating another', async () => {
+    // Listed under the id that the host's `createProject` gives, so the source still has it.
+    const { host, sessions } = onCSharpStore([makeStubProject('created')]);
+    host.openCSharpRepository.mockRejectedValueOnce(new Error('the host is gone'));
+    await expect(sessions.open(SOURCE)).rejects.toThrow('the host is gone');
+
+    const opened = await sessions.open(SOURCE);
+
+    expect(host.createProject).toHaveBeenCalledTimes(1);
+    expect(host.openCSharpRepository).toHaveBeenLastCalledWith(
+      toProjectSummary(makeStubProject('created')),
+    );
+    expect(opened.createdProject).toStrictEqual(toProjectSummary(makeStubProject('created')));
+  });
+
+  it('creates another project when the one that a failed open created is gone', async () => {
+    const { host, sessions } = onCSharpStore([]);
+    host.openCSharpRepository.mockRejectedValueOnce(new Error('the host is gone'));
+    await expect(sessions.open(SOURCE)).rejects.toThrow('the host is gone');
+
+    await sessions.open(SOURCE);
+
+    expect(host.createProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('creates another project for each open naming none once an earlier one opened', async () => {
+    // Listed under the id that the host's `createProject` gives, so a stale reopen would find it.
+    const { host, sessions } = onCSharpStore([makeStubProject('created')]);
+    await sessions.open(SOURCE);
+
+    await sessions.open(SOURCE);
+
+    expect(host.createProject).toHaveBeenCalledTimes(2);
+  });
+
   it('replies that projects do not open on the C# store when the host cannot reach it', async () => {
     const { host } = makeSessions([makeStubProject('proj-1')]);
     const sessions = new AnalysisSessions({ ...host, openCSharpRepository: undefined });

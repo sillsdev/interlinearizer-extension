@@ -2663,20 +2663,16 @@ describe('main', () => {
       expect(opened.createdProject).toStrictEqual(toProjectSummary(makeStubProject('proj-1')));
     });
 
-    it('keeps the C# store on, logging why, when reading the stored choice fails', async () => {
-      mockEmptyHostProject();
+    it('leaves the C# store off, logging why, when reading the stored choice fails', async () => {
       jest.mocked(projectStorage.getCSharpStore).mockRejectedValue(new Error('disk'));
       const { openSession } = await activateSessionCommands();
 
-      await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' });
+      const opened = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
 
-      expect(sendRepositoryCommand).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getState`, {
-        sourceProjectId: 'src-project',
-        projectId: 'proj-1',
-      });
-      expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
+      expect(opened).toMatchObject({ onCSharpStore: false, projectsOpenOnCSharpStore: false });
+      expect(projectStorage.createProject).not.toHaveBeenCalled();
       expect(__mockLogger.error).toHaveBeenCalledWith(
-        'Interlinearizer: could not read whether the C# store is on; it stays on',
+        'Interlinearizer: could not read whether the C# store is on; it stays off',
         expect.any(Error),
       );
     });

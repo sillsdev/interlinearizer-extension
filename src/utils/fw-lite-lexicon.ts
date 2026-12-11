@@ -9,7 +9,13 @@ import type {
   SenseQuery,
 } from 'interlinearizer/lexicon';
 import type { UnsubscriberAsync } from 'platform-bible-utils';
-import type { LexiconEntry, LexiconEntryService, LexiconSense } from '../types/lexicon-extension';
+import type {
+  LexiconEntry,
+  LexiconEntryField,
+  LexiconEntryFieldFilter,
+  LexiconEntryService,
+  LexiconSense,
+} from '../types/lexicon-extension';
 import { FW_LITE_AUTHORITY } from './lexicon-authorities';
 import { multiStringTextByLanguage } from './multi-string';
 import { foldForSearch } from './search-fold';
@@ -53,8 +59,7 @@ function toResolvedSense(sense: LexiconSense): ResolvedSense {
  * spelled the way it was queried.
  *
  * The test can only narrow what the lexicon matched. It drops a candidate the lexicon matched on a
- * likeness the test does not see. That loss is the price of re-checking results from a lexicon that
- * matches more loosely than asked.
+ * likeness the test does not see, such as `ł` read as `l`.
  */
 function textMatcher({ text, exact }: SenseQuery): (value: string) => boolean {
   const folded = foldForSearch(text).trim();
@@ -65,56 +70,51 @@ function textMatcher({ text, exact }: SenseQuery): (value: string) => boolean {
 }
 
 /**
- * `text` without its nonspacing marks.
- *
- * Only nonspacing marks go: a fuller fold would also unify letters FieldWorks Lite keeps apart,
- * such as a final letter shape and its ordinary one, and so miss entries it would have matched.
- */
-function withoutDiacritics(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Mn}/gu, '')
-    .normalize('NFC');
-}
-
-/**
- * The spellings to ask FieldWorks Lite for so that it returns the entries `text` could match,
- * whether written with its marks or with none: `text` without its diacritics, and `text` itself
- * where it carries any.
- *
- * FieldWorks Lite's search index drops Latin accents but keeps the marks of other scripts, such as
- * Hebrew points. In those scripts a query only reaches entries written with the same marks, so a
- * pointed query misses unpointed entries and an unpointed one misses pointed entries. An entry
- * pointed differently from the query is reached by neither.
- */
-function searchSpellings(text: string): string[] {
-  const bare = withoutDiacritics(text);
-  return bare === text.normalize('NFC') ? [bare] : [bare, text];
-}
-
-/** `entries` with each entry kept once, where it first appears. */
-function uniqueEntries(entries: readonly LexiconEntry[]): LexiconEntry[] {
-  const seen = new Set<string>();
-  return entries.filter((entry) => !seen.has(entry.id) && !!seen.add(entry.id));
-}
-
-/**
  * The affix markers FieldWorks writes by default at either end of a headword, as in `un-` or
  * `-ing`.
  */
 const AFFIX_MARKERS = /^[-=~*]+|[-=~*]+$/gu;
 
 /**
- * `form` without the affix markers at its ends. FieldWorks Lite matches a search against headwords,
- * which carry markers. The morpheme forms that an analysis records carry them too. Lexeme and
- * citation forms carry none. Comparing forms without markers keeps `un-` from missing the entry
- * listed under `un`.
+ * `form` without the affix markers at its ends. The morpheme forms that an analysis records carry
+ * markers, but lexeme and citation forms carry none. Comparing forms without markers keeps `un-`
+ * from missing the entry listed under `un`.
  *
  * The markers are FieldWorks' defaults. A lexicon that sets its own markers keeps them, so a form
  * written with those can still miss.
  */
 function withoutAffixMarkers(form: string): string {
   return form.trim().replace(AFFIX_MARKERS, '');
+}
+
+/**
+ * The form a form query looks for: `text` without its affix markers. A `text` of markers alone is
+ * kept as written, because stripping it would leave nothing and match every form.
+ */
+function searchableForm(text: string): string {
+  return withoutAffixMarkers(text) || text.trim();
+}
+
+/** The lexicon fields each field of a sense query searches. */
+const LEXICON_FIELDS = {
+  form: ['lexemeForm', 'citationForm'],
+  gloss: ['gloss'],
+} as const satisfies Record<SenseQuery['field'], readonly LexiconEntryField[]>;
+
+/**
+ * The field filter that asks the lexicon for the entries matching `query`'s text in its field,
+ * whole or in part as `query` asks.
+ *
+ * An exact query misses a value stored with surrounding spaces, because the lexicon's whole-value
+ * match does not trim. Asking for any part instead would let the lexicon's cap on results hide a
+ * whole match among the longer values holding it.
+ */
+function toFieldFilter(query: SenseQuery): LexiconEntryFieldFilter {
+  return {
+    text: query.field === 'form' ? searchableForm(query.text) : query.text.trim(),
+    fields: LEXICON_FIELDS[query.field],
+    match: query.exact ? 'exact' : 'contains',
+  };
 }
 
 /**
@@ -167,17 +167,27 @@ function toCandidates(
 }
 
 /**
- * The senses of `entry` that `query` matches: every sense of an entry whose form matches, or each
- * sense whose own gloss matches.
+ * The senses of `entry` that `query` matches, given that the lexicon has already matched `entry`:
+ * every sense of an entry whose form matches, or each sense whose own gloss matches.
+ *
+ * The lexicon is asked for no writing system, because `query` names one by the project's tag. The
+ * lexicon may key the same language under another tag (`en` for `en-US`). So the writing system is
+ * checked here.
+ *
+ * The lexicon's whole-value match ignores more than the fold here does: it reads `ł` as `l`, for
+ * one, where the fold keeps them apart. So exactness is checked here too.
+ *
+ * The lexicon matches whole entries, so an entry matched by a gloss keeps only the senses whose
+ * gloss matches. An entry matched by part of a form in any writing system needs no second look.
  */
 function matchingSenses(entry: LexiconEntry, query: SenseQuery): LexiconSense[] {
   const senses = entry.senses ?? [];
   if (query.field === 'form') {
-    // A query of markers alone is matched against the forms as written, markers included, rather
-    // than stripped to nothing and matching every form.
+    if (query.writingSystem === undefined && !query.exact) return senses;
     const stripped = withoutAffixMarkers(query.text);
-    const matches = textMatcher({ ...query, text: stripped || query.text });
+    const matches = textMatcher({ ...query, text: searchableForm(query.text) });
     const forms = entryForms(entry, query.writingSystem);
+    // A query of markers alone is matched against the forms as written, markers included.
     return (stripped ? forms.map(withoutAffixMarkers) : forms).some(matches) ? senses : [];
   }
   const matches = textMatcher(query);
@@ -331,15 +341,8 @@ export function createFwLiteLexiconProvider(
         if (!lexiconCode) return [];
         const service = await getEntryService();
         if (!service) return [];
-        const results = await Promise.all(
-          searchSpellings(query.text).map((surfaceForm) =>
-            service.getEntries(lexiconCode, { surfaceForm }),
-          ),
-        );
-        const entries = uniqueEntries(results.flatMap((result) => result ?? []));
-        // The backend matches the text within any form or gloss, in every writing system, and cannot
-        // be told otherwise. So the query's field, exactness, and writing system narrow its results
-        // here instead.
+        const entries =
+          (await service.getEntries(lexiconCode, { fieldFilter: toFieldFilter(query) })) ?? [];
         const candidates = entries.flatMap((entry) =>
           toCandidates(entry, matchingSenses(entry, query), lexiconCode),
         );

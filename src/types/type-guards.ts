@@ -18,9 +18,9 @@ export function isWordToken(token: Token): token is Token & { type: 'word' } {
 /**
  * Validates an {@link InterlinearProjectSummary} parsed from unknown JSON.
  *
- * An optional field holding `undefined` counts as absent: PAPI's `serialize` writes `undefined` as
- * `null` and `deserialize` reads it back as a key holding `undefined`, so a summary that crosses
- * PAPI (as a WebView's state does) can carry one.
+ * An optional field holding `undefined` counts as absent. A summary that crosses PAPI, such as a
+ * WebView's active project, can hold such a field. PAPI's `serialize` writes `undefined` as `null`.
+ * Its `deserialize` reads that `null` back as `undefined` and keeps the key.
  */
 export function isInterlinearProjectSummary(p: unknown): p is InterlinearProjectSummary {
   return (

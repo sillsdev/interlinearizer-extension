@@ -574,33 +574,18 @@ describe('isInterlinearProjectSummary', () => {
     analysisLanguages: ['en'],
   };
 
-  /**
-   * Round-trips a flat object as PAPI's `serialize` and `deserialize` do: `undefined` is written as
-   * `null` and read back as a key holding `undefined`.
-   */
-  function papiRoundTrip(value: Record<string, unknown>): Record<string, unknown> {
-    const parsed: Record<string, unknown> = JSON.parse(
-      // eslint-disable-next-line no-null/no-null -- PAPI writes undefined as null
-      JSON.stringify(value, (_key, v: unknown) => (v === undefined ? null : v)),
-    );
-    return Object.fromEntries(
-      // eslint-disable-next-line no-null/no-null -- PAPI reads null back as undefined
-      Object.entries(parsed).map(([key, v]) => [key, v === null ? undefined : v]),
-    );
-  }
-
-  it('accepts optional fields set to undefined after a PAPI round trip', () => {
-    const roundTripped = papiRoundTrip({
-      ...project,
-      name: undefined,
-      description: undefined,
-      targetProjectId: undefined,
-      pt9Import: undefined,
-      books: undefined,
-      analysisCount: undefined,
-    });
-    expect(roundTripped).toHaveProperty('description', undefined);
-    expect(isInterlinearProjectSummary(roundTripped)).toBe(true);
+  it('accepts optional fields holding undefined, as PAPI delivers them', () => {
+    expect(
+      isInterlinearProjectSummary({
+        ...project,
+        name: undefined,
+        description: undefined,
+        targetProjectId: undefined,
+        pt9Import: undefined,
+        books: undefined,
+        analysisCount: undefined,
+      }),
+    ).toBe(true);
   });
 
   it('rejects an optional field of the wrong type', () => {

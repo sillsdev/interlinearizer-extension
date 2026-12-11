@@ -321,15 +321,12 @@ export default function ProjectModals({
   /**
    * Called when the metadata modal saves changes. When the edited project is the active one, merges
    * the saved fields into `activeProject`, the refreshed `updatedAt` included. A cleared
-   * description leaves the key out rather than holding `undefined`, which PAPI would carry as
-   * `null`.
+   * description leaves the key out, as in every other summary the state holds.
    */
   const handleMetadataProjectSaved = useCallback(
     (updated: { name?: string; description?: string; updatedAt?: string }) => {
-      if (!activeProject || resolvedMetadataProject?.id !== activeProject.id) return;
-      const next = { ...activeProject, ...updated };
-      if (next.description === undefined) delete next.description;
-      setActiveProject(next);
+      if (activeProject && resolvedMetadataProject?.id === activeProject.id)
+        setActiveProject(toProjectSummary({ ...activeProject, ...updated }));
     },
     [activeProject, resolvedMetadataProject, setActiveProject],
   );

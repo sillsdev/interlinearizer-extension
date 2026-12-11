@@ -102,22 +102,26 @@ const LEXICON_FIELDS = {
   gloss: ['gloss'],
 } as const satisfies Record<SenseQuery['field'], readonly LexiconEntryField[]>;
 
-/** The field filter that asks the lexicon for the entries holding `query`'s text in its field. */
+/**
+ * The field filter that asks the lexicon for the entries matching `query`'s text in its field,
+ * whole or in part as `query` asks.
+ *
+ * An exact query misses a value stored with surrounding spaces, because the lexicon's whole-value
+ * match does not trim. Asking for any part instead would let the lexicon's cap on results hide a
+ * whole match among the longer values holding it.
+ */
 function toFieldFilter(query: SenseQuery): LexiconEntryFieldFilter {
   return {
     text: query.field === 'form' ? searchableForm(query.text) : query.text.trim(),
     fields: LEXICON_FIELDS[query.field],
+    match: query.exact ? 'exact' : 'contains',
   };
 }
 
-/**
- * The forms `entry` is listed and cited under in `writingSystem`, or in every writing system when
- * `writingSystem` is absent.
- */
-function entryForms(entry: LexiconEntry, writingSystem: string | undefined): string[] {
+/** The forms `entry` is listed and cited under in `writingSystem`. */
+function entryForms(entry: LexiconEntry, writingSystem: string): string[] {
   return [entry.lexemeForm, entry.citationForm].flatMap((forms) => {
     if (!forms) return [];
-    if (writingSystem === undefined) return Object.values(forms);
     const form = forms[writingSystem];
     return form === undefined ? [] : [form];
   });
@@ -160,22 +164,19 @@ function toCandidates(
 }
 
 /**
- * The senses of `entry`, an entry the lexicon matched, that `query` matches: every sense of an
- * entry whose form matches, or each sense whose own gloss matches.
+ * The senses of `entry` that `query` matches, given that the lexicon has already matched `entry`:
+ * every sense of an entry whose form matches, or each sense whose own gloss matches.
  *
  * The lexicon is asked for no writing system, because `query` names one by the project's tag. The
  * lexicon may key the same language under another tag (`en` for `en-US`).
  *
- * The lexicon is asked for any part of a field, even by an exact query. Its whole-value match does
- * not trim surrounding spaces, so it would miss a value stored with spaces no one sees.
- *
- * So the writing system and exactness narrow here, and so do the senses of an entry matched by a
- * gloss. An entry matched by part of a form in any writing system needs no second look.
+ * So the writing system is checked here, and an entry matched by a gloss keeps only the senses
+ * whose gloss matches. An entry matched by its form in any writing system needs no second look.
  */
 function matchingSenses(entry: LexiconEntry, query: SenseQuery): LexiconSense[] {
   const senses = entry.senses ?? [];
   if (query.field === 'form') {
-    if (query.writingSystem === undefined && !query.exact) return senses;
+    if (query.writingSystem === undefined) return senses;
     const stripped = withoutAffixMarkers(query.text);
     const matches = textMatcher({ ...query, text: searchableForm(query.text) });
     const forms = entryForms(entry, query.writingSystem);

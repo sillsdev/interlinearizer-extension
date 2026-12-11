@@ -3,6 +3,7 @@ import type { DraftEnvelope } from 'interlinearizer';
 import type { PageClient } from '../cache/pageClient';
 import type { SegmentationDispatch } from '../components/SegmentationStore';
 import type { EditStep } from './edit-step';
+import type { InterlinearProjectSummary } from './interlinear-project-summary';
 import type { SegmentPagesLoad } from './segment-pages';
 import type { TextCountsByTag } from '../utils/text-counts';
 import type { MoveProgress } from '../services/storeProjects';
@@ -163,7 +164,10 @@ export type ProjectApi = {
 
 /** What the project is told about the view. */
 export type ProjectViewOptions = Readonly<{
-  /** The interlinear project that the draft saves to; absent when it saves to none. */
+  /**
+   * The interlinear project that the view names: the one the session edits on the C# store, or the
+   * one the draft saves to.
+   */
   saveTargetId: string | undefined;
   /** The Paratext 9 import that the view shows read-only, in place of the draft. */
   importProjectId: string | undefined;
@@ -177,4 +181,9 @@ export type ProjectViewOptions = Readonly<{
    * that project. The session views the draft instead, which saves to no project.
    */
   onProjectMissing?: () => void;
+  /**
+   * Called with the interlinear project that a session created on the C# store because the view
+   * named none, if the view still names none. The session already edits that project.
+   */
+  onProjectCreated?: (project: InterlinearProjectSummary) => void;
 }>;

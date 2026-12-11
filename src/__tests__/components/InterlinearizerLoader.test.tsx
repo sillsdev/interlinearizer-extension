@@ -38,7 +38,12 @@ import { RECENTER_FADE_MS } from '../../components/recenter-fade';
 import type { AnalysisLanguagesChange } from '../../types/analysis-languages-change';
 import type { SegmentPages } from '../../types/segment-pages';
 import { DraftRepository } from '../../services/draftRepository';
-import { ANALYSIS_CHANGED_EVENT, fakeHost, replyOnCSharpStore } from '../cache/fake-host';
+import {
+  ANALYSIS_CHANGED_EVENT,
+  CREATED_PROJECT,
+  fakeHost,
+  replyOnCSharpStore,
+} from '../cache/fake-host';
 import useLexiconRegistry from '../../hooks/useLexiconRegistry';
 import useLostBoundaryDismissal from '../../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../../hooks/useOptimisticBooleanSetting';
@@ -2156,6 +2161,26 @@ describe('InterlinearizerLoader', () => {
       );
     });
 
+    it('closes the offer without starting a draft over on No while projects open on the C# store', async () => {
+      mockOfferProbe();
+      mockImportCommands();
+      replyOnCSharpStore();
+      await flushHost(async () => {
+        renderLoader({ useWebViewState: makeWebViewState({ offerPt9Import: true }) });
+      });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: '%interlinearizer_pt9ImportPrompt_no%' }),
+      );
+      await flushHost();
+
+      expect(screen.queryByTestId('pt9-convert-prompt-message')).not.toBeInTheDocument();
+      expect(mockSendCommand).not.toHaveBeenCalledWith(
+        'interlinearizer.startDraftOver',
+        expect.anything(),
+      );
+    });
+
     it('holds the offer while the draft is still loading', async () => {
       mockOfferProbe();
       // The session never opens, so the draft never loads.
@@ -3338,6 +3363,18 @@ describe('InterlinearizerLoader', () => {
         expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
           'data-project-menu-commands',
           'interlinearizer.save interlinearizer.openDiscardChangesModal interlinearizer.openDeleteProjectModal interlinearizer.openSelectProjectModal',
+        );
+      });
+
+      it('makes the project that the session created the active project', async () => {
+        replyOnCSharpStore();
+        await flushHost(async () => {
+          renderLoader();
+        });
+
+        expect(screen.getByTestId('project-modals')).toHaveAttribute(
+          'data-active-project-name',
+          CREATED_PROJECT.name,
         );
       });
 

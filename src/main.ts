@@ -177,6 +177,10 @@ function createSessions(
       (await projectStorage.getProjectSummariesForSource(executionToken, sourceProjectId)).find(
         (summary) => summary.id === interlinearProjectId,
       ),
+    createProject: (sourceProjectId, analysisLanguages) =>
+      projectStorage
+        .createProject(executionToken, sourceProjectId, analysisLanguages)
+        .then(toProjectSummary),
     openDraftRepository: (sourceProjectId) =>
       projectStorage.openDraftRepository(executionToken, sourceProjectId),
     releaseDraftRepository: (sourceProjectId) =>
@@ -1042,8 +1046,8 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
   sessions = activeSessions;
   activeSessions.setCSharpStore(
     await projectStorage.getCSharpStore(executionToken).catch((e) => {
-      logger.error('Interlinearizer: could not read whether the C# store is on; it stays off', e);
-      return false;
+      logger.error('Interlinearizer: could not read whether the C# store is on; it stays on', e);
+      return true;
     }),
   );
   context.registrations.add(

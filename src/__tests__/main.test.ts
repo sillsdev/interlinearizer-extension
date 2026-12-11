@@ -2634,20 +2634,37 @@ describe('main', () => {
       expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
     });
 
-    it('keeps the C# store off, logging why, when reading the stored choice fails', async () => {
+    it('creates the project in storage when a session on the C# store opens on none', async () => {
+      mockEmptyHostProject();
+      jest.mocked(projectStorage.getCSharpStore).mockResolvedValue(true);
+      jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-1'));
+      __mockSettingsGet.mockResolvedValue(['fr']);
+      const { context, openSession } = await activateSessionCommands();
+
+      const opened = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
+
+      expect(projectStorage.createProject).toHaveBeenCalledWith(
+        context.executionToken,
+        'src-project',
+        ['fr'],
+      );
+      expect(opened.createdProject).toStrictEqual(toProjectSummary(makeStubProject('proj-1')));
+    });
+
+    it('keeps the C# store on, logging why, when reading the stored choice fails', async () => {
+      mockEmptyHostProject();
       jest.mocked(projectStorage.getCSharpStore).mockRejectedValue(new Error('disk'));
-      jest
-        .mocked(projectStorage.getProjectSummary)
-        .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
-      // A delete waits for the host only while projects open on the C# store.
-      jest.mocked(sendRepositoryCommand).mockReturnValue(new Promise(() => {}));
-      const { deleteProject } = await activateSessionCommands();
+      const { openSession } = await activateSessionCommands();
 
-      await deleteProject('proj-1');
+      await openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' });
 
-      expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-1');
+      expect(sendRepositoryCommand).toHaveBeenCalledWith(`${REPOSITORY_COMMAND_PREFIX}getState`, {
+        sourceProjectId: 'src-project',
+        projectId: 'proj-1',
+      });
+      expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
       expect(__mockLogger.error).toHaveBeenCalledWith(
-        'Interlinearizer: could not read whether the C# store is on; it stays off',
+        'Interlinearizer: could not read whether the C# store is on; it stays on',
         expect.any(Error),
       );
     });

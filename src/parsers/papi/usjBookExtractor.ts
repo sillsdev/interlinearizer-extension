@@ -29,8 +29,8 @@ export interface RawHeading {
   /** Becomes `Segment.id`; unique within the book and never equal to a verse SID. */
   id: string;
   /**
-   * SID of the verse scope the heading falls within, e.g. `"GEN 1:1"` or `"GEN 2:0"`, or `"GEN
-   * 1:0"` for a title or introduction paragraph ahead of the first chapter.
+   * SID of the verse scope the heading falls within, e.g. `"GEN 1:1"` or `"GEN 2:0"`. A header,
+   * title, or introduction paragraph ahead of the first chapter falls within `"GEN 1:0"`.
    */
   verseId: string;
   /** Verbatim label of that verse scope's marker, e.g. `"3-4"`, or `"0"` ahead of verse 1. */
@@ -55,6 +55,8 @@ export interface RawFrontMatterParagraph {
    * its book code.
    */
   text: string;
+  /** Id of the heading holding the paragraph's text, absent for a paragraph that is never glossed. */
+  headingId?: string;
 }
 
 /**
@@ -69,9 +71,9 @@ export interface RawBook {
   /** FNV-1a hash of the serialized USJ content. Becomes `Book.textVersion`. */
   contentHash: string;
   /**
-   * Verses, one per USJ `verse` marker or per piece of one split by a heading within it, and
-   * headings, one per text-bearing heading paragraph within a chapter or title or introduction
-   * paragraph ahead of the first chapter, in document order.
+   * Verses and headings in document order. A verse is one USJ `verse` marker, or one piece of it
+   * split by a heading within it. A heading is a text-bearing heading paragraph within a chapter,
+   * or a published paragraph with text ahead of the first chapter.
    */
   segments: RawSegment[];
   /**
@@ -86,9 +88,9 @@ export interface RawBook {
    */
   invalidVerseIds: string[];
   /**
-   * The identification line and the paragraphs ahead of the first chapter or verse that never get
-   * published, such as remarks, one entry per paragraph in document order, empty ones included.
-   * Also the text ahead of the first verse in a paragraph holding that verse.
+   * The identification line and everything ahead of the first chapter or verse, one entry per
+   * paragraph in document order. Empty paragraphs and paragraphs that became headings are
+   * included.
    */
   frontMatter: RawFrontMatterParagraph[];
 }
@@ -164,9 +166,9 @@ const HEADING_PARA_MARKERS = new Set([
 const EXCLUDED_PARA_MARKERS = new Set(['b', 'ib']);
 
 /**
- * Para markers ahead of the first chapter whose text never gets published, so it is kept as front
- * matter rather than becoming a segment to gloss. Every other paragraph there, such as a header,
- * title, or introduction paragraph, becomes a heading.
+ * Para markers ahead of the first chapter whose text never gets published, so no one glosses it.
+ * Every other paragraph there with text, such as a header, title, or introduction paragraph, also
+ * becomes a heading.
  */
 const UNPUBLISHED_FRONT_MATTER_MARKERS = new Set(['usfm', 'ide', 'sts', 'rem']);
 
@@ -373,8 +375,8 @@ function buildHeading(
 /**
  * Files a heading paragraph under the open verse scope, ahead of that verse's segment when it
  * precedes all of the verse's text and at its place within that text otherwise. A heading outside
- * any verse scope, within a verse marker discarded as a duplicate, is dropped, as is one with no
- * text.
+ * any verse scope, as within a verse marker discarded as a duplicate, is dropped. So is a heading
+ * with no text.
  */
 function handleHeadingPara(node: UsjNode, marker: string, state: TraversalState): void {
   const verse = state.currentVerse;
@@ -387,36 +389,40 @@ function handleHeadingPara(node: UsjNode, marker: string, state: TraversalState)
 }
 
 /**
- * Handles a paragraph ahead of the first chapter or verse. A published paragraph holding no verse,
- * such as a title or introduction paragraph, becomes a heading filed under chapter 1's verse 0,
- * where Paratext files the book's introduction, unless it is blank or has no text. Anything else is
- * recorded as front matter: an unpublished paragraph whole, and one holding the first verse up to
- * that verse, its rest then traversed as verse text.
+ * Records a paragraph ahead of the first chapter or verse as front matter. A paragraph holding the
+ * first verse is recorded up to that verse.
  *
- * @returns Whether the paragraph is fully handled.
+ * A published paragraph holding no verse, such as a title or introduction paragraph, also becomes a
+ * heading unless it has no text. The heading is filed under chapter 1's verse 0, where Paratext
+ * files the book's introduction.
+ *
+ * @returns `false` for a paragraph holding the first verse, whose rest is still to be traversed as
+ *   verse text; `true` otherwise.
  */
 function handleFrontMatterPara(node: UsjNode, marker: string, state: TraversalState): boolean {
   const content = node.content ?? [];
   const firstVerse = content.findIndex(
     (child) => typeof child !== 'string' && child.type === 'verse',
   );
-  if (firstVerse === -1 && !UNPUBLISHED_FRONT_MATTER_MARKERS.has(marker)) {
-    if (EXCLUDED_PARA_MARKERS.has(marker)) return true;
-    const introScope = { sid: `${state.bookCode} 1:0`, number: '0' };
-    const heading = buildHeading(node, marker, introScope, 0, state);
-    if (heading !== undefined) state.segments.push(heading);
-    return true;
-  }
   const text = fullText(firstVerse === -1 ? content : content.slice(0, firstVerse)).trim();
-  if (firstVerse === -1 || text.length > 0) state.frontMatter.push({ marker, text });
-  return false;
+  if (firstVerse !== -1) {
+    if (text.length > 0) state.frontMatter.push({ marker, text });
+    return false;
+  }
+  const published =
+    !UNPUBLISHED_FRONT_MATTER_MARKERS.has(marker) && !EXCLUDED_PARA_MARKERS.has(marker);
+  const introScope = { sid: `${state.bookCode} 1:0`, number: '0' };
+  const heading = published ? buildHeading(node, marker, introScope, 0, state) : undefined;
+  if (heading !== undefined) state.segments.push(heading);
+  state.frontMatter.push({ marker, text, ...(heading !== undefined && { headingId: heading.id }) });
+  return true;
 }
 
 /**
  * Recurses into a `para` node's content, appending a space between adjacent para nodes when needed.
- * A paragraph ahead of the first chapter or verse goes through {@link handleFrontMatterPara} first.
- * Heading paragraphs (see {@link HEADING_PARA_MARKERS}) become headings rather than verse text, and
- * excluded paragraphs (see {@link EXCLUDED_PARA_MARKERS}) are dropped.
+ * A paragraph ahead of the first chapter or verse is recorded as front matter, and a published one
+ * also becomes a heading. Heading paragraphs (see {@link HEADING_PARA_MARKERS}) become headings
+ * rather than verse text, and excluded paragraphs (see {@link EXCLUDED_PARA_MARKERS}) are dropped.
  */
 function handleParaNode(node: UsjNode, state: TraversalState): void {
   if (!state.scriptureBegun && node.marker && handleFrontMatterPara(node, node.marker, state))
@@ -512,10 +518,9 @@ function fnv1a32(s: string): string {
  * superscription) — is captured as a synthetic verse-0 `RawVerse` with SID `"<book> <chapter>:0"`,
  * but only when it has text.
  *
- * Each published paragraph ahead of the first chapter or verse, such as a title or introduction
- * paragraph, becomes a {@link RawHeading} filed under chapter 1's verse 0. The identification line
- * and the unpublished paragraphs there are captured as front matter instead, one entry per
- * paragraph.
+ * The identification line and everything ahead of the first chapter or verse are also captured as
+ * front matter, one entry per paragraph. Each published paragraph there, such as a title or
+ * introduction paragraph, also becomes a {@link RawHeading} filed under chapter 1's verse 0.
  *
  * A `verse` marker is skipped rather than fatal when it repeats a SID an earlier marker claimed or
  * its SID names no verse. A book with duplicate or unnumbered verses therefore still extracts.

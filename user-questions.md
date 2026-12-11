@@ -374,3 +374,19 @@ Questions we'd like answered:
 2. **Should token and phrase glosses from the lexicon be marked too?**
 
 #227, #228, #514
+
+## Glossing book titles and introductions
+
+Headers, titles, and introduction paragraphs (`\h`, `\toc1`–`\toc3`, `\mt`, `\is`, `\ip`, and so
+on) can now be glossed, and their Paratext 9 glosses import. Each shows as a heading row above
+chapter 1, labeled by its marker. The identification line and remarks (`\id`, `\rem`) are not
+glossable.
+
+Questions we'd like answered:
+
+1. **Should `\h` and `\toc1`–`\toc3` be glossable?** They usually repeat the book's name, which adds
+   a few near-identical rows ahead of the title.
+2. **Should titles and the introduction look different from section headings?** For now, only the
+   marker label tells them apart.
+
+#495, #925

@@ -199,11 +199,14 @@ export function tokenizeBook(rawBook: RawBook): Book {
     raw.kind === 'heading' ? headingSegment(raw, rawBook) : verseSegment(raw, rawBook),
   );
 
-  const frontMatter = rawBook.frontMatter.map(({ marker, text }, i): FrontMatterParagraph => ({
-    marker,
-    baselineText: text,
-    tokens: tokenizeSegmentText(text, `${rawBook.bookCode} front${i}`, rawBook.writingSystem),
-  }));
+  const frontMatter = rawBook.frontMatter.map(
+    ({ marker, text, headingId }, i): FrontMatterParagraph => ({
+      marker,
+      baselineText: text,
+      tokens: tokenizeSegmentText(text, `${rawBook.bookCode} front${i}`, rawBook.writingSystem),
+      ...(headingId !== undefined && { segmentId: headingId }),
+    }),
+  );
 
   return {
     id: rawBook.bookCode,

@@ -618,7 +618,7 @@ describe('extractBookFromUsj', () => {
     ]);
   });
 
-  it('makes each published paragraph ahead of the first chapter a heading, leaving notes, blank lines, and empty paragraphs out', () => {
+  it('keeps every paragraph ahead of the first chapter as front matter, each published one with text also a heading without its notes', () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'GEN', content: ['English: Genesis'] },
@@ -659,10 +659,18 @@ describe('extractBookFromUsj', () => {
       introHeading('ip', 'Genesis tells of beginnings.'),
       { kind: 'verse', sid: 'GEN 1:1', number: '1', text: 'Light.' },
     ]);
-    expect(rawBook.frontMatter).toEqual([{ marker: 'id', text: 'GEN English: Genesis' }]);
+    expect(rawBook.frontMatter).toEqual([
+      { marker: 'id', text: 'GEN English: Genesis' },
+      { marker: 'h', text: 'Genesis', headingId: 'GEN 1:0/h' },
+      { marker: 'mt1', text: 'Genesis', headingId: 'GEN 1:0/mt1' },
+      { marker: 'is1', text: 'Introduction', headingId: 'GEN 1:0/is1' },
+      { marker: 'ib', text: '' },
+      { marker: 'ip', text: 'Genesis tells of beginnings. Or origins.', headingId: 'GEN 1:0/ip' },
+      { marker: 'ie', text: '' },
+    ]);
   });
 
-  it('keeps the identification line and the unpublished paragraphs ahead of the first chapter as front matter', () => {
+  it('keeps the identification line and the unpublished paragraphs ahead of the first chapter as front matter alone', () => {
     const usj: UsjDocument = {
       content: [
         { type: 'book', code: 'GEN', content: ['English: Genesis'] },

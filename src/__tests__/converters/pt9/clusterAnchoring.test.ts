@@ -5,6 +5,9 @@ import { makePunctToken, makeSegment, makeVerseBook, makeWordToken } from '../..
 import type { VerseAnchorResult } from '../../../converters/pt9/clusterAnchoring';
 import type { Pt9ClusterDropReason } from '../../../converters/pt9/report';
 import { mkCluster } from './test-helpers';
+import { tokenizeBook } from '../../../parsers/papi/bookTokenizer';
+import { extractBookFromUsj } from '../../../parsers/papi/usjBookExtractor';
+import type { UsjDocument } from '../../../parsers/papi/usjBookExtractor';
 
 /** How many of a verse's clusters dropped for the given reason. */
 function countDrops(result: VerseAnchorResult, reason: Pt9ClusterDropReason): number {
@@ -616,33 +619,35 @@ describe('anchorVerseClusters', () => {
 
   describe('front matter and the introduction', () => {
     /**
-     * The string PT9 indexes chapter 1's verse 0 against: the front matter, the introduction, then
-     * the chapter's opening.
+     * Builds the book that `pt9Verse` opens, through chapter 1's opening, and returns what of it
+     * PT9 files under GEN 1:0. `pt9Verse` is the string PT9 indexes chapter 1's verse 0 against.
      */
-    const pt9Verse =
-      '\\id GEN the creation \\rem draft \\ip the story of the creation \\c 1 \\s1 The Creation';
-    const frontMatter = [
-      { marker: 'id', text: 'GEN the creation' },
-      { marker: 'rem', text: 'draft' },
-    ];
-    const introAt = (text: string) => pt9Verse.indexOf(text, pt9Verse.indexOf('\\ip'));
-
-    /** The introduction and chapter 1's opening heading, filed with the front matter under GEN 1:0. */
-    function introAndOpening() {
-      return makeVerseBook(
-        [
-          { heading: 'ip', verseId: 'GEN 1:0', text: 'the story of the creation' },
-          { heading: 's1', verseId: 'GEN 1:0', text: 'The Creation' },
-        ],
-        frontMatter,
-      );
+    function filedUnder10(pt9Verse: string) {
+      const [, idText, rest] = /^\\id GEN ?([^\\]*?) ?(\\.*)?$/.exec(pt9Verse) ?? [];
+      const paragraphs = Array.from((rest ?? '').matchAll(/\\(\S+) ?([^\\]*?)(?= \\|$)/g));
+      const content: UsjDocument['content'] = [
+        { type: 'book', code: 'GEN', content: idText ? [idText] : [] },
+      ];
+      paragraphs.forEach(([, marker, text]) => {
+        if (marker === 'c') content.push({ type: 'chapter', number: text, sid: `GEN ${text}` });
+        else content.push({ type: 'para', marker, content: [text] });
+      });
+      const book = tokenizeBook(extractBookFromUsj({ content }, 'en'));
+      return {
+        segments: book.segments.filter((segment) => segment.heading?.verseId === 'GEN 1:0'),
+        frontMatter: book.frontMatter ?? [],
+      };
     }
 
+    const pt9Verse =
+      '\\id GEN the creation \\rem draft \\ip the story of the creation \\c 1 \\s1 The Creation';
+    const introAt = (text: string) => pt9Verse.indexOf(text, pt9Verse.indexOf('\\ip'));
+
     it('anchors clusters to the introduction and the chapter heading, apart from the front matter that shares their forms', () => {
-      const book = introAndOpening();
+      const { segments, frontMatter } = filedUnder10(pt9Verse);
 
       const result = anchorVerseClusters(
-        book.segments,
+        segments,
         [
           mkCluster(pt9Verse.indexOf('the creation'), 3, [['Word:the', 'id']]),
           mkCluster(pt9Verse.indexOf('creation'), 8, [['Word:creation', 'id']]),
@@ -651,7 +656,7 @@ describe('anchorVerseClusters', () => {
           mkCluster(pt9Verse.indexOf('The Creation'), 3, [['Word:the', 'heading']]),
           mkCluster(pt9Verse.indexOf('Creation'), 8, [['Word:creation', 'heading']]),
         ],
-        book.frontMatter,
+        frontMatter,
       );
 
       expect(result.groups.map((g) => [g.token.ref, g.word?.lexeme.senseId])).toEqual([
@@ -665,12 +670,12 @@ describe('anchorVerseClusters', () => {
     });
 
     it('anchors a phrase in the introduction', () => {
-      const book = introAndOpening();
+      const { segments, frontMatter } = filedUnder10(pt9Verse);
 
       const result = anchorVerseClusters(
-        book.segments,
+        segments,
         [mkCluster(introAt('the story'), 9, [['Phrase:the story']])],
-        book.frontMatter,
+        frontMatter,
       );
 
       expect(result.phrases.map((p) => p.tokens.map((t) => t.ref))).toEqual([
@@ -680,12 +685,12 @@ describe('anchorVerseClusters', () => {
     });
 
     it('counts a phrase over the front matter as a front-matter drop', () => {
-      const book = introAndOpening();
+      const { segments, frontMatter } = filedUnder10(pt9Verse);
 
       const result = anchorVerseClusters(
-        book.segments,
+        segments,
         [mkCluster(pt9Verse.indexOf('the creation'), 12, [['Phrase:the creation']])],
-        book.frontMatter,
+        frontMatter,
       );
 
       expect(result.phrases).toEqual([]);
@@ -693,16 +698,44 @@ describe('anchorVerseClusters', () => {
     });
 
     it('accounts for front matter filed alone, with no introduction or chapter opening', () => {
-      const book = makeVerseBook([{ sid: 'GEN 1:1', text: 'In the beginning.' }], frontMatter);
+      const { frontMatter } = filedUnder10(pt9Verse);
 
       const result = anchorVerseClusters(
         [],
-        [mkCluster(pt9Verse.indexOf('creation'), 8, [['Word:creation']])],
-        book.frontMatter,
+        [mkCluster(introAt('creation'), 8, [['Word:creation']])],
+        frontMatter,
       );
 
       expect(result.groups).toEqual([]);
       expect(countDrops(result, 'frontMatter')).toBe(1);
+    });
+
+    it('keeps a lone title cluster off a later remark of the same form', () => {
+      const oakVerse = '\\id GEN \\mt1 Oak \\rem Oak \\c 1 \\s1 Opening';
+      const { segments, frontMatter } = filedUnder10(oakVerse);
+
+      const result = anchorVerseClusters(
+        segments,
+        [mkCluster(oakVerse.indexOf('Oak'), 3, [['Word:oak']])],
+        frontMatter,
+      );
+
+      expect(result.groups.map((g) => g.token.ref)).toEqual(['GEN 1:0/mt1:0']);
+      expect(result.drops).toEqual([]);
+    });
+
+    it('anchors a lone cluster on a repeated word of the introduction to the occurrence it covers', () => {
+      const hadVerse =
+        '\\id GEN \\ip She had had enough time to finish the rest. \\c 1 \\s1 Opening';
+      const { segments, frontMatter } = filedUnder10(hadVerse);
+
+      const result = anchorVerseClusters(
+        segments,
+        [mkCluster(hadVerse.indexOf('had enough'), 3, [['Word:had']])],
+        frontMatter,
+      );
+
+      expect(result.groups.map((g) => g.token.ref)).toEqual(['GEN 1:0/ip:8']);
     });
   });
 });

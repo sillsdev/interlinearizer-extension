@@ -1735,10 +1735,10 @@ declare module 'interlinearizer' {
     invalidVerseIds: string[];
 
     /**
-     * Paragraphs ahead of the first chapter or verse that never get published — the identification
-     * line and remarks — in document order, kept outside the text layer to recognize analyses other
-     * tools made of that text. Absent when the book has none. Headers, titles, and the introduction
-     * are heading segments instead.
+     * Paragraphs ahead of the first chapter or verse — the identification line, headers, titles,
+     * and introduction — in document order. They are kept so that analyses other tools made of that
+     * text can be placed. A header, title, or introduction paragraph is also a heading segment,
+     * named by its `segmentId`. Absent when the book has none.
      */
     frontMatter?: FrontMatterParagraph[];
   }
@@ -1760,7 +1760,7 @@ declare module 'interlinearizer' {
   /** A {@link Token} of a {@link ReadonlyBook}. */
   export type ReadonlyToken = DeepReadonly<Token>;
 
-  /** A paragraph ahead of a book's first chapter, tokenized but outside the text layer. */
+  /** A paragraph ahead of a book's first chapter, tokenized apart from the text layer. */
   export interface FrontMatterParagraph {
     /** USFM marker of the paragraph, e.g. `"mt1"`, or `"id"` for the identification line. */
     marker: string;
@@ -1773,6 +1773,12 @@ declare module 'interlinearizer' {
 
     /** Tokens of `baselineText`, their refs unique within the book but never linked to. */
     tokens: Token[];
+
+    /**
+     * Id of the heading segment holding the paragraph's text, absent for the identification line,
+     * remarks, and other paragraphs no one glosses.
+     */
+    segmentId?: string;
   }
 
   /**
@@ -1849,9 +1855,9 @@ declare module 'interlinearizer' {
     marker: string;
 
     /**
-     * SID of the verse the heading falls within — the verse before it, `"<book> <chapter>:0"` for a
-     * heading ahead of a chapter's first verse, or `"<book> 1:0"` for a header, title, or
-     * introduction paragraph ahead of the first chapter. Paratext files the heading's interlinear
+     * SID of the verse the heading falls within: the verse before it, or `"<book> <chapter>:0"` for
+     * a heading ahead of a chapter's first verse. A header, title, or introduction paragraph ahead
+     * of the first chapter falls within `"<book> 1:0"`. Paratext files the heading's interlinear
      * data under this verse.
      */
     verseId: string;

@@ -61,6 +61,11 @@ export type ProjectApi = {
    * `undefined` when no unfinished move has reported.
    */
   moveProgress: MoveProgress | undefined;
+  /**
+   * True once a move under way has gone `MOVE_STALL_MS` without reporting progress. The view then
+   * gives up on the open, until the session opens afresh.
+   */
+  moveStalled: boolean;
   /** The draft's envelope as last read from the session, or `undefined` until the first read. */
   draft: DraftEnvelope | undefined;
   /** Bumped each time the draft is replaced wholesale: New, Open, Discard, or an undo of one. */

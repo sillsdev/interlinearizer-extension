@@ -3,7 +3,7 @@
 import papi, { logger } from '@papi/frontend';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useEvent } from 'platform-bible-react';
-import useSessionProject from '../../hooks/useSessionProject';
+import useSessionProject, { MOVE_STALL_MS } from '../../hooks/useSessionProject';
 import type { ScopeRecord } from '../../types/analysis-repository';
 import {
   fakeHost,
@@ -323,6 +323,103 @@ describe('useSessionProject moving to the C# store', () => {
     relayMove(10, 10);
 
     expect(result.current.moveProgress).toBeUndefined();
+  });
+
+  /** Holds the host's answer to `openSession` until the returned function is called. */
+  function holdOpen(): () => void {
+    const answer = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+      if (call[0] === 'interlinearizer.openSession') await held;
+      return answer?.(...call);
+    });
+    return release;
+  }
+
+  describe('giving up on a move that stops reporting', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('opens a session whose slow move keeps reporting progress', async () => {
+      await fakeHost();
+      serveMoveEvent();
+      const release = holdOpen();
+      const { result } = renderProject('proj-1');
+
+      relayMove(1, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS - 1));
+      relayMove(5, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS - 1));
+      relayMove(10, 10);
+      release();
+
+      await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
+      expect(result.current.moveStalled).toBe(false);
+    });
+
+    it(`fails the open once its move goes ${MOVE_STALL_MS} ms without reporting progress`, () => {
+      jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+      serveMoveEvent();
+      const { result } = renderProject('proj-1');
+
+      relayMove(5, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS));
+
+      expect(result.current.moveStalled).toBe(true);
+      expect(result.current.moveProgress).toBeUndefined();
+    });
+
+    it('never fails an open whose move does not report', () => {
+      jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+      serveMoveEvent();
+      const { result } = renderProject('proj-1');
+
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS * 2));
+
+      expect(result.current.moveStalled).toBe(false);
+    });
+
+    it('keeps a stalled open failed when the session opens late', async () => {
+      await fakeHost();
+      serveMoveEvent();
+      const release = holdOpen();
+      const { result } = renderProject('proj-1');
+      relayMove(5, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS));
+
+      release();
+      await waitFor(() => expect(envelopeReads()).toBe(1));
+
+      expect(result.current.session).toBeUndefined();
+      expect(result.current.moveStalled).toBe(true);
+    });
+
+    it('closes the session that a stalled open got late once unmounted', async () => {
+      await fakeHost();
+      serveMoveEvent();
+      const release = holdOpen();
+      const { unmount } = renderProject('proj-1');
+      relayMove(5, 10);
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS));
+      release();
+      await waitFor(() => expect(envelopeReads()).toBe(1));
+
+      unmount();
+
+      await waitFor(() =>
+        expect(papi.commands.sendCommand).toHaveBeenCalledWith('interlinearizer.closeSession', {
+          sessionId: expect.any(String),
+        }),
+      );
+    });
   });
 
   it('shows no progress once the session has opened', async () => {

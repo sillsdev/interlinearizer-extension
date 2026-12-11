@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEvent } from 'platform-bible-react';
 import { useGloss, useGlossDispatch } from '../../components/AnalysisStore';
 import InterlinearizerLoader from '../../components/InterlinearizerLoader';
+import { MOVE_STALL_MS } from '../../hooks/useSessionProject';
 import { emptyPt9ImportReport } from '../../converters/pt9/report';
 import type { SegmentationDispatch } from '../../components/SegmentationStore';
 import useLexiconRegistry from '../../hooks/useLexiconRegistry';
@@ -401,7 +402,13 @@ describe('InterlinearizerLoader opening a Paratext 9 import', () => {
 });
 
 describe('InterlinearizerLoader moving to the C# store', () => {
-  it('shows how far the move has got while the session opens', async () => {
+  /**
+   * Renders the loader on `proj-1` over a host whose open never answers, with `strings` among its
+   * localizations.
+   *
+   * @returns A relay of the move's progress to the loader.
+   */
+  async function renderMoving(strings: Record<string, string>) {
     const moveEvent = () => () => true;
     await fakeHost(undefined, (command) =>
       command === 'interlinearizer.openSession' ? new Promise(() => {}) : undefined,
@@ -411,30 +418,53 @@ describe('InterlinearizerLoader moving to the C# store', () => {
       .mockImplementation((name: string) =>
         name === 'interlinearizer.onStoreMoveProgress' ? moveEvent : () => () => true,
       );
-    mockKeyAsValueLocalizedStrings({
+    mockKeyAsValueLocalizedStrings(strings);
+    // Inside `act`, so the view's lexicon lookup settles before the test goes on.
+    await act(async () => {
+      render(
+        <InterlinearizerLoader
+          projectId="src"
+          webViewId="web-view-1"
+          useWebViewScrollGroupScrRef={makeScrollGroupHook()}
+          useWebViewState={makeWebViewState({ activeProject: ACTIVE_PROJECT })}
+          updateWebViewDefinition={jest.fn(() => true)}
+        />,
+      );
+    });
+    return (moved: number, total: number) => {
+      const handler = [...jest.mocked(useEvent).mock.calls]
+        .reverse()
+        .find(([event]) => event === moveEvent)?.[1];
+      if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
+      act(() => handler({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved, total }));
+    };
+  }
+
+  it('shows how far the move has got while the session opens', async () => {
+    const relay = await renderMoving({
       '%interlinearizer_loading_storeMove%': 'Moved {moved} of {total}',
     });
-    const { unmount } = render(
-      <InterlinearizerLoader
-        projectId="src"
-        webViewId="web-view-1"
-        useWebViewScrollGroupScrRef={makeScrollGroupHook()}
-        useWebViewState={makeWebViewState({ activeProject: ACTIVE_PROJECT })}
-        updateWebViewDefinition={jest.fn(() => true)}
-      />,
-    );
-    const handler = [...jest.mocked(useEvent).mock.calls]
-      .reverse()
-      .find(([event]) => event === moveEvent)?.[1];
-    if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
 
-    act(() =>
-      handler({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved: 2000, total: 5000 }),
-    );
+    relay(2000, 5000);
 
     expect(screen.getByText('Moved 2000 of 5000')).toBeInTheDocument();
-    // Abandons the view's lexicon lookup, which would otherwise settle after the test.
-    unmount();
+  });
+
+  it('shows that the move stalled once it goes a minute without reporting progress', async () => {
+    const relay = await renderMoving({
+      '%interlinearizer_error_storeMoveStalled%': 'The move stalled',
+    });
+    jest.useFakeTimers();
+    try {
+      relay(2000, 5000);
+
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS));
+
+      expect(screen.getByText('The move stalled')).toBeInTheDocument();
+      expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

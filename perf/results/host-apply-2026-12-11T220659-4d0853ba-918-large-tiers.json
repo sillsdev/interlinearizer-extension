@@ -1,16 +1,16 @@
 {
   "kind": "host-apply",
-  "commit": "95838c2f5a7f429192b750ff204c1f80ad72fe75",
-  "dirty": true,
+  "commit": "4d0853ba98b6c485efe55dddf1f13e8e2bac371c",
+  "dirty": false,
   "coreCommit": "33250c6784cf27ea9bd6e0f0a8a729c7644f9f67",
-  "recordedAt": "2026-12-11T21:51:54.709Z",
+  "recordedAt": "2026-12-11T22:06:59.955Z",
   "machine": {
     "cpu": "Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz",
     "cores": 8,
     "memoryGb": 42,
     "os": "Linux 7.3.8-1-cachyos",
     "node": "v24.22.2",
-    "loadAverage": [1.73, 2.35, 2.88]
+    "loadAverage": [1.85, 2.51, 2.59]
   },
   "runs": 10,
   "tiers": {
@@ -19,53 +19,53 @@
       "seedMs": 0,
       "createUnlinked": {
         "runs": 10,
-        "medianMs": 10.902,
+        "medianMs": 9.006,
         "p90Ms": 11.483,
-        "minMs": 10.06,
-        "maxMs": 15.041
+        "minMs": 7.879,
+        "maxMs": 13.136
       },
       "deleteUnlinked": {
         "runs": 10,
-        "medianMs": 11.638,
-        "p90Ms": 13.758,
-        "minMs": 11.327,
-        "maxMs": 14.203
+        "medianMs": 9.055,
+        "p90Ms": 11.415,
+        "minMs": 8.461,
+        "maxMs": 29.778
       }
     },
     "large": {
       "links": 516135,
-      "seedMs": 209888,
+      "seedMs": 223822,
       "createUnlinked": {
         "runs": 10,
-        "medianMs": 4.143,
-        "p90Ms": 5.121,
-        "minMs": 3.674,
-        "maxMs": 5.397
+        "medianMs": 4.411,
+        "p90Ms": 4.87,
+        "minMs": 3.765,
+        "maxMs": 5.095
       },
       "deleteUnlinked": {
         "runs": 10,
-        "medianMs": 249.011,
-        "p90Ms": 325.239,
-        "minMs": 230.035,
-        "maxMs": 325.244
+        "medianMs": 258.677,
+        "p90Ms": 268.943,
+        "minMs": 254.29,
+        "maxMs": 275.5
       }
     },
     "large-loadable": {
       "links": 313534,
-      "seedMs": 119727,
+      "seedMs": 117278,
       "createUnlinked": {
         "runs": 10,
-        "medianMs": 3.618,
-        "p90Ms": 5.953,
-        "minMs": 3.446,
-        "maxMs": 6.44
+        "medianMs": 3.827,
+        "p90Ms": 5.193,
+        "minMs": 3.627,
+        "maxMs": 5.589
       },
       "deleteUnlinked": {
         "runs": 10,
-        "medianMs": 146.382,
-        "p90Ms": 149.286,
-        "minMs": 143.653,
-        "maxMs": 161.83
+        "medianMs": 147.674,
+        "p90Ms": 152.246,
+        "minMs": 145.379,
+        "maxMs": 155.262
       }
     }
   }

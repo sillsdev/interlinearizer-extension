@@ -24,7 +24,10 @@ export interface GenerateOptions {
 
 const EPOCH = Date.parse('2026-01-01T00:00:00.000Z');
 
-/** Draws taken in place of an id, so a stream's other draws match those of a dataset with drawn ids. */
+/**
+ * Draws skipped in place of each id, so the other draws match the datasets that earlier results
+ * measured.
+ */
 const ID_DRAWS = 33;
 
 /** A stale snapshot's spelling, one no token of the text carries. */

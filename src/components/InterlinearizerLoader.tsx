@@ -601,8 +601,8 @@ function InterlinearizerLoaderInner({
       isCurrent = false;
     };
   }, [projectId]);
-  // The always-present draft, kept by the session, is the source of truth for the analysis being
-  // edited. Edits are stored to it (not to the active project); Save / Save As copy it into one.
+  // On a draft, edits land in the session's draft, which Save or Save As copies into a project. On
+  // the C# store, edits land in the active project itself.
   const {
     isDraftLoading,
     openError,

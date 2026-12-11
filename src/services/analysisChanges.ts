@@ -182,8 +182,10 @@ export async function describeChange(
     });
 
   const queries: AnalysisQuery[] = [];
-  if (tokenPayloads.length > 0 || tokenLinks.length > 0)
-    queries.push('getCatalogRows', 'getConcordance');
+  if (tokenPayloads.length > 0 || tokenLinks.length > 0) queries.push('getCatalogRows');
+  // Moving boundaries changes which words a concordance segment scope covers.
+  if (tokenPayloads.length > 0 || tokenLinks.length > 0 || resegmented.length > 0)
+    queries.push('getConcordance');
   if (
     resegmented.length > 0 ||
     links.some(({ status }) => status === 'stale') ||

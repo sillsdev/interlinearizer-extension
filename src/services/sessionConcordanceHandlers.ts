@@ -1,66 +1,93 @@
 import type { CommandHandlers } from 'papi-shared-types';
 import type { AnalysisRepository } from '../types/analysis-repository';
-import type { AnalysisSessions } from './analysisSessions';
+import type { AnalysisSessions, Session } from './analysisSessions';
 import type * as bookService from './bookService';
 import {
+  CONCORDANCE_SCOPE_KINDS,
   CONCORDANCE_SORTS,
+  CONCORDANCE_STATUSES,
   ConcordanceEntryList,
   approvedAnalysisOf,
   deriveConcordanceRows,
-  type ConcordanceEntry,
+  filterConcordanceEntries,
+  segmentWords,
   tallyAnalyses,
   type BookConcordance,
   type ConcordanceAnalysisTally,
+  type ConcordanceFilters,
   type ConcordanceOccurrence,
   type ConcordanceOrder,
+  type ConcordanceScope,
   type ConcordanceStatus,
+  type ListScope,
+  type ScopedEntry,
+  type SectionRange,
 } from '../utils/concordance';
 import { collatorForTag } from '../utils/language-tags';
 
-/** A page of a session's concordance rows, counted against one book, in the order it asks for. */
+/**
+ * A page of a session's concordance rows within a scope, in the order it asks for and narrowed by
+ * its filters.
+ */
 export type ConcordanceRowsRequest = ConcordanceOrder &
   Readonly<{
+    filters?: ConcordanceFilters;
     offset: number;
     count: number;
   }>;
 
-/** A page of one form's occurrences. */
+/** A page of one form's occurrences within a scope. */
 export type ConcordanceOccurrencesRequest = Readonly<{
   /** The normalized form whose occurrences are paged. */
   form: string;
+  scope: ConcordanceScope;
   offset: number;
   count: number;
 }>;
 
-/** One form's row, wherever it ranks, counted against one book. */
+/** One form's row within a scope, wherever it ranks. */
 export type ConcordanceRowRequest = Readonly<{
   /** The normalized form whose row is asked for. */
   rowOf: string;
-  /** Book code that the per-book occurrence count is taken in. */
-  currentBook: string;
+  scope: ConcordanceScope;
+  /** Filters that the row must pass, or it is not found. */
+  filters?: ConcordanceFilters;
+}>;
+
+/** The sections of one book. */
+export type ConcordanceSectionsRequest = Readonly<{
+  /** The book's id, such as `GEN`. */
+  sectionsOf: string;
 }>;
 
 /** What a view asks of a session's concordance. */
 export type ConcordanceRequest =
-  ConcordanceRowsRequest | ConcordanceOccurrencesRequest | ConcordanceRowRequest;
+  | ConcordanceRowsRequest
+  | ConcordanceOccurrencesRequest
+  | ConcordanceRowRequest
+  | ConcordanceSectionsRequest;
 
-/** One word form of the source text as the concordance lists it. */
+/** One word form of the source text as the concordance lists it within a scope. */
 export type ConcordanceRowSummary = Readonly<{
   /** The normalized form every occurrence matches under, which identifies the row. */
   form: string;
   /** The form's most frequent spelling, ties going to the earliest. */
   displayText: string;
+  /** How often the form occurs in the whole text. */
   occurrenceCount: number;
-  occurrenceCountInBook: number;
-  /** Occurrences whose token carries an approved analysis. */
+  occurrenceCountInScope: number;
+  /** Occurrences within the scope whose token carries an approved analysis. */
   analyzedCount: number;
+  /** How much of the form is analyzed within the scope. */
   status: ConcordanceStatus;
 }>;
 
 /** A page of a session's concordance rows. */
 export type ConcordancePage = Readonly<{
-  /** How many rows the whole concordance holds. */
+  /** How many rows the scope and the filters keep. */
   total: number;
+  /** How many forms the whole text holds, whatever the scope and the filters keep. */
+  formCount: number;
   /**
    * How many books of the text the concordance holds, leaving out those that hold no text and those
    * that failed to read.
@@ -71,7 +98,10 @@ export type ConcordancePage = Readonly<{
 
 /** One form's row, wherever it ranks. */
 export type ConcordanceRowAnswer = Readonly<{
-  /** Absent when the text holds no such form. */
+  /**
+   * Absent when the form has no occurrence within the scope, or the request's filters reject its
+   * row.
+   */
   row?: ConcordanceRowSummary;
 }>;
 
@@ -82,11 +112,17 @@ export type ConcordanceListedOccurrence = ConcordanceOccurrence &
     analysisId?: string;
   }>;
 
-/** A page of one form's occurrences, with the analyses that all of them are approved to. */
+/**
+ * A page of one form's occurrences within a scope, with the analyses that those occurrences are
+ * approved to.
+ */
 export type ConcordanceOccurrencePage = Readonly<{
-  /** How many occurrences the form has. */
+  /** How many occurrences the form has within the scope. */
   total: number;
-  /** Every analysis the form's occurrences are approved to, the most used first. */
+  /**
+   * Every analysis that the form's occurrences within the scope are approved to, the most used
+   * first.
+   */
   tallies: readonly ConcordanceAnalysisTally[];
   occurrences: readonly ConcordanceListedOccurrence[];
 }>;
@@ -97,25 +133,57 @@ export type SessionConcordanceHost = Readonly<{
   logger: Readonly<{ error: (message: string, error: unknown) => void }>;
   getConcordanceBooks: typeof bookService.getConcordanceBooks;
   getWritingSystem: typeof bookService.getWritingSystem;
+  getSegmentedBook: typeof bookService.getSegmentedBook;
 }>;
 
-/** The rows of `entries`, counted against `currentBook`. */
+/** The rows of `entries`, joined to the approvals of their forms. */
 async function summarizeRows(
   repository: AnalysisRepository,
-  entries: readonly ConcordanceEntry[],
-  currentBook: string,
+  entries: readonly ScopedEntry[],
 ): Promise<ConcordanceRowSummary[]> {
-  const approved = await repository.findApprovalsByForm(entries.map(({ form }) => form));
-  return deriveConcordanceRows(entries, approved, currentBook).map(
-    ({ entry, occurrenceCountInBook, analyzedCount, status }) => ({
+  const approved = await repository.findApprovalsByForm(entries.map(({ entry }) => entry.form));
+  return deriveConcordanceRows(entries, approved).map(
+    ({ entry, occurrenceCountInScope, analyzedCount, status }) => ({
       form: entry.form,
       displayText: entry.displayText,
       occurrenceCount: entry.occurrences.length,
-      occurrenceCountInBook,
+      occurrenceCountInScope,
       analyzedCount,
       status,
     }),
   );
+}
+
+/** Throws on a scope of unknown kind. */
+function assertScopeValid(scope: ConcordanceScope): void {
+  if (!CONCORDANCE_SCOPE_KINDS.includes(scope.kind))
+    throw new Error(`Unknown concordance scope ${scope.kind}`);
+}
+
+/** Throws on a filter no view sends: an unknown status, or a count bound that is no count. */
+function assertFiltersValid({
+  statuses,
+  minOccurrences,
+  maxOccurrences,
+}: ConcordanceFilters): void {
+  const unknown = statuses?.find((status) => !CONCORDANCE_STATUSES.includes(status));
+  if (unknown !== undefined) throw new Error(`Unknown concordance status ${unknown}`);
+  [minOccurrences, maxOccurrences].forEach((bound) => {
+    if (bound !== undefined && !(Number.isInteger(bound) && bound >= 0))
+      throw new Error(`Concordance occurrence bounds must be non-negative integers, not ${bound}`);
+  });
+}
+
+/**
+ * `filters` when they narrow anything, else `undefined`.
+ *
+ * @throws If `filters` name an unknown status or a count bound that is no count.
+ */
+function narrowingFilters(filters: ConcordanceFilters | undefined): ConcordanceFilters | undefined {
+  if (!filters) return undefined;
+  assertFiltersValid(filters);
+  const { statuses, minOccurrences, maxOccurrences } = filters;
+  return statuses?.length || minOccurrences || maxOccurrences !== undefined ? filters : undefined;
 }
 
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
@@ -126,6 +194,7 @@ export function sessionConcordanceHandlers({
   logger,
   getConcordanceBooks,
   getWritingSystem,
+  getSegmentedBook,
 }: SessionConcordanceHost) {
   /**
    * The entries merged from each array of books, with the tag they were collated by. A page is
@@ -149,13 +218,32 @@ export function sessionConcordanceHandlers({
     return entries;
   }
 
+  /**
+   * `scope` as the entries read it, with a segment scope's segment found in the session's
+   * segmentation. A segment that the session's book lacks, or a book that the source lacks, covers
+   * no words.
+   *
+   * @throws If the session's segmentation cannot be read, or the book of a segment scope cannot be
+   *   read or tokenized.
+   */
+  async function listScopeOf(session: Session, scope: ConcordanceScope): Promise<ListScope> {
+    if (scope.kind !== 'segment') return scope;
+    const book = await getSegmentedBook(
+      session.scope.sourceProjectId,
+      scope.book,
+      (await session.repository.getScope()).segmentation,
+    );
+    const words = book && segmentWords(book, scope.segment);
+    return { kind: 'segment', book: scope.book, ...(words ?? { start: 0, end: 0 }) };
+  }
+
   async function getConcordance({
     sessionId,
     request,
   }: ArgsOf<'interlinearizer.getConcordance'>): Promise<string> {
     try {
       if (
-        !('rowOf' in request) &&
+        !('rowOf' in request || 'sectionsOf' in request) &&
         ![request.offset, request.count].every((n) => Number.isInteger(n) && n >= 0)
       )
         throw new Error(
@@ -167,45 +255,80 @@ export function sessionConcordanceHandlers({
         if (!books) return 'null';
         const writingSystem = await getWritingSystem(sourceProjectId);
         const entries = entriesOf(writingSystem, books);
+        if ('sectionsOf' in request) {
+          const sections: readonly SectionRange[] = entries.sectionsOf(request.sectionsOf);
+          return JSON.stringify(sections);
+        }
         const { repository } = session;
+        assertScopeValid(request.scope);
+        const scope = await listScopeOf(session, request.scope);
         if ('form' in request) {
-          const entry = entries.find(request.form);
-          const occurrences = entry?.occurrences ?? [];
-          const approved = entry ? await repository.findApprovalsByForm([entry.form]) : {};
+          const scoped = entries.findInScope(request.form, scope);
+          const occurrences = scoped?.occurrences ?? [];
+          const approved = scoped ? await repository.findApprovalsByForm([request.form]) : {};
           const analyses = await repository.getTokenAnalyses([
             ...new Set(Object.values(approved).flatMap(Object.values)),
           ]);
           const analysesById = new Map(analyses.map((ta) => [ta.id, ta]));
           const page: ConcordanceOccurrencePage = {
             total: occurrences.length,
-            tallies: entry
-              ? tallyAnalyses(entry, approved, analysesById, session.analysisLanguage)
-              : [],
+            tallies: tallyAnalyses(
+              request.form,
+              occurrences,
+              approved,
+              analysesById,
+              session.analysisLanguage,
+            ),
             occurrences: occurrences
               .slice(request.offset, request.offset + request.count)
               .map((occurrence) => {
-                const analysisId = entry && approvedAnalysisOf(approved, entry, occurrence);
+                const analysisId = approvedAnalysisOf(approved, request.form, occurrence);
                 return analysisId === undefined ? occurrence : { ...occurrence, analysisId };
               }),
           };
           return JSON.stringify(page);
         }
+        const narrowing = narrowingFilters(request.filters);
+        const filtered = (scoped: readonly ScopedEntry[]) =>
+          narrowing
+            ? filterConcordanceEntries(scoped, narrowing, (forms) =>
+                repository.findApprovalsByForm(forms),
+              )
+            : scoped;
         if ('rowOf' in request) {
-          const entry = entries.find(request.rowOf);
-          const answer: ConcordanceRowAnswer = entry
-            ? { row: (await summarizeRows(repository, [entry], request.currentBook))[0] }
-            : {};
+          const scoped = entries.findInScope(request.rowOf, scope);
+          const kept = scoped ? await filtered([scoped]) : [];
+          const answer: ConcordanceRowAnswer =
+            kept.length > 0 ? { row: (await summarizeRows(repository, kept))[0] } : {};
           return JSON.stringify(answer);
         }
         if (!CONCORDANCE_SORTS.includes(request.sort))
           throw new Error(`Unknown concordance sort ${request.sort}`);
-        const pageEntries = entries.sliceInOrder(
-          request,
-          request.offset,
-          request.offset + request.count,
-        );
-        const rows = await summarizeRows(repository, pageEntries, request.currentBook);
-        const page: ConcordancePage = { total: entries.length, bookCount: books.length, rows };
+        const { offset, count } = request;
+        let total: number;
+        let pageEntries: readonly ScopedEntry[];
+        if (
+          scope.kind === 'text' &&
+          request.sort === 'occurrenceCount' &&
+          !request.reversed &&
+          !narrowing
+        ) {
+          // The whole text's default order needs no full sort: the list collates only the runs that this page takes.
+          total = entries.length;
+          pageEntries = entries
+            .slice(offset, offset + count)
+            .map((entry) => ({ entry, occurrences: entry.occurrences }));
+        } else {
+          const kept = await filtered(entries.inOrder({ ...request, scope }));
+          total = kept.length;
+          pageEntries = kept.slice(offset, offset + count);
+        }
+        const page: ConcordancePage = {
+          total,
+          formCount: entries.length,
+          bookCount: books.length,
+          rows: await summarizeRows(repository, pageEntries),
+        };
         return JSON.stringify(page);
       });
     } catch (e) {

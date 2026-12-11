@@ -159,7 +159,7 @@
           },
           {
             "label": "%interlinearizer_openConcordance%",
-            "localizeNotes": "Interlinearizer top menu > Open the concordance, listing every word form in the source text with its occurrences and how much of it is analyzed",
+            "localizeNotes": "Interlinearizer top menu > Open the concordance, listing the word forms of a chosen part of the source text with their occurrences and how much of each is analyzed",
             "group": "interlinearizer.viewActions",
             "order": 2,
             "command": "interlinearizer.openConcordance"

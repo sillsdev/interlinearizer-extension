@@ -7,7 +7,12 @@ import { Collator } from 'platform-bible-utils';
 import ConcordanceRowView, {
   CONCORDANCE_ROW_STRING_KEYS,
 } from '../../components/ConcordanceRowView';
-import { buildConcordanceEntries, deriveConcordanceRows, indexBook } from '../../utils/concordance';
+import {
+  ConcordanceEntryList,
+  deriveConcordanceRows,
+  indexBook,
+  type ListScope,
+} from '../../utils/concordance';
 import { makeVerseBook } from '../test-helpers';
 import { withTooltipProvider } from './test-helpers';
 
@@ -17,7 +22,9 @@ type RowOptions = Partial<{
   verses: { sid: string; text: string }[];
   /** The analysis each approved occurrence of "light" is approved to, by token ref. */
   approved: Record<string, string>;
-  currentBook: string;
+  /** The part of the text that the row is counted within; the whole text by default. */
+  scope: ListScope;
+  showsTotal: boolean;
   isSelected: boolean;
   onSelect: (form: string) => void;
   localizedStrings: Record<string, string>;
@@ -26,19 +33,20 @@ type RowOptions = Partial<{
 /** Renders the row for the form "light" in the given text, its status taken from `approved`. */
 function renderRow(options: RowOptions = {}) {
   const book = makeVerseBook(options.verses ?? [{ sid: 'GEN 1:3', text: 'Let there be light' }]);
-  const entries = buildConcordanceEntries([indexBook(book)], new Collator('en'));
-  const derived = deriveConcordanceRows(
-    entries,
+  const scoped = new ConcordanceEntryList([indexBook(book)], new Collator('en')).findInScope(
+    'light',
+    options.scope ?? { kind: 'text' },
+  );
+  if (!scoped) throw new Error('the scope has no "light" to list');
+  const [{ entry, occurrenceCountInScope, analyzedCount, status }] = deriveConcordanceRows(
+    [scoped],
     { light: options.approved ?? {} },
-    options.currentBook ?? 'GEN',
-  ).find((r) => r.entry.form === 'light');
-  if (!derived) throw new Error('the text has no "light" to list');
-  const { entry, occurrenceCountInBook, analyzedCount, status } = derived;
+  );
   const row = {
     form: entry.form,
     displayText: entry.displayText,
     occurrenceCount: entry.occurrences.length,
-    occurrenceCountInBook,
+    occurrenceCountInScope,
     analyzedCount,
     status,
   };
@@ -52,6 +60,7 @@ function renderRow(options: RowOptions = {}) {
             localizedStrings={options.localizedStrings ?? localizedStrings}
             onSelect={options.onSelect ?? (() => {})}
             row={row}
+            showsTotal={options.showsTotal ?? true}
             sourceLanguageTag="hbo"
           />
         </tbody>
@@ -76,11 +85,21 @@ describe('ConcordanceRowView', () => {
     expect(form).toHaveAttribute('lang', 'hbo');
   });
 
-  it('shows how often the form occurs in the whole text and in the current book', () => {
-    renderRow({ verses: LIGHT_VERSES, currentBook: 'EXO' });
+  it('shows how often the form occurs in the whole text and within the scope', () => {
+    renderRow({
+      verses: LIGHT_VERSES,
+      // The word of GEN 1:4.
+      scope: { kind: 'segment', book: 'GEN', start: 1, end: 2 },
+    });
 
     expect(screen.getByTestId('concordance-row-count')).toHaveTextContent('3');
-    expect(screen.getByTestId('concordance-row-count-in-book')).toHaveTextContent('0');
+    expect(screen.getByTestId('concordance-row-count-in-scope')).toHaveTextContent('1');
+  });
+
+  it("leaves out the whole text's count when showsTotal is off", () => {
+    renderRow({ showsTotal: false });
+
+    expect(screen.queryByTestId('concordance-row-count')).not.toBeInTheDocument();
   });
 
   it('marks the form with its status', () => {

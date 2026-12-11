@@ -4750,6 +4750,38 @@ describe('InterlinearizerLoader', () => {
       expect(screen.getByTestId('interlinearizer')).toBeInTheDocument();
     });
 
+    it('scopes the concordance to the segment of the verse that the view resolves a verse-0 reference to', async () => {
+      mockBookData({
+        book: makeVerseBook([
+          { sid: 'GEN 3:2', text: 'And the woman said.' },
+          { sid: 'GEN 3:3', text: 'But of the fruit.' },
+        ]),
+      });
+      await flushHost(async () => {
+        renderLoader({
+          useWebViewScrollGroupScrRef: makeScrollGroupHook({
+            book: 'GEN',
+            chapterNum: 3,
+            verseNum: 0,
+          }),
+        });
+      });
+      await userEvent.click(screen.getByTestId('tab-toolbar-concordance'));
+
+      await userEvent.click(screen.getByTestId('concordance-scope-segment'));
+      await flushHost();
+
+      expect(mockSendCommand).toHaveBeenLastCalledWith(
+        'interlinearizer.getConcordance',
+        expect.objectContaining({
+          request: expect.objectContaining({
+            sort: expect.any(String),
+            scope: { kind: 'segment', book: 'GEN', segment: 'GEN 3:2' },
+          }),
+        }),
+      );
+    });
+
     it('switches the side panel to the catalog from the concordance', async () => {
       await flushHost(async () => {
         renderLoader();

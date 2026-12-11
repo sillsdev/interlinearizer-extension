@@ -2,20 +2,22 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import type { SerializedVerseRef } from '@sillsdev/scripture';
-import { logger } from '@papi/frontend';
+import papi, { logger } from '@papi/frontend';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Book, TextAnalysis } from 'interlinearizer';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import ConcordancePanel, {
   CONCORDANCE_PANEL_STRING_KEYS,
   INITIAL_FETCH_COUNT,
 } from '../../components/ConcordancePanel';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
+import { resegmentBook } from '../../parsers/papi/resegmentBook';
 import { emptyAnalysis } from '../../types/empty-factories';
+import type { OutlineSegment } from '../../types/segment-pages';
 import type { TextReadStatus } from '../../types/text-read-status';
-import { indexBook } from '../../utils/concordance';
+import { indexBook, type ConcordanceScopeKind } from '../../utils/concordance';
 import { relayChange, type FakeText } from '../cache/fake-host';
 import { changeNaming, failingOnce, sessionIdOf } from '../cache/hook-sessions';
 import { renderWithAnalysis, settle } from './analysis-provider';
@@ -25,6 +27,9 @@ import {
   makeScrollGroupHook,
   makeTokenLink,
   makeVerseBook,
+  outlineOf,
+  tokenRefOf,
+  type ScrollGroupTuple,
 } from '../test-helpers';
 
 // What the reading status shows is its own concern; these cover only when the panel shows it.
@@ -48,6 +53,14 @@ let editGloss: (tokenRef: string, surfaceText: string, value: string) => void = 
 /** Publishes {@link editGloss}. */
 function GlossEditProbe() {
   editGloss = useGlossDispatch();
+  return undefined;
+}
+
+let navigateTo: (ref: SerializedVerseRef) => void = () => {};
+
+/** Publishes {@link navigateTo}. */
+function NavigateProbe() {
+  navigateTo = useInterlinearNav().navigate;
   return undefined;
 }
 
@@ -79,13 +92,13 @@ const UNREAD: FakeText = {
 };
 
 /**
- * The panel's strings as their own keys, except a `{book}` template for the per-book count and any
- * `overrides`.
+ * The panel's strings as their own keys, except a `{scope}` template for the count within the scope
+ * and any `overrides`.
  */
 function panelStrings(overrides: Record<string, string> = {}): Record<string, string> {
   return {
     ...Object.fromEntries(CONCORDANCE_PANEL_STRING_KEYS.map((k) => [k, k])),
-    '%interlinearizer_concordance_occurrenceCountInBook%': 'in {book}',
+    '%interlinearizer_concordance_occurrenceCountInScope%': 'in {scope}',
     ...overrides,
   };
 }
@@ -95,38 +108,94 @@ const PANEL_STRINGS = panelStrings();
 type PanelOptions = Partial<{
   /** The source text the host reads, {@link textOf}'s default by default. */
   text: FakeText;
+  /**
+   * The session's segmented book, which its pages and segment scopes follow; {@link GENESIS} by
+   * default.
+   */
+  book: Book;
   analysis: TextAnalysis;
-  currentBook: string;
-  currentBookName: string;
+  /**
+   * The scope kind to pick once the panel has its rows. When absent, the panel keeps the book scope
+   * that it opens with.
+   */
+  scope: ConcordanceScopeKind;
+  /** The outline of the book in view; absent by default, as before it loads. */
+  outline: readonly OutlineSegment[];
+  /** The reference in view; GEN 1:3 by default. */
+  currentRef: Readonly<{ book: string; chapterNum: number; verseNum: number }>;
   localizedStrings: Record<string, string>;
   onClose: () => void;
   onShowCatalog: () => void;
   setScrRef: (ref: SerializedVerseRef) => void;
   /** Rendered inside the providers beside the panel, e.g. a probe writing to the store. */
   beside: ReactNode;
+  /**
+   * The reference that the view starts at, for a panel that reads the reference in view from its
+   * own navigation. `currentRef` and `setScrRef` are then unused.
+   */
+  navigatesFrom: SerializedVerseRef;
 }>;
+
+/** A scroll group whose reference starts at `start` and follows each navigation. */
+function followingScrollGroup(start: SerializedVerseRef) {
+  return function useFollowingScrollGroup(): ScrollGroupTuple {
+    const [ref, setRef] = useState(start);
+    return [ref, setRef, undefined, () => {}, undefined];
+  };
+}
+
+/** The panel, reading the reference in view from the navigation around it. */
+function NavigatedPanel(props: Omit<Parameters<typeof ConcordancePanel>[0], 'currentRef'>) {
+  const { scrRef } = useInterlinearNav();
+  return <ConcordancePanel {...props} currentRef={scrRef} />;
+}
 
 /** The panel inside a real navigation provider, for {@link renderPanel} to seed an analysis under. */
 function panelTree(options: PanelOptions = {}) {
+  const props = {
+    localizedStrings: options.localizedStrings ?? PANEL_STRINGS,
+    onClose: options.onClose ?? (() => {}),
+    onShowCatalog: options.onShowCatalog ?? (() => {}),
+    outline: options.outline,
+    sourceLanguageTag: 'en',
+  };
   return (
     <InterlinearNavProvider
-      useWebViewScrollGroupScrRef={makeScrollGroupHook(defaultScrRef, options.setScrRef)}
+      useWebViewScrollGroupScrRef={
+        options.navigatesFrom
+          ? followingScrollGroup(options.navigatesFrom)
+          : makeScrollGroupHook(defaultScrRef, options.setScrRef)
+      }
     >
       <>
         <FocusRequestProbe bookCode="EXO" />
         {options.beside}
-        <ConcordancePanel
-          currentBook={options.currentBook ?? 'GEN'}
-          currentBookName={options.currentBookName ?? 'Genesis'}
-          localizedStrings={options.localizedStrings ?? PANEL_STRINGS}
-          onClose={options.onClose ?? (() => {})}
-          onShowCatalog={options.onShowCatalog ?? (() => {})}
-          sourceLanguageTag="en"
-        />
+        {options.navigatesFrom ? (
+          <NavigatedPanel {...props} />
+        ) : (
+          <ConcordancePanel
+            {...props}
+            currentRef={options.currentRef ?? { book: 'GEN', chapterNum: 1, verseNum: 3 }}
+          />
+        )}
       </>
     </InterlinearNavProvider>
   );
 }
+
+/** A book whose heading after GEN 1:3 opens a section of GEN 1:4–5. */
+const HEADED_BOOK = makeVerseBook([
+  { sid: 'GEN 1:3', text: 'Let there be light' },
+  { heading: 's1', verseId: 'GEN 1:3', text: 'Days' },
+  { sid: 'GEN 1:4', text: 'it was good' },
+  { sid: 'GEN 1:5', text: 'day' },
+]);
+
+/** GEN 1:3 and 1:4, one segment per verse, as the whole-text read indexes them. */
+const TWO_VERSES = makeVerseBook([
+  { sid: 'GEN 1:3', text: 'Let there be light' },
+  { sid: 'GEN 1:4', text: 'it was good' },
+]);
 
 /**
  * Renders the panel over `options.analysis`, an empty analysis by default, once it has the host's
@@ -135,10 +204,14 @@ function panelTree(options: PanelOptions = {}) {
 async function renderPanel(options: PanelOptions = {}) {
   const rendered = await renderWithAnalysis(panelTree(options), {
     analysis: options.analysis ?? emptyAnalysis(),
-    book: GENESIS,
+    book: options.book ?? GENESIS,
     text: options.text ?? textOf(),
   });
   await rendered.settle();
+  if (options.scope) {
+    await userEvent.click(screen.getByTestId(`concordance-scope-${options.scope}`));
+    await rendered.settle();
+  }
   return rendered;
 }
 
@@ -157,6 +230,28 @@ function listedForms(): (string | undefined)[] {
 beforeEach(() => {
   claimedFocusRequest = undefined;
 });
+
+/**
+ * Makes the host fail every fetch of the rows and no other, because a one-off failure could land on
+ * a fetch of the detail instead.
+ */
+function failingRowsFetch(): void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    const [command, args] = call;
+    if (
+      command === 'interlinearizer.getConcordance' &&
+      typeof args === 'object' &&
+      args &&
+      'request' in args &&
+      typeof args.request === 'object' &&
+      args.request &&
+      'sort' in args.request
+    )
+      throw new Error('offline');
+    return serve?.(...call);
+  });
+}
 
 describe('ConcordancePanel', () => {
   it('shows how far reading the books has got while the index is built', async () => {
@@ -264,10 +359,134 @@ describe('ConcordancePanel', () => {
     expect(screen.queryByTestId('concordance-empty')).not.toBeInTheDocument();
   });
 
-  it('lists every form of the text, most frequent first', async () => {
+  it("lists the current book's forms, most frequent in the whole text first", async () => {
     await renderPanel();
 
+    expect(listedForms()).toEqual(['light', 'be', 'let', 'there']);
+  });
+
+  it('lists every form of the text over the whole text', async () => {
+    await renderPanel({ scope: 'text' });
+
     expect(listedForms()).toEqual(['light', 'be', 'had', 'let', 'there']);
+  });
+
+  describe('the segment scope', () => {
+    /** GEN 1:3 to 1:5, one segment per verse, as the whole-text read indexes them. */
+    const THREE_VERSES = makeVerseBook([
+      { sid: 'GEN 1:3', text: 'Let there be light' },
+      { sid: 'GEN 1:4', text: 'it was good' },
+      { sid: 'GEN 1:5', text: 'day' },
+    ]);
+
+    /** {@link THREE_VERSES} with GEN 1:3 and 1:4 sharing one segment. */
+    function mergedBook() {
+      return resegmentBook(THREE_VERSES, {
+        removedVerseStarts: [tokenRefOf(THREE_VERSES, 'it')],
+        addedStarts: [],
+      });
+    }
+
+    const SEGMENT_STRINGS = panelStrings({
+      '%interlinearizer_concordance_scope_segment%': 'Segment {scope}',
+    });
+
+    it("lists only the forms of the verse's own segment before the outline arrives", async () => {
+      await renderPanel({
+        text: textOf({ books: [TWO_VERSES] }),
+        book: TWO_VERSES,
+        currentRef: { book: 'GEN', chapterNum: 1, verseNum: 4 },
+        scope: 'segment',
+      });
+
+      expect(listedForms()).toEqual(['good', 'it', 'was']);
+    });
+
+    it('names the segment by the verse in view before the outline arrives', async () => {
+      await renderPanel({
+        text: textOf({ books: [TWO_VERSES] }),
+        currentRef: { book: 'GEN', chapterNum: 1, verseNum: 4 },
+        localizedStrings: SEGMENT_STRINGS,
+      });
+
+      expect(screen.getByTestId('concordance-scope-segment')).toHaveTextContent('Segment GEN 1:4');
+    });
+
+    it('lists the forms of the outline segment holding the verse in view', async () => {
+      const book = mergedBook();
+      await renderPanel({
+        text: textOf({ books: [THREE_VERSES] }),
+        book,
+        outline: outlineOf(book.segments),
+        currentRef: { book: 'GEN', chapterNum: 1, verseNum: 4 },
+        scope: 'segment',
+      });
+
+      expect(listedForms()).toEqual(['be', 'good', 'it', 'let', 'light', 'there', 'was']);
+    });
+
+    it('names the outline segment holding the verse in view by its verses', async () => {
+      const book = mergedBook();
+      await renderPanel({
+        text: textOf({ books: [book] }),
+        outline: outlineOf(book.segments),
+        currentRef: { book: 'GEN', chapterNum: 1, verseNum: 4 },
+        localizedStrings: SEGMENT_STRINGS,
+      });
+
+      expect(screen.getByTestId('concordance-scope-segment')).toHaveTextContent(
+        'Segment GEN 1:3–4',
+      );
+    });
+  });
+
+  it('names the section and chapter scopes by the reference in view', async () => {
+    await renderPanel({
+      localizedStrings: panelStrings({
+        '%interlinearizer_concordance_scope_section%': 'Section {scope}',
+        '%interlinearizer_concordance_scope_chapter%': 'Chapter {scope}',
+      }),
+    });
+
+    expect(screen.getByTestId('concordance-scope-section')).toHaveTextContent('Section GEN 1:3');
+    expect(screen.getByTestId('concordance-scope-chapter')).toHaveTextContent('Chapter GEN 1');
+  });
+
+  it('names the section in view by its verses under the book scope', async () => {
+    await renderPanel({
+      text: textOf({ books: [HEADED_BOOK] }),
+      currentRef: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+      localizedStrings: panelStrings({
+        '%interlinearizer_concordance_scope_section%': 'Section {scope}',
+      }),
+    });
+
+    expect(
+      await screen.findByText('Section GEN 1:4–5', {
+        selector: '[data-testid="concordance-scope-section"]',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('lists the forms of the section in view, its heading included', async () => {
+    await renderPanel({
+      text: textOf({ books: [HEADED_BOOK] }),
+      currentRef: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+      scope: 'section',
+    });
+
+    expect(listedForms()).toEqual(['day', 'days', 'good', 'it', 'was']);
+  });
+
+  it('shows one count column over the whole text, sorted by it', async () => {
+    await renderPanel({ scope: 'text' });
+
+    expect(
+      screen.queryByRole('columnheader', { name: '%interlinearizer_concordance_column_total%' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: '%interlinearizer_concordance_column_count%' }),
+    ).toHaveAttribute('aria-sort', 'descending');
   });
 
   it('shows the list as sorted by its total, most frequent first', async () => {
@@ -279,7 +498,7 @@ describe('ConcordancePanel', () => {
   });
 
   it('sorts by form, ascending, when the form header is clicked', async () => {
-    await renderPanel();
+    await renderPanel({ scope: 'text' });
 
     await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
     await settle();
@@ -302,8 +521,19 @@ describe('ConcordancePanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('%interlinearizer_concordance_loadFailed%');
   });
 
-  it('applies a failed re-sort once it is tried again', async () => {
+  it('shows no rows of the old scope when a change of scope fails', async () => {
     await renderPanel();
+    failingRowsFetch();
+
+    await userEvent.click(screen.getByTestId('concordance-scope-segment'));
+    await settle();
+
+    expect(screen.queryAllByTestId('concordance-row')).toEqual([]);
+    expect(screen.getByRole('alert')).toHaveTextContent('%interlinearizer_concordance_loadFailed%');
+  });
+
+  it('applies a failed re-sort once it is tried again', async () => {
+    await renderPanel({ scope: 'text' });
     failingOnce('interlinearizer.getConcordance');
     await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
     await settle();
@@ -318,7 +548,7 @@ describe('ConcordancePanel', () => {
   });
 
   it("reverses the order when the sorted column's header is clicked again", async () => {
-    await renderPanel();
+    await renderPanel({ scope: 'text' });
 
     await userEvent.click(screen.getByTestId('concordance-sort-column-form'));
     await settle();
@@ -331,13 +561,42 @@ describe('ConcordancePanel', () => {
     ).toHaveAttribute('aria-sort', 'descending');
   });
 
-  it("sorts by the current book's counts, most frequent first", async () => {
-    await renderPanel({ currentBook: 'EXO', currentBookName: 'Exodus' });
+  it('reverses the count over the whole text when its header is clicked', async () => {
+    await renderPanel({ scope: 'text' });
 
-    await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCountInBook'));
+    await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCount'));
     await settle();
 
-    expect(listedForms()).toEqual(['had', 'light', 'be', 'let', 'there']);
+    expect(listedForms()).toEqual(['be', 'had', 'let', 'there', 'light']);
+  });
+
+  it('sorts by the counts within the scope, most frequent first', async () => {
+    await renderPanel();
+
+    await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCountInScope'));
+    await settle();
+
+    expect(listedForms()).toEqual(['be', 'let', 'light', 'there']);
+  });
+
+  it('sorts by first occurrence from the sort control', async () => {
+    await renderPanel();
+
+    await userEvent.click(screen.getByTestId('concordance-sort-firstOccurrence'));
+    await settle();
+
+    expect(listedForms()).toEqual(['let', 'there', 'be', 'light']);
+  });
+
+  it('sorts by the total once the scope widens to the whole text from a sort within it', async () => {
+    await renderPanel();
+    await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCountInScope'));
+    await settle();
+
+    await userEvent.click(screen.getByTestId('concordance-scope-text'));
+    await settle();
+
+    expect(listedForms()).toEqual(['light', 'be', 'had', 'let', 'there']);
   });
 
   it('sorts in the direction a newly picked column sets, after reversing another', async () => {
@@ -353,24 +612,35 @@ describe('ConcordancePanel', () => {
     ).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  it('counts each form in the current book, naming the book', async () => {
-    await renderPanel({ currentBook: 'EXO', currentBookName: 'Exodus' });
+  it('counts each form within the scope, naming the scope', async () => {
+    await renderPanel();
 
-    expect(within(rowFor('let')).getByTestId('concordance-row-count-in-book')).toHaveTextContent(
-      '0',
+    expect(within(rowFor('light')).getByTestId('concordance-row-count-in-scope')).toHaveTextContent(
+      '1',
     );
     expect(
-      screen.getByTestId('concordance-sort-column-occurrenceCountInBook'),
-    ).toHaveAccessibleName('in Exodus');
+      screen.getByTestId('concordance-sort-column-occurrenceCountInScope'),
+    ).toHaveAccessibleName('in GEN');
   });
 
-  it('reads a form as analyzed where its occurrences carry approved analyses', async () => {
-    const analysis: TextAnalysis = {
-      ...emptyAnalysis(),
-      tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'a1', surfaceText: 'light' }],
-      tokenAnalysisLinks: [makeTokenLink('a1', 'GEN 1:3:13', { surfaceText: 'light' })],
-    };
-    await renderPanel({ analysis });
+  /** An analysis approving the occurrence of "light" in Genesis, though not the one in Exodus. */
+  const LIGHT_IN_GENESIS: TextAnalysis = {
+    ...emptyAnalysis(),
+    tokenAnalyses: [{ ...FIXTURE_STAMPS, id: 'a1', surfaceText: 'light' }],
+    tokenAnalysisLinks: [makeTokenLink('a1', 'GEN 1:3:13', { surfaceText: 'light' })],
+  };
+
+  it('reads a form as analyzed where its occurrences within the scope carry approvals', async () => {
+    await renderPanel({ analysis: LIGHT_IN_GENESIS });
+
+    expect(within(rowFor('light')).getByTestId('concordance-status')).toHaveAttribute(
+      'data-status',
+      'analyzed',
+    );
+  });
+
+  it('reads a form as partly analyzed where only some of its occurrences carry approvals', async () => {
+    await renderPanel({ analysis: LIGHT_IN_GENESIS, scope: 'text' });
 
     expect(within(rowFor('light')).getByTestId('concordance-status')).toHaveAttribute(
       'data-status',
@@ -379,7 +649,7 @@ describe('ConcordancePanel', () => {
   });
 
   it('follows a gloss approved beside the panel', async () => {
-    await renderPanel({ beside: <GlossEditProbe /> });
+    await renderPanel({ beside: <GlossEditProbe />, scope: 'text' });
 
     act(() => editGloss('EXO 10:23:4', 'light', 'light'));
     await settle();
@@ -403,7 +673,7 @@ describe('ConcordancePanel', () => {
 
     it('navigates to the verse the occurrence sits in', async () => {
       const setScrRef = jest.fn();
-      await renderPanel({ setScrRef });
+      await renderPanel({ setScrRef, scope: 'text' });
 
       await clickOccurrence('light', 'EXO 10:23:4');
 
@@ -413,15 +683,136 @@ describe('ConcordancePanel', () => {
     });
 
     it('asks for the occurrence itself to be focused', async () => {
-      await renderPanel();
+      await renderPanel({ scope: 'text' });
 
       await clickOccurrence('light', 'EXO 10:23:4');
 
       expect(claimedFocusRequest).toBe('EXO 10:23:4');
     });
 
+    it("keeps the section that a heading's word opens while the view stays on the verse before it", async () => {
+      await renderPanel({
+        text: textOf({ books: [HEADED_BOOK] }),
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+        scope: 'section',
+        localizedStrings: panelStrings({
+          '%interlinearizer_concordance_scope_segment%': 'Segment {scope}',
+        }),
+      });
+
+      await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
+      await settle();
+
+      expect(screen.getByTestId('concordance-scope-segment')).toHaveTextContent('Segment GEN 1:3');
+      expect(listedForms()).toEqual(['day', 'days', 'good', 'it', 'was']);
+    });
+
+    it("takes the verse's own section again on a return to the verse that a jump to a heading went to", async () => {
+      await renderPanel({
+        beside: <NavigateProbe />,
+        text: textOf({ books: [HEADED_BOOK] }),
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+        scope: 'section',
+      });
+      await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
+      await settle();
+
+      act(() => navigateTo({ book: 'GEN', chapterNum: 1, verseNum: 4 }));
+      await settle();
+      act(() => navigateTo({ book: 'GEN', chapterNum: 1, verseNum: 3 }));
+      await settle();
+
+      expect(listedForms()).toEqual(['be', 'let', 'light', 'there']);
+    });
+
+    it('keeps the segment that the jumped-to occurrence sits in', async () => {
+      await renderPanel({
+        text: textOf({ books: [HEADED_BOOK] }),
+        book: HEADED_BOOK,
+        outline: outlineOf(HEADED_BOOK.segments),
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+        scope: 'book',
+      });
+
+      await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
+      await settle();
+      await userEvent.click(screen.getByTestId('concordance-scope-segment'));
+      await settle();
+
+      expect(listedForms()).toEqual(['days']);
+    });
+
+    /**
+     * Renders the panel over {@link TWO_VERSES} as the session segments them in `book`, jumps to the
+     * occurrence of `form`, then picks the segment scope.
+     */
+    async function jumpThenScopeSegment(book: Book, form: string): Promise<void> {
+      await renderPanel({
+        text: textOf({ books: [TWO_VERSES] }),
+        book,
+        outline: outlineOf(book.segments),
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 3 },
+        scope: 'book',
+        localizedStrings: panelStrings({
+          '%interlinearizer_concordance_scope_segment%': 'Segment {scope}',
+        }),
+      });
+      await clickOccurrence(form, tokenRefOf(TWO_VERSES, form));
+      await settle();
+      await userEvent.click(screen.getByTestId('concordance-scope-segment'));
+      await settle();
+    }
+
+    it('keeps the merged segment that holds the jumped-to occurrence', async () => {
+      await jumpThenScopeSegment(
+        resegmentBook(TWO_VERSES, {
+          removedVerseStarts: [tokenRefOf(TWO_VERSES, 'it')],
+          addedStarts: [],
+        }),
+        'good',
+      );
+
+      expect(listedForms()).toEqual(['be', 'good', 'it', 'let', 'light', 'there', 'was']);
+      expect(screen.getByTestId('concordance-scope-segment')).toHaveTextContent(
+        'Segment GEN 1:3–4',
+      );
+    });
+
+    it('keeps the later piece of a split verse that holds the jumped-to occurrence', async () => {
+      await jumpThenScopeSegment(
+        resegmentBook(TWO_VERSES, {
+          removedVerseStarts: [],
+          addedStarts: [{ tokenRef: tokenRefOf(TWO_VERSES, 'be'), surfaceText: 'be' }],
+        }),
+        'light',
+      );
+
+      expect(listedForms()).toEqual(['be', 'light']);
+    });
+
+    it("takes the verse's first segment again on a return to the verse that a jump to a heading went to", async () => {
+      await renderPanel({
+        beside: <NavigateProbe />,
+        text: textOf({ books: [HEADED_BOOK] }),
+        book: HEADED_BOOK,
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+        scope: 'book',
+      });
+      await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
+      await settle();
+      await userEvent.click(screen.getByTestId('concordance-scope-segment'));
+      await settle();
+
+      act(() => navigateTo({ book: 'GEN', chapterNum: 1, verseNum: 4 }));
+      await settle();
+      act(() => navigateTo({ book: 'GEN', chapterNum: 1, verseNum: 3 }));
+      await settle();
+
+      expect(listedForms()).toEqual(['be', 'let', 'light', 'there']);
+    });
+
     it('keeps the row the jump came from picked', async () => {
-      await renderPanel();
+      await renderPanel({ scope: 'text' });
 
       await clickOccurrence('had', 'EXO 10:23:0');
       await settle();
@@ -432,7 +823,7 @@ describe('ConcordancePanel', () => {
   });
 
   it('shows the detail of the form picked last', async () => {
-    await renderPanel();
+    await renderPanel({ scope: 'text' });
     await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
 
     await userEvent.click(within(rowFor('light')).getByTestId('concordance-row-form'));
@@ -451,7 +842,10 @@ describe('ConcordancePanel', () => {
 
   it('shows the first form once the picked one leaves the text', async () => {
     let books = [GENESIS, EXODUS];
-    await renderPanel({ text: { ...textOf(), concordanceBooks: () => books.map(indexBook) } });
+    await renderPanel({
+      text: { ...textOf(), concordanceBooks: () => books.map(indexBook) },
+      scope: 'text',
+    });
     await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
 
     books = [GENESIS];
@@ -473,6 +867,61 @@ describe('ConcordancePanel', () => {
     await settle();
 
     expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('be');
+  });
+
+  describe('filtering', () => {
+    /** Opens the filters and applies `pick` within them, then waits for the rows. */
+    async function filterBy(pick: (panel: HTMLElement) => Promise<void>) {
+      await userEvent.click(screen.getByTestId('concordance-filters-button'));
+      await pick(screen.getByTestId('concordance-filters-panel'));
+      await settle();
+    }
+
+    it('says no word matches when no form is in the statuses picked', async () => {
+      await renderPanel();
+
+      await filterBy((panel) =>
+        userEvent.click(within(panel).getByTestId('concordance-filter-status-partlyAnalyzed')),
+      );
+
+      expect(screen.getByTestId('concordance-filtered-empty')).toHaveTextContent(
+        '%interlinearizer_concordance_filteredEmpty%',
+      );
+    });
+
+    it('lists only the forms that occur at least as often as typed', async () => {
+      await renderPanel({ scope: 'text' });
+
+      await filterBy((panel) =>
+        userEvent.type(within(panel).getByTestId('concordance-filter-min'), '2'),
+      );
+
+      expect(listedForms()).toEqual(['light']);
+    });
+
+    it('shows the first form that the filters keep once they hide the picked one', async () => {
+      await renderPanel({ scope: 'text' });
+      await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
+
+      await filterBy((panel) =>
+        userEvent.type(within(panel).getByTestId('concordance-filter-min'), '2'),
+      );
+
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('light');
+    });
+
+    it('shows the picked form again once the filters keep it', async () => {
+      await renderPanel({ scope: 'text' });
+      await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
+      await filterBy((panel) =>
+        userEvent.type(within(panel).getByTestId('concordance-filter-min'), '2'),
+      );
+
+      await userEvent.clear(screen.getByTestId('concordance-filter-min'));
+      await settle();
+
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('had');
+    });
   });
 
   it('closes from its own close control', async () => {
@@ -537,7 +986,7 @@ describe('ConcordancePanel', () => {
     });
 
     it('keeps a form picked past the first page when the view moves to another book', async () => {
-      const options = { text: textOf({ books: [MANY] }) };
+      const options = { text: textOf({ books: [MANY] }), scope: 'text' as const };
       const { rerender } = await renderPanel(options);
       act(() => {
         global.triggerIntersection(screen.getByTestId('concordance-rows-sentinel'), true);
@@ -549,39 +998,27 @@ describe('ConcordancePanel', () => {
       const picked = rows[rows.length - 1].dataset.form ?? '';
       await userEvent.click(within(rowFor(picked)).getByTestId('concordance-row-form'));
 
-      rerender(panelTree({ ...options, currentBook: 'EXO', currentBookName: 'Exodus' }));
+      rerender(panelTree({ ...options, currentRef: { book: 'EXO', chapterNum: 1, verseNum: 1 } }));
       await settle();
 
       expect(rowFor(picked)).toHaveAttribute('data-selected', 'true');
       expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent(picked);
     });
 
-    it('keeps a picked form that the per-book sort ranks past the rows fetched in another book', async () => {
-      // Enough Exodus forms that every Genesis form ranks past the panel's first fetch there.
-      const exodusWords = Array.from(
-        { length: INITIAL_FETCH_COUNT + 10 },
-        (_unused, index) => `x${index}`,
-      );
-      const manyInExodus = makeVerseBook([{ sid: 'EXO 1:1', text: exodusWords.join(' ') }]);
-      const options = {
-        text: textOf({ books: [MANY, manyInExodus] }),
-        localizedStrings: panelStrings({
-          '%interlinearizer_concordance_detailCounts%': '{inBook} in {book}',
-        }),
-      };
+    it('picks a form again once the scope comes back to it', async () => {
+      const exodus = makeVerseBook([{ sid: 'EXO 1:1', text: 'names' }]);
+      const options = { text: textOf({ books: [MANY, exodus] }) };
       const { rerender } = await renderPanel(options);
-      await userEvent.click(screen.getByTestId('concordance-sort-column-occurrenceCountInBook'));
+      await userEvent.click(within(rowFor('w1')).getByTestId('concordance-row-form'));
       await settle();
-      const picked = 'w1';
-      await userEvent.click(within(rowFor(picked)).getByTestId('concordance-row-form'));
+      rerender(panelTree({ ...options, currentRef: { book: 'EXO', chapterNum: 1, verseNum: 1 } }));
+      await settle();
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('names');
+
+      rerender(panelTree(options));
       await settle();
 
-      rerender(panelTree({ ...options, currentBook: 'EXO', currentBookName: 'Exodus' }));
-      await settle();
-
-      expect(listedForms()).not.toContain(picked);
-      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent(picked);
-      expect(screen.getByTestId('concordance-detail-counts')).toHaveTextContent('0 in Exodus');
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('w1');
     });
 
     it('fetches a failed page again when the end of the list comes back into view', async () => {

@@ -39,7 +39,10 @@ export function failedRunsIn(
  * The verses that `run` covers, as a reference without the book: `13:18`, `13:18–25`, or
  * `13:18–14:3`.
  */
-export function runVerses(outline: readonly OutlineSegment[], run: FailedRun): string {
+export function runVerses(
+  outline: readonly OutlineSegment[],
+  run: Pick<FailedRun, 'start' | 'end'>,
+): string {
   const first = outline[run.start].startRef;
   const lastSegment = outline[run.end - 1];
   const lastStart = lastSegment.verseStarts[lastSegment.verseStarts.length - 1];

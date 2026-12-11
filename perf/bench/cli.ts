@@ -167,9 +167,8 @@ async function benchTier(tier: TierSpec, allBooks: () => Book[]): Promise<Record
     measure(opts, noSetup, () => {
       const entries = buildConcordanceEntries(books.map(indexBook), collator);
       deriveConcordanceRows(
-        entries,
+        entries.map((entry) => ({ entry, occurrences: entry.occurrences })),
         analysisIndex.findApprovalsByForm(entries.map(({ form }) => form)),
-        viewBookCode,
       );
     }),
   );

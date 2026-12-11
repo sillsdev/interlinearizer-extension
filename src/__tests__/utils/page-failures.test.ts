@@ -61,15 +61,15 @@ describe('runVerses', () => {
   ]);
 
   it('names the verse of a run of one segment', () => {
-    expect(runVerses(outline, { start: 0, end: 1, failure: FAILED })).toBe('13:18');
+    expect(runVerses(outline, { start: 0, end: 1 })).toBe('13:18');
   });
 
   it('names the first and last verse of a run within a chapter', () => {
-    expect(runVerses(outline, { start: 0, end: 2, failure: FAILED })).toBe('13:18–19');
+    expect(runVerses(outline, { start: 0, end: 2 })).toBe('13:18–19');
   });
 
   it('names the chapter of the last verse of a run that crosses into another chapter', () => {
-    expect(runVerses(outline, { start: 0, end: 3, failure: FAILED })).toBe('13:18–14:1');
+    expect(runVerses(outline, { start: 0, end: 3 })).toBe('13:18–14:1');
   });
 
   it('ends a run at the last verse that its last segment starts', () => {
@@ -81,7 +81,7 @@ describe('runVerses', () => {
       },
     ]);
 
-    expect(runVerses(withMerge, { start: 0, end: 1, failure: FAILED })).toBe('13:18–19');
+    expect(runVerses(withMerge, { start: 0, end: 1 })).toBe('13:18–19');
   });
 
   it('ends a run at the last verse of a bridged verse marker', () => {
@@ -90,7 +90,7 @@ describe('runVerses', () => {
       { ...bridged, verseStarts: [{ charStart: 0, number: '18-20', chapter: 13 }] },
     ]);
 
-    expect(runVerses(withBridge, { start: 0, end: 1, failure: FAILED })).toBe('13:18–20');
+    expect(runVerses(withBridge, { start: 0, end: 1 })).toBe('13:18–20');
   });
 
   it('ends a run on a heading at the verse that the heading is filed under', () => {
@@ -99,6 +99,6 @@ describe('runVerses', () => {
       { ...makeSegment('JOS 13:19', 'Heading', []), verseStarts: [] },
     ]);
 
-    expect(runVerses(withHeading, { start: 0, end: 2, failure: FAILED })).toBe('13:18–19');
+    expect(runVerses(withHeading, { start: 0, end: 2 })).toBe('13:18–19');
   });
 });

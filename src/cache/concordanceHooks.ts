@@ -8,7 +8,12 @@ import type {
   ConcordanceRowSummary,
 } from '../services/sessionConcordanceHandlers';
 import type { TextReadStatus } from '../types/text-read-status';
-import type { ConcordanceOrder } from '../utils/concordance';
+import type {
+  ConcordanceFilters,
+  ConcordanceOrder,
+  ConcordanceScope,
+  SectionRange,
+} from '../utils/concordance';
 import { useNamedFetch } from './namedQueryHooks';
 import { usePageSession } from './pageHooks';
 
@@ -41,37 +46,50 @@ export type ConcordanceView = ConcordancePage &
   Readonly<{
     /** Fetches the page again; `undefined` unless the latest fetch of it failed. */
     retry: (() => void) | undefined;
+    /**
+     * The scope that the page was fetched for. A kept earlier page can carry a scope other than the
+     * one asked for.
+     */
+    scope: ConcordanceScope;
   }>;
 
 /**
- * The first `count` rows of the session's concordance in `order`. Fetched again whenever a change
- * names the concordance or the text's read status, unless the change provably leaves every row on
- * the page as it was. Keeps the last page while the next is fetched. A failed fetch leaves the last
- * page too, with {@link ConcordanceView.retry} set.
+ * The first `count` rows that `filters` keeps of the session's concordance, in `order`. Fetched
+ * again whenever a change names the concordance or the text's read status, unless the change
+ * provably leaves every row on the page as it was. Under a status filter, no change is ruled out,
+ * because one that touches any form can move that form into the filtered rows. Keeps the last page
+ * while the next is fetched. A failed fetch leaves the last page too, with
+ * {@link ConcordanceView.retry} set.
  *
  * @returns `null` until the whole text has been read; `undefined` until the first answer arrives.
  */
 export function useConcordanceView(
   order: ConcordanceOrder,
+  filters: ConcordanceFilters,
   count: number,
 ): ConcordanceView | null | undefined {
   const { sessionId } = usePageSession();
-  const { sort, reversed, currentBook } = order;
+  const { sort, reversed, scope } = order;
+  const byStatus = Boolean(filters.statuses?.length);
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     'the concordance',
-    JSON.stringify([sort, Boolean(reversed), currentBook, count]),
-    async (): Promise<ConcordancePage | null> =>
-      JSON.parse(
+    JSON.stringify([sort, Boolean(reversed), scope, filters, count]),
+    async (): Promise<(ConcordancePage & Readonly<{ scope: ConcordanceScope }>) | null> => {
+      const page: ConcordancePage | null = JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
-          request: { sort, reversed, currentBook, offset: 0, count },
+          request: { sort, reversed, scope, filters, offset: 0, count },
         }),
-      ),
+      );
+      return page && { ...page, scope };
+    },
     {
       keepPrevious: true,
       affects: (change, held) =>
-        !held || mayAlterConcordance(change, new Set(held.rows.map(({ form }) => form))),
+        !held ||
+        byStatus ||
+        mayAlterConcordance(change, new Set(held.rows.map(({ form }) => form))),
     },
   );
   const page = fetched?.value;
@@ -82,34 +100,38 @@ export function useConcordanceView(
 /** What {@link useConcordanceRowOf} has found of one form's row. */
 export type ConcordanceRowLookup = Readonly<{
   /**
-   * The row; `undefined` until it arrives, after a failed fetch, and while the text is unread or
-   * lacks the form.
+   * The row; `undefined` until it arrives, after a failed fetch, while the text is unread, and
+   * while the scope lacks the form or the filters reject its row.
    */
   row: ConcordanceRowSummary | undefined;
-  /** Whether the text, once read, turned out not to hold the form. */
+  /**
+   * Whether, once the text was read, the scope turned out to lack the form or the filters to reject
+   * its row.
+   */
   isAbsent: boolean;
 }>;
 
 /**
- * The row of `form` in the session's concordance, counted against `currentBook`, wherever it ranks.
- * Fetched again whenever a change names the concordance or the text's read status, unless the
- * change provably leaves `form` as it was. Nothing is fetched while `form` is `undefined`.
+ * The row of `form` in the session's concordance within `scope`, wherever it ranks, if `filters`
+ * keep it. Fetched again whenever a change names the concordance or the text's read status, unless
+ * the change provably leaves `form` as it was. Nothing is fetched while `form` is `undefined`.
  */
 export function useConcordanceRowOf(
   form: string | undefined,
-  currentBook: string,
+  scope: ConcordanceScope,
+  filters: ConcordanceFilters,
 ): ConcordanceRowLookup {
   const { sessionId } = usePageSession();
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     "a form's concordance row",
-    form === undefined ? undefined : JSON.stringify([form, currentBook]),
+    form === undefined ? undefined : JSON.stringify([form, scope, filters]),
     async (): Promise<ConcordanceRowAnswer | null> =>
       JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
           /* v8 ignore next -- fetched only under a key, which a form gives */
-          request: { rowOf: form ?? '', currentBook },
+          request: { rowOf: form ?? '', scope, filters },
         }),
       ),
     {
@@ -124,8 +146,8 @@ export function useConcordanceRowOf(
 }
 
 /**
- * The first `count` occurrences of `form` in the session's text, with the analyses its occurrences
- * are approved to, glossed in the session's language. Fetched again whenever a change names the
+ * The first `count` occurrences of `form` within `scope`, with the analyses those occurrences are
+ * approved to, glossed in the session's language. Fetched again whenever a change names the
  * concordance or the text's read status, unless the change provably leaves `form` as it was. Kept
  * while the next answer is fetched, until `form` is `undefined`. A failed fetch keeps the last
  * answer too.
@@ -135,6 +157,7 @@ export function useConcordanceRowOf(
  */
 export function useConcordanceOccurrences(
   form: string | undefined,
+  scope: ConcordanceScope,
   count: number,
 ): Readonly<{
   detail: ConcordanceOccurrencePage | undefined;
@@ -144,13 +167,13 @@ export function useConcordanceOccurrences(
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     "a form's occurrences",
-    form === undefined ? undefined : JSON.stringify([form, count]),
+    form === undefined ? undefined : JSON.stringify([form, scope, count]),
     async (): Promise<ConcordanceOccurrencePage> =>
       JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
           /* v8 ignore next -- fetched only under a key, which a form gives */
-          request: { form: form ?? '', offset: 0, count },
+          request: { form: form ?? '', scope, offset: 0, count },
         }),
       ),
     {
@@ -162,6 +185,34 @@ export function useConcordanceOccurrences(
   const detail = fetched?.value;
   const retry = fetched?.failed ? fetched.retry : undefined;
   return useMemo(() => ({ detail, retry }), [detail, retry]);
+}
+
+/**
+ * The sections of `book` in the session's text. Fetched again whenever a change names the text's
+ * read status or a book whole, which a change to the text does.
+ *
+ * @returns `null` until the whole text has been read; `undefined` until the first answer arrives,
+ *   and after a failed fetch.
+ */
+export function useConcordanceSections(book: string): readonly SectionRange[] | null | undefined {
+  const { sessionId } = usePageSession();
+  const fetched = useNamedFetch(
+    CONCORDANCE_QUERIES,
+    "a book's sections",
+    book,
+    async (): Promise<readonly SectionRange[] | null> =>
+      JSON.parse(
+        await papi.commands.sendCommand('interlinearizer.getConcordance', {
+          sessionId,
+          request: { sectionsOf: book },
+        }),
+      ),
+    {
+      affects: (change) =>
+        change.queries.includes('getTextReadStatus') || change.books.some(({ ranges }) => !ranges),
+    },
+  );
+  return fetched?.value;
 }
 
 /**

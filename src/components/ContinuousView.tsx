@@ -152,8 +152,9 @@ export default function ContinuousView({
   wordTokenByRef,
   viewOptions,
 }: ContinuousViewProps) {
-  // Focus drives every scroll, highlight and slot decision here; its origin decides whether a
-  // change glides or fades. See FocusOrigin.
+  // Focus drives every scroll, highlight and slot decision here. Its origin decides whether a
+  // change glides or fades, and for an undo or redo, so does whether the target group is mounted.
+  // See FocusOrigin.
   const { tokenRef: focusedTokenRef, origin: focusOrigin } = useFocus();
   const getFocus = useFocusGetter();
   const { focusToken } = useFocusActions();
@@ -551,19 +552,6 @@ export default function ContinuousView({
   const atEnd =
     focusBookEdges?.isLast ?? (phraseGroups.length === 0 || focusPhraseIndex >= lastGroupIndex);
 
-  /**
-   * Whether a step would count from a position the reader cannot see: the strip is mid-jump,
-   * holding the group focus left on screen for {@link RECENTER_FADE_MS} while it fades, and the fade
-   * does not cover the input that steps through it.
-   *
-   * A glide leaves the displayed focus lagging too, but only until the focus-change effect adopts
-   * it, which React reaches within the same discrete event as the press. Testing the origin rather
-   * than the lag alone keeps that transient out of the gate on purpose instead of on scheduling: a
-   * step there counts from the group the strip is already travelling to, and refusing it would drop
-   * the second of a pair of rapid presses.
-   */
-  const isStepBlocked = focusedTokenRef !== displayFocusedTokenRef && focusOrigin !== 'strip';
-
   const stripOpacityClass = isVisible ? 'tw:opacity-100' : 'tw:opacity-0';
 
   /**
@@ -640,6 +628,29 @@ export default function ContinuousView({
     }
     return [start, end];
   }, [scrollWindowRange, firstGroupIndex, lastGroupIndex, groupAt, groupSpanByPhraseId]);
+
+  const focusGroupIndex =
+    focusedTokenRef === undefined ? undefined : groupIndexByTokenRef.get(focusedTokenRef);
+  /**
+   * Whether the strip glides to the live focus rather than fading: it does for its own moves, and
+   * for an undo or redo landing in a group it has mounted.
+   */
+  const isGlide =
+    focusOrigin === 'strip' ||
+    (focusOrigin === 'history' &&
+      focusGroupIndex !== undefined &&
+      focusGroupIndex >= renderWindowStart &&
+      focusGroupIndex <= renderWindowEnd);
+
+  /**
+   * Whether a step would count from a position the reader cannot see: the strip is mid-jump,
+   * holding the group focus left on screen for {@link RECENTER_FADE_MS} while it fades, and the fade
+   * does not cover the input that steps through it.
+   *
+   * A step during a glide is never blocked, because it counts from the group the strip is traveling
+   * to; refusing it would drop the second of two rapid presses.
+   */
+  const isStepBlocked = focusedTokenRef !== displayFocusedTokenRef && !isGlide;
 
   // Published during render, not from an effect: a wheel or sentinel delivery can land before this
   // render's effects run and would place the groups against stale bounds.
@@ -845,9 +856,9 @@ export default function ContinuousView({
 
   const hasPageRef = useLatestRef(hasPage);
 
-  // React to focus moves. For a move this strip made, apply the change immediately and
-  // smooth-scroll. For every other origin, fade the strip out, wait for the fade to complete, then
-  // snap the displayed focus into place so the scroll happens behind the curtain.
+  // React to focus moves. For a glide, apply the change immediately and smooth-scroll. For every
+  // other move, fade the strip out, wait for the fade to complete, then snap the displayed focus
+  // into place so the scroll happens behind the curtain.
   //
   // A move supersedes any fade in flight, so it owes the reveal that fade will never run —
   // including a move back onto what is already displayed, which has nothing to travel to.
@@ -867,8 +878,7 @@ export default function ContinuousView({
     // everything the strip does afterwards.
     suppressCenteringRef.current = false;
     cancelPendingFade();
-    const isInternal = focusOrigin === 'strip';
-    if (isInternal) {
+    if (isGlide) {
       lastDisplayUpdateWasInternalRef.current = true;
       setIsVisible(true);
       setDisplayFocusedTokenRef(focusedTokenRef);
@@ -885,9 +895,8 @@ export default function ContinuousView({
         setDisplayFocusedTokenRef(focusedTokenRef);
       else setAwaitedFocusRef(focusedTokenRef);
     }, RECENTER_FADE_MS);
-    // focusOrigin classifies the move that changed focusedTokenRef, so it is never itself a reason
-    // to re-run. Reading it unlisted is safe because the origin cannot move while the token ref
-    // holds still — see FocusStore.write.
+    // isGlide classifies only the move that changed focusedTokenRef, so a later change to the origin
+    // or the mounted window is no reason to re-run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusedTokenRef, displayFocusedTokenRef, cancelPendingFade]);
 
@@ -915,9 +924,10 @@ export default function ContinuousView({
   // internal nav (the displayed ref was updated immediately, so the prop and display agree); snap
   // for external jumps (the displayed ref was just updated post-fade) and for the initial mount.
   //
-  // "Internal" here means the move carried this strip's own origin. The segment window asks a
-  // different question — whether any view in the tree originated the nav — so the two classify the
-  // same event differently by design. See FocusOrigin.
+  // "Internal" here means the move glided: the strip's own move, or an undo or redo that landed in a
+  // group the strip had mounted. The segment window asks a different question — whether any view in
+  // the tree originated the nav — so the two classify the same event differently by design. See
+  // FocusOrigin.
   useEffect(() => {
     // A focus left behind has no group to scroll to; holding it again runs this to center it.
     if (isFocusLeftBehind) return undefined;

@@ -102,7 +102,7 @@ let claimedFocusRequest: string | undefined;
 function FocusRequestProbe({ bookCode }: Readonly<{ bookCode: string }>) {
   const { consumeFocusRequest, focusRequestCount } = useInterlinearNav();
   useEffect(() => {
-    claimedFocusRequest = consumeFocusRequest(bookCode);
+    claimedFocusRequest = consumeFocusRequest(bookCode)?.ref;
     // `focusRequestCount` is the only signal when a request names the verse already on screen.
   }, [bookCode, consumeFocusRequest, focusRequestCount]);
   return undefined;

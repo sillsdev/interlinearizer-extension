@@ -37,7 +37,7 @@ let claimedFocusRequest: string | undefined;
 function FocusRequestProbe({ bookCode }: Readonly<{ bookCode: string }>) {
   const { consumeFocusRequest, focusRequestCount } = useInterlinearNav();
   useEffect(() => {
-    claimedFocusRequest = consumeFocusRequest(bookCode);
+    claimedFocusRequest = consumeFocusRequest(bookCode)?.ref;
   }, [bookCode, consumeFocusRequest, focusRequestCount]);
   return undefined;
 }

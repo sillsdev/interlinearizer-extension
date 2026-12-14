@@ -1055,7 +1055,7 @@ function InterlinearizerLoaderInner({
           : VIEW_PHRASE_MODE,
       );
       if (step?.location) {
-        requestFocusToken(step.location);
+        requestFocusToken(step.location, 'history');
         navigate(verseOfId(step.location));
       } else if (step?.summary) {
         const { kind, ...replacers } = step.summary;

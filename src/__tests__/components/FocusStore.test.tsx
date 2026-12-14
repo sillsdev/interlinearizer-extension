@@ -694,6 +694,14 @@ describe('FocusProvider resolution rules', () => {
     expect(harness.read()).toMatchObject({ tokenRef: 'GEN 1:1:1', origin: 'request' });
   });
 
+  it('claims a request under the origin that it was made with', () => {
+    const harness = renderFocus(makeBook(), GEN_1_1);
+
+    act(() => harness.read().nav.requestFocusToken('GEN 1:1:1', 'history'));
+
+    expect(harness.read()).toMatchObject({ tokenRef: 'GEN 1:1:1', origin: 'history' });
+  });
+
   it("claims a request naming a segment on the segment's first word token", () => {
     const harness = renderFocus(makeBook(), GEN_1_1);
 

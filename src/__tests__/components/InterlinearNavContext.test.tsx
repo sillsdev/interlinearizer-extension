@@ -595,7 +595,7 @@ describe('InterlinearNavContext', () => {
   });
 
   describe('cross-book focus requests', () => {
-    it('hands a requested token to the book it belongs to', () => {
+    it('hands a requested token to the book it belongs to, as a plain request', () => {
       // The request must outlive the book load it triggers: the view that will focus the token
       // does not exist when the request is made.
       const { result } = renderNav(
@@ -604,7 +604,20 @@ describe('InterlinearNavContext', () => {
 
       act(() => result.current.requestFocusToken('LUK 2:4:0'));
 
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')).toEqual({
+        ref: 'LUK 2:4:0',
+        origin: 'request',
+      });
+    });
+
+    it('hands over the origin that the request was made with', () => {
+      const { result } = renderNav(
+        makeScrollGroupHook({ book: 'GEN', chapterNum: 1, verseNum: 1 }),
+      );
+
+      act(() => result.current.requestFocusToken('LUK 2:4:0', 'history'));
+
+      expect(result.current.consumeFocusRequest('LUK')?.origin).toBe('history');
     });
 
     it('hands the request over only once', () => {
@@ -635,7 +648,7 @@ describe('InterlinearNavContext', () => {
       });
 
       expect(result.current.focusRequestCount).not.toBe(claimedAt);
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
     });
 
     it('hands out nothing once a request is withdrawn', () => {
@@ -659,7 +672,7 @@ describe('InterlinearNavContext', () => {
       act(() => result.current.requestFocusToken('LUK 2:4:0'));
 
       expect(result.current.consumeFocusRequest('GEN')).toBeUndefined();
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
     });
 
     it('holds a request while navigation is still headed for its book', () => {
@@ -675,7 +688,7 @@ describe('InterlinearNavContext', () => {
       act(() => setRef({ book: 'LUK', chapterNum: 2, verseNum: 4 }));
       rerender();
 
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
     });
 
     it('abandons a request once navigation lands on a different book', () => {
@@ -702,8 +715,8 @@ describe('InterlinearNavContext', () => {
 
       act(() => result.current.requestFocusToken('LUK 2:4:0'));
 
-      expect(result.current.peekFocusRequest('LUK')).toBe('LUK 2:4:0');
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.peekFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
     });
 
     it('shows no request to a book it does not name', () => {

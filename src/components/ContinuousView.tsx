@@ -642,15 +642,17 @@ export default function ContinuousView({
       focusGroupIndex >= renderWindowStart &&
       focusGroupIndex <= renderWindowEnd);
 
+  const [isFadeMove, setIsFadeMove] = useState(false);
   /**
-   * Whether a step would count from a position the reader cannot see: the strip is mid-jump,
-   * holding the group focus left on screen for {@link RECENTER_FADE_MS} while it fades, and the fade
-   * does not cover the input that steps through it.
+   * Whether a step would count from a position the reader cannot see: the strip is mid-jump, still
+   * holding the group that focus left while it fades, and the fade does not cover the input that
+   * steps through it.
    *
    * A step during a glide is never blocked, because it counts from the group the strip is traveling
-   * to; refusing it would drop the second of two rapid presses.
+   * to; refusing it would drop the second of two rapid presses. A move that fades stays blocked
+   * until the strip shows its target, even once the window mounts that target.
    */
-  const isStepBlocked = focusedTokenRef !== displayFocusedTokenRef && !isGlide;
+  const isStepBlocked = focusedTokenRef !== displayFocusedTokenRef && (isFadeMove || !isGlide);
 
   // Published during render, not from an effect: a wheel or sentinel delivery can land before this
   // render's effects run and would place the groups against stale bounds.
@@ -871,6 +873,7 @@ export default function ContinuousView({
   useEffect(() => {
     if (focusedTokenRef === displayFocusedTokenRef) {
       cancelPendingFade();
+      setIsFadeMove(false);
       setIsVisible(true);
       return;
     }
@@ -879,11 +882,13 @@ export default function ContinuousView({
     suppressCenteringRef.current = false;
     cancelPendingFade();
     if (isGlide) {
+      setIsFadeMove(false);
       lastDisplayUpdateWasInternalRef.current = true;
       setIsVisible(true);
       setDisplayFocusedTokenRef(focusedTokenRef);
       return;
     }
+    setIsFadeMove(true);
     lastDisplayUpdateWasInternalRef.current = false;
     setIsVisible(false);
     fadeTimeoutRef.current = setTimeout(() => {

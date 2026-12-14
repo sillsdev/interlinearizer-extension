@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import ConcordanceQueryControls, {
   CONCORDANCE_QUERY_STRING_KEYS,
 } from '../../components/ConcordanceQueryControls';
-import type { ConcordanceScopeKind, ConcordanceSort } from '../../utils/concordance';
+import type { ConcordanceScopeKind } from '../../utils/concordance';
 
 const STRINGS: Record<string, string> = {
   ...Object.fromEntries(CONCORDANCE_QUERY_STRING_KEYS.map((key) => [key, key])),
@@ -23,13 +23,7 @@ const REFERENCES = {
 };
 
 /** Renders the controls, returning the user and the callbacks that record each change. */
-function renderControls(
-  options: Partial<{
-    sort: ConcordanceSort;
-    reversed: boolean;
-    scopeKind: ConcordanceScopeKind;
-  }> = {},
-) {
+function renderControls(options: Partial<{ scopeKind: ConcordanceScopeKind }> = {}) {
   const user = userEvent.setup();
   const onSortChange = jest.fn();
   const onScopeKindChange = jest.fn();
@@ -40,10 +34,10 @@ function renderControls(
       onFiltersChange={() => {}}
       onScopeKindChange={onScopeKindChange}
       onSortChange={onSortChange}
-      reversed={options.reversed ?? false}
+      reversed={false}
       scopeKind={options.scopeKind ?? 'book'}
       scopeReferences={REFERENCES}
-      sort={options.sort ?? 'occurrenceCount'}
+      sort="occurrenceCount"
     />,
   );
   return { user, onSortChange, onScopeKindChange };
@@ -70,14 +64,6 @@ describe('ConcordanceQueryControls', () => {
     await user.click(screen.getByTestId('concordance-sort-firstOccurrence'));
 
     expect(onSortChange).toHaveBeenCalledWith('firstOccurrence');
-  });
-
-  it('reports the current sort picked again while the rows are reversed', async () => {
-    const { user, onSortChange } = renderControls({ sort: 'form', reversed: true });
-
-    await user.click(screen.getByTestId('concordance-sort-form'));
-
-    expect(onSortChange).toHaveBeenCalledWith('form');
   });
 
   it('reports the scope picked', async () => {

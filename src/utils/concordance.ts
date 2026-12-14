@@ -570,6 +570,32 @@ export class ConcordanceEntryList {
   }
 
   /**
+   * A page of the entries with an occurrence in `order`'s scope, sorted by `order`, along with how
+   * many entries the scope holds. The whole text's default order collates only the runs that the
+   * page takes; any other order sorts the whole scope.
+   *
+   * @param order - The sort and the scope that the page is taken from.
+   * @param offset - Non-negative.
+   * @param count - Non-negative.
+   */
+  page(
+    order: ListOrder,
+    offset: number,
+    count: number,
+  ): Readonly<{ total: number; entries: readonly ScopedEntry[] }> {
+    if (order.scope.kind === 'text' && order.sort === 'occurrenceCount' && !order.reversed)
+      return {
+        total: this.entries.length,
+        entries: this.slice(offset, offset + count).map((entry) => ({
+          entry,
+          occurrences: entry.occurrences,
+        })),
+      };
+    const ordered = this.inOrder(order);
+    return { total: ordered.length, entries: ordered.slice(offset, offset + count) };
+  }
+
+  /**
    * Every entry with an occurrence in `order`'s scope, in `order`. The list keeps the last few
    * orders asked for, so that the pages of one listing sort once.
    */

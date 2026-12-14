@@ -1,4 +1,3 @@
-import { ArrowUpDown } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -17,6 +16,7 @@ import {
 import ConcordanceFilterPopover, {
   CONCORDANCE_FILTER_STRING_KEYS,
 } from './ConcordanceFilterPopover';
+import SortSelect from './SortSelect';
 
 /** What each sort is called in the sort control. */
 const SORT_LABEL_KEYS = {
@@ -43,10 +43,6 @@ export const CONCORDANCE_QUERY_STRING_KEYS = [
   ...Object.values(SCOPE_LABEL_KEYS),
   ...CONCORDANCE_FILTER_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
-
-function isSort(value: string): value is ConcordanceSort {
-  return CONCORDANCE_SORTS.some((sort) => sort === value);
-}
 
 function isScopeKind(value: string): value is ConcordanceScopeKind {
   return CONCORDANCE_SCOPE_KINDS.some((kind) => kind === value);
@@ -103,31 +99,15 @@ export default function ConcordanceQueryControls({
 
   return (
     <div className="tw:flex tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-3 tw:py-2">
-      <Select
-        onValueChange={(value) => {
-          /* v8 ignore next -- the select only ever reports back one of the keys it was given */
-          if (isSort(value)) onSortChange(value);
-        }}
-        // Selects no option while reversed, so that picking the current key still reports a change.
-        value={reversed ? '' : sort}
-      >
-        <SelectTrigger
-          aria-label={localizedStrings['%interlinearizer_concordance_sort%']}
-          className="tw:min-w-0 tw:flex-1"
-          data-testid="concordance-sort"
-          size="sm"
-        >
-          <ArrowUpDown className="tw:size-4 tw:shrink-0 tw:opacity-60" />
-          <SelectValue placeholder={sortLabel(sort)} />
-        </SelectTrigger>
-        <SelectContent>
-          {sorts.map((key) => (
-            <SelectItem data-testid={`concordance-sort-${key}`} key={key} value={key}>
-              {sortLabel(key)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <SortSelect
+        ariaLabel={localizedStrings['%interlinearizer_concordance_sort%']}
+        keys={sorts}
+        labelOf={sortLabel}
+        onSortChange={onSortChange}
+        reversed={reversed}
+        sort={sort}
+        testId="concordance-sort"
+      />
 
       <Select
         onValueChange={(value) => {

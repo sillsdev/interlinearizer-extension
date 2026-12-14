@@ -1,15 +1,7 @@
-import { ListFilter } from 'lucide-react';
-import {
-  Button,
-  Checkbox,
-  Input,
-  Label,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from 'platform-bible-react';
-import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
+import { Checkbox, Input, Label } from 'platform-bible-react';
+import type { LanguageStrings } from 'platform-bible-utils';
 import { useId, useState } from 'react';
+import FilterPopover from './FilterPopover';
 import {
   CONCORDANCE_STATUSES,
   type ConcordanceFilters,
@@ -85,16 +77,12 @@ type ConcordanceFilterPopoverProps = Readonly<{
   localizedStrings: LanguageStrings;
 }>;
 
-/**
- * The concordance's filters, behind one control as the catalog's are. The button names how many are
- * active, so that a narrowed list does not pass for a short text.
- */
+/** The concordance's filters. */
 export default function ConcordanceFilterPopover({
   filters,
   onFiltersChange,
   localizedStrings,
 }: ConcordanceFilterPopoverProps) {
-  const [isOpen, setIsOpen] = useState(false);
   const filtersLabel = localizedStrings['%interlinearizer_concordance_filters%'];
   const statusGroupId = useId();
 
@@ -106,73 +94,47 @@ export default function ConcordanceFilterPopover({
   const statuses = filters.statuses ?? [];
 
   return (
-    <Popover onOpenChange={setIsOpen} open={isOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          className="tw:shrink-0"
-          data-testid="concordance-filters-button"
-          size="sm"
-          variant="ghost"
-        >
-          <ListFilter className="tw:size-4" />
-          {activeCount === 0
-            ? filtersLabel
-            : formatReplacementString(
-                localizedStrings['%interlinearizer_concordance_filtersActive%'],
-                { count: activeCount },
-              )}
-        </Button>
-      </PopoverTrigger>
-
-      {/* Mounted only while open, so the bound fields start from the filters each time. */}
-      {isOpen && (
-        <PopoverContent
-          align="end"
-          aria-label={filtersLabel}
-          className="tw:flex tw:w-auto tw:min-w-56 tw:flex-col tw:gap-3"
-          data-testid="concordance-filters-panel"
-        >
-          <div
-            aria-labelledby={statusGroupId}
-            className="tw:flex tw:flex-col tw:gap-2"
-            role="group"
-          >
-            <span className="tw:text-sm tw:font-medium" id={statusGroupId}>
-              {localizedStrings['%interlinearizer_concordance_filter_status%']}
-            </span>
-            {CONCORDANCE_STATUSES.map((status) => (
-              <StatusChoice
-                key={status}
-                isChecked={statuses.includes(status)}
-                label={localizedStrings[STATUS_LABEL_KEYS[status]]}
-                onChange={(isChecked) =>
-                  onFiltersChange({
-                    ...filters,
-                    statuses: isChecked
-                      ? CONCORDANCE_STATUSES.filter((s) => s === status || statuses.includes(s))
-                      : statuses.filter((s) => s !== status),
-                  })
-                }
-                testId={`concordance-filter-status-${status}`}
-              />
-            ))}
-          </div>
-
-          <BoundField
-            bound={filters.minOccurrences}
-            label={localizedStrings['%interlinearizer_concordance_filter_minOccurrences%']}
-            onChange={(minOccurrences) => onFiltersChange({ ...filters, minOccurrences })}
-            testId="concordance-filter-min"
+    <FilterPopover
+      activeCount={activeCount}
+      activeLabel={localizedStrings['%interlinearizer_concordance_filtersActive%']}
+      label={filtersLabel}
+      testIdPrefix="concordance-filters"
+    >
+      <div aria-labelledby={statusGroupId} className="tw:flex tw:flex-col tw:gap-2" role="group">
+        <span className="tw:text-sm tw:font-medium" id={statusGroupId}>
+          {localizedStrings['%interlinearizer_concordance_filter_status%']}
+        </span>
+        {CONCORDANCE_STATUSES.map((status) => (
+          <StatusChoice
+            key={status}
+            isChecked={statuses.includes(status)}
+            label={localizedStrings[STATUS_LABEL_KEYS[status]]}
+            onChange={(isChecked) =>
+              onFiltersChange({
+                ...filters,
+                statuses: isChecked
+                  ? CONCORDANCE_STATUSES.filter((s) => s === status || statuses.includes(s))
+                  : statuses.filter((s) => s !== status),
+              })
+            }
+            testId={`concordance-filter-status-${status}`}
           />
-          <BoundField
-            bound={filters.maxOccurrences}
-            label={localizedStrings['%interlinearizer_concordance_filter_maxOccurrences%']}
-            onChange={(maxOccurrences) => onFiltersChange({ ...filters, maxOccurrences })}
-            testId="concordance-filter-max"
-          />
-        </PopoverContent>
-      )}
-    </Popover>
+        ))}
+      </div>
+
+      <BoundField
+        bound={filters.minOccurrences}
+        label={localizedStrings['%interlinearizer_concordance_filter_minOccurrences%']}
+        onChange={(minOccurrences) => onFiltersChange({ ...filters, minOccurrences })}
+        testId="concordance-filter-min"
+      />
+      <BoundField
+        bound={filters.maxOccurrences}
+        label={localizedStrings['%interlinearizer_concordance_filter_maxOccurrences%']}
+        onChange={(maxOccurrences) => onFiltersChange({ ...filters, maxOccurrences })}
+        testId="concordance-filter-max"
+      />
+    </FilterPopover>
   );
 }
 

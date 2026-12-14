@@ -436,57 +436,41 @@ export default function ConcordancePanel({
                   >
                     {localizedStrings['%interlinearizer_concordance_column_word%']}
                   </SortableColumnHeader>
-                  {isWholeText ? (
+                  {!isWholeText && (
                     <SortableColumnHeader
-                      className="tw:w-24"
-                      data-testid="concordance-sort-column-occurrenceCount"
+                      className="tw:w-28"
+                      data-testid="concordance-sort-column-occurrenceCountInScope"
                       direction={columnSortDirection(
-                        'occurrenceCount',
+                        'occurrenceCountInScope',
                         sort,
                         'descending',
                         reversed,
                       )}
+                      label={occurrenceCountInScopeLabel}
                       numeric
-                      onSort={() => handleColumnSort('occurrenceCount')}
+                      onSort={() => handleColumnSort('occurrenceCountInScope')}
                     >
-                      {localizedStrings['%interlinearizer_concordance_column_count%']}
+                      {formatReplacementString(
+                        localizedStrings['%interlinearizer_concordance_column_inScope%'],
+                        { scope: scopeLabel },
+                      )}
                     </SortableColumnHeader>
-                  ) : (
-                    <>
-                      <SortableColumnHeader
-                        className="tw:w-28"
-                        data-testid="concordance-sort-column-occurrenceCountInScope"
-                        direction={columnSortDirection(
-                          'occurrenceCountInScope',
-                          sort,
-                          'descending',
-                          reversed,
-                        )}
-                        label={occurrenceCountInScopeLabel}
-                        numeric
-                        onSort={() => handleColumnSort('occurrenceCountInScope')}
-                      >
-                        {formatReplacementString(
-                          localizedStrings['%interlinearizer_concordance_column_inScope%'],
-                          { scope: scopeLabel },
-                        )}
-                      </SortableColumnHeader>
-                      <SortableColumnHeader
-                        className="tw:w-24"
-                        data-testid="concordance-sort-column-occurrenceCount"
-                        direction={columnSortDirection(
-                          'occurrenceCount',
-                          sort,
-                          'descending',
-                          reversed,
-                        )}
-                        numeric
-                        onSort={() => handleColumnSort('occurrenceCount')}
-                      >
-                        {localizedStrings['%interlinearizer_concordance_column_total%']}
-                      </SortableColumnHeader>
-                    </>
                   )}
+                  <SortableColumnHeader
+                    className="tw:w-24"
+                    data-testid="concordance-sort-column-occurrenceCount"
+                    direction={columnSortDirection('occurrenceCount', sort, 'descending', reversed)}
+                    numeric
+                    onSort={() => handleColumnSort('occurrenceCount')}
+                  >
+                    {
+                      localizedStrings[
+                        isWholeText
+                          ? '%interlinearizer_concordance_column_count%'
+                          : '%interlinearizer_concordance_column_total%'
+                      ]
+                    }
+                  </SortableColumnHeader>
                 </TableRow>
               </TableHeader>
               <TableBody>

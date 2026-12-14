@@ -307,21 +307,12 @@ export function sessionConcordanceHandlers({
         const { offset, count } = request;
         let total: number;
         let pageEntries: readonly ScopedEntry[];
-        if (
-          scope.kind === 'text' &&
-          request.sort === 'occurrenceCount' &&
-          !request.reversed &&
-          !narrowing
-        ) {
-          // The whole text's default order needs no full sort: the list collates only the runs that this page takes.
-          total = entries.length;
-          pageEntries = entries
-            .slice(offset, offset + count)
-            .map((entry) => ({ entry, occurrences: entry.occurrences }));
-        } else {
+        if (narrowing) {
           const kept = await filtered(entries.inOrder({ ...request, scope }));
           total = kept.length;
           pageEntries = kept.slice(offset, offset + count);
+        } else {
+          ({ total, entries: pageEntries } = entries.page({ ...request, scope }, offset, count));
         }
         const page: ConcordancePage = {
           total,

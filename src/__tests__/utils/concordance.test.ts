@@ -210,6 +210,17 @@ describe('ConcordanceEntryList', () => {
     return { collator: counting, compare: jest.spyOn(counting, 'compare') };
   }
 
+  /** "light" thrice in Genesis, "dark" twice in Exodus, "apple" and "zeal" once in Genesis. */
+  function twoBookList(counting: Collator = collator) {
+    return new ConcordanceEntryList(
+      [
+        indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light light apple' }])),
+        indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'dark dark' }])),
+      ],
+      counting,
+    );
+  }
+
   it('leaves a run of equally frequent forms uncollated until a slice reaches it', () => {
     const { collator: counting, compare } = countingCollator();
     const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light apple' }]));
@@ -255,17 +266,6 @@ describe('ConcordanceEntryList', () => {
   });
 
   describe('inOrder', () => {
-    /** "light" thrice in Genesis, "dark" twice in Exodus, "apple" and "zeal" once in Genesis. */
-    function twoBookList(counting: Collator = collator) {
-      return new ConcordanceEntryList(
-        [
-          indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light light apple' }])),
-          indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'dark dark' }])),
-        ],
-        counting,
-      );
-    }
-
     const WHOLE_TEXT = { kind: 'text' } as const;
 
     /** The forms of the entries that `list` holds within `order`'s scope, in `order`. */
@@ -377,6 +377,65 @@ describe('ConcordanceEntryList', () => {
 
       expect(compare.mock.calls.length).toBeGreaterThan(compared);
     });
+  });
+
+  describe('page', () => {
+    it("serves the whole text's default order without collating the runs the page leaves out, counting every entry", () => {
+      const { collator: counting, compare } = countingCollator();
+      const list = twoBookList(counting);
+
+      const { total, entries } = list.page(
+        { sort: 'occurrenceCount', scope: { kind: 'text' } },
+        0,
+        2,
+      );
+
+      expect(entries.map(({ entry }) => entry.form)).toEqual(['light', 'dark']);
+      expect(total).toBe(4);
+      expect(compare).not.toHaveBeenCalled();
+    });
+
+    it('serves every occurrence of an entry in the whole text', () => {
+      const { entries } = twoBookList().page(
+        { sort: 'occurrenceCount', scope: { kind: 'text' } },
+        0,
+        1,
+      );
+
+      expect(entries[0].occurrences).toHaveLength(3);
+    });
+
+    it.each<[string, ListOrder, string[], number]>([
+      [
+        'the whole text reversed',
+        { sort: 'occurrenceCount', reversed: true, scope: { kind: 'text' } },
+        ['zeal', 'dark', 'light'],
+        4,
+      ],
+      [
+        'the whole text by form',
+        { sort: 'form', scope: { kind: 'text' } },
+        ['dark', 'light', 'zeal'],
+        4,
+      ],
+      [
+        'a book reversed',
+        { sort: 'occurrenceCount', reversed: true, scope: { kind: 'book', book: 'GEN' } },
+        ['zeal', 'light'],
+        3,
+      ],
+    ])(
+      'serves %s from the sorted scope, from the offset to the last entry, counting the scope',
+      (_, order, forms, scopeTotal) => {
+        const afterFirst = 1;
+        const pastTheEnd = 5;
+
+        const { total, entries } = twoBookList().page(order, afterFirst, pastTheEnd);
+
+        expect(entries.map(({ entry }) => entry.form)).toEqual(forms);
+        expect(total).toBe(scopeTotal);
+      },
+    );
   });
 
   describe('findInScope', () => {

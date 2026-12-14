@@ -62,7 +62,7 @@ function fakeProvider() {
   };
 }
 
-/** Lets pending watches open. */
+/** Lets pending watches open and reads settle. */
 async function flush() {
   await new Promise((resolve) => {
     setTimeout(resolve, 0);
@@ -388,6 +388,33 @@ describe('createHostLexicons', () => {
     it('asks the lexicon nothing for an edited sense the project has not read', async () => {
       const { fake, lexicons } = await linkedHost();
       await lexicons.readSenses('src', []);
+
+      fake.edit('lex-1', [MANGO]);
+      await flush();
+
+      expect(fake.resolveSense).not.toHaveBeenCalled();
+    });
+
+    it('reports the project when a sense edited during its first read now reads differently', async () => {
+      const { fake, onChange, lexicons } = await linkedHost();
+      const first = deferred<ResolvedSense | undefined>();
+      fake.resolveSense.mockImplementationOnce(() => first.promise).mockResolvedValueOnce(RENAMED);
+      const reading = lexicons.readSenses('src', [MANGO]);
+
+      fake.edit('lex-1', [MANGO]);
+      await flush();
+      first.resolve(MANGO_SENSE);
+      await reading;
+
+      expect(onChange).toHaveBeenCalledWith('src');
+      expect(lexicons.heldSenses('src', [MANGO]).senseOf(MANGO)).toEqual(RENAMED);
+    });
+
+    it('asks the lexicon nothing for an edited sense whose first read has finished and failed', async () => {
+      const { fake, lexicons } = await linkedHost();
+      fake.resolveSense.mockRejectedValueOnce(new Error('connection lost'));
+      await lexicons.readSenses('src', [MANGO]);
+      fake.resolveSense.mockClear();
 
       fake.edit('lex-1', [MANGO]);
       await flush();

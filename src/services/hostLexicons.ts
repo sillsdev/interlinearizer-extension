@@ -10,8 +10,9 @@ import { connectLexiconRegistry, type LexiconRegistry } from '../utils/lexicon-r
  * Each project's senses are read through the reachable lexicon software, connected to the lexicon
  * that the project is linked to. When software arrives or leaves, every project's senses are
  * dropped and each project is reported. When a project's link changes, that project's senses are
- * dropped and the project is reported. When a lexicon reports an edit to senses a project has read,
- * those are read again, and the project is reported if any now reads differently.
+ * dropped and the project is reported. When a lexicon reports an edit to senses that a project has
+ * read or is reading, those senses are read again. The project is reported if any of them now reads
+ * differently.
  */
 export type HostLexicons = Readonly<{
   /**
@@ -61,6 +62,8 @@ type ProjectLexicons = {
   /** The watch of edits to the lexicons `registry` connects, absent until it connects any. */
   editWatch: Promise<UnsubscriberAsync | undefined> | undefined;
   senses: ProjectSenses;
+  /** The keys of senses being read that `senses` does not hold yet. */
+  reading: Set<string>;
 };
 
 /**
@@ -154,19 +157,21 @@ export function createHostLexicons({
   }
 
   /**
-   * Reads again those of `refs` that the project has read, and reports the project when any now
-   * reads differently. A reconnect or release during the read drops what it reads, unreported.
+   * Reads again those of `refs` that the project has read or is reading, and reports the project
+   * when any now reads differently. A reconnect or release during the read drops what the read
+   * finds, unreported.
    */
   async function readEdited(
     projectId: string,
     project: ProjectLexicons,
     refs: readonly SenseRef[],
   ): Promise<void> {
-    const { registry, senses } = project;
+    const { registry, senses, reading } = project;
     const held = new Map<string, SenseRef>();
     refs.forEach((ref) => {
       const key = senseKey(ref);
-      if (senses.has(key)) held.set(key, ref);
+      // A first read still under way may have read the sense before the edit.
+      if (senses.has(key) || reading.has(key)) held.set(key, ref);
     });
     const changes = await Promise.all(
       [...held].map(([key, ref]) => readInto(registry, senses, key, ref)),
@@ -184,6 +189,7 @@ export function createHostLexicons({
     const registry = connectLexiconRegistry(projectId, reached, project.links, new Set());
     project.registry = registry;
     project.senses = new Map();
+    project.reading = new Set();
     if (project.editWatch) close(project.editWatch);
     project.editWatch = watch(() =>
       registry.subscribeToEdits((refs) => {
@@ -246,6 +252,7 @@ export function createHostLexicons({
       registry: connectLexiconRegistry(projectId, [], {}, new Set()),
       editWatch: undefined,
       senses: new Map(),
+      reading: new Set(),
     };
     projects.set(projectId, project);
     available.forEach((provider) => watchLink(projectId, project, provider));
@@ -259,14 +266,20 @@ export function createHostLexicons({
 
   return {
     readSenses: async (projectId, refs) => {
-      const { registry, senses } = projectFor(projectId);
+      const { registry, senses, reading } = projectFor(projectId);
       const unread = new Map<string, SenseRef>();
       refs.forEach((ref) => {
         const key = senseKey(ref);
         if (!senses.has(key)) unread.set(key, ref);
       });
+      unread.forEach((_ref, key) => reading.add(key));
       // A reconnect or release during the read discards `senses`, so what this read finds is dropped.
-      await Promise.all([...unread].map(([key, ref]) => readInto(registry, senses, key, ref)));
+      await Promise.all(
+        [...unread].map(async ([key, ref]) => {
+          await readInto(registry, senses, key, ref);
+          reading.delete(key);
+        }),
+      );
     },
 
     heldSenses: (projectId, refs) => {

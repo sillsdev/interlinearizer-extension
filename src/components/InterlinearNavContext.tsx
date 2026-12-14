@@ -136,7 +136,7 @@ function createPublishedFocus(): PublishedFocus {
   };
 }
 
-/** Where the last jump to a segment landed. */
+/** Where a jump to a segment landed. */
 export type JumpLanding = Readonly<{
   segment: Pick<OutlineSegment, 'id' | 'startRef'>;
   /**
@@ -147,8 +147,10 @@ export type JumpLanding = Readonly<{
 }>;
 
 /**
- * The last jump to a segment that a surface made, which the next jump starts from while the reader
- * stays there. Stable for the provider's lifetime.
+ * Where the last jump to a segment landed, whichever surface made the jump. While the reader stays
+ * on that segment, the next jump starts from it. Once the reader reaches the landing's verse and
+ * then leaves it, the landing is dropped, so that returning starts from the verse again. Stable for
+ * the provider's lifetime.
  */
 export interface JumpLandings {
   /** The last landing, `undefined` until a jump lands. */
@@ -159,14 +161,28 @@ export interface JumpLandings {
    * @returns The unsubscribe function.
    */
   subscribe: (onChange: () => void) => () => void;
-  /** Records a jump that lands on `segment`, made while the focus published now stays in place. */
+  /**
+   * Records a jump that lands on `segment`. When `segment` holds no words, the focus published at
+   * the call counts as the one the jump left in place.
+   */
   record: (segment: Pick<OutlineSegment, 'id' | 'startRef' | 'wordTokenCount'>) => void;
 }
 
-/** Builds a {@link JumpLandings} with no landing yet, reading the focus a jump leaves from `focus`. */
-function createJumpLandings(focus: PublishedFocus): JumpLandings {
+/** The provider's side of a {@link JumpLandings}. */
+type JumpLandingsStore = JumpLandings & {
+  /** Tells the store the reader's verse, on mount and after every navigation. */
+  followPlace: (place: SerializedVerseRef) => void;
+};
+
+/** Builds a {@link JumpLandings} with no landing yet, over the published `focus`. */
+function createJumpLandings(focus: PublishedFocus): JumpLandingsStore {
   let last: JumpLanding | undefined;
+  let place: SerializedVerseRef | undefined;
+  // A jump records its landing before it navigates, so a landing outside the reader's verse is
+  // still on its way there until the reader arrives.
+  let arrived = false;
   const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((listener) => listener());
   return {
     get: () => last,
     subscribe: (onChange) => {
@@ -177,24 +193,36 @@ function createJumpLandings(focus: PublishedFocus): JumpLandings {
     },
     record: ({ id, startRef, wordTokenCount }) => {
       last = { segment: { id, startRef }, focus: wordTokenCount > 0 ? undefined : focus.get() };
-      listeners.forEach((listener) => listener());
+      arrived = place !== undefined && isSameVerse(startRef, place);
+      notify();
+    },
+    followPlace: (newPlace) => {
+      place = newPlace;
+      if (!last) return;
+      if (isSameVerse(last.segment.startRef, newPlace)) arrived = true;
+      else if (arrived) {
+        last = undefined;
+        notify();
+      }
     },
   };
 }
 
 /**
- * The id of the segment that `landing` names while the reader stays on it: the reader is still at
- * its verse, and the published focus is the one the jump left, or none.
+ * Resolves the segment that `landing` names, for as long as the reader stays on it. The reader
+ * stays while `place`, the reader's verse, is the segment's verse and the published `focus` is
+ * either none or the one the jump left.
  *
- * @param place - The verse the reader is at.
- * @param focus - The published focus.
+ * @returns The segment's id while the reader stays; `undefined` before any landing or once the
+ *   reader moves on.
  */
 export function landedSegmentId(
   landing: JumpLanding | undefined,
   place: SerializedVerseRef,
   focus: string | undefined,
 ): string | undefined {
-  // A reseed on landing in another verse withdraws the published focus without the reader moving.
+  // No focus still counts as staying: a reseed on landing in another verse withdraws the published
+  // focus without the reader moving.
   const stayedPut =
     landing !== undefined &&
     isSameVerse(landing.segment.startRef, place) &&
@@ -326,8 +354,8 @@ export interface InterlinearNav {
    */
   publishedFocus: PublishedFocus;
   /**
-   * The last jump to a segment, which {@link landedSegmentId} and {@link useReaderSegmentIndex} read
-   * the reader's place from.
+   * The last jump to a segment, from which a surface reads the reader's place through
+   * {@link landedSegmentId} or {@link useReaderSegmentIndex}.
    */
   jumpLandings: JumpLandings;
 }
@@ -475,6 +503,7 @@ export function InterlinearNavProvider({
 
   const [publishedFocus] = useState(createPublishedFocus);
   const [jumpLandings] = useState(() => createJumpLandings(publishedFocus));
+  useEffect(() => jumpLandings.followPlace(scrRef), [jumpLandings, scrRef]);
 
   const [fadePhase, setFadePhase] = useState<FadePhase>('idle');
 
@@ -635,10 +664,12 @@ export function usePublishedFocus(): string | undefined {
 }
 
 /**
- * The outline index of the reader's place, read from outside the book view: the segment that the
- * last jump landed on while the reader stays there, else the segment holding the published focus,
- * else the first holding `place`'s verse. Re-renders the caller whenever the focus or the last
- * landing changes.
+ * The outline index of the reader's place, for surfaces outside the book view. Re-renders the
+ * caller whenever the focus or the last landing changes.
+ *
+ * The place is the segment that the last jump landed on, while the reader stays there. Failing
+ * that, it is the segment holding the published focus, then the first segment holding `place`'s
+ * verse.
  *
  * @param outline - The outline of the book in view; absent until it loads.
  * @param place - The verse the reader is at.

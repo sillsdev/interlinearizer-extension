@@ -221,7 +221,7 @@ describe('createSenseCache', () => {
       const reply = deferred();
       const { cache } = await holdingWater(jest.fn(() => reply.promise));
 
-      cache.refresh();
+      cache.refresh([ref('s-1')]);
       await flush();
       const whilePending = cache.peek(ref('s-1'));
       reply.resolve(RIVER);
@@ -234,7 +234,7 @@ describe('createSenseCache', () => {
     it('holds a sense that now reads differently, and tells its watchers', async () => {
       const { cache, listener } = await holdingWater(jest.fn(async () => RIVER));
 
-      cache.refresh();
+      cache.refresh([ref('s-1')]);
       await flush();
 
       expect(cache.peek(ref('s-1'))).toBe(RIVER);
@@ -246,7 +246,7 @@ describe('createSenseCache', () => {
         jest.fn(async () => ({ gloss: { ...WATER.gloss } })),
       );
 
-      cache.refresh();
+      cache.refresh([ref('s-1')]);
       await flush();
 
       expect(listener).not.toHaveBeenCalled();
@@ -255,31 +255,67 @@ describe('createSenseCache', () => {
     it('keeps a sense whose look-up rejects', async () => {
       const { cache } = await holdingWater(jest.fn(async () => Promise.reject(new Error('lost'))));
 
-      cache.refresh();
+      cache.refresh([ref('s-1')]);
       await flush();
 
       expect(cache.peek(ref('s-1'))).toBe(WATER);
     });
 
-    it('asks nothing again for a sense still pending', async () => {
-      const resolveSense = jest.fn(async () => new Promise<undefined>(() => {}));
+    it('asks again for a sense still pending, keeping the later answer', async () => {
+      const first = deferred();
+      const resolveSense = jest
+        .fn<Promise<ResolvedSense | undefined>, [SenseRef]>()
+        .mockImplementationOnce(() => first.promise)
+        .mockResolvedValueOnce(RIVER);
       const cache = createSenseCache(resolveSense);
-      cache.request(ref('pending'));
-      resolveSense.mockClear();
+      cache.request(ref('s-1'));
 
-      cache.refresh();
+      cache.refresh([ref('s-1')]);
+      await flush();
+      first.resolve(WATER);
+      await flush();
+
+      expect(resolveSense).toHaveBeenCalledTimes(2);
+      expect(cache.peek(ref('s-1'))).toBe(RIVER);
+    });
+
+    it('asks nothing for a sense never asked for', () => {
+      const resolveSense = jest.fn(async () => WATER);
+      const cache = createSenseCache(resolveSense);
+
+      cache.refresh([ref('s-1')]);
 
       expect(resolveSense).not.toHaveBeenCalled();
+    });
+
+    it('asks nothing for an answered sense left out of the refresh', async () => {
+      const resolveSense = jest.fn<Promise<ResolvedSense | undefined>, [SenseRef]>();
+      const { cache } = await holdingWater(resolveSense);
+      resolveSense.mockClear();
+
+      cache.refresh([ref('s-2')]);
+
+      expect(resolveSense).not.toHaveBeenCalled();
+    });
+
+    it('asks once for a sense named twice', async () => {
+      const resolveSense = jest.fn<Promise<ResolvedSense | undefined>, [SenseRef]>();
+      const { cache } = await holdingWater(resolveSense);
+      resolveSense.mockClear();
+
+      cache.refresh([ref('s-1'), ref('s-1')]);
+
+      expect(resolveSense).toHaveBeenCalledTimes(1);
     });
 
     it('asks nothing again for a sense whose look-up rejected', async () => {
       const resolveSense = jest.fn(async () => Promise.reject(new Error('lost')));
       const cache = createSenseCache(resolveSense);
-      cache.request(ref('failed'));
+      cache.request(ref('s-1'));
       await flush();
       resolveSense.mockClear();
 
-      cache.refresh();
+      cache.refresh([ref('s-1')]);
 
       expect(resolveSense).not.toHaveBeenCalled();
     });
@@ -296,8 +332,8 @@ describe('createSenseCache', () => {
         resolveSense
           .mockImplementationOnce(() => earlier.promise)
           .mockResolvedValueOnce(laterAnswer);
-        cache.refresh();
-        cache.refresh();
+        cache.refresh([ref('s-1')]);
+        cache.refresh([ref('s-1')]);
         await flush();
 
         earlier.resolve(STREAM);
@@ -315,8 +351,8 @@ describe('createSenseCache', () => {
       resolveSense
         .mockImplementationOnce(() => earlier.promise)
         .mockImplementationOnce(() => later.promise);
-      cache.refresh();
-      cache.refresh();
+      cache.refresh([ref('s-1')]);
+      cache.refresh([ref('s-1')]);
 
       earlier.resolve(STREAM);
       await flush();

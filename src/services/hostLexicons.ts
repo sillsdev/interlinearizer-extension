@@ -10,8 +10,8 @@ import { connectLexiconRegistry, type LexiconRegistry } from '../utils/lexicon-r
  * Each project's senses are read through the reachable lexicon software, connected to the lexicon
  * that the project is linked to. When software arrives or leaves, every project's senses are
  * dropped and each project is reported. When a project's link changes, that project's senses are
- * dropped and the project is reported. The lexicon reports no edit to a sense, so a caller asks for
- * the senses to be read again when one may have been edited.
+ * dropped and the project is reported. When a lexicon reports an edit to senses a project has read,
+ * those are read again, and the project is reported if any now reads differently.
  */
 export type HostLexicons = Readonly<{
   /**
@@ -31,15 +31,8 @@ export type HostLexicons = Readonly<{
     refs: readonly SenseRef[],
   ) => Readonly<{ senseOf: SenseLookup; unread: SenseRef[] }>;
   /**
-   * Reads again every sense read for `projectId`, and every one whose read failed, and reports the
-   * project when any reads differently. A sense that cannot be read again keeps what was read
-   * before. A reply is ignored once a reply to a later read has been kept. A release or reconnect
-   * during the refresh drops what the refresh reads, unreported.
-   */
-  refreshSenses: (projectId: string) => Promise<void>;
-  /**
-   * Drops the senses read for `projectId` and closes the watches of its link, so that the next read
-   * starts over. Reports nothing.
+   * Drops the senses read for `projectId` and closes the watches of its link and its lexicons, so
+   * that the next read starts over. Reports nothing.
    */
   release: (projectId: string) => Promise<void>;
   /** Closes every watch. */
@@ -65,6 +58,8 @@ type ProjectLexicons = {
   links: Record<LexiconAuthority, string>;
   linkWatches: Map<LexiconProvider, LinkWatch>;
   registry: LexiconRegistry;
+  /** The watch of edits to the lexicons `registry` connects, absent until it connects any. */
+  editWatch: Promise<UnsubscriberAsync | undefined> | undefined;
   senses: ProjectSenses;
 };
 
@@ -75,23 +70,14 @@ type ProjectLexicons = {
 type LinkWatch = { opening: Promise<UnsubscriberAsync | undefined> };
 
 /** The senses read for one project, by key. */
-type ProjectSenses = Readonly<{
-  read: Map<string, ReadSense>;
-  /** The refs whose every read so far has failed. */
-  failed: Map<string, SenseRef>;
-}>;
+type ProjectSenses = Map<string, ReadSense>;
 
-/** A sense as read, with the ref it was read through. */
+/** A sense as read. */
 type ReadSense = Readonly<{
-  ref: SenseRef;
   sense: ResolvedSense | undefined;
   /** The number of the read, higher for each later read started. */
   turn: number;
 }>;
-
-function noSenses(): ProjectSenses {
-  return { read: new Map(), failed: new Map() };
-}
 
 /** Whether two reads of a sense say the same. */
 function sameSense(a: ResolvedSense | undefined, b: ResolvedSense | undefined): boolean {
@@ -134,14 +120,77 @@ export function createHostLexicons({
     }
   }
 
+  /** The watches a project holds open, its edit watch included. */
+  function watchesOf(project: ProjectLexicons): Promise<UnsubscriberAsync | undefined>[] {
+    const linkWatches = [...project.linkWatches.values()].map(({ opening }) => opening);
+    return project.editWatch ? [...linkWatches, project.editWatch] : linkWatches;
+  }
+
   /**
-   * Connects the project to the reachable lexicon software and to the project's links, drops the
-   * senses read for it, and reports the project.
+   * Reads the sense under `key` into `senses` unless a later read of it has been kept. A failed
+   * read keeps what was read before.
+   *
+   * @returns Whether `senses` now reads the sense differently.
+   */
+  async function readInto(
+    registry: LexiconRegistry,
+    senses: ProjectSenses,
+    key: string,
+    ref: SenseRef,
+  ): Promise<boolean> {
+    turns += 1;
+    const turn = turns;
+    try {
+      const sense = await registry.resolveSense(ref);
+      const kept = senses.get(key);
+      if (kept && kept.turn > turn) return false;
+      senses.set(key, { sense, turn });
+      return !sameSense(kept?.sense, sense);
+    } catch (e) {
+      logger.debug('Interlinearizer: a lexicon sense could not be read', e);
+      return false;
+    }
+  }
+
+  /**
+   * Reads again those of `refs` that the project has read, and reports the project when any now
+   * reads differently. A reconnect or release during the read drops what it reads, unreported.
+   */
+  async function readEdited(
+    projectId: string,
+    project: ProjectLexicons,
+    refs: readonly SenseRef[],
+  ): Promise<void> {
+    const { registry, senses } = project;
+    const held = new Map<string, SenseRef>();
+    refs.forEach((ref) => {
+      const key = senseKey(ref);
+      if (senses.has(key)) held.set(key, ref);
+    });
+    const changes = await Promise.all(
+      [...held].map(([key, ref]) => readInto(registry, senses, key, ref)),
+    );
+    if (changes.includes(true) && projects.get(projectId)?.senses === senses) onChange(projectId);
+  }
+
+  /**
+   * Connects the project to the reachable lexicon software and to the project's links, watches
+   * those lexicons for edits, drops the senses read for it, and reports the project.
    */
   function reconnect(projectId: string, project: ProjectLexicons): void {
     const reached = providers.filter((provider) => available.has(provider));
-    project.registry = connectLexiconRegistry(projectId, reached, project.links, new Set());
-    project.senses = noSenses();
+    const registry = connectLexiconRegistry(projectId, reached, project.links, new Set());
+    project.registry = registry;
+    project.senses = new Map();
+    if (project.editWatch) close(project.editWatch);
+    project.editWatch = watch(() =>
+      registry.subscribeToEdits((refs) => {
+        // A watch on a registry that was replaced, or on a project released, may still report.
+        if (disposed || project.registry !== registry || projects.get(projectId) !== project)
+          return;
+        readEdited(projectId, project, refs);
+      }),
+    );
     onChange(projectId);
   }
 
@@ -184,7 +233,8 @@ export function createHostLexicons({
       links: {},
       linkWatches: new Map(),
       registry: connectLexiconRegistry(projectId, [], {}, new Set()),
-      senses: noSenses(),
+      editWatch: undefined,
+      senses: new Map(),
     };
     projects.set(projectId, project);
     available.forEach((provider) => watchLink(projectId, project, provider));
@@ -196,85 +246,41 @@ export function createHostLexicons({
     return project;
   }
 
-  /**
-   * Reads the sense under `key` into `senses` unless a later read of it has been kept. A failed
-   * read keeps what was read before. When nothing was read before, the failure is noted, so that a
-   * refresh tries the sense again.
-   *
-   * @returns Whether `senses` now reads the sense differently.
-   */
-  async function readInto(
-    registry: LexiconRegistry,
-    senses: ProjectSenses,
-    key: string,
-    ref: SenseRef,
-  ): Promise<boolean> {
-    turns += 1;
-    const turn = turns;
-    try {
-      const sense = await registry.resolveSense(ref);
-      const kept = senses.read.get(key);
-      if (kept && kept.turn > turn) return false;
-      senses.read.set(key, { ref, sense, turn });
-      senses.failed.delete(key);
-      return !sameSense(kept?.sense, sense);
-    } catch (e) {
-      logger.debug('Interlinearizer: a lexicon sense could not be read', e);
-      if (!senses.read.has(key)) senses.failed.set(key, ref);
-      return false;
-    }
-  }
-
   return {
     readSenses: async (projectId, refs) => {
       const { registry, senses } = projectFor(projectId);
       const unread = new Map<string, SenseRef>();
       refs.forEach((ref) => {
         const key = senseKey(ref);
-        if (!senses.read.has(key)) unread.set(key, ref);
+        if (!senses.has(key)) unread.set(key, ref);
       });
       // A reconnect or release during the read discards `senses`, so what this read finds is dropped.
       await Promise.all([...unread].map(([key, ref]) => readInto(registry, senses, key, ref)));
     },
 
     heldSenses: (projectId, refs) => {
-      const read = projects.get(projectId)?.senses.read;
+      const senses = projects.get(projectId)?.senses;
       return {
-        senseOf: (ref) => read?.get(senseKey(ref))?.sense,
-        unread: refs.filter((ref) => !read?.has(senseKey(ref))),
+        senseOf: (ref) => senses?.get(senseKey(ref))?.sense,
+        unread: refs.filter((ref) => !senses?.has(senseKey(ref))),
       };
-    },
-
-    refreshSenses: async (projectId) => {
-      const project = projects.get(projectId);
-      if (!project) return;
-      const { registry, senses } = project;
-      const refs: [string, SenseRef][] = [
-        ...[...senses.read].map(([key, { ref }]): [string, SenseRef] => [key, ref]),
-        ...senses.failed,
-      ];
-      const changes = await Promise.all(
-        refs.map(([key, ref]) => readInto(registry, senses, key, ref)),
-      );
-      if (changes.includes(true) && projects.get(projectId)?.senses === senses) onChange(projectId);
     },
 
     release: async (projectId) => {
       const project = projects.get(projectId);
       if (!project) return;
       projects.delete(projectId);
-      const linkWatches = [...project.linkWatches.values()];
+      const watches = watchesOf(project);
       project.linkWatches.clear();
-      await Promise.all(linkWatches.map(({ opening }) => close(opening)));
+      project.editWatch = undefined;
+      await Promise.all(watches.map(close));
     },
 
     dispose: async () => {
       disposed = true;
       await Promise.all([
         ...(availabilityWatches ?? []).map(close),
-        ...[...projects.values()].flatMap((project) =>
-          [...project.linkWatches.values()].map(({ opening }) => close(opening)),
-        ),
+        ...[...projects.values()].flatMap(watchesOf).map(close),
       ]);
       return true;
     },

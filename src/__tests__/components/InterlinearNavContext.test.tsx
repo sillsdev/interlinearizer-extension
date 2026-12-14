@@ -613,7 +613,9 @@ describe('InterlinearNavContext', () => {
   const [, firstOfVerse, heading, secondOfVerse] = OUTLINE;
 
   describe('jump landings', () => {
-    it('keeps the landing on a segment while the reader stays at its verse', () => {
+    const wordlessHeading = { ...heading, wordTokenCount: 0 };
+
+    it('names the landed segment while the reader stays at its verse', () => {
       const { result } = renderNavMutable(PLACE);
 
       act(() => result.current.jumpLandings.record(secondOfVerse));
@@ -623,7 +625,7 @@ describe('InterlinearNavContext', () => {
       );
     });
 
-    it('drops the landing once the reader is at another verse', () => {
+    it('names no landed segment once the reader is at another verse', () => {
       const { result } = renderNavMutable(PLACE);
 
       act(() => result.current.jumpLandings.record(secondOfVerse));
@@ -633,7 +635,7 @@ describe('InterlinearNavContext', () => {
       ).toBeUndefined();
     });
 
-    it('drops the landing on a segment with words once any word is focused, even the one focused before the jump', () => {
+    it('names no landed segment that holds words once any word is focused, even the one focused before the jump', () => {
       const { result } = renderNavMutable(PLACE);
       const before = tokenRefOf(BOOK, 'earth');
       act(() => result.current.publishedFocus.publish(before));
@@ -643,28 +645,28 @@ describe('InterlinearNavContext', () => {
       expect(landedSegmentId(result.current.jumpLandings.get(), PLACE, before)).toBeUndefined();
     });
 
-    it('keeps the landing on a segment without words while the focus it left stays', () => {
+    it('names a landed segment that holds no words while the focus it left stays', () => {
       const { result } = renderNavMutable(PLACE);
       const left = tokenRefOf(BOOK, 'earth');
       act(() => result.current.publishedFocus.publish(left));
 
-      act(() => result.current.jumpLandings.record({ ...heading, wordTokenCount: 0 }));
+      act(() => result.current.jumpLandings.record(wordlessHeading));
 
       expect(landedSegmentId(result.current.jumpLandings.get(), PLACE, left)).toBe(heading.id);
     });
 
-    it('drops the landing on a segment without words once the reader focuses another word', () => {
+    it('names no landed segment that holds no words once the reader focuses another word', () => {
       const { result } = renderNavMutable(PLACE);
       act(() => result.current.publishedFocus.publish(tokenRefOf(BOOK, 'earth')));
 
-      act(() => result.current.jumpLandings.record({ ...heading, wordTokenCount: 0 }));
+      act(() => result.current.jumpLandings.record(wordlessHeading));
 
       expect(
         landedSegmentId(result.current.jumpLandings.get(), PLACE, tokenRefOf(BOOK, 'without')),
       ).toBeUndefined();
     });
 
-    it('forgets the landing once the reader leaves its verse, so returning starts from the verse', () => {
+    it('forgets the landing once the reader leaves its verse, and has none on returning', () => {
       const { result, rerender, setRef } = renderNavMutable(PLACE);
       act(() => result.current.jumpLandings.record(secondOfVerse));
 
@@ -674,6 +676,18 @@ describe('InterlinearNavContext', () => {
       rerender();
 
       expect(result.current.jumpLandings.get()).toBeUndefined();
+    });
+
+    it('tells subscribers when it drops the landing', () => {
+      const { result, rerender, setRef } = renderNavMutable(PLACE);
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+      const onChange = jest.fn();
+      result.current.jumpLandings.subscribe(onChange);
+
+      setRef({ ...PLACE, verseNum: 3 });
+      rerender();
+
+      expect(onChange).toHaveBeenCalledTimes(1);
     });
 
     it('keeps a landing in another verse until the reader has arrived there and left', () => {

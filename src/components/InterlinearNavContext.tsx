@@ -153,10 +153,10 @@ export type JumpLanding = Readonly<{
  * the provider's lifetime.
  */
 export interface JumpLandings {
-  /** The last landing, `undefined` until a jump lands. */
+  /** The last landing; `undefined` before any jump lands and once the landing is dropped. */
   get: () => JumpLanding | undefined;
   /**
-   * Registers `onChange` for every landing recorded.
+   * Registers `onChange` for every landing recorded or dropped.
    *
    * @returns The unsubscribe function.
    */
@@ -664,16 +664,16 @@ export function usePublishedFocus(): string | undefined {
 }
 
 /**
- * The outline index of the reader's place, for surfaces outside the book view. Re-renders the
+ * The outline index of the reader's segment, for surfaces outside the book view. Re-renders the
  * caller whenever the focus or the last landing changes.
  *
- * The place is the segment that the last jump landed on, while the reader stays there. Failing
- * that, it is the segment holding the published focus, then the first segment holding `place`'s
- * verse.
+ * The reader's segment is the one that the last jump landed on, while the reader stays there.
+ * Failing that, it is the segment holding the published focus, then the first segment holding
+ * `place`'s verse.
  *
  * @param outline - The outline of the book in view; absent until it loads.
  * @param place - The verse the reader is at.
- * @returns -1 while `outline` is absent or holds none of those places.
+ * @returns -1 while `outline` is absent or holds none of those segments.
  * @throws {Error} When called outside an {@link InterlinearNavProvider}.
  */
 export function useReaderSegmentIndex(

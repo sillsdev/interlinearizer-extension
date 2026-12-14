@@ -5,7 +5,12 @@ import type { Book } from 'interlinearizer';
 import { extractBookFromUsj } from 'parsers/papi/usjBookExtractor';
 import { tokenizeBook } from 'parsers/papi/bookTokenizer';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
-import { convertPt9Project, Pt9ImportReport, Pt9UnreadableFile } from '../converters/pt9';
+import {
+  convertPt9Project,
+  mapPt9SetupTexts,
+  Pt9ImportReport,
+  Pt9UnreadableFile,
+} from '../converters/pt9';
 import { listBooks } from './bookService';
 import { readPt9InterlinearData, type Pt9InterlinearReadFile } from './pt9DataReader';
 import * as projectStorage from './projectStorage';
@@ -78,13 +83,14 @@ export async function hasNoInterlinearizerState(
  * name and description are the fixed localized values, resolved at import time.
  *
  * A book the source project has no USJ for is skipped and counted in the report rather than failing
- * the import. A book that repeats a verse marker imports without that marker's text.
+ * the import. The report also names each setup's model and output texts, flagging any text that has
+ * no PT10 project. A book that repeats a verse marker imports without that marker's text.
  *
  * @throws {Error} If no earlier import exists and the source project has no Paratext 9 interlinear
  *   data, or none small enough to read - nothing is created for an empty source.
- * @throws If the platform cannot read or parse the project's interlinear files, the conversion
- *   rejects the input, or persistence fails. Nothing has been written unless persistence itself
- *   failed.
+ * @throws If the platform cannot read or parse the project's interlinear files or cannot list
+ *   projects, the conversion rejects the input, or persistence fails. Nothing has been written
+ *   unless persistence itself failed.
  */
 export async function importPt9Project(
   token: ExecutionToken,
@@ -231,6 +237,11 @@ export async function importPt9Project(
     );
     return { outcome: 'notConverted', ...leftOut };
   }
+
+  report.setupTexts = mapPt9SetupTexts(
+    data.setups,
+    (await papi.projectLookup.getMetadataForAllProjects()).map((project) => project.id),
+  );
 
   const [nameFormat, descriptionFormat, projectName] = await Promise.all([
     papi.localization.getLocalizedString({ localizeKey: '%interlinearizer_pt9Import_name%' }),

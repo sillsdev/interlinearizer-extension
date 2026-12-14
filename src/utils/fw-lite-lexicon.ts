@@ -29,8 +29,8 @@ const ENTRY_SERVICE_ID = 'lexicon.entryService';
  */
 const LEXICON_CODE_SETTING = 'lexicon.lexiconCode';
 
-/** Answers a watch that can never fire, for a project whose link cannot be read. */
-const NO_LINK_UNSUBSCRIBER: UnsubscriberAsync = async () => true;
+/** Answers a watch that can never fire, such as one on a project whose link cannot be read. */
+const NO_WATCH_UNSUBSCRIBER: UnsubscriberAsync = async () => true;
 
 /**
  * How long to wait for the Lexicon extension's service before FieldWorks Lite counts as absent.
@@ -197,7 +197,7 @@ function matchingSenses(entry: LexiconEntry, query: SenseQuery): LexiconSense[] 
 /** The PAPI services the FieldWorks Lite provider reaches the Lexicon extension through. */
 export type FwLitePapi = Pick<
   typeof frontendPapi,
-  'networkObjectStatus' | 'networkObjects' | 'projectDataProviders' | 'commands'
+  'networkObjectStatus' | 'networkObjects' | 'projectDataProviders' | 'commands' | 'network'
 >;
 
 /** Where the FieldWorks Lite provider reports what goes wrong reaching the Lexicon extension. */
@@ -310,6 +310,14 @@ export function createFwLiteLexiconProvider(
    */
   function createResolver(lexiconCode?: string): LexiconResolver {
     const connected = !!lexiconCode;
+
+    /**
+     * The entry of each sense this resolver has had answered, by sense id, so that an edit reported
+     * by entry can be traced to the senses it touches. `undefined` for a sense the lexicon lacked,
+     * which a sync may yet bring under an entry no one here knows of.
+     */
+    const entryOfSense = new Map<string, string | undefined>();
+
     return {
       authorities: [FW_LITE_AUTHORITY],
       capabilities: {
@@ -324,7 +332,10 @@ export function createFwLiteLexiconProvider(
         // The connected lexicon is the only one this resolver answers for, so a ref naming another
         // misses whether or not that lexicon exists.
         if (!lexiconCode || ref.projectId !== lexiconCode) return undefined;
-        const sense = await (await getEntryService())?.getSense(lexiconCode, ref.senseId);
+        const service = await getEntryService();
+        if (!service) return undefined;
+        const sense = await service.getSense(lexiconCode, ref.senseId);
+        entryOfSense.set(ref.senseId, sense?.entryId);
         return sense ? toResolvedSense(sense) : undefined;
       },
 
@@ -383,6 +394,26 @@ export function createFwLiteLexiconProvider(
           senseRef: { authority: FW_LITE_AUTHORITY, projectId: lexiconCode, senseId },
         };
       },
+
+      subscribeToEdits: async (callback) => {
+        if (!lexiconCode) return NO_WATCH_UNSUBSCRIBER;
+        const unsubscribe = papi.network.getNetworkEvent('lexicon.onEntriesChanged')((change) => {
+          if (change?.lexiconCode !== lexiconCode) return;
+          const touched = new Set([
+            ...(change.changedEntryIds ?? []),
+            ...(change.deletedEntryIds ?? []),
+          ]);
+          const refs = [...entryOfSense]
+            .filter(([, entryId]) => entryId === undefined || touched.has(entryId))
+            .map(([senseId]) => ({
+              authority: FW_LITE_AUTHORITY,
+              projectId: lexiconCode,
+              senseId,
+            }));
+          if (refs.length > 0) callback(refs);
+        });
+        return async () => unsubscribe();
+      },
     };
   }
 
@@ -411,7 +442,7 @@ export function createFwLiteLexiconProvider(
       // project with no FieldWorks Lite lexicon - the shape of running without that extension. No
       // link is reported, because one may still be recorded where it could not be read.
       logger.debug(`Interlinearizer: no lexicon link for project '${projectId}'`, e);
-      return NO_LINK_UNSUBSCRIBER;
+      return NO_WATCH_UNSUBSCRIBER;
     }
   }
 

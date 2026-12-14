@@ -154,6 +154,93 @@ describe('createLexiconRegistry', () => {
     await expect(registry.listAnalysisLanguages()).resolves.toBeUndefined();
   });
 
+  describe('subscribeToEdits', () => {
+    /** A lexicon whose edit watch a test drives, and whose watch closes with `closesWith`. */
+    function editingResolver(
+      authority: string,
+      closesWith: Promise<boolean> = Promise.resolve(true),
+    ) {
+      const reporters: ((refs: SenseRef[]) => void)[] = [];
+      const unsubscribe = jest.fn(async () => closesWith);
+      const resolver: LexiconResolver = {
+        ...stubResolver([authority]),
+        subscribeToEdits: async (callback) => {
+          reporters.push(callback);
+          return unsubscribe;
+        },
+      };
+      const edit = (refs: SenseRef[]) => reporters.forEach((report) => report(refs));
+      return { resolver, edit, unsubscribe };
+    }
+
+    it('passes on an edit each connected lexicon reports', async () => {
+      const mine = editingResolver('mine');
+      const theirs = editingResolver('theirs');
+      const callback = jest.fn();
+      await createLexiconRegistry([mine.resolver, theirs.resolver]).subscribeToEdits(callback);
+
+      mine.edit([senseRef('mine')]);
+      theirs.edit([senseRef('theirs')]);
+
+      expect(callback.mock.calls).toEqual([[[senseRef('mine')]], [[senseRef('theirs')]]]);
+    });
+
+    it('watches through a lexicon that reports no edits as through none', async () => {
+      const mine = editingResolver('mine');
+      const callback = jest.fn();
+      const unsubscribe = await createLexiconRegistry([
+        stubResolver(['quiet']),
+        mine.resolver,
+      ]).subscribeToEdits(callback);
+
+      mine.edit([senseRef('mine')]);
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      await expect(unsubscribe()).resolves.toBe(true);
+    });
+
+    it('watches the rest when one lexicon cannot open its watch', async () => {
+      const mine = editingResolver('mine');
+      const broken: LexiconResolver = {
+        ...stubResolver(['broken']),
+        subscribeToEdits: async () => {
+          throw new Error('refused');
+        },
+      };
+      const callback = jest.fn();
+      await createLexiconRegistry([broken, mine.resolver]).subscribeToEdits(callback);
+
+      mine.edit([senseRef('mine')]);
+
+      expect(callback).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes every watch it opened', async () => {
+      const mine = editingResolver('mine');
+      const theirs = editingResolver('theirs');
+      const unsubscribe = await createLexiconRegistry([
+        mine.resolver,
+        theirs.resolver,
+      ]).subscribeToEdits(() => {});
+
+      await expect(unsubscribe()).resolves.toBe(true);
+
+      expect(mine.unsubscribe).toHaveBeenCalled();
+      expect(theirs.unsubscribe).toHaveBeenCalled();
+    });
+
+    it('answers false when any watch says it did not close', async () => {
+      const mine = editingResolver('mine', Promise.resolve(false));
+      const theirs = editingResolver('theirs');
+      const unsubscribe = await createLexiconRegistry([
+        mine.resolver,
+        theirs.resolver,
+      ]).subscribeToEdits(() => {});
+
+      await expect(unsubscribe()).resolves.toBe(false);
+    });
+  });
+
   describe('connected to the null lexicon alone', () => {
     it('makes every ref foreign', () => {
       expect(createLexiconRegistry([nullLexiconResolver]).isForeign(senseRef('mine'))).toBe(true);

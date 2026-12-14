@@ -1,3 +1,4 @@
+import { logger } from '@papi/frontend';
 import type { SenseRef } from 'interlinearizer';
 import type { ResolvedSense, SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
 import {
@@ -25,13 +26,12 @@ const LexiconRegistryContext = createContext<LexiconRegistry>(createLexiconRegis
  * starts over with no senses resolved. The registry changes when a project's lexicon is chosen or
  * switched, and when lexicon software arrives or leaves.
  *
- * The lexicon reports no edit to a sense, and a sense may be edited outside this window. So each
- * time the window regains focus, the senses resolved are resolved again and `onRefresh` is called.
+ * A sense that a connected lexicon reports edited is resolved again, so an edit made elsewhere
+ * shows here without a reload.
  */
 export function LexiconSensesProvider({
   registry,
   senses: givenSenses,
-  onRefresh,
   children,
 }: Readonly<{
   registry: LexiconRegistry;
@@ -40,20 +40,24 @@ export function LexiconSensesProvider({
    * the tree shows. Absent, the provider keeps a cache of its own.
    */
   senses?: SenseCache;
-  onRefresh?: () => void;
   children: ReactNode;
 }>) {
   const ownSenses = useMemo(() => createSenseCache(registry.resolveSense), [registry]);
   const senses = givenSenses ?? ownSenses;
 
   useEffect(() => {
-    const refresh = () => {
-      senses.refresh();
-      onRefresh?.();
+    let closed = false;
+    const watching = registry.subscribeToEdits((refs) => {
+      // The watch may report while it is closing.
+      if (!closed) senses.refresh(refs);
+    });
+    return () => {
+      closed = true;
+      watching
+        .then((unsubscribe) => unsubscribe())
+        .catch((e: unknown) => logger.debug('Interlinearizer: a lexicon watch did not close', e));
     };
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [senses, onRefresh]);
+  }, [registry, senses]);
 
   return (
     <LexiconRegistryContext.Provider value={registry}>

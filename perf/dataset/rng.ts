@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /** A seeded source of uniform numbers in `[0, 1)`. */
 export type Rng = () => number;
 
@@ -37,11 +39,14 @@ export function intBetween(rng: Rng, min: number, max: number): number {
   return min + Math.floor(rng() * (max - min + 1));
 }
 
-/** A version-4-shaped UUID drawn from `rng`. */
-export function uuid(rng: Rng): string {
-  const hex = Array.from({ length: 32 }, () => Math.floor(rng() * 16).toString(16));
-  hex[12] = '4';
-  hex[16] = (8 + Math.floor(rng() * 4)).toString(16);
+/**
+ * A version-8 UUID hashed from the keys given, so keys that join differently almost surely differ
+ * in id.
+ */
+export function uuidFrom(...keys: (string | number)[]): string {
+  const hex = [...createHash('sha256').update(keys.join('\u0000')).digest('hex').slice(0, 32)];
+  hex[12] = '8';
+  hex[16] = (8 + (parseInt(hex[16], 16) % 4)).toString(16);
   const s = hex.join('');
   return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
 }

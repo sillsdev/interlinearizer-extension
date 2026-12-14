@@ -4735,14 +4735,19 @@ describe('InterlinearizerLoader', () => {
       await userEvent.click(screen.getByTestId('concordance-scope-segment'));
       await flushHost();
 
-      expect(mockSendCommand).toHaveBeenLastCalledWith(
-        'interlinearizer.getConcordance',
-        expect.objectContaining({
-          request: expect.objectContaining({
-            sort: expect.any(String),
-            scope: { kind: 'segment', book: 'GEN', segment: 'GEN 3:2' },
-          }),
-        }),
+      const listRequests = mockSendCommand.mock.calls.flatMap(([command, args]) =>
+        command === 'interlinearizer.getConcordance' &&
+        typeof args === 'object' &&
+        !!args &&
+        'request' in args &&
+        typeof args.request === 'object' &&
+        !!args.request &&
+        'sort' in args.request
+          ? [args.request]
+          : [],
+      );
+      expect(listRequests.at(-1)).toEqual(
+        expect.objectContaining({ scope: { kind: 'segment', book: 'GEN', segment: 'GEN 3:2' } }),
       );
     });
 

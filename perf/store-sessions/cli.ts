@@ -23,7 +23,7 @@ const PAPI_LIMIT_MS = 30_000;
 const OTHER_LANGUAGE = 'qaa';
 const quiet = { error: () => {} };
 
-/** Durations of the host commands sent since the series' current run began. */
+/** One host command sent, and how long it took. */
 type HostRequest = { command: string; ms: number };
 
 /**
@@ -37,39 +37,65 @@ class Series {
 
   private mostRequests = 0;
 
+  /** The run that threw, kept apart from the completed runs' totals. */
+  private failure?: { ms: number; requests: number; failedCommand: HostRequest | undefined };
+
   constructor(
     readonly name: string,
     private readonly requests: HostRequest[],
   ) {}
 
   get ran(): boolean {
-    return this.totals.length > 0;
+    return this.totals.length > 0 || this.failure !== undefined;
   }
 
   async time(run: () => Promise<unknown>): Promise<void> {
     this.requests.length = 0;
     collectGarbage();
     const started = performance.now();
-    await run();
+    try {
+      await run();
+    } catch (error) {
+      this.failure = {
+        ms: performance.now() - started,
+        requests: this.requests.length,
+        failedCommand: this.requests[this.requests.length - 1],
+      };
+      throw error;
+    } finally {
+      this.requests.forEach((request) => {
+        if (request.ms > this.slowest.ms) this.slowest = request;
+      });
+    }
     this.totals.push(performance.now() - started);
     this.mostRequests = Math.max(this.mostRequests, this.requests.length);
-    this.requests.forEach((request) => {
-      if (request.ms > this.slowest.ms) this.slowest = request;
-    });
   }
 
   report(tier: string) {
-    const total = summarize(this.totals);
+    const total = this.totals.length > 0 ? summarize(this.totals) : undefined;
     const over =
-      total.maxMs > PAPI_LIMIT_MS || this.slowest.ms > PAPI_LIMIT_MS ? '  OVER 30 s' : '';
+      (total?.maxMs ?? 0) > PAPI_LIMIT_MS || this.slowest.ms > PAPI_LIMIT_MS ? '  OVER 30 s' : '';
+    const completed = total
+      ? `median ${total.medianMs} ms, max ${total.maxMs} ms`
+      : 'no run completed';
+    const failure = this.failure && {
+      ms: Math.round(this.failure.ms),
+      requests: this.failure.requests,
+      failedCommand: this.failure.failedCommand?.command ?? '',
+      failedCommandMs: Math.round(this.failure.failedCommand?.ms ?? 0),
+    };
+    const failed = failure
+      ? `; FAILED after ${failure.ms} ms, ${failure.requests} requests, last ${failure.failedCommand} (${failure.failedCommandMs} ms)`
+      : '';
     console.log(
-      `${tier.padEnd(14)} ${this.name.padEnd(26)} median ${total.medianMs} ms, max ${total.maxMs} ms; ${this.mostRequests} requests, slowest ${Math.round(this.slowest.ms)} ms (${this.slowest.command})${over}`,
+      `${tier.padEnd(14)} ${this.name.padEnd(26)} ${completed}; ${this.mostRequests} requests, slowest ${Math.round(this.slowest.ms)} ms (${this.slowest.command})${over}${failed}`,
     );
     return {
       total,
       requests: this.mostRequests,
       slowestRequestMs: Math.round(this.slowest.ms),
       slowestCommand: this.slowest.command,
+      failure,
     };
   }
 }
@@ -82,9 +108,10 @@ function usesByAnalysis(links: readonly TokenAnalysisLink[]): Map<string, number
 }
 
 /**
- * Seeds the tier into a project on the host, opens a session on it on the C# store, and times
- * opening the session, then edits, deletes and a whole-language delete's undo and redo. Each run
- * ends with an untimed undo.
+ * Seeds the tier into a project on the host, then times opening a session on it on the C# store,
+ * edits, deletes, and a whole-language delete with its undo and redo. Each edit run ends with an
+ * untimed undo. A failure partway returns the series measured so far, with the error and the step
+ * or request where it struck.
  */
 async function measureTier(papi: FakePapi, name: string, books: readonly Book[]) {
   const draft: DraftProject = JSON.parse(readDraftJson(name));
@@ -175,13 +202,20 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         .map(([key, m]) => [key, m.report(name)]),
     ),
   });
+  /** The untimed step in progress, if any, for a failure partway to report. */
+  let untimedStep: string | undefined;
+  const untimed = async (step: string, run: () => Promise<unknown>) => {
+    untimedStep = step;
+    await run();
+    untimedStep = undefined;
+  };
   /** Times opening a session and each operation on it, in turn. */
   const timeSession = async (): Promise<void> => {
     const open = series('open', 'open');
     const opened: string[] = [];
     for (let i = 0; i < RUNS; i += 1) {
       // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
-      await sessions.closeAll();
+      await untimed('close sessions', () => sessions.closeAll());
       // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
       await open.time(async () => {
         opened.push((await sessions.open(sourceProjectId, project.id)).sessionId);
@@ -189,7 +223,10 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
     }
     const sessionId = opened[opened.length - 1];
 
-    /** Times `edit` over the runs, undoing each untimed so every run starts on the seeded analysis. */
+    /**
+     * Times `edit` over the runs, with an untimed undo after each so that every run starts on the
+     * seeded analysis.
+     */
     const timeEdit = async (
       key: string,
       label: string,
@@ -200,7 +237,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
         await s.time(() => edit(i));
         // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
-        await sessions.undo(sessionId);
+        await untimed(`undo ${label}`, () => sessions.undo(sessionId));
       }
       return s;
     };
@@ -244,16 +281,17 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
       // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
       await redoLanguage.time(() => sessions.redo(sessionId));
       // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
-      await sessions.undo(sessionId);
+      await untimed(`undo redo of delete ${language} text`, () => sessions.undo(sessionId));
     }
-    await sessions.closeAll();
+    await untimed('close sessions', () => sessions.closeAll());
   };
   try {
     await timeSession();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.log(`${name} failed partway: ${message}`);
-    return { ...results(), error: message };
+    const where = untimedStep ? ` (untimed: ${untimedStep})` : '';
+    console.log(`${name} failed partway${where}: ${message}`);
+    return { ...results(), error: message, untimedStep, lastRequest: requests.at(-1) };
   }
   return results();
 }

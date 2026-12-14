@@ -8,6 +8,7 @@ import type {
 import type { AnalysisRepository, ChangeSet, ScopeRecord } from '../types/analysis-repository';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import { isEmptyDraft } from '../utils/empty-draft';
+import { isEmptyDelta } from '../utils/segmentation';
 import { type CommandSender, type CSharpRepository, openHostProject } from './csharpRepository';
 
 /** What {@link copyAnalysisInto} copies: an analysis and the fields of a scope that go with it. */
@@ -145,15 +146,34 @@ export function movedId(projectId: string, id: string): string {
 }
 
 /**
+ * `value` as JSON with each object's keys sorted, so that two values that differ only in key order
+ * give the same string.
+ */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, field: unknown) =>
+    field && typeof field === 'object' && !Array.isArray(field)
+      ? Object.fromEntries(Object.entries(field).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : field,
+  );
+}
+
+/** Whether two records hold the same content, their timestamps aside. */
+function sameContent<T extends { createdAt: string; updatedAt: string }>(a: T, b: T): boolean {
+  const unstamped = (record: T) => ({ ...record, createdAt: undefined, updatedAt: undefined });
+  return canonicalJson(unstamped(a)) === canonicalJson(unstamped(b));
+}
+
+/**
  * Moves `project`'s analysis into `target` under ids from {@link movedId}, creating only the records
  * that `target` lacks, in applies of at most {@link MOVE_CHUNK_RECORDS} records. The target's scope
  * first takes `project`'s analysis languages, target project and boundaries. Reports to
  * `onProgress` how many of the project's records `target` holds, before the first apply of records
  * and after each one.
  *
- * @throws If `target` holds a record that the move would not create, because that record may be
- *   work that `project` lacks. Also whatever reading `target` or applying to it throws; the applies
- *   that finished before stay applied.
+ * @throws If `target` holds a record or boundaries that differ from what the move creates,
+ *   timestamps aside, because they may be work that `project` lacks; nothing is applied. Also
+ *   whatever reading `target` or applying to it throws; the applies that finished before stay
+ *   applied.
  */
 async function moveAnalysisInto(
   target: AnalysisRepository,
@@ -162,12 +182,26 @@ async function moveAnalysisInto(
 ): Promise<void> {
   const { draft } = await target.exportAll();
   const moved = withFreshIds(project.analysis, (id) => movedId(project.id, id));
+  const conflict = new Error(
+    `Interlinearizer: ${project.id} holds analysis both on the C# store and in its saved project`,
+  );
+  // A move that resumes finds the boundaries that its first apply gave the target.
+  if (
+    !isEmptyDelta(draft.segmentation) &&
+    canonicalJson(draft.segmentation) !== canonicalJson(project.segmentation)
+  )
+    throw conflict;
   const pending = RECORD_KINDS.map((kind) => {
-    const movedIds = new Set(moved[kind].map((record) => record.id));
-    if (draft.analysis[kind].some((record) => !movedIds.has(record.id)))
-      throw new Error(
-        `Interlinearizer: ${project.id} holds analysis both on the C# store and in its saved project`,
-      );
+    const movedById = new Map<string, TextAnalysis[typeof kind][number]>(
+      moved[kind].map((record) => [record.id, record]),
+    );
+    if (
+      draft.analysis[kind].some((record) => {
+        const expected = movedById.get(record.id);
+        return !expected || !sameContent(expected, record);
+      })
+    )
+      throw conflict;
     const stored = new Set(draft.analysis[kind].map((record) => record.id));
     return [kind, moved[kind].filter((record) => !stored.has(record.id))] as const;
   });
@@ -228,9 +262,10 @@ export interface SavedProjects {
  * already holds. Reports to `onProgress` how far a move has got, before its first apply of records
  * and after each one.
  *
- * @throws If the host's project holds a record that the move would not create, because either
- *   project may hold work that the other lacks. Also whatever opening or reading the host's
- *   project, reading or emptying the saved project, or the move throws.
+ * @throws If the host's project holds a record or boundaries that differ from what the move
+ *   creates, timestamps aside, because either project may hold work that the other lacks; nothing
+ *   is moved. Also whatever opening or reading the host's project, reading or emptying the saved
+ *   project, or the move throws.
  */
 export async function openStoreProject(
   send: CommandSender,

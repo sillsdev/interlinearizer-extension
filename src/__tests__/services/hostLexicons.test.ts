@@ -17,6 +17,9 @@ function fakeProvider() {
   const links = new Map<string, (lexiconId: string | undefined) => void>();
   const stopAvailability = jest.fn(async () => true);
   const stopLink = jest.fn(async () => true);
+  // Closing an edit watch leaves its listener in place, so a test can report through a closed one.
+  const edits = new Set<{ lexiconCode: string; report: (refs: SenseRef[]) => void }>();
+  const stopEdits = jest.fn(async () => true);
   const resolveSense = jest.fn<Promise<ResolvedSense | undefined>, [SenseRef, string | undefined]>(
     async (ref, lexiconCode) =>
       lexiconCode === ref.projectId && ref.senseId === 'mango' ? MANGO_SENSE : undefined,
@@ -37,6 +40,10 @@ function fakeProvider() {
       ...nullLexiconResolver,
       authorities: [FW_LITE_AUTHORITY],
       resolveSense: (ref) => resolveSense(ref, lexiconCode),
+      subscribeToEdits: async (report) => {
+        if (lexiconCode) edits.add({ lexiconCode, report });
+        return stopEdits;
+      },
     }),
   };
   return {
@@ -44,6 +51,12 @@ function fakeProvider() {
     resolveSense,
     stopAvailability,
     stopLink,
+    stopEdits,
+    /** Reports an edit to `refs` through every edit watch ever opened on `lexiconCode`. */
+    edit: (lexiconCode: string, refs: SenseRef[]) =>
+      edits.forEach((watch) => {
+        if (watch.lexiconCode === lexiconCode) watch.report(refs);
+      }),
     setAvailable: (available: boolean) => availability.forEach((report) => report(available)),
     link: (projectId: string, lexiconId: string | undefined) => links.get(projectId)?.(lexiconId),
   };
@@ -344,28 +357,51 @@ describe('createHostLexicons', () => {
     });
   });
 
-  describe('refreshSenses', () => {
+  describe('on a reported edit', () => {
     const RENAMED: ResolvedSense = { gloss: { en: 'ripe mango' } };
     const RETITLED: ResolvedSense = { gloss: { en: 'green mango' } };
 
-    it('reports the project when a sense it read now reads differently', async () => {
+    it('reports the project when an edited sense now reads differently', async () => {
       const { fake, onChange, lexicons } = await linkedHost();
       const senseOf = await readThrough(lexicons, [MANGO]);
       fake.resolveSense.mockResolvedValueOnce(RENAMED);
 
-      await lexicons.refreshSenses('src');
+      fake.edit('lex-1', [MANGO]);
+      await flush();
 
       expect(onChange).toHaveBeenCalledWith('src');
       expect(senseOf(MANGO)).toEqual(RENAMED);
     });
 
-    it('reports nothing when every sense reads as before', async () => {
-      const { onChange, lexicons } = await linkedHost();
+    it('reports nothing when every edited sense reads as before', async () => {
+      const { fake, onChange, lexicons } = await linkedHost();
       await lexicons.readSenses('src', [MANGO]);
 
-      await lexicons.refreshSenses('src');
+      fake.edit('lex-1', [MANGO]);
+      await flush();
 
       expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('asks the lexicon nothing for an edited sense the project has not read', async () => {
+      const { fake, lexicons } = await linkedHost();
+      await lexicons.readSenses('src', []);
+
+      fake.edit('lex-1', [MANGO]);
+      await flush();
+
+      expect(fake.resolveSense).not.toHaveBeenCalled();
+    });
+
+    it('asks the lexicon once for a sense reported twice in one edit', async () => {
+      const { fake, lexicons } = await linkedHost();
+      await lexicons.readSenses('src', [MANGO]);
+      fake.resolveSense.mockClear();
+
+      fake.edit('lex-1', [MANGO, MANGO]);
+      await flush();
+
+      expect(fake.resolveSense).toHaveBeenCalledTimes(1);
     });
 
     it('keeps what a sense read before when it cannot be read again', async () => {
@@ -373,28 +409,18 @@ describe('createHostLexicons', () => {
       const senseOf = await readThrough(lexicons, [MANGO]);
       fake.resolveSense.mockRejectedValueOnce(new Error('connection lost'));
 
-      await lexicons.refreshSenses('src');
+      fake.edit('lex-1', [MANGO]);
+      await flush();
 
       expect(onChange).not.toHaveBeenCalled();
       expect(senseOf(MANGO)).toEqual(MANGO_SENSE);
-    });
-
-    it('reads again a sense whose read failed, reporting the project', async () => {
-      const { fake, onChange, lexicons } = await linkedHost();
-      fake.resolveSense.mockRejectedValueOnce(new Error('connection lost'));
-      await lexicons.readSenses('src', [MANGO]);
-
-      await lexicons.refreshSenses('src');
-
-      expect(onChange).toHaveBeenCalledWith('src');
-      expect(lexicons.heldSenses('src', [MANGO]).senseOf(MANGO)).toEqual(MANGO_SENSE);
     });
 
     it.each([
       ['reads differently', RETITLED],
       ['reads as before', MANGO_SENSE],
     ])(
-      "ignores a reply that arrives after a later refresh's reply that %s",
+      "ignores a reply that arrives after a later edit's reply that %s",
       async (_case, laterReply) => {
         const { fake, lexicons } = await linkedHost();
         const senseOf = await readThrough(lexicons, [MANGO]);
@@ -403,36 +429,89 @@ describe('createHostLexicons', () => {
         fake.resolveSense
           .mockImplementationOnce(() => earlier.promise)
           .mockImplementationOnce(() => later.promise);
-        const refreshingEarlier = lexicons.refreshSenses('src');
-        const refreshingLater = lexicons.refreshSenses('src');
+        fake.edit('lex-1', [MANGO]);
+        fake.edit('lex-1', [MANGO]);
 
         later.resolve(laterReply);
-        await refreshingLater;
+        await flush();
         earlier.resolve(RENAMED);
-        await refreshingEarlier;
+        await flush();
 
         expect(senseOf(MANGO)).toEqual(laterReply);
       },
     );
 
-    it('reports nothing for a project released during the refresh', async () => {
+    it('reports nothing for a project released during the read', async () => {
       const { fake, onChange, lexicons } = await linkedHost();
       await lexicons.readSenses('src', [MANGO]);
       const reply = deferred<ResolvedSense | undefined>();
       fake.resolveSense.mockImplementationOnce(() => reply.promise);
-      const refreshing = lexicons.refreshSenses('src');
+      fake.edit('lex-1', [MANGO]);
 
       await lexicons.release('src');
       reply.resolve(RENAMED);
-      await refreshing;
+      await flush();
 
       expect(onChange).not.toHaveBeenCalled();
     });
 
-    it('reads nothing for a project whose senses were never read', async () => {
-      const { fake, lexicons } = await linkedHost();
+    it('closes the watch of the lexicon a relink leaves', async () => {
+      const { fake } = await linkedHost();
+      fake.stopEdits.mockClear();
 
-      await lexicons.refreshSenses('other');
+      fake.link('src', 'lex-2');
+      await flush();
+
+      expect(fake.stopEdits).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores an edit reported through the watch of the lexicon a relink left', async () => {
+      const { fake, lexicons } = await linkedHost();
+      await lexicons.readSenses('src', [MANGO]);
+      fake.link('src', 'lex-2');
+      await lexicons.readSenses('src', [MANGO_2]);
+      fake.resolveSense.mockClear();
+
+      fake.edit('lex-1', [MANGO_2]);
+      await flush();
+
+      expect(fake.resolveSense).not.toHaveBeenCalled();
+    });
+
+    it('reads an edited sense through the lexicon a relink reached', async () => {
+      const { fake, onChange, lexicons } = await linkedHost();
+      fake.link('src', 'lex-2');
+      const senseOf = await readThrough(lexicons, [MANGO_2]);
+      onChange.mockClear();
+      fake.resolveSense.mockResolvedValueOnce(RENAMED);
+
+      fake.edit('lex-2', [MANGO_2]);
+      await flush();
+
+      expect(onChange).toHaveBeenCalledWith('src');
+      expect(senseOf(MANGO_2)).toEqual(RENAMED);
+    });
+
+    it('ignores an edit reported through the watch of a released project', async () => {
+      const { fake, lexicons } = await linkedHost();
+      await lexicons.readSenses('src', [MANGO]);
+      await lexicons.release('src');
+      fake.resolveSense.mockClear();
+
+      fake.edit('lex-1', [MANGO]);
+      await flush();
+
+      expect(fake.resolveSense).not.toHaveBeenCalled();
+    });
+
+    it('ignores an edit reported after disposal', async () => {
+      const { fake, lexicons } = await linkedHost();
+      await lexicons.readSenses('src', [MANGO]);
+      await lexicons.dispose();
+      fake.resolveSense.mockClear();
+
+      fake.edit('lex-1', [MANGO]);
+      await flush();
 
       expect(fake.resolveSense).not.toHaveBeenCalled();
     });
@@ -453,12 +532,13 @@ describe('createHostLexicons', () => {
       expect(fake.resolveSense).toHaveBeenCalledTimes(1);
     });
 
-    it("closes the project's link watch", async () => {
+    it("closes the project's watches", async () => {
       const { fake, lexicons } = await linkedHost();
 
       await lexicons.release('src');
 
       expect(fake.stopLink).toHaveBeenCalled();
+      expect(fake.stopEdits).toHaveBeenCalled();
     });
 
     it('ignores a link reported through a watch that the release closed', async () => {
@@ -486,6 +566,7 @@ describe('createHostLexicons', () => {
 
     expect(fake.stopAvailability).toHaveBeenCalled();
     expect(fake.stopLink).toHaveBeenCalled();
+    expect(fake.stopEdits).toHaveBeenCalled();
   });
 
   it('disposes having watched nothing', async () => {

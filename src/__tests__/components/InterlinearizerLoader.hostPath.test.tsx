@@ -147,6 +147,7 @@ function mockLoaderHooks(): void {
     resolveSense: async () => undefined,
     listEntrySenses: async () => undefined,
     listAnalysisLanguages: async () => undefined,
+    subscribeToEdits: async () => async () => true,
     openChooser: undefined,
   });
   jest

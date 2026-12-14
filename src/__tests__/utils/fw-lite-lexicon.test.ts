@@ -1273,3 +1273,140 @@ describe('fwLiteLexiconProvider.subscribeToLink', () => {
     });
   });
 });
+
+describe('fwLiteLexiconProvider subscribeToEdits', () => {
+  /** A sense of `LEXICON` with id `senseId`. */
+  function ref(senseId: string): SenseRef {
+    return { authority: FW_LITE_AUTHORITY, projectId: LEXICON, senseId };
+  }
+
+  /**
+   * Serves senses `s-1` and `s-2` of entry `e-1` and `s-3` of entry `e-2`, and captures the Lexicon
+   * extension's change event.
+   */
+  function serveLexicon() {
+    const senses: Record<string, LexiconSense> = {
+      's-1': WATER_SENSE,
+      's-2': { id: 's-2', entryId: 'e-1', gloss: { en: 'river' } },
+      's-3': { id: 's-3', entryId: 'e-2', gloss: { en: 'stone' } },
+    };
+    serve(
+      stubService({
+        getSense: jest.fn(async (_lexiconCode: string, id: string) => senses[id]),
+      }),
+    );
+    let handler: ((change: unknown) => void) | undefined;
+    const unsubscribe = jest.fn(() => true);
+    jest.mocked(papi.network.getNetworkEvent).mockReturnValue((listener) => {
+      handler = listener;
+      return unsubscribe;
+    });
+    const send = (payload: unknown) => handler?.(payload);
+    return { send, unsubscribe };
+  }
+
+  /** A change event for `LEXICON`, with `overrides` replacing any of its fields. */
+  function change(overrides: object = {}) {
+    return {
+      lexiconCode: LEXICON,
+      lexiconType: 'Harmony',
+      changedEntryIds: [],
+      deletedEntryIds: [],
+      ...overrides,
+    };
+  }
+
+  /** A resolver connected to `LEXICON` that has resolved `senseIds`, and the edits it reports. */
+  async function watching(...senseIds: string[]) {
+    const event = serveLexicon();
+    const resolver = fwLiteLexiconProvider.connect(LEXICON);
+    await Promise.all(senseIds.map((senseId) => resolver.resolveSense(ref(senseId))));
+    const reports: SenseRef[][] = [];
+    const unsubscribe = await resolver.subscribeToEdits?.((refs) => reports.push(refs));
+    return { ...event, reports, closeWatch: unsubscribe };
+  }
+
+  it('reports the resolved senses of a changed entry', async () => {
+    const { send, reports } = await watching('s-1', 's-2', 's-3');
+
+    send(change({ changedEntryIds: ['e-1'] }));
+
+    expect(reports).toEqual([[ref('s-1'), ref('s-2')]]);
+  });
+
+  it('reports the resolved senses of a deleted entry', async () => {
+    const { send, reports } = await watching('s-1', 's-3');
+
+    send(change({ deletedEntryIds: ['e-2'] }));
+
+    expect(reports).toEqual([[ref('s-3')]]);
+  });
+
+  it('reports a sense the lexicon lacked on any change to the lexicon', async () => {
+    const { send, reports } = await watching('s-1', 'missing');
+
+    send(change({ changedEntryIds: ['e-9'] }));
+
+    expect(reports).toEqual([[ref('missing')]]);
+  });
+
+  it('reports nothing for a change to an entry none of whose senses it resolved', async () => {
+    const { send, reports } = await watching('s-1');
+
+    send(change({ changedEntryIds: ['e-2'] }));
+
+    expect(reports).toEqual([]);
+  });
+
+  it('reports nothing for a change to another lexicon', async () => {
+    const { send, reports } = await watching('s-1');
+
+    send(change({ lexiconCode: 'other-lexicon', changedEntryIds: ['e-1'] }));
+
+    expect(reports).toEqual([]);
+  });
+
+  it('reads a change that lists no entries as touching none', async () => {
+    const { send, reports } = await watching('s-1');
+
+    send({ lexiconCode: LEXICON });
+
+    expect(reports).toEqual([]);
+  });
+
+  it('ignores an event with no payload', async () => {
+    const { send, reports } = await watching('s-1');
+
+    send(undefined);
+
+    expect(reports).toEqual([]);
+  });
+
+  it('reports nothing for a sense it never asked the lexicon for', async () => {
+    serveNothing();
+    const resolver = fwLiteLexiconProvider.connect(LEXICON);
+    await resolver.resolveSense(ref('s-1'));
+    const { send } = serveLexicon();
+    const reports: SenseRef[][] = [];
+    await resolver.subscribeToEdits?.((refs) => reports.push(refs));
+
+    send(change({ changedEntryIds: ['e-1'] }));
+
+    expect(reports).toEqual([]);
+  });
+
+  it('stops listening once closed', async () => {
+    const { closeWatch, unsubscribe } = await watching('s-1');
+
+    await expect(closeWatch?.()).resolves.toBe(true);
+
+    expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it('watches nothing while connected to no lexicon', async () => {
+    const unsubscribe = await fwLiteLexiconProvider.connect().subscribeToEdits?.(() => {});
+
+    await expect(unsubscribe?.()).resolves.toBe(true);
+    expect(papi.network.getNetworkEvent).not.toHaveBeenCalled();
+  });
+});

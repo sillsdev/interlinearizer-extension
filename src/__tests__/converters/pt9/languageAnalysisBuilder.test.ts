@@ -362,15 +362,37 @@ describe('buildLanguageBookAnalyses', () => {
     expect(build.records.map((r) => r.tokenRef)).toStrictEqual(['GEN 1:0/s1:0']);
   });
 
+  it("converts the introduction PT9 files under chapter 1's verse 0", () => {
+    const { senses } = emptyPt9ImportReport();
+    const book = makeVerseBook([
+      { heading: 'mt1', verseId: 'GEN 1:0', text: 'hello' },
+      { sid: 'GEN 1:1', text: 'world' },
+    ]);
+    const build = buildLanguageBookAnalyses({
+      interlinear: interlinearOf([
+        { reference: 'GEN 1:0', clusters: [wordCluster(10, 5, 'hello')], punctuations: [] },
+      ]),
+      rawLanguage: 'en',
+      bookId: 'GEN',
+      tag: 'en',
+      book,
+      glossSource: createPt9GlossSource(LEXICON),
+      senses,
+    });
+
+    expect(build.records.map((r) => r.tokenRef)).toStrictEqual(['GEN 1:0/mt1:0']);
+    expect(build.bookReport.clusterDrops.frontMatter).toBe(0);
+  });
+
   it("accounts for the front matter PT9 files under chapter 1's verse 0", () => {
     const { senses } = emptyPt9ImportReport();
     const book = makeVerseBook(
       [{ sid: 'GEN 1:1', text: 'world' }],
-      [{ marker: 'mt1', text: 'hello' }],
+      [{ marker: 'id', text: 'GEN hello' }],
     );
     const build = buildLanguageBookAnalyses({
       interlinear: interlinearOf([
-        { reference: 'GEN 1:0', clusters: [wordCluster(10, 5, 'hello')], punctuations: [] },
+        { reference: 'GEN 1:0', clusters: [wordCluster(8, 5, 'hello')], punctuations: [] },
       ]),
       rawLanguage: 'en',
       bookId: 'GEN',

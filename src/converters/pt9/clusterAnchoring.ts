@@ -97,7 +97,7 @@ interface PlacedWord {
   block: number;
   /** Offset of the token in the laid-out verse. */
   offset: number;
-  /** Whether the token lies in the book's front matter, which the text layer leaves out. */
+  /** Whether the token lies in front matter that the text layer leaves out. */
   inFrontMatter: boolean;
 }
 
@@ -125,27 +125,39 @@ function scopeMarker(segments: readonly Segment[]): string {
  * Lays a verse's word tokens out the way PT9 indexes its clusters: any front matter filed under the
  * verse, each paragraph behind its marker, then the verse text behind its chapter or verse marker,
  * with each heading at its place behind its own marker, spaced from any text or heading before it.
- * Paragraph and character markers inside the verse, and notes, are not reproduced, so the layout
- * approximates PT9's string rather than matching it.
+ * A front-matter paragraph that is also a heading lays out the heading's tokens where the paragraph
+ * sits. Paragraph and character markers inside the verse, and notes, are not reproduced, so the
+ * layout approximates PT9's string rather than matching it.
  *
- * @param segments - The verse's own text, in one piece or split by the headings within it, and the
- *   headings filed under it, in document order.
+ * @param verseSegments - The verse's own text, in one piece or split by the headings within it, and
+ *   the headings filed under it, in document order.
  * @param frontMatter - The book's front matter when PT9 files it under this verse, else empty.
  */
 function layOutVerse(
-  segments: readonly Segment[],
+  verseSegments: readonly Segment[],
   frontMatter: readonly FrontMatterParagraph[],
 ): VerseLayout {
   const words: PlacedWord[] = [];
+  const segmentById = new Map(verseSegments.map((segment) => [segment.id, segment]));
+  const laidOut = new Set<string>();
   let frontLength = 0;
   frontMatter.forEach((paragraph, block) => {
     const start = frontLength + (block > 0 ? 1 : 0) + `\\${paragraph.marker} `.length;
-    paragraph.tokens.forEach((token) => {
+    const heading =
+      paragraph.segmentId === undefined ? undefined : segmentById.get(paragraph.segmentId);
+    if (heading !== undefined) laidOut.add(heading.id);
+    (heading ?? paragraph).tokens.forEach((token) => {
       if (token.type === 'word')
-        words.push({ token, block, offset: start + token.charStart, inFrontMatter: true });
+        words.push({
+          token,
+          block,
+          offset: start + token.charStart,
+          inFrontMatter: heading === undefined,
+        });
     });
     frontLength = start + paragraph.baselineText.length;
   });
+  const segments = verseSegments.filter((segment) => !laidOut.has(segment.id));
 
   const prefix = frontLength + (frontLength > 0 ? 1 : 0) + scopeMarker(segments).length;
   const headings = segments.flatMap((segment, i) => {
@@ -315,8 +327,8 @@ interface RangeGroup {
 
 /**
  * Anchors one verse's clusters onto the word tokens of the segments PT9 files under that verse. A
- * cluster landing on the book's front matter, which the text layer leaves out, is counted as a
- * front-matter drop rather than converted.
+ * cluster landing on front matter that the text layer leaves out is counted as a front-matter drop
+ * rather than converted.
  *
  * Lexeme forms are the ground truth: they are matched case- and normalization-folded, in order.
  * PT9's stored offsets index a different string than the segments' baseline text. They also go

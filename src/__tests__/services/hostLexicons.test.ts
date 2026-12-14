@@ -94,7 +94,9 @@ async function linkedHost() {
   host.fake.setAvailable(true);
   await flush();
   host.fake.link('src', 'lex-1');
+  await flush();
   host.onChange.mockClear();
+  host.fake.stopEdits.mockClear();
   return host;
 }
 
@@ -455,9 +457,22 @@ describe('createHostLexicons', () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
+    it('reports nothing for a read that finishes after disposal', async () => {
+      const { fake, onChange, lexicons } = await linkedHost();
+      await lexicons.readSenses('src', [MANGO]);
+      const reply = deferred<ResolvedSense | undefined>();
+      fake.resolveSense.mockImplementationOnce(() => reply.promise);
+      fake.edit('lex-1', [MANGO]);
+
+      await lexicons.dispose();
+      reply.resolve(RENAMED);
+      await flush();
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
     it('closes the watch of the lexicon a relink leaves', async () => {
       const { fake } = await linkedHost();
-      fake.stopEdits.mockClear();
 
       fake.link('src', 'lex-2');
       await flush();
@@ -550,6 +565,24 @@ describe('createHostLexicons', () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
+    it('closes the link watch of a release prompted while subscribing, and reconnects nothing', async () => {
+      const fake = fakeProvider();
+      jest.mocked(fake.provider.subscribeToLink).mockImplementation(async (_projectId, report) => {
+        report('lex-1');
+        return fake.stopLink;
+      });
+      const { onChange, lexicons } = hostOver(fake);
+      onChange.mockImplementation((projectId: string) => lexicons.release(projectId));
+      await lexicons.readSenses('src', []);
+      await flush();
+
+      fake.setAvailable(true);
+      await flush();
+
+      expect(fake.stopLink).toHaveBeenCalled();
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
     it('closes nothing for a project whose senses were never read', async () => {
       const { fake, lexicons } = await linkedHost();
 
@@ -611,10 +644,11 @@ describe('createHostLexicons', () => {
     await expect(lexicons.dispose()).resolves.toBe(true);
   });
 
-  it('disposes when a watch fails to close', async () => {
+  it('reports a failed disposal when a watch fails to close', async () => {
     const { fake, lexicons } = await linkedHost();
     fake.stopLink.mockRejectedValue(new Error('gone'));
 
-    await expect(lexicons.dispose()).resolves.toBe(true);
+    await expect(lexicons.dispose()).resolves.toBe(false);
+    expect(fake.stopAvailability).toHaveBeenCalled();
   });
 });

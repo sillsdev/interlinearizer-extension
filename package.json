@@ -64,7 +64,8 @@
     "core:install": "npm --prefix ../paranext-core install",
     "core:pull": "git -C ../paranext-core pull --ff-only",
     "core:update": "npm run core:pull && npm run core:install",
-    "template:baseline": "node ./scripts/refresh-template-baseline.cjs"
+    "template:baseline": "node ./scripts/refresh-template-baseline.cjs",
+    "perf:store-sessions": "cross-env NODE_ENV=production node --expose-gc --max-old-space-size=12288 -r ts-node/register perf/store-sessions/cli.ts"
   },
   "browserslist": [],
   "peerDependencies": {

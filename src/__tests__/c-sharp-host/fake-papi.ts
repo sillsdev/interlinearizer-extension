@@ -54,6 +54,9 @@ export class FakePapi {
     private readonly socket: WebSocket,
   ) {
     socket.on('message', (data) => this.receive(JSON.parse(String(data))));
+    // A reply over the socket's size limit fails the connection, and the host exits with it.
+    socket.on('error', (error) => this.failPending(error));
+    socket.on('close', () => this.failPending(new Error('The connection to the host closed')));
   }
 
   /**
@@ -127,6 +130,8 @@ export class FakePapi {
    * Sends `method` one positional argument and resolves with the host's result.
    *
    * @throws {Error} With the host's message when it answers with an error.
+   * @throws The connection's error when it fails or closes before the host answers, as it does when
+   *   a reply passes the socket's size limit.
    */
   invoke<T>(method: string, args: object): Promise<T> {
     const id = this.nextId;
@@ -135,16 +140,30 @@ export class FakePapi {
       // The result is whatever JSON the host answered; callers name its type.
       // eslint-disable-next-line no-type-assertion/no-type-assertion
       this.pending.set(id, { resolve: (result) => resolve(result as T), reject });
-      this.socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params: [args] }));
+      this.socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params: [args] }), (error) => {
+        if (!error) return;
+        this.pending.delete(id);
+        reject(error);
+      });
     });
   }
 
   /** Closes the connection, which the host exits on, and waits for it to exit. */
   async stop(): Promise<void> {
+    if (typeof this.host.exitCode === 'number' || typeof this.host.signalCode === 'string') {
+      this.server.close();
+      return;
+    }
     const exited = once(this.host, 'exit');
     this.socket.close();
     await exited;
     this.server.close();
+  }
+
+  private failPending(error: Error): void {
+    const failed = [...this.pending.values()];
+    this.pending.clear();
+    failed.forEach(({ reject }) => reject(error));
   }
 
   private receive(message: RpcMessage): void {

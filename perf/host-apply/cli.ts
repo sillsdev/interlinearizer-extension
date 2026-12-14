@@ -5,17 +5,15 @@ import os from 'os';
 import path from 'path';
 import { performance } from 'perf_hooks';
 import { CSharpRepository, REPOSITORY_COMMAND_PREFIX } from '../../src/services/csharpRepository';
-import type { ChangeSet } from '../../src/types/analysis-repository';
 import { FakePapi } from '../../src/__tests__/c-sharp-host/fake-papi';
 import { summarize, type Timing } from '../bench/measure';
 import { readDraftJson, readManifest } from '../dataset/store';
+import { seed } from '../host-seed';
 import { provenance, writeResults } from '../results';
 import { readCaptureMeta } from '../usj-cache';
 
 const RUNS = Number(process.env.PERF_RUNS ?? 10);
 const WARMUP = 2;
-/** Records per seeding apply, so no one message or commit holds a whole tier. */
-const SEED_CHUNK = 5000;
 
 /** A repository over a new project in its own source on the host. */
 async function openProject(papi: FakePapi, sourceProjectId: string): Promise<CSharpRepository> {
@@ -29,47 +27,6 @@ async function openProject(papi: FakePapi, sourceProjectId: string): Promise<CSh
     sourceProjectId,
     projectId,
   );
-}
-
-function chunks<T>(records: T[]): T[][] {
-  const result: T[][] = [];
-  for (let i = 0; i < records.length; i += SEED_CHUNK)
-    result.push(records.slice(i, i + SEED_CHUNK));
-  return result;
-}
-
-/** Stores the draft's analysis, creating analyses before the links that name them. */
-async function seed(repository: CSharpRepository, draft: DraftProject): Promise<void> {
-  const { analysis } = draft;
-  const creating = <T>(records: T[]) => ({ creates: records, updates: [], deletes: [] });
-  const sets: ChangeSet[] = [
-    ...chunks(analysis.segmentAnalyses).map((r) => ({
-      intent: 'seed',
-      segmentAnalyses: creating(r),
-    })),
-    ...chunks(analysis.tokenAnalyses).map((r) => ({ intent: 'seed', tokenAnalyses: creating(r) })),
-    ...chunks(analysis.phraseAnalyses).map((r) => ({
-      intent: 'seed',
-      phraseAnalyses: creating(r),
-    })),
-    ...chunks(analysis.segmentAnalysisLinks).map((r) => ({
-      intent: 'seed',
-      segmentAnalysisLinks: creating(r),
-    })),
-    ...chunks(analysis.tokenAnalysisLinks).map((r) => ({
-      intent: 'seed',
-      tokenAnalysisLinks: creating(r),
-    })),
-    ...chunks(analysis.phraseAnalysisLinks).map((r) => ({
-      intent: 'seed',
-      phraseAnalysisLinks: creating(r),
-    })),
-  ];
-  // eslint-disable-next-line no-restricted-syntax -- links must follow the analyses they name
-  for (const changes of sets) {
-    // eslint-disable-next-line no-await-in-loop -- links must follow the analyses they name
-    await repository.apply(changes);
-  }
 }
 
 /**

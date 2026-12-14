@@ -1,0 +1,86 @@
+{
+  "kind": "store-sessions",
+  "commit": "45880d586dcffd08ae492abf6f8cac7cad532716",
+  "dirty": false,
+  "coreCommit": "33250c6784cf27ea9bd6e0f0a8a729c7644f9f67",
+  "recordedAt": "2026-12-14T17:59:43.116Z",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz",
+    "cores": 8,
+    "memoryGb": 42,
+    "os": "Linux 7.3.8-1-cachyos",
+    "node": "v24.22.2",
+    "loadAverage": [1.89, 1.79, 1.66]
+  },
+  "runs": 1,
+  "papiLimitMs": 30000,
+  "tiers": {
+    "large": {
+      "links": 516135,
+      "seedMs": 199200,
+      "typicalUses": 2,
+      "mostUses": 18490,
+      "open": {
+        "total": {
+          "runs": 1,
+          "medianMs": 72.648,
+          "p90Ms": 72.648,
+          "minMs": 72.648,
+          "maxMs": 72.648
+        },
+        "requests": 3,
+        "slowestRequestMs": 63,
+        "slowestCommand": "interlinearizer.repository.getDraftState"
+      },
+      "glossChange": {
+        "total": {
+          "runs": 1,
+          "medianMs": 239.721,
+          "p90Ms": 239.721,
+          "minMs": 239.721,
+          "maxMs": 239.721
+        },
+        "requests": 17,
+        "slowestRequestMs": 58,
+        "slowestCommand": "interlinearizer.repository.countApprovals"
+      },
+      "approval": {
+        "total": {
+          "runs": 1,
+          "medianMs": 847.617,
+          "p90Ms": 847.617,
+          "minMs": 847.617,
+          "maxMs": 847.617
+        },
+        "requests": 17,
+        "slowestRequestMs": 251,
+        "slowestCommand": "interlinearizer.repository.apply"
+      },
+      "deleteTypical": {
+        "total": {
+          "runs": 1,
+          "medianMs": 816.998,
+          "p90Ms": 816.998,
+          "minMs": 816.998,
+          "maxMs": 816.998
+        },
+        "requests": 15,
+        "slowestRequestMs": 752,
+        "slowestCommand": "interlinearizer.repository.apply"
+      },
+      "deleteMostUsed": {
+        "total": {
+          "runs": 1,
+          "medianMs": 4269611.078,
+          "p90Ms": 4269611.078,
+          "minMs": 4269611.078,
+          "maxMs": 4269611.078
+        },
+        "requests": 15,
+        "slowestRequestMs": 4267145,
+        "slowestCommand": "interlinearizer.repository.apply"
+      },
+      "error": "Max payload size exceeded"
+    }
+  }
+}

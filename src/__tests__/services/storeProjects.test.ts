@@ -1,4 +1,9 @@
-import type { InterlinearProject, TextAnalysis, TokenAnalysis } from 'interlinearizer';
+import type {
+  InterlinearProject,
+  SegmentationDelta,
+  TextAnalysis,
+  TokenAnalysis,
+} from 'interlinearizer';
 import { REPOSITORY_COMMAND_PREFIX } from '../../services/csharpRepository';
 import { DraftRepository } from '../../services/draftRepository';
 import {
@@ -27,6 +32,9 @@ const SOURCE = 'src-project';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const MOVED_BOUNDARY = { removedVerseStarts: ['GEN 1:2'], addedStarts: [] };
+
+/** A time after {@link FIXTURE_STAMPS}, for a record stamped later than the saved one. */
+const LATER = '2030-01-01T00:00:00.000Z';
 
 const BEGINNING: TokenAnalysis = { id: 'ta-1', ...FIXTURE_STAMPS, surfaceText: 'beginning' };
 
@@ -229,15 +237,24 @@ describe('copyAnalysisInto', () => {
 
 /**
  * A stand-in for the C# host's repository commands, recording every apply. Its project `proj-1`
- * holds `hostHolds`.
+ * holds `hostHolds`, plus the boundaries `hostSegmentation` when given.
  */
-function fakeHostCommands({ hostHolds = emptyAnalysis() } = {}) {
+function fakeHostCommands({
+  hostHolds = emptyAnalysis(),
+  hostSegmentation,
+}: { hostHolds?: TextAnalysis; hostSegmentation?: SegmentationDelta } = {}) {
   const applied: unknown[] = [];
   const sender = jest.fn().mockImplementation(async (command: string, args: object) => {
     const method = command.slice(REPOSITORY_COMMAND_PREFIX.length);
     if (method === 'listProjects') return [{ id: 'proj-1' }];
     if (method === 'exportAll')
-      return { scope: { analysisLanguages: ['en'] }, analysis: hostHolds };
+      return {
+        scope: {
+          analysisLanguages: ['en'],
+          ...(hostSegmentation && { segmentation: hostSegmentation }),
+        },
+        analysis: hostHolds,
+      };
     if (method === 'apply') {
       applied.push(args);
       return { intent: 'copy' };
@@ -415,6 +432,64 @@ describe('openStoreProject', () => {
     );
     expect(applied).toStrictEqual([]);
     expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('creates only the records that the host lacks when a moved record differs only in its timestamps', async () => {
+    const { sender, applied } = fakeHostCommands({
+      hostHolds: {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ ...MOVED_BEGINNING, createdAt: LATER, updatedAt: LATER }],
+      },
+    });
+    const { saved } = savedHolding(savedWithAnalysis());
+
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+
+    expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalysisLinks: 1 }]);
+  });
+
+  it('refuses to open when the host holds a moved record whose content differs from the saved one', async () => {
+    const { sender, applied } = fakeHostCommands({
+      hostHolds: {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ ...MOVED_BEGINNING, gloss: { en: 'left' } }],
+      },
+    });
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
+      'proj-1 holds analysis both on the C# store and in its saved project',
+    );
+    expect(applied).toStrictEqual([]);
+    expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('refuses to open when the host holds boundaries that the saved project lacks', async () => {
+    const { sender, applied } = fakeHostCommands({ hostSegmentation: MOVED_BOUNDARY });
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+
+    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
+      'proj-1 holds analysis both on the C# store and in its saved project',
+    );
+    expect(applied).toStrictEqual([]);
+    expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it("finishes the move when the host holds the saved project's boundaries, whatever their key order", async () => {
+    const { sender, applied } = fakeHostCommands({ hostSegmentation: MOVED_BOUNDARY });
+    const reordered = {
+      addedStarts: [],
+      removedVerseStarts: [...MOVED_BOUNDARY.removedVerseStarts],
+    };
+    const { saved, clearAnalysis } = savedHolding({
+      ...savedWithAnalysis(),
+      segmentation: reordered,
+    });
+
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+
+    expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }, { tokenAnalysisLinks: 1 }]);
+    expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
   });
 
   it.each([

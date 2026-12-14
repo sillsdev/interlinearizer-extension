@@ -35,7 +35,7 @@ export type HostLexicons = Readonly<{
    * that the next read starts over. Reports nothing.
    */
   release: (projectId: string) => Promise<void>;
-  /** Closes every watch. */
+  /** Closes every watch, resolving `false` if any did not close. */
   dispose: UnsubscriberAsync;
 }>;
 
@@ -110,13 +110,14 @@ export function createHostLexicons({
     return undefined;
   }
 
-  async function close(opening: Promise<UnsubscriberAsync | undefined>): Promise<void> {
+  /** Closes a watch once it opens; one that never opened counts as closed. */
+  async function close(opening: Promise<UnsubscriberAsync | undefined>): Promise<boolean> {
     try {
-      await (
-        await opening
-      )?.();
+      const unsubscribe = await opening;
+      return unsubscribe ? await unsubscribe() : true;
     } catch (e) {
       logger.debug('Interlinearizer: a lexicon watch did not close', e);
+      return false;
     }
   }
 
@@ -170,7 +171,8 @@ export function createHostLexicons({
     const changes = await Promise.all(
       [...held].map(([key, ref]) => readInto(registry, senses, key, ref)),
     );
-    if (changes.includes(true) && projects.get(projectId)?.senses === senses) onChange(projectId);
+    if (!disposed && changes.includes(true) && projects.get(projectId)?.senses === senses)
+      onChange(projectId);
   }
 
   /**
@@ -195,18 +197,26 @@ export function createHostLexicons({
   }
 
   function watchLink(projectId: string, project: ProjectLexicons, provider: LexiconProvider) {
-    // The watch is set before subscribing, because a provider may report while subscribing.
-    const linkWatch: LinkWatch = { opening: Promise.resolve(undefined) };
-    project.linkWatches.set(provider, linkWatch);
-    linkWatch.opening = watch(() =>
-      provider.subscribeToLink(projectId, (lexiconId) => {
-        // A watch that a later one replaced, or that was closed, may still report.
-        if (disposed || project.linkWatches.get(provider) !== linkWatch) return;
-        if (project.links[provider.authority] === lexiconId) return;
-        if (lexiconId) project.links[provider.authority] = lexiconId;
-        else delete project.links[provider.authority];
-        reconnect(projectId, project);
+    // The watch is set before subscribing, because a provider may report while subscribing, and
+    // a release prompted by that report must wait for the watch it closes to open.
+    let open!: (opening: Promise<UnsubscriberAsync | undefined>) => void;
+    const linkWatch: LinkWatch = {
+      opening: new Promise((resolve) => {
+        open = resolve;
       }),
+    };
+    project.linkWatches.set(provider, linkWatch);
+    open(
+      watch(() =>
+        provider.subscribeToLink(projectId, (lexiconId) => {
+          // A watch that a later one replaced, or that was closed, may still report.
+          if (disposed || project.linkWatches.get(provider) !== linkWatch) return;
+          if (project.links[provider.authority] === lexiconId) return;
+          if (lexiconId) project.links[provider.authority] = lexiconId;
+          else delete project.links[provider.authority];
+          reconnect(projectId, project);
+        }),
+      ),
     );
   }
 
@@ -222,7 +232,8 @@ export function createHostLexicons({
         if (linkWatch) close(linkWatch.opening);
         delete project.links[provider.authority];
       }
-      reconnect(projectId, project);
+      // A link reported while watching it may have released the project.
+      if (projects.get(projectId) === project) reconnect(projectId, project);
     });
   }
 
@@ -278,11 +289,11 @@ export function createHostLexicons({
 
     dispose: async () => {
       disposed = true;
-      await Promise.all([
+      const closed = await Promise.all([
         ...(availabilityWatches ?? []).map(close),
         ...[...projects.values()].flatMap(watchesOf).map(close),
       ]);
-      return true;
+      return closed.every(Boolean);
     },
   };
 }

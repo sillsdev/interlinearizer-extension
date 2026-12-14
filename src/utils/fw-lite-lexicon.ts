@@ -312,9 +312,9 @@ export function createFwLiteLexiconProvider(
     const connected = !!lexiconCode;
 
     /**
-     * The entry of each sense this resolver has had answered, by sense id, so that an edit reported
-     * by entry can be traced to the senses it touches. `undefined` for a sense the lexicon lacked,
-     * which a sync may yet bring under an entry no one here knows of.
+     * The entry of each sense that this resolver has resolved, by sense id. The lexicon reports
+     * edits by entry, not by sense. `undefined` for a sense that the lexicon lacked. A sync may yet
+     * bring that sense under an entry that no one here knows of.
      */
     const entryOfSense = new Map<string, string | undefined>();
 

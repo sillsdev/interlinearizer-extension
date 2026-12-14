@@ -307,14 +307,11 @@ export function outlineIndexOf(
   // `5b`.
   const label = at.verse.slice(at.verse.indexOf(':') + 1);
   return outline.findLastIndex((s) => {
-    if (
-      s.heading ||
-      s.startRef.book !== book ||
-      !s.verseStarts.some(({ chapter, number }) => chapter === chapterNum && number === label)
-    )
-      return false;
+    if (s.heading || s.startRef.book !== book) return false;
     const start = positionOf(s.id);
-    return start.verse !== at.verse || start.offset <= at.offset;
+    // Ids name a verse by its sid, which for a bridge differs from the label in verseStarts.
+    if (start.verse === at.verse) return start.offset <= at.offset;
+    return s.verseStarts.some(({ chapter, number }) => chapter === chapterNum && number === label);
   });
 }
 

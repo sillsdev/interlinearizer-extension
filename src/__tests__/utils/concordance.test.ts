@@ -860,6 +860,18 @@ function resegmentedBook() {
 const RESEGMENTED = resegmentedBook();
 const RESEGMENTED_OUTLINE = outlineOf(RESEGMENTED.segments);
 
+/** GEN 1:3, labeled `3-4`, split before "evening". */
+function splitBridge() {
+  const bridge = makeVerseBook([{ sid: 'GEN 1:3', number: '3-4', text: 'morning and evening' }]);
+  return resegmentBook(bridge, {
+    removedVerseStarts: [],
+    addedStarts: [{ tokenRef: tokenRefOf(bridge, 'evening'), surfaceText: 'evening' }],
+  });
+}
+
+const SPLIT_BRIDGE = splitBridge();
+const SPLIT_BRIDGE_OUTLINE = outlineOf(SPLIT_BRIDGE.segments);
+
 describe('segmentWords', () => {
   it("finds the words of a segment that merges verses, by the first verse's id", () => {
     expect(segmentWords(RESEGMENTED, 'GEN 1:3')).toEqual({ start: 0, end: 7 });
@@ -923,6 +935,24 @@ describe('outlineIndexOf', () => {
     ).toBe(0);
   });
 
+  it('finds the later piece of a split verse bridge whose label differs from its sid', () => {
+    expect(
+      outlineIndexOf(SPLIT_BRIDGE_OUTLINE, {
+        segment: 'GEN 1:3',
+        tokenRef: tokenRefOf(SPLIT_BRIDGE, 'evening'),
+      }),
+    ).toBe(1);
+  });
+
+  it('finds the first piece of a split verse bridge whose label differs from its sid', () => {
+    expect(
+      outlineIndexOf(SPLIT_BRIDGE_OUTLINE, {
+        segment: 'GEN 1:3',
+        tokenRef: tokenRefOf(SPLIT_BRIDGE, 'morning'),
+      }),
+    ).toBe(0);
+  });
+
   it('finds a heading by its id', () => {
     const headed = makeVerseBook([
       { sid: 'GEN 1:1', text: 'light' },
@@ -936,6 +966,12 @@ describe('outlineIndexOf', () => {
         tokenRef: heading.tokens[0].ref,
       }),
     ).toBe(1);
+  });
+
+  it("finds nothing for a word of another book's verse that the outline's book also has", () => {
+    expect(outlineIndexOf(RESEGMENTED_OUTLINE, { segment: 'EXO 1:4', tokenRef: 'EXO 1:4:0' })).toBe(
+      -1,
+    );
   });
 
   it('finds nothing for a word of a verse the outline lacks', () => {

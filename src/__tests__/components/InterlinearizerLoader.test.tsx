@@ -3944,20 +3944,6 @@ describe('InterlinearizerLoader', () => {
       ],
     };
 
-    /** Genesis 29:2–3, verse 2 split ahead of `looked`. */
-    const SPLIT_WORDS_BOOK: Book = {
-      ...GEN_1_1_BOOK,
-      segments: [
-        makeSegment('GEN 29:2', 'And he ', [makeWordToken('GEN 29:2:0', 'And')]),
-        {
-          ...makeSegment('GEN 29:2', 'looked', [makeWordToken('GEN 29:2:7', 'looked')]),
-          id: 'GEN 29:2:7',
-          startRef: { book: 'GEN', chapter: 29, verse: 2, charIndex: 7 },
-        },
-        makeSegment('GEN 29:3', 'And', [makeWordToken('GEN 29:3:0', 'And')]),
-      ],
-    };
-
     /**
      * Renders the loader on `book` parked at `verseNum` of Genesis 29, the scroll group's reference
      * held in state so each step starts from where the last one took the reader.
@@ -4287,22 +4273,6 @@ describe('InterlinearizerLoader', () => {
       expect(probeFocusRequest).toBeUndefined();
     });
 
-    it('starts from a word the reader focuses again after landing on a word of the same verse', async () => {
-      mockStaleAnalyses({
-        freeTranslationCount: 2,
-        freeTranslationSegmentIds: ['GEN 29:2:7', 'GEN 29:3'],
-      });
-      await renderWithHeldScrRef(SPLIT_WORDS_BOOK, 2);
-      await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
-      await userEvent.click(screen.getByTestId('stale-next-free-translation'));
-      await flushHost(() => probePublishFocus?.('GEN 29:2:7'));
-      await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
-
-      await userEvent.click(screen.getByTestId('stale-next-free-translation'));
-
-      expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:7');
-    });
-
     describe('from a segment with no word to focus', () => {
       beforeEach(() => {
         mockStaleAnalyses({
@@ -4318,17 +4288,6 @@ describe('InterlinearizerLoader', () => {
 
       it('moves on rather than landing there again', async () => {
         await renderWithHeldScrRef(RESUMED_PUNCTUATION_BOOK, 1);
-        await stepToNext();
-        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:13');
-
-        await stepToNext();
-
-        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
-      });
-
-      it('moves on while the word focused before landing there stays focused', async () => {
-        await renderWithHeldScrRef(RESUMED_PUNCTUATION_BOOK, 2);
-        await flushHost(() => probePublishFocus?.('GEN 29:2:0'));
         await stepToNext();
         expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:13');
 
@@ -7093,10 +7052,18 @@ describe('jumping to the segments to review', () => {
     /**
      * Renders the loader parked at `verseNum` of Genesis 29, the reference held in state so each
      * jump moves it.
+     *
+     * @returns A function that moves the reader to another verse of Genesis 29, as the scripture
+     *   picker does.
      */
-    async function renderHeld(verseNum: number): Promise<void> {
-      mockBookData({ book: STALE_BOOK });
-      await seedDraft({ ...emptyDraft(testProjectId), analysis: STALE_ONLY });
+    async function renderHeld(
+      verseNum: number,
+      book: Book = STALE_BOOK,
+      analysis: TextAnalysis = STALE_ONLY,
+    ): Promise<(toVerse: number) => Promise<void>> {
+      mockBookData({ book });
+      await seedDraft({ ...emptyDraft(testProjectId), analysis });
+      let setHeldScrRef: (scrRef: SerializedVerseRef) => void = () => {};
       const useScrollGroup = (): ScrollGroupTuple => {
         // eslint-disable-next-line react-hooks/rules-of-hooks -- stands in for the host's hook
         const [scrRef, setScrRef] = useReactState<SerializedVerseRef>({
@@ -7104,11 +7071,14 @@ describe('jumping to the segments to review', () => {
           chapterNum: 29,
           verseNum,
         });
+        setHeldScrRef = setScrRef;
         return [scrRef, setScrRef, undefined, () => {}, undefined];
       };
       await flushHost(async () => {
         renderLoader({ useWebViewScrollGroupScrRef: useScrollGroup });
       });
+      return (toVerse) =>
+        flushHost(() => setHeldScrRef({ book: 'GEN', chapterNum: 29, verseNum: toVerse }));
     }
 
     it('withdraws a pending focus request for a segment with no word to focus', async () => {
@@ -7132,6 +7102,66 @@ describe('jumping to the segments to review', () => {
       await pressAlt('PageDown');
 
       expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
+    });
+
+    describe('after a Next free translation jump into a split verse', () => {
+      /** {@link STALE_BOOK} with verse 2 split ahead of `gamma`. */
+      const SPLIT_BOOK: Book = {
+        ...STALE_BOOK,
+        segments: [
+          makeSegment('GEN 29:1', 'Then', [makeWordToken('GEN 29:1:0', 'Then')]),
+          makeSegment('GEN 29:2', 'Alpha ', [makeWordToken('GEN 29:2:0', 'Alpha')]),
+          {
+            ...makeSegment('GEN 29:2', 'gamma', [makeWordToken('GEN 29:2:6', 'gamma')]),
+            id: 'GEN 29:2:6',
+            startRef: { book: 'GEN', chapter: 29, verse: 2, charIndex: 6 },
+          },
+          makeSegment('GEN 29:3', 'Beta', [makeWordToken('GEN 29:3:0', 'Beta')]),
+        ],
+      };
+
+      /** {@link STALE_ONLY}'s words, `Alpha` also approved and `gamma` left to review. */
+      const SPLIT_STALE: TextAnalysis = {
+        ...STALE_ONLY,
+        tokenAnalyses: [
+          ...STALE_ONLY.tokenAnalyses,
+          { ...FIXTURE_STAMPS, id: 'ta-alpha', surfaceText: 'Alpha', gloss: { en: 'alpha' } },
+        ],
+        tokenAnalysisLinks: [
+          ...STALE_ONLY.tokenAnalysisLinks,
+          makeTokenLink('ta-alpha', 'GEN 29:2:0', { surfaceText: 'Alpha' }),
+        ],
+        segmentAnalyses: [],
+        segmentAnalysisLinks: [],
+      };
+
+      /** Renders at verse 1 and jumps to the part of verse 2 showing a stale free translation. */
+      async function jumpToStalePart(): Promise<(toVerse: number) => Promise<void>> {
+        mockStaleAnalyses({ freeTranslationCount: 1, freeTranslationSegmentIds: ['GEN 29:2:6'] });
+        const moveToVerse = await renderHeld(1, SPLIT_BOOK, SPLIT_STALE);
+        await userEvent.click(screen.getByTestId('stale-next-free-translation'));
+        await flushHost();
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:6');
+        return moveToVerse;
+      }
+
+      it('moves on from where that jump landed', async () => {
+        await jumpToStalePart();
+
+        await pressAlt('PageDown');
+
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:3');
+      });
+
+      it('starts from the verse again once the reader leaves and returns', async () => {
+        const moveToVerse = await jumpToStalePart();
+        await moveToVerse(3);
+        await moveToVerse(2);
+
+        await pressAlt('PageDown');
+
+        expect(probeRecenterRequest?.segmentId).toBe('GEN 29:2:6');
+      });
     });
 
     it('turns the free translation line on to show a segment needing review only for its stale free translation', async () => {

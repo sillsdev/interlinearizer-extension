@@ -7,11 +7,19 @@ import type { ReactNode } from 'react';
 import {
   INTERNAL_NAV_TTL_MS,
   InterlinearNavProvider,
+  landedSegmentId,
   useInterlinearNav,
   usePublishedFocus,
+  useReaderSegmentIndex,
 } from '../../components/InterlinearNavContext';
 import { RECENTER_FADE_MS } from '../../components/recenter-fade';
-import { makeScrollGroupHook, type ScrollGroupTuple } from '../test-helpers';
+import {
+  makeScrollGroupHook,
+  makeVerseBook,
+  outlineOf,
+  tokenRefOf,
+  type ScrollGroupTuple,
+} from '../test-helpers';
 
 /** Renders {@link useInterlinearNav} inside a provider wired to the given scroll-group hook. */
 function renderNav(hook: () => ScrollGroupTuple) {
@@ -591,6 +599,156 @@ describe('InterlinearNavContext', () => {
       act(() => result.current.nav.publishedFocus.publish('GEN 1:1:0'));
 
       expect(onChange).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  const PLACE: SerializedVerseRef = { book: 'GEN', chapterNum: 1, verseNum: 2 };
+  const BOOK = makeVerseBook([
+    { sid: 'GEN 1:1', text: 'In the beginning' },
+    { sid: 'GEN 1:2', text: 'And the earth ' },
+    { heading: 's1', verseId: 'GEN 1:2', text: 'The Earth', charIndex: 14 },
+    { sid: 'GEN 1:2', text: 'was without form', charOffset: 14 },
+  ]);
+  const OUTLINE = outlineOf(BOOK.segments);
+  const [, firstOfVerse, heading, secondOfVerse] = OUTLINE;
+
+  describe('jump landings', () => {
+    const wordlessHeading = { ...heading, wordTokenCount: 0 };
+
+    it('names the landed segment while the reader stays at its verse', () => {
+      const { result } = renderNavMutable(PLACE);
+
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      expect(landedSegmentId(result.current.jumpLandings.get(), PLACE, undefined)).toBe(
+        secondOfVerse.id,
+      );
+    });
+
+    it('names no landed segment once the reader is at another verse', () => {
+      const { result } = renderNavMutable(PLACE);
+
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      expect(
+        landedSegmentId(result.current.jumpLandings.get(), { ...PLACE, verseNum: 1 }, undefined),
+      ).toBeUndefined();
+    });
+
+    it('names no landed segment that holds words once any word is focused, even the one focused before the jump', () => {
+      const { result } = renderNavMutable(PLACE);
+      const before = tokenRefOf(BOOK, 'earth');
+      act(() => result.current.publishedFocus.publish(before));
+
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      expect(landedSegmentId(result.current.jumpLandings.get(), PLACE, before)).toBeUndefined();
+    });
+
+    it('names a landed segment that holds no words while the focus it left stays', () => {
+      const { result } = renderNavMutable(PLACE);
+      const left = tokenRefOf(BOOK, 'earth');
+      act(() => result.current.publishedFocus.publish(left));
+
+      act(() => result.current.jumpLandings.record(wordlessHeading));
+
+      expect(landedSegmentId(result.current.jumpLandings.get(), PLACE, left)).toBe(heading.id);
+    });
+
+    it('names no landed segment that holds no words once the reader focuses another word', () => {
+      const { result } = renderNavMutable(PLACE);
+      act(() => result.current.publishedFocus.publish(tokenRefOf(BOOK, 'earth')));
+
+      act(() => result.current.jumpLandings.record(wordlessHeading));
+
+      expect(
+        landedSegmentId(result.current.jumpLandings.get(), PLACE, tokenRefOf(BOOK, 'without')),
+      ).toBeUndefined();
+    });
+
+    it('forgets the landing once the reader leaves its verse, and has none on returning', () => {
+      const { result, rerender, setRef } = renderNavMutable(PLACE);
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      setRef({ ...PLACE, verseNum: 3 });
+      rerender();
+      setRef({ ...PLACE });
+      rerender();
+
+      expect(result.current.jumpLandings.get()).toBeUndefined();
+    });
+
+    it('tells subscribers when it drops the landing', () => {
+      const { result, rerender, setRef } = renderNavMutable(PLACE);
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+      const onChange = jest.fn();
+      result.current.jumpLandings.subscribe(onChange);
+
+      setRef({ ...PLACE, verseNum: 3 });
+      rerender();
+
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a landing in another verse until the reader has arrived there and left', () => {
+      const { result, rerender, setRef } = renderNavMutable({ ...PLACE, verseNum: 1 });
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      setRef({ ...PLACE, verseNum: 3 });
+      rerender();
+      const onTheWay = result.current.jumpLandings.get();
+      setRef({ ...PLACE });
+      rerender();
+      const arrived = result.current.jumpLandings.get();
+      setRef({ ...PLACE, verseNum: 1 });
+      rerender();
+
+      expect(onTheWay?.segment.id).toBe(secondOfVerse.id);
+      expect(arrived?.segment.id).toBe(secondOfVerse.id);
+      expect(result.current.jumpLandings.get()).toBeUndefined();
+    });
+  });
+
+  describe('reader segment index', () => {
+    /** Renders the nav surface alongside the reader's segment index in `outline` at {@link PLACE}. */
+    function renderReaderIndex(outline: typeof OUTLINE | undefined) {
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <InterlinearNavProvider useWebViewScrollGroupScrRef={makeScrollGroupHook(PLACE)}>
+          {children}
+        </InterlinearNavProvider>
+      );
+      return renderHook(
+        () => ({ nav: useInterlinearNav(), index: useReaderSegmentIndex(outline, PLACE) }),
+        { wrapper },
+      );
+    }
+
+    it("places the reader at the verse's first segment before any focus or landing", () => {
+      const { result } = renderReaderIndex(OUTLINE);
+
+      expect(result.current.index).toBe(OUTLINE.indexOf(firstOfVerse));
+    });
+
+    it('places the reader at the segment holding the published focus', () => {
+      const { result } = renderReaderIndex(OUTLINE);
+
+      act(() => result.current.nav.publishedFocus.publish(tokenRefOf(BOOK, 'without')));
+
+      expect(result.current.index).toBe(OUTLINE.indexOf(secondOfVerse));
+    });
+
+    it('places the reader at the segment the last jump landed on', () => {
+      const { result } = renderReaderIndex(OUTLINE);
+
+      act(() => result.current.nav.jumpLandings.record(heading));
+
+      expect(result.current.index).toBe(OUTLINE.indexOf(heading));
+    });
+
+    it('places the reader nowhere without an outline', () => {
+      const { result } = renderReaderIndex(undefined);
+
+      expect(result.current.index).toBe(-1);
     });
   });
 

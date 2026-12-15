@@ -202,6 +202,18 @@ describe('outlineRangeOf', () => {
     expect(outlineRangeOf(splitOutline, 'GEN 29:2')).toStrictEqual({ start: 1, end: 2 });
   });
 
+  it('finds the segment of a lettered verse part, not a later part of the verse', () => {
+    const parted = makeVerseBook([
+      { sid: 'GEN 29:1a', text: 'Then Jacob' },
+      { sid: 'GEN 29:1b', text: 'went on' },
+    ]);
+
+    expect(outlineRangeOf(outlineOf(parted.segments), ref('Jacob', parted))).toStrictEqual({
+      start: 0,
+      end: 1,
+    });
+  });
+
   it('finds nothing for a token of a verse the book lacks', () => {
     expect(outlineRangeOf(outline, 'GEN 29:9:0')).toBeUndefined();
   });

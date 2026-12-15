@@ -87,12 +87,13 @@ async function anyLinkedStale(
   analysisIds: readonly string[],
 ): Promise<boolean> {
   if (analysisIds.length === 0) return false;
-  const links = await repository.findLinksToAnalyses([...analysisIds]);
-  return [
-    ...links.tokenAnalysisLinks,
-    ...links.phraseAnalysisLinks,
-    ...links.segmentAnalysisLinks,
-  ].some(({ status }) => status === 'stale');
+  const links = await repository.findLinksToAnalyses([...analysisIds], ['stale']);
+  return (
+    links.tokenAnalysisLinks.length +
+      links.phraseAnalysisLinks.length +
+      links.segmentAnalysisLinks.length >
+    0
+  );
 }
 
 /**

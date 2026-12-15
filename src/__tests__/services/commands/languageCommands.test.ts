@@ -36,14 +36,18 @@ async function repositoryOver(analysis: Partial<TextAnalysis>): Promise<DraftRep
   return repository;
 }
 
-/** Stages the change over `repository`'s stored draft, applies it, and reads the draft back. */
+/**
+ * Stages the change over the payloads holding the moved or deleted tag's text, applies it, and
+ * reads the draft back.
+ */
 async function change(
   repository: DraftRepository,
   request: Omit<ChangeAnalysisLanguagesRequest, 'now'>,
 ) {
   const buffer = new ChangeBuffer(repository);
-  const { draft } = await repository.exportAll();
-  const outcome = await changeAnalysisLanguages(buffer, draft.analysis, { ...request, now: NOW });
+  const tag = request.retag?.from ?? request.deleteTextOf;
+  const stored = tag === undefined ? emptyAnalysis() : await repository.findPayloadsWithTextIn(tag);
+  const outcome = await changeAnalysisLanguages(buffer, stored, { ...request, now: NOW });
   await repository.apply(buffer.toChangeSet('changeAnalysisLanguages'));
   return { outcome, draft: await repository.getWholeDraft() };
 }
@@ -87,7 +91,8 @@ describe('changeAnalysisLanguages', () => {
     });
     expect(draft.analysisLanguages).toEqual(['es']);
     const [token] = draft.analysis.tokenAnalyses;
-    expect(token).toMatchObject({ gloss: { es: 'fish' }, updatedAt: NOW });
+    expect(token.gloss).toStrictEqual({ es: 'fish' });
+    expect(token.updatedAt).toBe(NOW);
     expect(token.morphemes?.[0].gloss).toEqual({ es: 'fish' });
     expect(draft.analysis.phraseAnalyses[0].gloss).toEqual({ es: 'whale' });
   });
@@ -115,10 +120,8 @@ describe('changeAnalysisLanguages', () => {
       freeTranslations: 1,
       skipped: { glosses: 0, freeTranslations: 0 },
     });
-    expect(draft.analysis.segmentAnalyses[0]).toMatchObject({
-      freeTranslation: { es: 'Big.' },
-      updatedAt: NOW,
-    });
+    expect(draft.analysis.segmentAnalyses[0].freeTranslation).toStrictEqual({ es: 'Big.' });
+    expect(draft.analysis.segmentAnalyses[0].updatedAt).toBe(NOW);
   });
 
   it('folds an analysis the move makes identical to another into it', async () => {
@@ -201,14 +204,10 @@ describe('changeAnalysisLanguages', () => {
 
     expect(outcome).toEqual({ deletedText: { glosses: 1, freeTranslations: 1 } });
     expect(draft.analysisLanguages).toEqual(['en']);
-    expect(draft.analysis.tokenAnalyses[0]).toMatchObject({
-      gloss: { en: 'fish' },
-      updatedAt: NOW,
-    });
-    expect(draft.analysis.segmentAnalyses[0]).toMatchObject({
-      freeTranslation: { en: 'Big.' },
-      updatedAt: NOW,
-    });
+    expect(draft.analysis.tokenAnalyses[0].gloss).toStrictEqual({ en: 'fish' });
+    expect(draft.analysis.tokenAnalyses[0].updatedAt).toBe(NOW);
+    expect(draft.analysis.segmentAnalyses[0].freeTranslation).toStrictEqual({ en: 'Big.' });
+    expect(draft.analysis.segmentAnalyses[0].updatedAt).toBe(NOW);
   });
 
   it('removes a token analysis and its links once the deletion leaves it holding nothing', async () => {
@@ -237,6 +236,25 @@ describe('changeAnalysisLanguages', () => {
 
     expect(draft.analysis.segmentAnalyses).toEqual([]);
     expect(draft.analysis.segmentAnalysisLinks).toEqual([]);
+  });
+
+  it('folds payloads that the deletion changes into one another', async () => {
+    const repository = await repositoryOver({
+      tokenAnalyses: [
+        tokenAnalysis('ta-1', { gloss: { en: 'pez', fr: 'a' } }),
+        tokenAnalysis('ta-2', { gloss: { en: 'pez', fr: 'b' } }),
+      ],
+      tokenAnalysisLinks: [makeTokenLink('ta-1', 'GEN 1:1:0'), makeTokenLink('ta-2', 'GEN 1:2:0')],
+    });
+
+    const { draft } = await change(repository, { analysisLanguages: ['en'], deleteTextOf: 'fr' });
+
+    const [kept] = draft.analysis.tokenAnalyses;
+    expect(draft.analysis.tokenAnalyses).toHaveLength(1);
+    expect(draft.analysis.tokenAnalysisLinks.map(({ analysisId }) => analysisId)).toEqual([
+      kept.id,
+      kept.id,
+    ]);
   });
 
   it('folds payloads that differed only in the deleted language', async () => {

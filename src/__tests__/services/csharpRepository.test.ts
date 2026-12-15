@@ -79,8 +79,8 @@ describe('CSharpRepository', () => {
       },
       {
         command: 'findLinksToAnalyses',
-        call: (r) => r.findLinksToAnalyses(['a']),
-        sent: { ids: ['a'] },
+        call: (r) => r.findLinksToAnalyses(['a'], ['stale']),
+        sent: { ids: ['a'], statuses: ['stale'] },
       },
       {
         command: 'findLinksInBooks',
@@ -110,6 +110,11 @@ describe('CSharpRepository', () => {
         sent: { placeCount: SUMMARY_PLACE_COUNT },
       },
       { command: 'countTextByTag', call: (r) => r.countTextByTag(), sent: {} },
+      {
+        command: 'findPayloadsWithTextIn',
+        call: (r) => r.findPayloadsWithTextIn('fr'),
+        sent: { tag: 'fr' },
+      },
     ];
 
     it.each(cases)('$command sends its command and answers with the reply', async (c) => {

@@ -17,9 +17,11 @@ import { provenance, writeResults } from '../results';
 import { readCaptureMeta } from '../usj-cache';
 
 const RUNS = Number(process.env.PERF_RUNS ?? 3);
+/** Narrows a run to the operations whose keys start with it; opening a session always runs. */
+const ONLY = process.env.PERF_ONLY;
 /** How long PAPI waits on one request before failing it. */
 const PAPI_LIMIT_MS = 30_000;
-/** The tag that the whole-language delete moves the analysis to. */
+/** The tag that the whole-language move and delete give the analysis. */
 const OTHER_LANGUAGE = 'qaa';
 const quiet = { error: () => {} };
 
@@ -100,6 +102,11 @@ class Series {
   }
 }
 
+/** Whether the run measures the operation under `key`. */
+function wants(key: string): boolean {
+  return !ONLY || key.startsWith(ONLY);
+}
+
 /** How many token links name each analysis. */
 function usesByAnalysis(links: readonly TokenAnalysisLink[]): Map<string, number> {
   const uses = new Map<string, number>();
@@ -109,9 +116,9 @@ function usesByAnalysis(links: readonly TokenAnalysisLink[]): Map<string, number
 
 /**
  * Seeds the tier into a project on the host, then times opening a session on it on the C# store,
- * edits, deletes, and a whole-language delete with its undo and redo. Each edit run ends with an
- * untimed undo. A failure partway returns the series measured so far, with the error and the step
- * or request where it struck.
+ * edits, deletes, a whole-language move, and a whole-language delete with its undo and redo. Each
+ * edit run ends with an untimed undo. A failure partway returns the series measured so far, with
+ * the error and the step or request where it struck.
  */
 async function measureTier(papi: FakePapi, name: string, books: readonly Book[]) {
   const draft: DraftProject = JSON.parse(readDraftJson(name));
@@ -232,6 +239,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
       label: string,
       edit: (run: number) => Promise<unknown>,
     ) => {
+      if (!wants(key)) return undefined;
       const s = series(key, label);
       for (let i = 0; i < RUNS; i += 1) {
         // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
@@ -264,6 +272,18 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
       edits['interlinearizer.deleteAnalyses']({ sessionId, analysisIds: [mostUsed] }),
     );
 
+    await timeEdit('moveLanguageText', `move ${language} text`, () =>
+      edits['interlinearizer.changeAnalysisLanguages']({
+        sessionId,
+        analysisLanguages: [OTHER_LANGUAGE],
+        retag: { from: language, to: OTHER_LANGUAGE },
+      }),
+    );
+
+    if (!wants('deleteLanguageText')) {
+      await untimed('close sessions', () => sessions.closeAll());
+      return;
+    }
     const deleteLanguage = series('deleteLanguageText', `delete ${language} text`);
     const undoLanguage = series('undoDeleteLanguageText', `undo delete ${language} text`);
     const redoLanguage = series('redoDeleteLanguageText', `redo delete ${language} text`);

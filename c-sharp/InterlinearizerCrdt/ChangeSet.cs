@@ -125,6 +125,12 @@ public record AnalysisLinks(
     List<PhraseAnalysisLink> PhraseAnalysisLinks,
     List<SegmentAnalysisLink> SegmentAnalysisLinks);
 
+/// <summary>Payloads of every kind, one list per kind, each in no set order.</summary>
+public record AnalysisPayloads(
+    List<TokenAnalysis> TokenAnalyses,
+    List<PhraseAnalysis> PhraseAnalyses,
+    List<SegmentAnalysis> SegmentAnalyses);
+
 /// <summary>The links that attach to tokens, each list in no set order.</summary>
 public record TokenLinks(List<TokenAnalysisLink> TokenAnalysisLinks, List<PhraseAnalysisLink> PhraseAnalysisLinks);
 

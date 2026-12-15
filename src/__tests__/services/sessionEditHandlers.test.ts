@@ -282,6 +282,40 @@ describe('sessionEditHandlers', () => {
     expect(draft.analysisLanguages).toStrictEqual(['en']);
   });
 
+  it('reads no payloads for a change of the language list alone', async () => {
+    const { edits, sessionId, sessions } = await handlersOver();
+    const { repository } = await sessions.run(sessionId, async (session) => session);
+    const findPayloads = jest.spyOn(repository, 'findPayloadsWithTextIn');
+    const getWholeDraft = jest.spyOn(repository, 'getWholeDraft');
+
+    await edits['interlinearizer.changeAnalysisLanguages']({
+      sessionId,
+      analysisLanguages: ['es', 'en'],
+    });
+
+    expect(findPayloads).not.toHaveBeenCalled();
+    expect(getWholeDraft).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a move', { retag: { from: 'en', to: 'es' } }],
+    ['a deletion', { deleteTextOf: 'en' }],
+  ])("reads only the payloads holding the tag's text for %s", async (_case, change) => {
+    const { edits, sessionId, sessions } = await handlersOver();
+    const { repository } = await sessions.run(sessionId, async (session) => session);
+    const findPayloads = jest.spyOn(repository, 'findPayloadsWithTextIn');
+    const getWholeDraft = jest.spyOn(repository, 'getWholeDraft');
+
+    await edits['interlinearizer.changeAnalysisLanguages']({
+      sessionId,
+      analysisLanguages: ['es'],
+      ...change,
+    });
+
+    expect(findPayloads.mock.calls).toStrictEqual([['en']]);
+    expect(getWholeDraft).not.toHaveBeenCalled();
+  });
+
   it('changes the language list alone while a book cannot be read', async () => {
     const { edits, sessionId, sessions } = await handlersOver();
     const { repository } = await sessions.run(sessionId, async (session) => session);

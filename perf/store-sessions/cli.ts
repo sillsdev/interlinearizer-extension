@@ -245,6 +245,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
           saved = saved && { ...saved, analysis: emptyAnalysis(), segmentation: undefined };
           return saved;
         },
+        setAnalysisLanguages: async () => {},
       };
       const tierSessions = sessionsOn(summary, (s) =>
         openStoreProject(send, savedProjects, s, ({ moved, total }) => {

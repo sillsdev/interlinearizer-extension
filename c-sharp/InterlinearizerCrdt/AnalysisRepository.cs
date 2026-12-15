@@ -488,7 +488,7 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     {
         var deleted = new Dictionary<Guid, IObjectBase>();
         if (unstoredCreateIds.Count == 0) return deleted;
-        // One query for every id, because a query per id makes undoing a large delete take tens of seconds.
+        // One query reads the snapshots of all the ids, because a query per id makes undoing a large delete take tens of seconds.
         var latest = new Dictionary<Guid, ObjectSnapshot>();
         await foreach (var snapshot in db.Snapshots.AsNoTracking().Include(s => s.Commit)
                            .Where(s => unstoredCreateIds.Contains(s.EntityId)).DefaultOrder().AsAsyncEnumerable())

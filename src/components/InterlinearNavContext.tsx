@@ -49,6 +49,16 @@ export type FadePhase = 'idle' | 'out' | 'in';
  */
 export type NavOrigin = 'internal' | 'external';
 
+/** Who asked for a focus request: `history` for undo and redo, `request` for anything else. */
+export type FocusRequestOrigin = 'request' | 'history';
+
+/** A pending focus request. */
+export type FocusRequest = Readonly<{
+  /** Book-prefixed token ref or segment id, e.g. `"LUK 2:4:0"` or `"LUK 2:4"`. */
+  ref: string;
+  origin: FocusRequestOrigin;
+}>;
+
 /** A request that the segment list recenter for a jump. */
 export type RecenterRequest = Readonly<{
   /** Verse jumped to. */
@@ -312,8 +322,9 @@ export interface InterlinearNav {
    * replaces an unclaimed first.
    *
    * @param ref - Book-prefixed token ref or segment id, e.g. `"LUK 2:4:0"` or `"LUK 2:4"`.
+   * @param origin - Who asks for the focus; `request` when omitted.
    */
-  requestFocusToken: (ref: string) => void;
+  requestFocusToken: (ref: string, origin?: FocusRequestOrigin) => void;
   /** Withdraws any pending focus request, for a navigation that asks to focus no token. */
   cancelFocusRequest: () => void;
   /**
@@ -337,17 +348,17 @@ export interface InterlinearNav {
    * replaced asks before the requested one arrives.
    *
    * @param bookCode - 3-letter book code, e.g. `"LUK"`.
-   * @returns The requested token ref or segment id, or `undefined` when no request names this book.
+   * @returns The request, or `undefined` when no request names this book.
    */
-  consumeFocusRequest: (bookCode: string) => string | undefined;
+  consumeFocusRequest: (bookCode: string) => FocusRequest | undefined;
   /**
    * Reads the pending focus request for a book without claiming it, so a view mounting that book
    * can start on the requested token rather than moving there after its first render.
    *
    * @param bookCode - 3-letter book code, e.g. `"LUK"`.
-   * @returns The requested token ref or segment id, or `undefined` when no request names this book.
+   * @returns The request, or `undefined` when no request names this book.
    */
-  peekFocusRequest: (bookCode: string) => string | undefined;
+  peekFocusRequest: (bookCode: string) => FocusRequest | undefined;
   /**
    * The word the reader focused in the book view, which a surface beside the view reads through
    * {@link usePublishedFocus}.
@@ -455,7 +466,7 @@ export function InterlinearNavProvider({
   // callback — otherwise two claims in one commit both see it and it is handed out twice. Written
   // only from the callbacks below, never during render, so a render React discards cannot resurrect
   // an already-claimed request.
-  const pendingFocusTokenRef = useRef<string | undefined>(undefined);
+  const pendingFocusTokenRef = useRef<FocusRequest | undefined>(undefined);
 
   // The ref alone cannot wake a consumer, hence state alongside it — a forward-only count rather
   // than the request value mirrored, so a claim and a fresh request for the same token landing in
@@ -463,8 +474,8 @@ export function InterlinearNavProvider({
   // render, and the request sits unclaimable in the ref.
   const [focusRequestCount, setFocusRequestCount] = useState(0);
 
-  const requestFocusToken = useCallback((ref: string) => {
-    pendingFocusTokenRef.current = ref;
+  const requestFocusToken = useCallback((ref: string, origin: FocusRequestOrigin = 'request') => {
+    pendingFocusTokenRef.current = { ref, origin };
     setFocusRequestCount((count) => count + 1);
   }, []);
 
@@ -480,14 +491,14 @@ export function InterlinearNavProvider({
 
   const consumeFocusRequest = useCallback((bookCode: string) => {
     const pending = pendingFocusTokenRef.current;
-    if (pending === undefined || bookOfRef(pending) !== bookCode) return undefined;
+    if (pending === undefined || bookOfRef(pending.ref) !== bookCode) return undefined;
     pendingFocusTokenRef.current = undefined;
     return pending;
   }, []);
 
   const peekFocusRequest = useCallback((bookCode: string) => {
     const pending = pendingFocusTokenRef.current;
-    return pending !== undefined && bookOfRef(pending) === bookCode ? pending : undefined;
+    return pending !== undefined && bookOfRef(pending.ref) === bookCode ? pending : undefined;
   }, []);
 
   // Abandon a request whose book the user has navigated past, so one left unclaimed by a load that
@@ -497,7 +508,7 @@ export function InterlinearNavProvider({
   // and its `navigate`, while the reference still names the old book.
   useEffect(() => {
     const pending = pendingFocusTokenRef.current;
-    if (pending === undefined || bookOfRef(pending) === scrRef.book) return;
+    if (pending === undefined || bookOfRef(pending.ref) === scrRef.book) return;
     pendingFocusTokenRef.current = undefined;
   }, [scrRef.book]);
 

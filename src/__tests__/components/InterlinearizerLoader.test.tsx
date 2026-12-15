@@ -28,7 +28,11 @@ import {
 } from 'react';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useGlossDispatch, usePhraseDispatch } from '../../components/AnalysisStore';
-import { useInterlinearNav, type RecenterRequest } from '../../components/InterlinearNavContext';
+import {
+  type FocusRequest,
+  useInterlinearNav,
+  type RecenterRequest,
+} from '../../components/InterlinearNavContext';
 import InterlinearizerLoader, {
   BOOK_NAME_TIMEOUT_MS,
   UNDO_NOTIFICATION_DURATION_MS,
@@ -240,7 +244,7 @@ let mountStoreProbe = false;
 let probeCreatePhrase: ((tokens: TokenSnapshot[]) => void) | undefined;
 
 /** The token a pending focus request names in GEN, read by the probe. */
-let probeFocusRequest: string | undefined;
+let probeFocusRequest: FocusRequest | undefined;
 
 /** The latest recenter request, read by the probe. */
 let probeRecenterRequest: RecenterRequest | undefined;
@@ -4242,7 +4246,7 @@ describe('InterlinearizerLoader', () => {
 
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
 
-      expect(probeFocusRequest).toBe('GEN 29:3');
+      expect(probeFocusRequest?.ref).toBe('GEN 29:3');
     });
 
     it('asks the segment list to recenter on that segment', async () => {
@@ -4265,7 +4269,7 @@ describe('InterlinearizerLoader', () => {
       });
       await renderWithHeldScrRef(THREE_VERSE_BOOK, 3);
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
-      expect(probeFocusRequest).toBe('GEN 29:1');
+      expect(probeFocusRequest?.ref).toBe('GEN 29:1');
 
       await userEvent.click(screen.getByTestId('stale-next-free-translation'));
       await flushHost();
@@ -5803,7 +5807,7 @@ describe('undo and redo', () => {
       expect(setScrRef).toHaveBeenLastCalledWith({ book: 'GEN', chapterNum: 1, verseNum: 5 });
     });
 
-    it('focuses the token an undone edit was made at', async () => {
+    it('asks, as history, to focus the token an undone edit was made at', async () => {
       await renderWithScrRefSpy();
       await flushHost(() => probeWriteGloss?.('GEN 1:5:0', 'word', 'mot'));
 
@@ -5811,7 +5815,7 @@ describe('undo and redo', () => {
         fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
       });
 
-      expect(probeFocusRequest).toBe('GEN 1:5:0');
+      expect(probeFocusRequest).toEqual({ ref: 'GEN 1:5:0', origin: 'history' });
     });
 
     it('takes the reader to the verse a redone edit was made in', async () => {
@@ -6906,7 +6910,7 @@ describe('jumping to the segments to review', () => {
 
     await pressAlt('PageDown');
 
-    expect(probeFocusRequest).toBe('GEN 29:3:0');
+    expect(probeFocusRequest?.ref).toBe('GEN 29:3:0');
   });
 
   it('stops at a word whose sense has no gloss in the analysis language, past one whose sense has', async () => {
@@ -7085,7 +7089,7 @@ describe('jumping to the segments to review', () => {
       await renderHeld(1);
       await pressAlt('PageDown');
       await pressAlt('PageDown');
-      expect(probeFocusRequest).toBe('GEN 29:3:0');
+      expect(probeFocusRequest?.ref).toBe('GEN 29:3:0');
 
       await pressAlt('PageUp');
 
@@ -7196,7 +7200,7 @@ describe('jumping to the segments to review', () => {
 
       await pressAlt('PageDown');
 
-      expect(probeFocusRequest).toBe('GEN 29:3');
+      expect(probeFocusRequest?.ref).toBe('GEN 29:3');
     });
 
     it('leaves the free translation line off for a segment needing review for a stale gloss', async () => {
@@ -7214,7 +7218,7 @@ describe('jumping to the segments to review', () => {
 
       await pressAlt('PageDown');
 
-      expect(probeFocusRequest).toBe('GEN 29:3:0');
+      expect(probeFocusRequest?.ref).toBe('GEN 29:3:0');
     });
   });
 

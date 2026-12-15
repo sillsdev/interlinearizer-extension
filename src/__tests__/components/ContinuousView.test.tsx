@@ -1171,6 +1171,56 @@ describe('ContinuousView scroll behavior', () => {
     );
   });
 
+  it('glides for an undo or redo that lands in a mounted group', async () => {
+    const strip = renderStrip(makeBook(), { focus: 'tok-0' });
+    const stripClass = () => screen.getByTestId('strip-fade-wrapper').className;
+    await waitFor(() => expect(stripClass()).toContain('tw:opacity-100'));
+    scrollIntoViewMock.mockClear();
+
+    strip.setFocus('tok-2', 'history');
+
+    expect(stripClass()).toContain('tw:opacity-100');
+    await waitFor(() =>
+      expect(scrollIntoViewMock).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: 'smooth' }),
+      ),
+    );
+  });
+
+  it('fades for an undo or redo that lands outside the mounted groups', async () => {
+    const strip = renderStrip(makeLargeBook(300), { focus: 'large-tok-10' });
+    const stripClass = () => screen.getByTestId('strip-fade-wrapper').className;
+    await waitFor(() => expect(stripClass()).toContain('tw:opacity-100'));
+
+    strip.setFocus('large-tok-250', 'history');
+
+    expect(stripClass()).toContain('tw:opacity-0');
+  });
+
+  it('keeps the arrows disabled when the window mounts the target of a fading undo or redo', async () => {
+    const strip = renderStrip(makeLargeBook(300), { focus: 'large-tok-150' });
+    await waitFor(() =>
+      expect(screen.getByTestId('strip-fade-wrapper')).toHaveClass('tw:opacity-100'),
+    );
+    const lastMounted = [
+      ...screen.getByTestId('token-strip').querySelectorAll('[data-phrase-group="true"]'),
+    ].at(-1)?.textContent;
+    const target = Number(lastMounted?.replace('word', '')) + 1;
+
+    strip.setFocus(`large-tok-${target}`, 'history');
+    act(() => {
+      global.triggerIntersection(screen.getByTestId('strip-trailing-sentinel'), true);
+    });
+
+    expect(screen.getByText(`word${target}`)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '%interlinearizer_continuousView_previousToken%' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: '%interlinearizer_continuousView_nextToken%' }),
+    ).toBeDisabled();
+  });
+
   /**
    * Renders ContinuousView focused at tok-1 (the last phrase of GEN 29:1) so a single Next step
    * crosses into GEN 29:2. The slot between tok-0 and tok-1 lives in GEN 29:1 and shows a link icon

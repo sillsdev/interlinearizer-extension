@@ -280,16 +280,25 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
       }),
     );
 
-    if (!wants('deleteLanguageText')) {
+    const languageKeys = ['deleteLanguageText', 'undoDeleteLanguageText', 'redoDeleteLanguageText'];
+    if (!languageKeys.some(wants)) {
       await untimed('close sessions', () => sessions.closeAll());
       return;
     }
-    const deleteLanguage = series('deleteLanguageText', `delete ${language} text`);
-    const undoLanguage = series('undoDeleteLanguageText', `undo delete ${language} text`);
-    const redoLanguage = series('redoDeleteLanguageText', `redo delete ${language} text`);
+    /**
+     * Returns a function that times its callback under `key` when `key` is measured, and otherwise
+     * runs the callback untimed.
+     */
+    const step = (key: string, label: string) => {
+      const s = wants(key) ? series(key, label) : undefined;
+      return (run: () => Promise<unknown>) => (s ? s.time(run) : untimed(label, run));
+    };
+    const deleteLanguage = step('deleteLanguageText', `delete ${language} text`);
+    const undoLanguage = step('undoDeleteLanguageText', `undo delete ${language} text`);
+    const redoLanguage = step('redoDeleteLanguageText', `redo delete ${language} text`);
     for (let i = 0; i < RUNS; i += 1) {
       // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
-      await deleteLanguage.time(() =>
+      await deleteLanguage(() =>
         edits['interlinearizer.changeAnalysisLanguages']({
           sessionId,
           analysisLanguages: [OTHER_LANGUAGE],
@@ -297,9 +306,9 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         }),
       );
       // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
-      await undoLanguage.time(() => sessions.undo(sessionId));
+      await undoLanguage(() => sessions.undo(sessionId));
       // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
-      await redoLanguage.time(() => sessions.redo(sessionId));
+      await redoLanguage(() => sessions.redo(sessionId));
       // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
       await untimed(`undo redo of delete ${language} text`, () => sessions.undo(sessionId));
     }

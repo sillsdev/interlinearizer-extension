@@ -12,7 +12,7 @@ import * as languageTags from '../../utils/language-tags';
 import { segmentationForBook } from '../../utils/segmentation';
 import { DraftRepository } from '../../services/draftRepository';
 import { BOOK, GLOSSED, glossing, ref, sessionOver } from '../cache/session-source';
-import { makeVerseBook } from '../test-helpers';
+import { FIXTURE_STAMPS, makeTokenLink, makeVerseBook, tokenRefOf } from '../test-helpers';
 
 /**
  * The concordance handlers over a session of a draft holding `analysis`, {@link GLOSSED} by default,
@@ -306,6 +306,34 @@ describe('getConcordance', () => {
     };
     await handlers['interlinearizer.getConcordance']({ sessionId, request });
     await edit('writeGloss', glossing('well', 'spring'));
+
+    const json = await handlers['interlinearizer.getConcordance']({ sessionId, request });
+
+    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['well']);
+  });
+
+  it('finds a gloss approved at a place that a re-anchor pass has moved since the last gloss search', async () => {
+    const withDeepWell = makeVerseBook([
+      { sid: 'GEN 29:1', text: 'Then Jacob went on his journey' },
+      { sid: 'GEN 29:2', text: 'And he looked, and behold a deep well' },
+      { sid: 'GEN 29:4', text: 'And Jacob said' },
+    ]);
+    const { handlers, sessions, sessionId } = await handlersOver({
+      analysis: {
+        tokenAnalyses: [
+          { id: 'ta-spring', ...FIXTURE_STAMPS, surfaceText: 'well', gloss: { en: 'spring' } },
+        ],
+        tokenAnalysisLinks: [
+          makeTokenLink('ta-spring', tokenRefOf(withDeepWell, 'well'), { surfaceText: 'well' }),
+        ],
+      },
+    });
+    const request: ConcordanceRequest = {
+      ...FIRST_ROW,
+      search: { text: 'spring', field: 'gloss' },
+    };
+    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await sessions.reanchorBook('src', BOOK);
 
     const json = await handlers['interlinearizer.getConcordance']({ sessionId, request });
 

@@ -105,6 +105,9 @@ export class EditHistory {
 
   private appliedCount = 0;
 
+  /** How many re-anchor passes with changes the history has applied, recorded or not. */
+  private changingPassCount = 0;
+
   /**
    * @param repository - The repository whose edits the history applies and reverts.
    * @param reanchorBooks - Gives the changes that re-anchor what an undo or redo would restore;
@@ -136,6 +139,14 @@ export class EditHistory {
   /** How many edits, undos and redos the history has applied to the repository. */
   get applied(): number {
     return this.appliedCount;
+  }
+
+  /**
+   * Advances with each edit, undo or redo that the history applies, and with each re-anchor pass
+   * that has changes.
+   */
+  get revision(): number {
+    return this.appliedCount + this.changingPassCount;
   }
 
   /**
@@ -252,6 +263,7 @@ export class EditHistory {
       anchoredTo: { bookCode: book.bookRef, textVersion: book.textVersion },
     });
     this.recordPass(book);
+    if (changes) this.changingPassCount += 1;
     return changes && { changes: applied, inverse: invertChangeSet(changes, applied) };
   }
 

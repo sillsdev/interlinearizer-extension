@@ -33,6 +33,17 @@ const STRING_KEYS = [
 const NO_STALE: readonly StaleFreeTranslation[] = [];
 
 /**
+ * Moves the focus to the free-translation input after `input` in document order. Does nothing from
+ * the last one.
+ */
+function focusNextFreeTranslation(input: HTMLInputElement) {
+  const inputs = Array.from(
+    input.ownerDocument.querySelectorAll<HTMLInputElement>('input[data-free-translation]'),
+  );
+  inputs[inputs.indexOf(input) + 1]?.focus();
+}
+
+/**
  * Segment whose input was focused when it unmounted, so the replacement can take the focus back.
  *
  * Focusing this input makes its segment active, which hydrates the segment — and hydration swaps
@@ -150,6 +161,7 @@ export default function SegmentFreeTranslationInput({
     <input
       aria-label={localizedStrings['%interlinearizer_freeTranslationInput_label%']}
       data-draft-field={draft === committed ? 'committed' : 'pending'}
+      data-free-translation
       className={`tw:mt-2 tw:w-full tw:rounded tw:border tw:border-border tw:bg-background tw:px-1.5 tw:py-0.5 tw:text-sm tw:outline-none tw:focus:border-ring tw:focus:ring-1 tw:focus:ring-ring ${
         adopted && draft === adopted.text ? 'tw:gloss-stale' : 'tw:text-foreground'
       }`}
@@ -168,6 +180,11 @@ export default function SegmentFreeTranslationInput({
         commitDraft();
       }}
       onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        focusNextFreeTranslation(e.currentTarget);
+      }}
       onFocus={() => {
         isFocusedRef.current = true;
         onFocus?.();

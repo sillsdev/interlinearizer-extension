@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SegmentFreeTranslationInput from '../../components/SegmentFreeTranslationInput';
 import type { StaleFreeTranslation } from '../../utils/stale-free-translations';
@@ -150,6 +150,57 @@ describe('SegmentFreeTranslationInput', () => {
     );
 
     expect(screen.getByTestId('segment-free-translation-input')).not.toHaveFocus();
+  });
+
+  describe('on Enter', () => {
+    /** Renders the free-translation inputs of GEN 1:1 and GEN 1:2. */
+    function renderTwo() {
+      render(
+        <>
+          <SegmentFreeTranslationInput segmentId="GEN 1:1" surfaceText="In the beginning" />
+          <SegmentFreeTranslationInput segmentId="GEN 1:2" surfaceText="The earth was empty" />
+        </>,
+      );
+      return screen.getAllByTestId('segment-free-translation-input');
+    }
+
+    it("moves to the next segment's free translation", async () => {
+      const user = userEvent.setup();
+      const [first, second] = renderTwo();
+
+      await user.type(first, '{Enter}');
+
+      expect(second).toHaveFocus();
+    });
+
+    it('stays on the last free translation', async () => {
+      const user = userEvent.setup();
+      const [, second] = renderTwo();
+
+      await user.type(second, '{Enter}');
+
+      expect(second).toHaveFocus();
+    });
+
+    it('stays put with Shift held', async () => {
+      const user = userEvent.setup();
+      const [first] = renderTwo();
+
+      await user.type(first, '{Shift>}{Enter}{/Shift}');
+
+      expect(first).toHaveFocus();
+    });
+
+    it('stays put while an input method is composing', async () => {
+      const user = userEvent.setup();
+      const [first] = renderTwo();
+      await user.click(first);
+
+      // user-event can't simulate an input method's composition.
+      fireEvent.keyDown(first, { key: 'Enter', isComposing: true });
+
+      expect(first).toHaveFocus();
+    });
   });
 
   describe('with a stale translation', () => {

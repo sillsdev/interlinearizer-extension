@@ -176,6 +176,9 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
   ) => {
     const opened = new AnalysisSessions({
       findProject: async () => summary,
+      createProject: () => {
+        throw new Error('no new projects here');
+      },
       openDraftRepository: () => {
         throw new Error('no drafts here');
       },
@@ -241,6 +244,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
       };
       const savedProjects: SavedProjects = {
         getProject: async () => saved,
+        markStoreProject: async () => {},
         clearAnalysis: async () => {
           saved = saved && { ...saved, analysis: emptyAnalysis(), segmentation: undefined };
           return saved;

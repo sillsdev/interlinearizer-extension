@@ -5,7 +5,11 @@ import os from 'os';
 import path from 'path';
 import { performance } from 'perf_hooks';
 import { AnalysisSessions, type SessionHost } from '../../src/services/analysisSessions';
-import { type CommandSender, openHostProject } from '../../src/services/csharpRepository';
+import {
+  type CommandSender,
+  openHostProject,
+  REPOSITORY_COMMAND_PREFIX,
+} from '../../src/services/csharpRepository';
 import { sessionEditHandlers } from '../../src/services/sessionEditHandlers';
 import { openStoreProject, type SavedProjects } from '../../src/services/storeProjects';
 import { emptyAnalysis } from '../../src/types/empty-factories';
@@ -180,6 +184,8 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         throw new Error('no imports here');
       },
       openCSharpRepository: openRepository,
+      releaseCSharpSource: (id) =>
+        send(`${REPOSITORY_COMMAND_PREFIX}closeSource`, { sourceProjectId: id }),
       getInterfaceLanguages: async () => ['en'],
       startTextRead: async () => {},
       stopTextRead: async () => {},

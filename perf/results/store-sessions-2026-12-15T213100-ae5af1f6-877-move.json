@@ -1,0 +1,49 @@
+{
+  "kind": "store-sessions",
+  "commit": "ae5af1f6d0046bd15aa320455508b285a5c2df77",
+  "dirty": true,
+  "coreCommit": "33250c6784cf27ea9bd6e0f0a8a729c7644f9f67",
+  "recordedAt": "2026-12-15T21:31:00.227Z",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz",
+    "cores": 8,
+    "memoryGb": 42,
+    "os": "Linux 7.3.8-1-cachyos",
+    "node": "v24.22.2",
+    "loadAverage": [2.53, 2.2, 2.08]
+  },
+  "runs": 1,
+  "movesOnly": true,
+  "papiLimitMs": 30000,
+  "tiers": {
+    "large": {
+      "links": 516135,
+      "typicalUses": 2,
+      "mostUses": 18490,
+      "firstOpenMove": {
+        "total": {
+          "runs": 1,
+          "medianMs": 199462.798,
+          "p90Ms": 199462.798,
+          "minMs": 199462.798,
+          "maxMs": 199462.798
+        },
+        "requests": 65,
+        "slowestRequestMs": 6303,
+        "slowestCommand": "interlinearizer.repository.apply"
+      },
+      "reopenResumedMove": {
+        "total": {
+          "runs": 1,
+          "medianMs": 111182.128,
+          "p90Ms": 111182.128,
+          "minMs": 111182.128,
+          "maxMs": 111182.128
+        },
+        "requests": 34,
+        "slowestRequestMs": 4363,
+        "slowestCommand": "interlinearizer.repository.apply"
+      }
+    }
+  }
+}

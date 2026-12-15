@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Interlinearizer.Crdt.Entities;
 using SIL.Harmony;
 using SIL.Harmony.Changes;
+using SIL.Harmony.Db;
 
 namespace Interlinearizer.Crdt;
 
@@ -487,11 +488,22 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     {
         var deleted = new Dictionary<Guid, IObjectBase>();
         if (unstoredCreateIds.Count == 0) return deleted;
-        var everStored = await db.Snapshots.Where(s => unstoredCreateIds.Contains(s.EntityId)).Select(s => s.EntityId).Distinct().ToListAsync();
-        foreach (var id in everStored)
+        // One query reads the snapshots of all the ids, because a query per id makes undoing a large delete take tens of seconds.
+        var latest = new Dictionary<Guid, ObjectSnapshot>();
+        await foreach (var snapshot in db.Snapshots.AsNoTracking().Include(s => s.Commit)
+                           .Where(s => unstoredCreateIds.Contains(s.EntityId)).DefaultOrder().AsAsyncEnumerable())
         {
-            var previous = (await dataModel.GetLatestSnapshotByObjectId(id)).Entity;
-            var kind = kinds.First(k => k.CreateIds.Contains(id));
+            latest[snapshot.EntityId] = snapshot;
+        }
+        var kindOf = new Dictionary<Guid, IKindChanges>();
+        foreach (var kind in kinds)
+        {
+            foreach (var id in kind.CreateIds) kindOf.TryAdd(id, kind);
+        }
+        foreach (var (id, snapshot) in latest)
+        {
+            var previous = snapshot.Entity;
+            var kind = kindOf[id];
             var previousAs = kinds.FirstOrDefault(k => k.IsKindOf(previous))?.Name
                 ?? (previous is InterlinearProject ? "interlinear project" : previous.GetType().Name);
             if (previousAs != kind.Name) throw new ArgumentException($"The {kind.Name} {id} has been stored as kind {previousAs}", "changes");

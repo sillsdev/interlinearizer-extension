@@ -241,15 +241,15 @@ export function sessionConcordanceHandlers({
 
   /**
    * The gloss index that each session's latest gloss search built, with the state that it was built
-   * against. Later searches reuse it until an edit, undo or redo is applied, the analysis language
-   * changes, or the text is read again.
+   * against. Later searches reuse it until the session's history changes the stored analysis, the
+   * analysis language changes, or the text is read again.
    */
   const glossIndexes = new WeakMap<
     Session,
     Readonly<{
       entries: ConcordanceEntryList;
       analysisLanguage: string;
-      applied: number;
+      revision: number;
       index: GlossIndex;
     }>
   >();
@@ -269,7 +269,7 @@ export function sessionConcordanceHandlers({
     if (
       kept?.entries === entries &&
       kept.analysisLanguage === analysisLanguage &&
-      kept.applied === history.applied
+      kept.revision === history.revision
     )
       return kept.index;
     const approved = await repository.findApprovalsByForm(entries.forms);
@@ -277,7 +277,7 @@ export function sessionConcordanceHandlers({
       ...new Set(Object.values(approved).flatMap(Object.values)),
     ]);
     const index = buildGlossIndex(approved, analyses, analysisLanguage);
-    glossIndexes.set(session, { entries, analysisLanguage, applied: history.applied, index });
+    glossIndexes.set(session, { entries, analysisLanguage, revision: history.revision, index });
     return index;
   }
 

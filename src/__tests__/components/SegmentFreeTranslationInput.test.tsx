@@ -191,11 +191,12 @@ describe('SegmentFreeTranslationInput', () => {
       expect(first).toHaveFocus();
     });
 
-    // user-event can't simulate an input method's composition.
-    it('stays put while an input method is composing', () => {
+    it('stays put while an input method is composing', async () => {
+      const user = userEvent.setup();
       const [first] = renderTwo();
-      first.focus();
+      await user.click(first);
 
+      // user-event can't simulate an input method's composition.
       fireEvent.keyDown(first, { key: 'Enter', isComposing: true });
 
       expect(first).toHaveFocus();

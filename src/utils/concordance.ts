@@ -2,11 +2,10 @@ import { Canon } from '@sillsdev/scripture';
 import type { Book, ReadonlyBook, SenseRef, TokenAnalysis } from 'interlinearizer';
 import type { Collator } from 'platform-bible-utils';
 import type { ApprovalsByForm } from '../types/analysis-repository';
-import type { OutlineSegment } from '../types/segment-pages';
 import { isWordToken } from '../types/type-guards';
 import { normalizeSurfaceForm } from './analysis-identity';
 import { multiStringText } from './multi-string';
-import { positionOf, verseOfId } from './verse-ref';
+import { positionOf } from './verse-ref';
 
 /** One place in the source text where a word form appears, carried with the verse it sits in. */
 export interface ConcordanceOccurrence {
@@ -289,30 +288,6 @@ export function segmentWords(
   const wordsIn = (s: ReadonlyBook['segments'][number]) => s.tokens.filter(isWordToken).length;
   const start = book.segments.slice(0, index).reduce((sum, s) => sum + wordsIn(s), 0);
   return { start, end: start + wordsIn(book.segments[index]) };
-}
-
-/**
- * Index in `outline` of the segment holding `occurrence`, whatever verses the outline's segments
- * merge or split; -1 when no segment of `outline` holds the occurrence.
- */
-export function outlineIndexOf(
-  outline: readonly OutlineSegment[],
-  occurrence: Pick<ConcordanceOccurrence, 'segment' | 'tokenRef'>,
-): number {
-  const heading = outline.findIndex((s) => s.heading && s.id === occurrence.segment);
-  if (heading !== -1) return heading;
-  const at = positionOf(occurrence.tokenRef);
-  const { book, chapterNum } = verseOfId(occurrence.tokenRef);
-  // The full verse label, part letter included: a word of `5a` must never resolve to a segment of
-  // `5b`.
-  const label = at.verse.slice(at.verse.indexOf(':') + 1);
-  return outline.findLastIndex((s) => {
-    if (s.heading || s.startRef.book !== book) return false;
-    const start = positionOf(s.id);
-    // Ids name a verse by its sid, which for a bridge differs from the label in verseStarts.
-    if (start.verse === at.verse) return start.offset <= at.offset;
-    return s.verseStarts.some(({ chapter, number }) => chapter === chapterNum && number === label);
-  });
 }
 
 /** Files every word of a tokenized book under the form it matches under. */

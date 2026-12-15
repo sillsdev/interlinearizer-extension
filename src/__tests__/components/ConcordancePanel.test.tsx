@@ -35,15 +35,20 @@ import {
 // What the reading status shows is its own concern; these cover only when the panel shows it.
 jest.mock('../../components/TextReadingStatus');
 
-/** The token the last focus request named, as claimed by {@link FocusRequestProbe}. */
+/** The token the last focus request named, as claimed by {@link ViewFocusProbe}. */
 let claimedFocusRequest: string | undefined;
 
-/** Claims any focus request the panel raised for `bookCode`, standing in for the view. */
-function FocusRequestProbe({ bookCode }: Readonly<{ bookCode: string }>) {
-  const { consumeFocusRequest, focusRequestCount } = useInterlinearNav();
+/**
+ * Stands in for the view's focus: claims a GEN or EXO focus request that the panel raises, and
+ * publishes its token. A navigation that carries no request withdraws the published focus.
+ */
+function ViewFocusProbe() {
+  const { consumeFocusRequest, focusRequestCount, publishedFocus, scrRef } = useInterlinearNav();
   useEffect(() => {
-    claimedFocusRequest = consumeFocusRequest(bookCode)?.ref;
-  }, [bookCode, consumeFocusRequest, focusRequestCount]);
+    const claimed = (consumeFocusRequest('GEN') ?? consumeFocusRequest('EXO'))?.ref;
+    if (claimed !== undefined) claimedFocusRequest = claimed;
+    publishedFocus.publish(claimed);
+  }, [consumeFocusRequest, focusRequestCount, publishedFocus, scrRef]);
   return undefined;
 }
 
@@ -168,7 +173,7 @@ function panelTree(options: PanelOptions = {}) {
       }
     >
       <>
-        <FocusRequestProbe bookCode="EXO" />
+        <ViewFocusProbe />
         {options.beside}
         {options.navigatesFrom ? (
           <NavigatedPanel {...props} />
@@ -695,15 +700,11 @@ describe('ConcordancePanel', () => {
         text: textOf({ books: [HEADED_BOOK] }),
         navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
         scope: 'section',
-        localizedStrings: panelStrings({
-          '%interlinearizer_concordance_scope_segment%': 'Segment {scope}',
-        }),
       });
 
       await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
       await settle();
 
-      expect(screen.getByTestId('concordance-scope-segment')).toHaveTextContent('Segment GEN 1:3');
       expect(listedForms()).toEqual(['day', 'days', 'good', 'it', 'was']);
     });
 
@@ -795,6 +796,7 @@ describe('ConcordancePanel', () => {
         beside: <NavigateProbe />,
         text: textOf({ books: [HEADED_BOOK] }),
         book: HEADED_BOOK,
+        outline: outlineOf(HEADED_BOOK.segments),
         navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
         scope: 'book',
       });

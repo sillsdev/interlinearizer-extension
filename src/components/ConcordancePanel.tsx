@@ -18,7 +18,7 @@ import ConcordanceQueryControls, {
   CONCORDANCE_QUERY_STRING_KEYS,
 } from './ConcordanceQueryControls';
 import ConcordanceRowView, { CONCORDANCE_ROW_STRING_KEYS } from './ConcordanceRowView';
-import { useInterlinearNav } from './InterlinearNavContext';
+import { useInterlinearNav, useReaderSegmentIndex } from './InterlinearNavContext';
 import SortableColumnHeader, { columnSortDirection } from './SortableColumnHeader';
 import SidePanelSplit, { sidePanelDetailId } from './SidePanelSplit';
 import SidePanelTabs, { SIDE_PANEL_TAB_STRING_KEYS } from './SidePanelTabs';
@@ -33,7 +33,6 @@ import {
 import useFetchedRowWindow from '../hooks/useFetchedRowWindow';
 import type { ConcordanceRowSummary } from '../services/sessionConcordanceHandlers';
 import {
-  outlineIndexOf,
   scopeAround,
   scopeReference,
   sectionAt,
@@ -45,7 +44,6 @@ import {
 } from '../utils/concordance';
 import { runVerses } from '../utils/page-failures';
 import { perfMark, perfMeasure } from '../utils/perf-marks';
-import { segmentContainsVerse } from '../utils/verse-ref';
 import type { OutlineSegment } from '../types/segment-pages';
 
 /**
@@ -160,10 +158,9 @@ export default function ConcordancePanel({
   const { book, chapterNum, verseNum } = currentRef;
 
   /**
-   * The verse that the last jump to an occurrence went to, with the occurrence and its section. A
-   * heading's words sit in the section that the heading opens, whereas a jump to them lands on the
-   * verse before the heading. A verse can also hold several segments, so while the view stays on
-   * that verse, the section and segment scopes keep the occurrence's section and segment.
+   * The verse that the last jump to an occurrence went to, and the occurrence's section, which the
+   * section scope keeps while the view stays on that verse. The section can differ from the verse's
+   * own, because a jump to a heading's words lands on the verse before the heading.
    */
   const [jump, setJump] = useState<
     | Readonly<{
@@ -171,7 +168,6 @@ export default function ConcordancePanel({
         chapter: number;
         verse: number;
         section: number;
-        occurrence: Pick<ConcordanceOccurrence, 'segment' | 'tokenRef'>;
         /** Whether the view has reached the verse; once it has, leaving the verse ends the jump. */
         landed: boolean;
       }>
@@ -185,27 +181,9 @@ export default function ConcordancePanel({
   if (jump && atJump && !jump.landed) setJump({ ...jump, landed: true });
   if (jump && !atJump && jump.landed) setJump(undefined);
   const jumpedSection = atJump ? jump.section : undefined;
-  const jumpedOccurrence = atJump ? jump.occurrence : undefined;
-  /**
-   * Index in `outline` of the segment scope's segment: the one holding the jumped-to occurrence,
-   * else the first segment that holds the verse in view; -1 when there is no outline or it lacks
-   * that segment.
-   */
-  const segmentIndex = useMemo(
-    () =>
-      (outline &&
-        (jumpedOccurrence
-          ? outlineIndexOf(outline, jumpedOccurrence)
-          : outline.findIndex((segment) =>
-              segmentContainsVerse(segment, { book, chapterNum, verseNum }),
-            ))) ??
-      -1,
-    [outline, jumpedOccurrence, book, chapterNum, verseNum],
-  );
-  // Without an outline segment, the host takes the first segment of the jumped-to occurrence's verse
-  // or heading, else of the verse in view.
-  const segmentId =
-    outline?.[segmentIndex]?.id ?? jumpedOccurrence?.segment ?? `${book} ${chapterNum}:${verseNum}`;
+  const segmentIndex = useReaderSegmentIndex(outline, currentRef);
+  // Without an outline segment, the host takes the first segment of the verse in view.
+  const segmentId = outline?.[segmentIndex]?.id ?? `${book} ${chapterNum}:${verseNum}`;
   const sectionScope = useMemo(
     (): SectionScope => ({
       kind: 'section',
@@ -350,7 +328,6 @@ export default function ConcordancePanel({
         chapter: occurrence.chapter,
         verse: occurrence.verse,
         section: occurrence.section,
-        occurrence: { segment: occurrence.segment, tokenRef: occurrence.tokenRef },
         landed: false,
       });
       navigate({

@@ -4,7 +4,7 @@ import type { TokenAnalysis } from 'interlinearizer';
 import { Collator } from 'platform-bible-utils';
 import type { ApprovalsByForm } from '../../types/analysis-repository';
 import { resegmentBook } from '../../parsers/papi/resegmentBook';
-import { FIXTURE_STAMPS, makeVerseBook, outlineOf, tokenRefOf } from '../test-helpers';
+import { FIXTURE_STAMPS, makeVerseBook, tokenRefOf } from '../test-helpers';
 import {
   CONTEXT_RADIUS,
   ConcordanceEntryList,
@@ -15,7 +15,6 @@ import {
   deriveConcordanceRows,
   filterConcordanceEntries,
   indexBook,
-  outlineIndexOf,
   scopeAround,
   scopeReference,
   sectionAt,
@@ -917,19 +916,6 @@ function resegmentedBook() {
 }
 
 const RESEGMENTED = resegmentedBook();
-const RESEGMENTED_OUTLINE = outlineOf(RESEGMENTED.segments);
-
-/** GEN 1:3, labeled `3-4`, split before "evening". */
-function splitBridge() {
-  const bridge = makeVerseBook([{ sid: 'GEN 1:3', number: '3-4', text: 'morning and evening' }]);
-  return resegmentBook(bridge, {
-    removedVerseStarts: [],
-    addedStarts: [{ tokenRef: tokenRefOf(bridge, 'evening'), surfaceText: 'evening' }],
-  });
-}
-
-const SPLIT_BRIDGE = splitBridge();
-const SPLIT_BRIDGE_OUTLINE = outlineOf(SPLIT_BRIDGE.segments);
 
 describe('segmentWords', () => {
   it("finds the words of a segment that merges verses, by the first verse's id", () => {
@@ -949,93 +935,5 @@ describe('segmentWords', () => {
 
   it('finds no words for a segment the book lacks', () => {
     expect(segmentWords(RESEGMENTED, 'GEN 2:1')).toBeUndefined();
-  });
-});
-
-describe('outlineIndexOf', () => {
-  it('finds the merged segment holding a word of a later verse', () => {
-    expect(
-      outlineIndexOf(RESEGMENTED_OUTLINE, {
-        segment: 'GEN 1:4',
-        tokenRef: tokenRefOf(RESEGMENTED, 'good'),
-      }),
-    ).toBe(0);
-  });
-
-  it('finds the later piece of a split verse holding a word after the split', () => {
-    expect(
-      outlineIndexOf(RESEGMENTED_OUTLINE, {
-        segment: 'GEN 1:5',
-        tokenRef: tokenRefOf(RESEGMENTED, 'night'),
-      }),
-    ).toBe(2);
-  });
-
-  it('finds the first piece of a split verse holding a word before the split', () => {
-    expect(
-      outlineIndexOf(RESEGMENTED_OUTLINE, {
-        segment: 'GEN 1:5',
-        tokenRef: tokenRefOf(RESEGMENTED, 'day'),
-      }),
-    ).toBe(1);
-  });
-
-  it('finds the segment of a lettered verse part, not a later part of the verse', () => {
-    const parted = makeVerseBook([
-      { sid: 'GEN 1:5a', text: 'day' },
-      { sid: 'GEN 1:5b', text: 'night' },
-    ]);
-
-    expect(
-      outlineIndexOf(outlineOf(parted.segments), {
-        segment: 'GEN 1:5a',
-        tokenRef: tokenRefOf(parted, 'day'),
-      }),
-    ).toBe(0);
-  });
-
-  it('finds the later piece of a split verse bridge whose label differs from its sid', () => {
-    expect(
-      outlineIndexOf(SPLIT_BRIDGE_OUTLINE, {
-        segment: 'GEN 1:3',
-        tokenRef: tokenRefOf(SPLIT_BRIDGE, 'evening'),
-      }),
-    ).toBe(1);
-  });
-
-  it('finds the first piece of a split verse bridge whose label differs from its sid', () => {
-    expect(
-      outlineIndexOf(SPLIT_BRIDGE_OUTLINE, {
-        segment: 'GEN 1:3',
-        tokenRef: tokenRefOf(SPLIT_BRIDGE, 'morning'),
-      }),
-    ).toBe(0);
-  });
-
-  it('finds a heading by its id', () => {
-    const headed = makeVerseBook([
-      { sid: 'GEN 1:1', text: 'light' },
-      { heading: 's1', verseId: 'GEN 1:1', text: 'Light' },
-    ]);
-    const heading = headed.segments[1];
-
-    expect(
-      outlineIndexOf(outlineOf(headed.segments), {
-        segment: heading.id,
-        tokenRef: heading.tokens[0].ref,
-      }),
-    ).toBe(1);
-  });
-
-  it("finds nothing for a word of another book's verse that the outline's book also has", () => {
-    expect(outlineIndexOf(RESEGMENTED_OUTLINE, { segment: 'EXO 1:4', tokenRef: 'EXO 1:4:0' })).toBe(
-      -1,
-    );
-  });
-
-  it('finds nothing for a word of a verse the outline lacks', () => {
-    expect(outlineIndexOf(RESEGMENTED_OUTLINE, { segment: 'GEN 2:1', tokenRef: 'GEN 2:1:0' })).toBe(
-      -1,
-    );
   });
 });

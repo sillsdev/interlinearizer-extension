@@ -181,6 +181,19 @@ describe('outlineRangeOf', () => {
       });
   });
 
+  it('finds the later piece of a split bridge, whose id names the verse by its SID', () => {
+    const bridge = makeVerseBook([{ sid: 'GEN 1:3', number: '3-4', text: 'morning and evening' }]);
+    const split = resegmentBook(bridge, {
+      removedVerseStarts: [],
+      addedStarts: [{ tokenRef: ref('evening', bridge), surfaceText: 'evening' }],
+    });
+
+    expect(outlineRangeOf(outlineOf(split.segments), ref('evening', bridge))).toStrictEqual({
+      start: 1,
+      end: 2,
+    });
+  });
+
   it('finds a segment by its id', () => {
     expect(outlineRangeOf(outline, 'GEN 29:4')).toStrictEqual({
       start: segmentOrder.get('GEN 29:4'),

@@ -926,6 +926,35 @@ describe('ConcordancePanel', () => {
     });
   });
 
+  describe('searching', () => {
+    /** Types `text` into the search box, then waits for the rows. */
+    async function search(text: string) {
+      await userEvent.type(
+        screen.getByPlaceholderText('%interlinearizer_concordance_searchPlaceholder_surfaceForm%'),
+        text,
+      );
+      await settle();
+    }
+
+    it('lists only the forms whose spelling the search matches', async () => {
+      await renderPanel({ scope: 'text' });
+
+      await search('LIG');
+
+      expect(listedForms()).toEqual(['light']);
+    });
+
+    it('says no word matches the search when none does', async () => {
+      await renderPanel({ scope: 'text' });
+
+      await search('zz');
+
+      expect(screen.getByTestId('concordance-filtered-empty')).toHaveTextContent(
+        '%interlinearizer_concordance_searchEmpty%',
+      );
+    });
+  });
+
   it('closes from its own close control', async () => {
     const onClose = jest.fn();
     await renderPanel({ onClose });

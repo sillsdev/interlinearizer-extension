@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import ConcordanceQueryControls, {
   CONCORDANCE_QUERY_STRING_KEYS,
 } from '../../components/ConcordanceQueryControls';
-import type { ConcordanceScopeKind } from '../../utils/concordance';
+import type { ConcordanceScopeKind, ConcordanceSearchField } from '../../utils/concordance';
 
 const STRINGS: Record<string, string> = {
   ...Object.fromEntries(CONCORDANCE_QUERY_STRING_KEYS.map((key) => [key, key])),
@@ -23,24 +23,32 @@ const REFERENCES = {
 };
 
 /** Renders the controls, returning the user and the callbacks that record each change. */
-function renderControls(options: Partial<{ scopeKind: ConcordanceScopeKind }> = {}) {
+function renderControls(
+  options: Partial<{ scopeKind: ConcordanceScopeKind; searchField: ConcordanceSearchField }> = {},
+) {
   const user = userEvent.setup();
   const onSortChange = jest.fn();
   const onScopeKindChange = jest.fn();
+  const onSearchChange = jest.fn();
+  const onSearchFieldChange = jest.fn();
   render(
     <ConcordanceQueryControls
       filters={{}}
       localizedStrings={STRINGS}
       onFiltersChange={() => {}}
       onScopeKindChange={onScopeKindChange}
+      onSearchChange={onSearchChange}
+      onSearchFieldChange={onSearchFieldChange}
       onSortChange={onSortChange}
       reversed={false}
       scopeKind={options.scopeKind ?? 'book'}
       scopeReferences={REFERENCES}
+      search=""
+      searchField={options.searchField ?? 'surfaceForm'}
       sort="occurrenceCount"
     />,
   );
-  return { user, onSortChange, onScopeKindChange };
+  return { user, onSortChange, onScopeKindChange, onSearchChange, onSearchFieldChange };
 }
 
 describe('ConcordanceQueryControls', () => {
@@ -87,6 +95,40 @@ describe('ConcordanceQueryControls', () => {
 
     expect(screen.getByTestId('concordance-scope-text')).toHaveTextContent(
       '%interlinearizer_concordance_scope_text%',
+    );
+  });
+
+  it('reports the search typed', async () => {
+    const { user, onSearchChange } = renderControls();
+
+    await user.type(screen.getByRole('textbox'), 'w');
+
+    expect(onSearchChange).toHaveBeenCalledWith('w');
+  });
+
+  it('reports the search field picked', async () => {
+    const { user, onSearchFieldChange } = renderControls();
+
+    await user.click(screen.getByTestId('concordance-search-field-gloss'));
+
+    expect(onSearchFieldChange).toHaveBeenCalledWith('gloss');
+  });
+
+  it('prompts for words while searching surface forms', () => {
+    renderControls();
+
+    expect(screen.getByRole('textbox')).toHaveAttribute(
+      'placeholder',
+      '%interlinearizer_concordance_searchPlaceholder_surfaceForm%',
+    );
+  });
+
+  it('prompts for glosses while searching glosses', () => {
+    renderControls({ searchField: 'gloss' });
+
+    expect(screen.getByRole('textbox')).toHaveAttribute(
+      'placeholder',
+      '%interlinearizer_concordance_searchPlaceholder_gloss%',
     );
   });
 });

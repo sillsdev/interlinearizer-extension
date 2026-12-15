@@ -9,6 +9,8 @@ import {
   type Pt9ClusterDrop,
   type Pt9ClusterDropReason,
   type Pt9ImportReport,
+  type Pt9SetupText,
+  type Pt9SetupTexts,
   type Pt9UnreadableFile,
 } from '../../converters/pt9';
 import { ModalShell } from './ModalShell';
@@ -43,6 +45,10 @@ const PT9_IMPORT_MODAL_STRING_KEYS: `%${string}%`[] = [
   '%interlinearizer_pt9ImportModal_copyFailed%',
   '%interlinearizer_pt9ImportModal_dropLine%',
   '%interlinearizer_pt9ImportModal_missingBooks%',
+  '%interlinearizer_pt9ImportModal_modelText_label%',
+  '%interlinearizer_pt9ImportModal_outputText_label%',
+  '%interlinearizer_pt9ImportModal_setupText%',
+  '%interlinearizer_pt9ImportModal_missingTexts%',
   '%interlinearizer_pt9ImportModal_filesTooLarge%',
   '%interlinearizer_pt9ImportModal_filesNeverLoaded%',
   '%interlinearizer_pt9ImportModal_staleKept%',
@@ -314,6 +320,62 @@ function DroppedClusterList({
   );
 }
 
+/**
+ * Rows naming the model and output texts of the PT9 setups, each with its setup's gloss language
+ * when it has one. A note names the texts that have no PT10 project.
+ */
+function SetupTextLines({
+  setupTexts,
+  localizedStrings,
+}: Readonly<{ setupTexts: Pt9SetupTexts[]; localizedStrings: LanguageStrings }>) {
+  const describe = (text: Pt9SetupText, languageId: string | undefined) =>
+    languageId === undefined
+      ? text.name
+      : formatReplacementString(localizedStrings['%interlinearizer_pt9ImportModal_setupText%'], {
+          text: text.name,
+          language: languageId,
+        });
+  const modelTexts = setupTexts.flatMap(({ modelText, languageId }) =>
+    modelText ? [describe(modelText, languageId)] : [],
+  );
+  const outputTexts = setupTexts.flatMap(({ outputText, languageId }) =>
+    outputText ? [describe(outputText, languageId)] : [],
+  );
+  const missingTexts = [
+    ...new Set(
+      setupTexts.flatMap(({ modelText, outputText }) =>
+        [modelText, outputText].flatMap((text) =>
+          text && text.projectId === undefined ? [text.name] : [],
+        ),
+      ),
+    ),
+  ];
+  return (
+    <>
+      {modelTexts.length > 0 && (
+        <ReportRow
+          label={localizedStrings['%interlinearizer_pt9ImportModal_modelText_label%']}
+          value={modelTexts.join(', ')}
+        />
+      )}
+      {outputTexts.length > 0 && (
+        <ReportRow
+          label={localizedStrings['%interlinearizer_pt9ImportModal_outputText_label%']}
+          value={outputTexts.join(', ')}
+        />
+      )}
+      {missingTexts.length > 0 && (
+        <p className="tw:text-sm tw:text-muted-foreground" data-testid="pt9-missing-texts">
+          {formatReplacementString(
+            localizedStrings['%interlinearizer_pt9ImportModal_missingTexts%'],
+            { texts: missingTexts.join(', ') },
+          )}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** One labeled row of the report summary. */
 function ReportRow({ label, value }: Readonly<{ label: string; value: string }>) {
   return (
@@ -509,6 +571,7 @@ function Pt9ImportReportView({
               : ''
           }`}
         />
+        <SetupTextLines setupTexts={report.setupTexts} localizedStrings={localizedStrings} />
         {dropTotal > 0 && (
           <>
             <ReportRow

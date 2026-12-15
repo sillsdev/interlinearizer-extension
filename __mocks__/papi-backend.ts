@@ -18,6 +18,7 @@ const mockWriteUserData = jest.fn();
 const mockDeleteUserData = jest.fn();
 const mockNotificationsSend = jest.fn();
 const mockProjectDataProvidersGet = jest.fn();
+const mockGetMetadataForAllProjects = jest.fn();
 const mockGetLocalizedString = jest.fn();
 const mockGetLocalizedProjectTitle = jest.fn();
 const mockCreateNetworkEventEmitterAsync = jest.fn();
@@ -50,6 +51,9 @@ const papi = {
   },
   projectDataProviders: {
     get: mockProjectDataProvidersGet,
+  },
+  projectLookup: {
+    getMetadataForAllProjects: mockGetMetadataForAllProjects,
   },
   localization: {
     getLocalizedString: mockGetLocalizedString,
@@ -98,6 +102,7 @@ const defaultExport = {
   __mockDeleteUserData: mockDeleteUserData,
   __mockNotificationsSend: mockNotificationsSend,
   __mockProjectDataProvidersGet: mockProjectDataProvidersGet,
+  __mockGetMetadataForAllProjects: mockGetMetadataForAllProjects,
   __mockGetLocalizedString: mockGetLocalizedString,
   __mockGetLocalizedProjectTitle: mockGetLocalizedProjectTitle,
   __mockCreateNetworkEventEmitterAsync: mockCreateNetworkEventEmitterAsync,

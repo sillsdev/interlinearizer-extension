@@ -1957,6 +1957,7 @@ describe('InterlinearizerLoader', () => {
       },
       filesPt9NeverLoads: [],
       filesTooLargeToRead: [],
+      setupTexts: [],
     };
 
     const FRESH_IMPORT_SUMMARY = { ...STUB_IMPORT_PROJECT, updatedAt: '2026-08-21T00:00:00Z' };

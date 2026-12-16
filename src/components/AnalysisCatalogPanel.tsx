@@ -214,7 +214,8 @@ export type AnalysisCatalogPanelHandle = Readonly<{
   filterTo: (filters: CatalogFilters) => void;
   /**
    * Searches for `text`, clearing the filters so nothing else hides a row. When `analysisId` is
-   * given and the listing holds its row, also scrolls to that row and shows its detail.
+   * given and the listing holds its row, also scrolls to that row and shows its detail. Without
+   * `analysisId`, shows the first row's detail once the rows arrive.
    */
   searchFor: (text: string, analysisId?: string) => void;
 }>;
@@ -361,7 +362,7 @@ export default function AnalysisCatalogPanel({
     [currentBook, search, sort, reversed, filters, sourceLanguageTag],
   );
 
-  const { view, retry } = useCatalogView(request, fetchCount);
+  const { view, currentView, retry } = useCatalogView(request, fetchCount);
   const hasRows = Boolean(view);
   // Times the wait from opening the panel to its first rows.
   useLayoutEffect(() => {
@@ -749,10 +750,28 @@ export default function AnalysisCatalogPanel({
     setFilters(narrowedTo);
   }, []);
 
+  /**
+   * The search that an owner set without naming an analysis. Its first row becomes the pick once
+   * its rows arrive, unless the search changes first; otherwise a pick that the new query still
+   * matches would stay.
+   */
+  const [firstPickFor, setFirstPickFor] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (firstPickFor === undefined) return;
+    if (firstPickFor !== search) setFirstPickFor(undefined);
+    else if (currentView) {
+      const [first] = currentView.rows;
+      if (first) pick(first.analysisId);
+      setFirstPickFor(undefined);
+    }
+  }, [firstPickFor, search, currentView, pick]);
+
   const searchFor = useCallback(
     (text: string, analysisId?: string) => {
       setSearch(text);
       setFilters({});
+      setFirstPickFor(analysisId === undefined ? text : undefined);
       if (analysisId !== undefined) revealRow(analysisId);
     },
     [revealRow],

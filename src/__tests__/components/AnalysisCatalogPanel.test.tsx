@@ -5545,6 +5545,42 @@ describe('AnalysisCatalogPanel', () => {
 
       expect(listedAnalysisIds()).not.toContain('filler-99');
     });
+
+    it('mounts a row asked for with a new search, though the previous listing held it', async () => {
+      const ref = createRef<AnalysisCatalogPanelHandle>();
+      await renderPanel({
+        ref,
+        analysis: FILLERS,
+      });
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      act(() => ref.current?.revealRow('filler-99'));
+      await settle();
+
+      // Matches every row, so filler-99 stays in the listing, past the end of its first chunk.
+      act(() => ref.current?.searchFor('word', 'filler-99'));
+      await settle();
+
+      expect(listedAnalysisIds()).toContain('filler-99');
+    });
+
+    it("shows the detail of a search's first row when the search names no analysis, though an earlier row asked for arrives later", async () => {
+      const ref = createRef<AnalysisCatalogPanelHandle>();
+      await renderPanel({
+        ref,
+        analysis: FILLERS,
+      });
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      const release = holding('interlinearizer.locateCatalogRows');
+      act(() => ref.current?.searchFor('word', 'filler-99'));
+      await settle();
+      act(() => ref.current?.searchFor('word'));
+      await settle();
+
+      release();
+      await settle();
+
+      expect(detailFor('filler-0')).toBeInTheDocument();
+    });
   });
 
   describe('deleting a row', () => {

@@ -482,15 +482,16 @@ export default function AnalysisCatalogPanel({
   const revealPositions = useCatalogPositions(request, rowToReveal && [rowToReveal.analysisId]);
   const revealedRowIndex = rowToReveal && revealPositions.value?.get(rowToReveal.analysisId);
 
-  // The reveal request holds until the host sends its row, because a row past the fetched page
-  // mounts only once the larger page arrives. A row the listing does not hold drops the request.
+  // The reveal request holds until a page that answers the current listing and count holds its row;
+  // a page kept from an earlier one is about to be replaced. A row the listing does not hold drops
+  // the request.
   useEffect(() => {
     if (!rowToReveal) return;
-    if (sentRows.has(rowToReveal.analysisId)) {
+    if (currentView?.rows.some((row) => row.analysisId === rowToReveal.analysisId)) {
       if (rowToReveal.picks) pick(rowToReveal.analysisId);
       setRowToReveal(undefined);
     } else if (revealPositions.value && revealedRowIndex === undefined) setRowToReveal(undefined);
-  }, [rowToReveal, sentRows, revealPositions, revealedRowIndex, pick]);
+  }, [rowToReveal, currentView, revealPositions, revealedRowIndex, pick]);
 
   /**
    * How many of the listing's leading rows are mounted. A draft accumulates analyses without bound,
@@ -772,7 +773,8 @@ export default function AnalysisCatalogPanel({
       setSearch(text);
       setFilters({});
       setFirstPickFor(analysisId === undefined ? text : undefined);
-      if (analysisId !== undefined) revealRow(analysisId);
+      if (analysisId === undefined) setRowToReveal(undefined);
+      else revealRow(analysisId);
     },
     [revealRow],
   );

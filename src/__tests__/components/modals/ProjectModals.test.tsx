@@ -378,7 +378,7 @@ type ModalsOverrides = Partial<{
   loadFromProject: jest.Mock;
   newDraft: jest.Mock;
   onCSharpStore: boolean;
-  projectsOpenOnCSharpStore: boolean;
+  projectsOpenOnCSharpStore: boolean | undefined;
   modal: ModalState;
   onImportPt9: jest.Mock;
   onOpenImport: jest.Mock;
@@ -421,7 +421,8 @@ function buildProps(overrides: ModalsOverrides = {}) {
     loadFromProject: overrides.loadFromProject ?? jest.fn(),
     newDraft: overrides.newDraft ?? jest.fn(),
     onCSharpStore: overrides.onCSharpStore ?? false,
-    projectsOpenOnCSharpStore: overrides.projectsOpenOnCSharpStore ?? false,
+    projectsOpenOnCSharpStore:
+      'projectsOpenOnCSharpStore' in overrides ? overrides.projectsOpenOnCSharpStore : false,
     modal: overrides.modal ?? 'none',
     onImportPt9: overrides.onImportPt9 ?? jest.fn(),
     onOpenImport: overrides.onOpenImport ?? jest.fn(),
@@ -640,6 +641,35 @@ describe('ProjectModals', () => {
       expect(loadFromProject).not.toHaveBeenCalled();
     });
 
+    it('tells the user and opens nothing, keeping the modal, until it is known where projects open', async () => {
+      const loadFromProject = jest.fn();
+      const setModal = jest.fn();
+      const setActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'select',
+            loadFromProject,
+            setModal,
+            projectsOpenOnCSharpStore: undefined,
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ set: setActiveProject }),
+          })}
+        />,
+      );
+
+      await userEvent.click(screen.getByTestId('select-select'));
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith({
+          message: '%interlinearizer_info_store_unknown%',
+          severity: 'info',
+        }),
+      );
+      expect(loadFromProject).not.toHaveBeenCalled();
+      expect(setActiveProject).not.toHaveBeenCalled();
+      expect(setModal).not.toHaveBeenCalled();
+    });
+
     it('keeps the active project and the modal when the draft cannot be replaced', async () => {
       const loadFromProject = jest.fn().mockRejectedValue(new Error('disk full'));
       const setModal = jest.fn();
@@ -754,6 +784,40 @@ describe('ProjectModals', () => {
 
       await waitFor(() => expect(setActiveProject).toHaveBeenCalledWith(MOCK_PROJECT));
       expect(newDraft).not.toHaveBeenCalled();
+    });
+
+    it('tells the user and creates nothing, keeping the modal, until it is known where projects open', async () => {
+      const newDraft = jest.fn();
+      const setModal = jest.fn();
+      const resetActiveProject = jest.fn();
+      render(
+        <ProjectModals
+          {...buildProps({
+            modal: 'create',
+            newDraft,
+            setModal,
+            projectsOpenOnCSharpStore: undefined,
+            useWebViewState: makeWebViewStateWithActiveProjectSpies({ reset: resetActiveProject }),
+          })}
+        />,
+      );
+
+      await userEvent.click(screen.getByTestId('create-submit'));
+
+      await waitFor(() =>
+        expect(papi.notifications.send).toHaveBeenCalledWith({
+          message: '%interlinearizer_info_store_unknown%',
+          severity: 'info',
+        }),
+      );
+      expect(newDraft).not.toHaveBeenCalled();
+      expect(
+        jest
+          .mocked(papi.commands.sendCommand)
+          .mock.calls.some(([command]) => command === 'interlinearizer.createProject'),
+      ).toBe(false);
+      expect(resetActiveProject).not.toHaveBeenCalled();
+      expect(setModal).not.toHaveBeenCalled();
     });
 
     it('keeps the active project and the modal open when creation fails on the C# store', async () => {

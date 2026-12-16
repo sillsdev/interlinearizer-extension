@@ -141,6 +141,14 @@ const selectRejectedAnalysisIdsByTokenRef = createSelector(selectTokenAnalysisLi
   return index;
 });
 
+/** Returns the id of `tokenRef`'s approved analysis, or `undefined` when it has none. */
+export function selectApprovedAnalysisId(
+  state: AnalysisState,
+  tokenRef: string,
+): string | undefined {
+  return selectApprovedIdByTokenRef(state).get(tokenRef);
+}
+
 /**
  * Returns the approved gloss string for `tokenRef` in the active analysis language, or `''` when no
  * approved analysis exists or the analysis has no gloss for the active language.

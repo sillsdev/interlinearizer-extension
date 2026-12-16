@@ -167,6 +167,19 @@ describe('TokenChip', () => {
     expect(screen.getByText('hello')).toBeInTheDocument();
   });
 
+  it("names its token on the chip, for the view's word menu", () => {
+    const props = requiredProps();
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...props} />
+      </MockAnalysisProvider>,
+    );
+    expect(screen.getByText('hello').closest('[data-word-ref]')).toHaveAttribute(
+      'data-word-ref',
+      props.token.ref,
+    );
+  });
+
   it('applies a border class to the outer container', () => {
     render(
       <MockAnalysisProvider analysisLanguage="und">

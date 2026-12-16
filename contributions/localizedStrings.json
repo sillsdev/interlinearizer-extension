@@ -75,6 +75,8 @@
       "%interlinearizer_concordance_detailCounts%": "{inScope} in {scope} · {total} total",
       "%interlinearizer_concordance_detailCountsText%": "{total} in all books",
       "%interlinearizer_concordance_title%": "Concordance",
+      "%interlinearizer_wordMenu_openInCatalog%": "Open in Analysis Catalog",
+      "%interlinearizer_wordMenu_openInConcordance%": "Open in Concordance",
       "%interlinearizer_concordance_close%": "Close concordance",
       "%interlinearizer_textReading_loading%": "Reading books… {read} of {total}",
       "%interlinearizer_textReading_error%": "The text of this project could not be read.",

@@ -690,6 +690,52 @@ describe('AnalysisCatalogPanel', () => {
       expect(panel).toHaveTextContent('%interlinearizer_analysisCatalog_noMatches%');
       expect(panel).not.toHaveTextContent('%interlinearizer_analysisCatalog_empty%');
     });
+
+    describe('by its owner', () => {
+      /** Two analyses of one form, and one of another. */
+      const TWO_FORMS: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          { ...FIXTURE_STAMPS, id: 'word-a', surfaceText: 'λόγος' },
+          { ...FIXTURE_STAMPS, id: 'word-b', surfaceText: 'λόγος' },
+          { ...FIXTURE_STAMPS, id: 'was', surfaceText: 'ἦν' },
+        ],
+        tokenAnalysisLinks: [link('was', 'GEN 1:2:0', 'stale')],
+      };
+
+      it('keeps only the rows the text it is handed matches', async () => {
+        const ref = createRef<AnalysisCatalogPanelHandle>();
+        await renderPanel({ ref, analysis: TWO_FORMS });
+
+        act(() => ref.current?.searchFor('λόγος'));
+        await settle();
+
+        expect(searchBox()).toHaveValue('λόγος');
+        expect(listedAnalysisIds().sort()).toEqual(['word-a', 'word-b']);
+      });
+
+      it('clears the filters that would hide those rows', async () => {
+        const ref = createRef<AnalysisCatalogPanelHandle>();
+        await renderPanel({ ref, analysis: TWO_FORMS });
+        act(() => ref.current?.filterTo({ stale: true }));
+        await settle();
+
+        act(() => ref.current?.searchFor('λόγος'));
+        await settle();
+
+        expect(listedAnalysisIds().sort()).toEqual(['word-a', 'word-b']);
+      });
+
+      it('shows the detail of the analysis it is handed', async () => {
+        const ref = createRef<AnalysisCatalogPanelHandle>();
+        await renderPanel({ ref, analysis: TWO_FORMS });
+
+        act(() => ref.current?.searchFor('λόγος', 'word-b'));
+        await settle();
+
+        expect(detailFor('word-b')).toBeInTheDocument();
+      });
+    });
   });
 
   describe('sorting', () => {

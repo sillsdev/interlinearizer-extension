@@ -416,8 +416,7 @@ describe('SegmentView', () => {
       withEmptyAnalysis,
     );
 
-    // Unfocused words stay inside their segment's one run of text rather than in a span of their own.
-    expect(screen.queryByText('the')).not.toBeInTheDocument();
+    expect(screen.getByText('the')).not.toHaveClass('tw:active-word-underline');
   });
 
   it('renders baselineText in baseline-text mode', () => {
@@ -437,11 +436,20 @@ describe('SegmentView', () => {
     expect(screen.getByTestId('segment-container')).toHaveStyle({ minHeight: '172px' });
   });
 
-  it('does not render individual tokens in baseline-text mode', () => {
+  it('does not render phrase boxes in baseline-text mode', () => {
+    const { container } = render(
+      <SegmentView {...requiredProps()} displayMode="baseline-text" />,
+      withEmptyAnalysis,
+    );
+
+    expect(container.querySelector('[data-phrase-box]')).not.toBeInTheDocument();
+  });
+
+  it("names each word's token in baseline-text mode, for the view's word menu", () => {
     render(<SegmentView {...requiredProps()} displayMode="baseline-text" />, withEmptyAnalysis);
 
-    expect(screen.queryByText('In')).not.toBeInTheDocument();
-    expect(screen.queryByText('the')).not.toBeInTheDocument();
+    expect(screen.getByText('In')).toHaveAttribute('data-word-ref', 'tok-0');
+    expect(screen.getByText('the')).toHaveAttribute('data-word-ref', 'tok-1');
   });
 
   it('sets aria-current="true" when isActive is true', () => {
@@ -1018,6 +1026,11 @@ describe('SegmentView', () => {
       it('leaves the word plain when the focus is elsewhere', () => {
         renderBaseline({ segment: dashSegment, focusedTokenRef: 'w1' });
         expect(screen.getByText('sky')).not.toHaveClass('tw:active-word-underline');
+      });
+
+      it("names the word's token, for the view's word menu", () => {
+        renderBaseline({ segment: dashSegment });
+        expect(screen.getByText('sky')).toHaveAttribute('data-word-ref', 'w0');
       });
 
       it('splits at the dash on an Alt+click of the focused word', async () => {

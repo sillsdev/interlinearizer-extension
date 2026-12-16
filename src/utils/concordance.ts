@@ -1,5 +1,5 @@
 import { Canon } from '@sillsdev/scripture';
-import type { Book, ReadonlyBook, SenseRef, TokenAnalysis } from 'interlinearizer';
+import type { Book, ReadonlyBook, Segment, SenseRef, TokenAnalysis } from 'interlinearizer';
 import type { Collator } from 'platform-bible-utils';
 import type { ApprovalsByForm } from '../types/analysis-repository';
 import { isWordToken } from '../types/type-guards';
@@ -296,21 +296,15 @@ export function indexBook(book: Book): BookConcordance {
   const occurrencesByForm = new Map<string, ConcordanceOccurrence[]>();
   const spellingCountsByForm = new Map<string, Map<string, number>>();
   const sections: { start: VersePlace; end: VersePlace }[] = [];
-  /**
-   * Whether the next verse text opens a section: true before any verse text, and after each
-   * heading.
-   */
-  let opensSection = true;
+  const sectionOfSegment = sectionNumbers(book.segments);
   let position = 0;
-  book.segments.forEach((segment) => {
+  book.segments.forEach((segment, index) => {
     const place = { chapter: segment.startRef.chapter, verse: segment.startRef.verse };
-    if (segment.heading) opensSection = true;
-    else if (opensSection) {
-      sections.push({ start: place, end: place });
-      opensSection = false;
-    } else sections[sections.length - 1].end = place;
-    // A heading's words belong to the section it opens, if verse text follows it.
-    const section = segment.heading ? sections.length : Math.max(0, sections.length - 1);
+    const section = sectionOfSegment[index];
+    if (!segment.heading) {
+      if (section === sections.length) sections.push({ start: place, end: place });
+      else sections[section].end = place;
+    }
     segment.tokens.forEach((token) => {
       if (!isWordToken(token)) return;
       const form = normalizeSurfaceForm(token.surfaceText);
@@ -342,6 +336,28 @@ export function indexBook(book: Book): BookConcordance {
     spellingCountsByForm,
     sections,
   };
+}
+
+/**
+ * The index in {@link BookConcordance.sections} of each of a book's `segments`, in order. A heading
+ * belongs to the section it opens, which is one past the last section when no verse text follows
+ * the heading.
+ */
+export function sectionNumbers(segments: readonly Readonly<Pick<Segment, 'heading'>>[]): number[] {
+  let opened = 0;
+  /** Whether the next verse text opens a section: true before any verse text, and after a heading. */
+  let opensSection = true;
+  return segments.map((segment) => {
+    if (segment.heading) {
+      opensSection = true;
+      return opened;
+    }
+    if (opensSection) {
+      opened += 1;
+      opensSection = false;
+    }
+    return opened - 1;
+  });
 }
 
 /**

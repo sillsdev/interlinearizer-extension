@@ -36,6 +36,7 @@ import {
   scopeAround,
   scopeReference,
   sectionAt,
+  sectionNumbers,
   type ConcordanceFilters,
   type ConcordanceOccurrence,
   type ConcordanceScope,
@@ -87,7 +88,10 @@ const DETAIL_ID = sidePanelDetailId(SPLIT_ID_PREFIX);
 type ConcordancePanelProps = Readonly<{
   /** The reference in view, which every scope but the whole text is taken around. */
   currentRef: Readonly<{ book: string; chapterNum: number; verseNum: number }>;
-  /** The outline of the book in view, which the segment scope is found in; absent until loaded. */
+  /**
+   * The outline of the book in view, which the segment and section scopes are found in; absent
+   * until loaded.
+   */
   outline: readonly OutlineSegment[] | undefined;
   /** BCP 47 tag of the source text, so forms render as their own language. */
   sourceLanguageTag: string;
@@ -158,42 +162,21 @@ export default function ConcordancePanel({
 
   const { book, chapterNum, verseNum } = currentRef;
 
-  /**
-   * The verse that the last jump to an occurrence went to, and the occurrence's section, which the
-   * section scope keeps while the view stays on that verse. The section can differ from the verse's
-   * own, because a jump to a heading's words lands on the verse before the heading.
-   */
-  const [jump, setJump] = useState<
-    | Readonly<{
-        book: string;
-        chapter: number;
-        verse: number;
-        section: number;
-        /** Whether the view has reached the verse; once it has, leaving the verse ends the jump. */
-        landed: boolean;
-      }>
-    | undefined
-  >(undefined);
-  const atJump =
-    jump !== undefined &&
-    jump.book === book &&
-    jump.chapter === chapterNum &&
-    jump.verse === verseNum;
-  if (jump && atJump && !jump.landed) setJump({ ...jump, landed: true });
-  if (jump && !atJump && jump.landed) setJump(undefined);
-  const jumpedSection = atJump ? jump.section : undefined;
   const segmentIndex = useReaderSegmentIndex(outline, currentRef);
-  // Without an outline segment, the host takes the first segment of the verse in view.
+  const outlineSections = useMemo(() => outline && sectionNumbers(outline), [outline]);
+  // Without the reader's outline segment, the host takes the first segment of the verse in view,
+  // and the section holding that verse.
   const segmentId = outline?.[segmentIndex]?.id ?? `${book} ${chapterNum}:${verseNum}`;
+  const readerSection = outlineSections?.[segmentIndex];
   const sectionScope = useMemo(
     (): SectionScope => ({
       kind: 'section',
       book,
       chapter: chapterNum,
       verse: verseNum,
-      ...(jumpedSection !== undefined && { section: jumpedSection }),
+      ...(readerSection !== undefined && { section: readerSection }),
     }),
-    [book, chapterNum, verseNum, jumpedSection],
+    [book, chapterNum, verseNum, readerSection],
   );
   const scope = useMemo((): ConcordanceScope => {
     if (scopeKind === 'section') return sectionScope;
@@ -325,13 +308,6 @@ export default function ConcordancePanel({
   const handleOccurrenceSelect = useCallback(
     (occurrence: ConcordanceOccurrence) => {
       requestFocusToken(occurrence.tokenRef);
-      setJump({
-        book: occurrence.book,
-        chapter: occurrence.chapter,
-        verse: occurrence.verse,
-        section: occurrence.section,
-        landed: false,
-      });
       navigate({
         book: occurrence.book,
         chapterNum: occurrence.chapter,

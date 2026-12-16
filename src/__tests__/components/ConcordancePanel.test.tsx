@@ -69,6 +69,15 @@ function NavigateProbe() {
   return undefined;
 }
 
+let focusToken: (tokenRef: string) => void = () => {};
+
+/** Publishes {@link focusToken}, which stands in for a click on a word in the view. */
+function FocusProbe() {
+  const { publishedFocus } = useInterlinearNav();
+  focusToken = (tokenRef) => publishedFocus.publish(tokenRef);
+  return undefined;
+}
+
 /** Genesis, the book the view has open. */
 const GENESIS = makeVerseBook([{ sid: 'GEN 1:3', text: 'Let there be light' }]);
 
@@ -194,6 +203,13 @@ const HEADED_BOOK = makeVerseBook([
   { heading: 's1', verseId: 'GEN 1:3', text: 'Days' },
   { sid: 'GEN 1:4', text: 'it was good' },
   { sid: 'GEN 1:5', text: 'day' },
+]);
+
+/** A book whose bridged verses GEN 1:3–4 a heading divides, opening a section within the bridge. */
+const BRIDGED_BOOK = makeVerseBook([
+  { sid: 'GEN 1:3-4', text: 'light ' },
+  { heading: 's1', verseId: 'GEN 1:3', charIndex: 6, text: 'Days' },
+  { sid: 'GEN 1:3-4', text: 'good', charOffset: 6 },
 ]);
 
 /** GEN 1:3 and 1:4, one segment per verse, as the whole-text read indexes them. */
@@ -698,6 +714,8 @@ describe('ConcordancePanel', () => {
     it("keeps the section that a heading's word opens while the view stays on the verse before it", async () => {
       await renderPanel({
         text: textOf({ books: [HEADED_BOOK] }),
+        book: HEADED_BOOK,
+        outline: outlineOf(HEADED_BOOK.segments),
         navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
         scope: 'section',
       });
@@ -712,6 +730,8 @@ describe('ConcordancePanel', () => {
       await renderPanel({
         beside: <NavigateProbe />,
         text: textOf({ books: [HEADED_BOOK] }),
+        book: HEADED_BOOK,
+        outline: outlineOf(HEADED_BOOK.segments),
         navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
         scope: 'section',
       });
@@ -724,6 +744,60 @@ describe('ConcordancePanel', () => {
       await settle();
 
       expect(listedForms()).toEqual(['be', 'let', 'light', 'there']);
+    });
+
+    it.each<ConcordanceScopeKind>(['section', 'segment'])(
+      "takes the verse's own %s once the reader moves from a jumped-to heading word to the verse's words",
+      async (scope) => {
+        await renderPanel({
+          beside: <FocusProbe />,
+          text: textOf({ books: [HEADED_BOOK] }),
+          book: HEADED_BOOK,
+          outline: outlineOf(HEADED_BOOK.segments),
+          navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+          scope: 'book',
+        });
+        await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
+        await settle();
+
+        act(() => focusToken(tokenRefOf(HEADED_BOOK, 'light')));
+        await settle();
+        await userEvent.click(screen.getByTestId(`concordance-scope-${scope}`));
+        await settle();
+
+        expect(listedForms()).toEqual(['be', 'let', 'light', 'there']);
+      },
+    );
+
+    it("takes the section of the verse in view after a jump to a heading's word before the outline arrives", async () => {
+      await renderPanel({
+        text: textOf({ books: [HEADED_BOOK] }),
+        book: HEADED_BOOK,
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 5 },
+        scope: 'section',
+      });
+
+      await clickOccurrence('days', tokenRefOf(HEADED_BOOK, 'Days'));
+      await settle();
+
+      expect(listedForms()).toEqual(['be', 'let', 'light', 'there']);
+    });
+
+    it('takes the section that a jump goes into past a heading within a bridge', async () => {
+      await renderPanel({
+        text: textOf({ books: [BRIDGED_BOOK] }),
+        book: BRIDGED_BOOK,
+        outline: outlineOf(BRIDGED_BOOK.segments),
+        navigatesFrom: { book: 'GEN', chapterNum: 1, verseNum: 4 },
+        scope: 'book',
+      });
+
+      await clickOccurrence('good', tokenRefOf(BRIDGED_BOOK, 'good'));
+      await settle();
+      await userEvent.click(screen.getByTestId('concordance-scope-section'));
+      await settle();
+
+      expect(listedForms()).toEqual(['days', 'good']);
     });
 
     it('keeps the segment that the jumped-to occurrence sits in', async () => {

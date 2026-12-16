@@ -18,6 +18,7 @@ import {
   scopeAround,
   scopeReference,
   sectionAt,
+  sectionNumbers,
   segmentWords,
   tallyAnalyses,
   type ConcordanceEntry,
@@ -574,6 +575,27 @@ describe('sectionAt', () => {
     it('finds the section after the heading from a later verse', () => {
       expect(sectionAt(divided, { chapter: 1, verse: 2 })).toBe(1);
     });
+  });
+});
+
+describe('sectionNumbers', () => {
+  /** A heading segment, reduced to its `heading` field. */
+  const HEADING = { heading: { marker: 's1', verseId: 'GEN 1:1', verseNumber: '1' } };
+
+  it('numbers verse text with no heading before it as the first section', () => {
+    expect(sectionNumbers([{}, {}])).toEqual([0, 0]);
+  });
+
+  it('puts a run of headings in the section that the verse text after them opens', () => {
+    expect(sectionNumbers([{}, HEADING, HEADING, {}])).toEqual([0, 1, 1, 1]);
+  });
+
+  it('puts headings ahead of any verse text in the first section', () => {
+    expect(sectionNumbers([HEADING, {}])).toEqual([0, 0]);
+  });
+
+  it('puts a heading that no verse text follows one past the last section', () => {
+    expect(sectionNumbers([{}, HEADING])).toEqual([0, 1]);
   });
 });
 

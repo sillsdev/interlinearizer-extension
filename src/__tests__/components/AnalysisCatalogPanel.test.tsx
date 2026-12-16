@@ -735,6 +735,64 @@ describe('AnalysisCatalogPanel', () => {
 
         expect(detailFor('word-b')).toBeInTheDocument();
       });
+
+      describe('naming no analysis', () => {
+        /** Two analyses of one form, `word-a` ranked first by its usage. */
+        const RANKED: TextAnalysis = {
+          ...emptyAnalysis(),
+          tokenAnalyses: [
+            { ...FIXTURE_STAMPS, id: 'word-a', surfaceText: 'λόγος' },
+            { ...FIXTURE_STAMPS, id: 'word-b', surfaceText: 'λόγος' },
+          ],
+          tokenAnalysisLinks: [
+            link('word-a', 'GEN 1:1:0'),
+            link('word-a', 'GEN 1:2:0'),
+            link('word-b', 'GEN 1:3:0'),
+          ],
+        };
+
+        it('shows the first row of a new query, though the pick still matches it', async () => {
+          const ref = createRef<AnalysisCatalogPanelHandle>();
+          await renderPanel({ ref, analysis: RANKED });
+          act(() => ref.current?.searchFor('λόγ', 'word-b'));
+          await settle();
+
+          act(() => ref.current?.searchFor('λόγος'));
+          await settle();
+
+          expect(detailFor('word-a')).toBeInTheDocument();
+        });
+
+        it('shows the first row when the query is the one already listed', async () => {
+          const ref = createRef<AnalysisCatalogPanelHandle>();
+          await renderPanel({ ref, analysis: RANKED });
+          act(() => ref.current?.searchFor('λόγος', 'word-b'));
+          await settle();
+
+          act(() => ref.current?.searchFor('λόγος'));
+          await settle();
+
+          expect(detailFor('word-a')).toBeInTheDocument();
+        });
+
+        it('leaves the pick to the reader once they type over its query', async () => {
+          const ref = createRef<AnalysisCatalogPanelHandle>();
+          await renderPanel({ ref, analysis: RANKED });
+          act(() => ref.current?.searchFor('λόγ', 'word-b'));
+          await settle();
+
+          // Typed in the same act, so the query changes before the owner's rows arrive.
+          act(() => {
+            ref.current?.searchFor('λόγος');
+            fireEvent.change(searchBox(), { target: { value: 'λό' } });
+          });
+          await settle();
+          await userEvent.type(searchBox(), 'γος');
+          await settle();
+
+          expect(detailFor('word-b')).toBeInTheDocument();
+        });
+      });
     });
   });
 

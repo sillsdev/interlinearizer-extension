@@ -44,6 +44,11 @@ export type NamedFetchOptions<T> = Readonly<{
 export type NamedFetch<T> = Readonly<{
   /** The answer to show; `undefined` until one arrives. */
   value: T | undefined;
+  /**
+   * Whether `value` is an earlier key's answer, kept while this key's answer is fetched. Stays
+   * `false` after a failed fetch, even when `value` is kept.
+   */
+  previous: boolean;
   /** Whether the latest fetch failed. Stays set while a retry is fetched. */
   failed: boolean;
   /** Whether a retry after a failed fetch has yet to answer. */
@@ -135,12 +140,14 @@ export function useNamedFetch<T>(
   if (answer?.key === sessionKey)
     return {
       value: answer.value,
+      previous: false,
       failed: answer.failed,
       retrying: answer.failed && answer.retries !== retries,
       retry,
     };
   return {
     value: keepPrevious ? answer?.value : undefined,
+    previous: keepPrevious && answer !== undefined,
     failed: false,
     retrying: false,
     retry,

@@ -527,6 +527,45 @@ describe('getConcordance', () => {
     });
   });
 
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])(
+    "places a form's row where the search's listing ranks it, reversed %s",
+    async (reversed, index) => {
+      const { handlers, sessionId } = await handlersOver();
+
+      const json = await handlers['interlinearizer.getConcordance']({
+        sessionId,
+        request: {
+          rowOf: 'well',
+          sort: 'form',
+          reversed,
+          scope: { kind: 'text' },
+          search: { text: 'we', field: 'surfaceForm' },
+        },
+      });
+
+      expect(JSON.parse(json)).toEqual({ row: expect.objectContaining({ form: 'well' }), index });
+    },
+  );
+
+  it("logs and rethrows on an unknown sort to place a form's row by", async () => {
+    const { handlers, sessionId, logger } = await handlersOver();
+    // Round-tripped through JSON, as a request arrives over PAPI, to get a sort the type forbids.
+    const request = JSON.parse(
+      JSON.stringify({ rowOf: 'well', sort: 'loudest', scope: { kind: 'text' } }),
+    );
+
+    await expect(
+      handlers['interlinearizer.getConcordance']({ sessionId, request }),
+    ).rejects.toThrow('Unknown concordance sort loudest');
+    expect(logger.error).toHaveBeenCalledWith(
+      `Interlinearizer: failed to serve the concordance of session ${sessionId}`,
+      expect.any(Error),
+    );
+  });
+
   it("serves a form's row that the filters keep", async () => {
     const { handlers, sessionId } = await handlersOver();
 

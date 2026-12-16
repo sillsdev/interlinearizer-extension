@@ -113,45 +113,58 @@ export type ConcordanceRowLookup = Readonly<{
    * the search or the filters.
    */
   isAbsent: boolean;
+  /**
+   * The row's zero-based place in the listing that `order`, `search` and `filters` give;
+   * `undefined` while {@link ConcordanceRowLookup.row} is.
+   */
+  index: number | undefined;
   /** Fetches the row again; `undefined` unless the latest fetch of it failed. */
   retry: (() => void) | undefined;
 }>;
 
 /**
- * The row of `form` in the session's concordance within `scope`, wherever it ranks, if `search` and
- * `filters` keep it. Fetched again whenever a change names the concordance or the text's read
- * status, unless the change provably leaves `form` as it was. Nothing is fetched while `form` is
- * `undefined`.
+ * The row of `form` in the session's concordance within `order`'s scope, wherever it ranks in
+ * `order`, if `search` and `filters` keep it. Fetched again whenever a change names the concordance
+ * or the text's read status, unless the change provably leaves `form` as it was. Under a status
+ * filter or a gloss search, no change is ruled out, because one that touches another form can move
+ * that form into or out of the rows ranked ahead. Nothing is fetched while `form` is `undefined`.
  */
 export function useConcordanceRowOf(
   form: string | undefined,
-  scope: ConcordanceScope,
+  order: ConcordanceOrder,
   search: ConcordanceSearch | undefined,
   filters: ConcordanceFilters,
 ): ConcordanceRowLookup {
   const { sessionId } = usePageSession();
+  const { sort, reversed, scope } = order;
+  const byAnalysis = Boolean(filters.statuses?.length) || search?.field === 'gloss';
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     "a form's concordance row",
-    form === undefined ? undefined : JSON.stringify([form, scope, search, filters]),
+    form === undefined
+      ? undefined
+      : JSON.stringify([form, sort, Boolean(reversed), scope, search, filters]),
     async (): Promise<ConcordanceRowAnswer | null> =>
       JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
           /* v8 ignore next -- fetched only under a key, which a form gives */
-          request: { rowOf: form ?? '', scope, search, filters },
+          request: { rowOf: form ?? '', sort, reversed, scope, search, filters },
         }),
       ),
     {
-      /* v8 ignore next -- consulted only for an answer held under a key, which a form gives */
-      affects: (change) => mayAlterConcordance(change, new Set(form === undefined ? [] : [form])),
+      affects: (change) =>
+        byAnalysis ||
+        /* v8 ignore next -- consulted only for an answer held under a key, which a form gives */
+        mayAlterConcordance(change, new Set(form === undefined ? [] : [form])),
     },
   );
   const answer = fetched?.value;
   const row = answer?.row;
   const isAbsent = answer ? !row : false;
+  const index = answer?.index;
   const retry = fetched?.failed ? fetched.retry : undefined;
-  return useMemo(() => ({ row, isAbsent, retry }), [row, isAbsent, retry]);
+  return useMemo(() => ({ row, isAbsent, index, retry }), [row, isAbsent, index, retry]);
 }
 
 /**

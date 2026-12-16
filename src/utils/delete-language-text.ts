@@ -1,10 +1,5 @@
-import type {
-  MultiString,
-  PhraseAnalysis,
-  SegmentAnalysis,
-  TextAnalysis,
-  TokenAnalysis,
-} from 'interlinearizer';
+import type { MultiString, PhraseAnalysis, SegmentAnalysis, TokenAnalysis } from 'interlinearizer';
+import type { AnalysisPayloads } from '../types/analysis-repository';
 import { isEmptyMultiString } from './multi-string';
 import type { LanguageTextCounts } from './text-counts';
 
@@ -42,7 +37,7 @@ function deleteTag<Field extends string>(
  * counted. A gloss or free translation left with no text in any language is dropped whole.
  */
 export function deleteLanguageText(
-  analysis: TextAnalysis,
+  analysis: AnalysisPayloads,
   tag: string,
   now: string,
 ): LanguageTextDeletion {

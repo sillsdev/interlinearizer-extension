@@ -1286,8 +1286,8 @@ export function openDraftRepository(
     findLinksByToken: (tokenRefs) => queued((repository) => repository.findLinksByToken(tokenRefs)),
     findLinksBySegment: (segmentIds) =>
       queued((repository) => repository.findLinksBySegment(segmentIds)),
-    findLinksToAnalyses: (analysisIds) =>
-      queued((repository) => repository.findLinksToAnalyses(analysisIds)),
+    findLinksToAnalyses: (analysisIds, statuses) =>
+      queued((repository) => repository.findLinksToAnalyses(analysisIds, statuses)),
     findLinksInBooks: (bookCodes, statuses) =>
       queued((repository) => repository.findLinksInBooks(bookCodes, statuses)),
     findLinkedBooks: () => queued((repository) => repository.findLinkedBooks()),
@@ -1301,6 +1301,7 @@ export function openDraftRepository(
       queued((repository) => repository.findApprovalsByForm(normalizedForms)),
     summarizeTokenAnalyses: () => queued((repository) => repository.summarizeTokenAnalyses()),
     countTextByTag: () => queued((repository) => repository.countTextByTag()),
+    findPayloadsWithTextIn: (tag) => queued((repository) => repository.findPayloadsWithTextIn(tag)),
     checkIndexes: () => queued((repository) => repository.checkIndexes()),
   };
 }

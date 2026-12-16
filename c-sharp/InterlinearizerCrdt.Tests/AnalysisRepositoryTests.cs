@@ -1687,6 +1687,36 @@ public class AnalysisRepositoryTests : CrdtTestBase
     }
 
     [Test]
+    public async Task FindsThePayloadsHoldingTextUnderATagInMorphemeGlossesAndBlankTextToo()
+    {
+        await ApplyNext(new ChangeSet
+        {
+            Intent = "french",
+            TokenAnalyses = RecordChanges<TokenAnalysis>.Create(
+                new TokenAnalysis
+                {
+                    Id = TaAnd,
+                    SurfaceText = "and",
+                    Gloss = new MultiString { ["en"] = "and", ["fr"] = " " },
+                },
+                new TokenAnalysis
+                {
+                    Id = TaBeginning,
+                    SurfaceText = "beginning",
+                    Gloss = new MultiString { ["en"] = "start" },
+                    Morphemes = [Fixtures.Morpheme("begin") with { Gloss = new MultiString { ["fr"] = "commencer" } }],
+                },
+                new TokenAnalysis { Id = TaUnlinked, SurfaceText = "spare", Gloss = new MultiString { ["en"] = "spare" } }),
+        });
+
+        var found = await Repository.FindPayloadsWithTextIn("fr");
+
+        await Assert.That(found.TokenAnalyses.Select(a => a.Id)).IsEquivalentTo([TaAnd, TaBeginning]);
+        await Assert.That(found.PhraseAnalyses).IsEmpty();
+        await Assert.That(found.SegmentAnalyses).IsEmpty();
+    }
+
+    [Test]
     public async Task FindsTheApprovalsFiledUnderEachFormLeavingOutThoseWithNone()
     {
         await ApplyNext(FullAnalysis());

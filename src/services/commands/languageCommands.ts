@@ -1,5 +1,6 @@
-import type { PhraseAnalysis, SegmentAnalysis, TextAnalysis, TokenAnalysis } from 'interlinearizer';
+import type { PhraseAnalysis, SegmentAnalysis, TokenAnalysis } from 'interlinearizer';
 import type { AnalysisLanguagesChangeOutcome } from '../../types/analysis-languages-change';
+import type { AnalysisPayloads } from '../../types/analysis-repository';
 import {
   analysesAreIdentical,
   normalizeSurfaceForm,
@@ -28,14 +29,19 @@ export type ChangeAnalysisLanguagesRequest = {
   now: string;
 };
 
-/** The analyses in `changed` that are identical to another analysis in `all`. */
-function withIdenticalTwin<T extends { id: string; surfaceText: string }>(
+/**
+ * The analyses in `changed` whose copy from `findByForm` is identical to another analysis that
+ * `findByForm` finds under the same form.
+ */
+async function withIdenticalTwin<T extends { id: string; surfaceText: string }>(
   changed: readonly T[],
-  all: readonly T[],
+  findByForm: (normalizedForms: string[]) => Promise<T[]>,
   isIdentical: (a: T, b: T) => boolean,
-): T[] {
+): Promise<T[]> {
+  if (changed.length === 0) return [];
+  const forms = [...new Set(changed.map(({ surfaceText }) => normalizeSurfaceForm(surfaceText)))];
   const byForm = new Map<string, T[]>();
-  all.forEach((analysis) => {
+  (await findByForm(forms)).forEach((analysis) => {
     const form = normalizeSurfaceForm(analysis.surfaceText);
     const bucket = byForm.get(form);
     if (bucket) bucket.push(analysis);
@@ -87,14 +93,12 @@ async function removeEmptied(
 }
 
 /**
- * Stages the analyses that a move or deletion changed. `all` is the draft's analysis as the change
- * leaves it. A token or segment analysis left holding nothing goes, with every link to it. Any
- * other token or phrase analysis that the change made identical to another payload is folded into
- * that payload.
+ * Stages the analyses that a move or deletion changed. A token or segment analysis left holding
+ * nothing goes, with every link to it. Any other token or phrase analysis that the change made
+ * identical to another payload is folded into that payload.
  */
 async function stageTextChange(
   buffer: ChangeBuffer,
-  all: TextAnalysis,
   {
     tokenAnalyses,
     phraseAnalyses,
@@ -125,29 +129,42 @@ async function stageTextChange(
     if (analysis) await mergeIntoIdenticalPhrase(buffer, analysis);
   };
   // Each fold reads the whole staged change, so only analyses that can fold are visited.
-  await withIdenticalTwin(kept, all.tokenAnalyses, analysesAreIdentical).reduce<Promise<unknown>>(
+  const foldableTokens = await withIdenticalTwin(
+    kept,
+    (forms) => buffer.findTokenAnalysesByForm(forms),
+    analysesAreIdentical,
+  );
+  await foldableTokens.reduce<Promise<unknown>>(
     (previous, { id }) => previous.then(() => foldToken(id)),
     Promise.resolve(),
   );
-  await withIdenticalTwin(phraseAnalyses, all.phraseAnalyses, phraseAnalysesAreIdentical).reduce<
-    Promise<unknown>
-  >((previous, { id }) => previous.then(() => foldPhrase(id)), Promise.resolve());
+  const foldablePhrases = await withIdenticalTwin(
+    phraseAnalyses,
+    (forms) => buffer.findPhraseAnalysesByForm(forms),
+    phraseAnalysesAreIdentical,
+  );
+  await foldablePhrases.reduce<Promise<unknown>>(
+    (previous, { id }) => previous.then(() => foldPhrase(id)),
+    Promise.resolve(),
+  );
 }
 
 /**
- * Stages in `buffer` the change giving the draft new analysis languages. Text it moves or deletes
- * is changed in place in `stored`, the draft's analysis:
+ * Stages in `buffer` the change giving the draft new analysis languages. Text that it moves or
+ * deletes is found in `stored` and changed there in place:
  *
  * - With `deleteTextOf`, the glosses and free translations under that tag are deleted.
  * - With `retag`, those under `retag.from` move to `retag.to`. One that already has different text
  *   under `retag.to` stays where it is.
+ *
+ * Text under a moved or deleted tag that `stored` lacks is left where it is.
  *
  * A token or phrase analysis the change makes identical to another payload is folded into that
  * payload.
  */
 export async function changeAnalysisLanguages(
   buffer: ChangeBuffer,
-  stored: TextAnalysis,
+  stored: AnalysisPayloads,
   { analysisLanguages, retag, deleteTextOf, now }: ChangeAnalysisLanguagesRequest,
 ): Promise<AnalysisLanguagesChangeOutcome> {
   const scope = await buffer.getScope();
@@ -156,12 +173,12 @@ export async function changeAnalysisLanguages(
 
   if (deleteTextOf !== undefined) {
     const { counts, ...changed } = deleteLanguageText(stored, deleteTextOf, now);
-    await stageTextChange(buffer, stored, changed, now);
+    await stageTextChange(buffer, changed, now);
     outcome.deletedText = counts;
   }
   if (retag !== undefined) {
     const { counts, ...changed } = retagGlosses(stored, retag.from, retag.to, now);
-    await stageTextChange(buffer, stored, changed, now);
+    await stageTextChange(buffer, changed, now);
     outcome.glossRetag = counts;
   }
   return outcome;

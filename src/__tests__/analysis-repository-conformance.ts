@@ -1352,6 +1352,20 @@ export function describeAnalysisRepositoryConformance(
           });
         });
 
+        it('finds the links to analyses with the statuses asked for', async () => {
+          const repository = await overFullDraft();
+
+          await expect(
+            repository
+              .findLinksToAnalyses([ID.taAnd, ID.taBeginning, ID.paInThe, ID.saExo], ['suggested'])
+              .then(linkIdsOf),
+          ).resolves.toStrictEqual({
+            tokenAnalysisLinks: [ID.tlGenBeginning],
+            phraseAnalysisLinks: [],
+            segmentAnalysisLinks: [],
+          });
+        });
+
         it('finds the links of every kind into books', async () => {
           const repository = await overFullDraft();
 
@@ -1685,6 +1699,61 @@ export function describeAnalysisRepositoryConformance(
 
         it('counts no text in a draft never saved', async () => {
           await expect((await store.open(SOURCE)).countTextByTag()).resolves.toStrictEqual({});
+        });
+
+        it('finds the payloads holding text under a tag, in morpheme glosses and blank text too', async () => {
+          const repository = await overFullDraft();
+          const beginning = fixture('tokenAnalyses', ID.taBeginning);
+          const inThe = fixture('phraseAnalyses', ID.paInThe);
+          const [begin, ning] = beginning.morphemes ?? [];
+
+          await repository.apply({
+            intent: 'french',
+            tokenAnalyses: updating({
+              before: beginning,
+              after: { ...beginning, morphemes: [{ ...begin, gloss: { fr: 'commencer' } }, ning] },
+            }),
+            phraseAnalyses: updating({
+              before: inThe,
+              after: { ...inThe, gloss: { en: 'in', fr: ' ' } },
+            }),
+          });
+
+          const found = await repository.findPayloadsWithTextIn('fr');
+          expect({
+            tokenAnalyses: idsOf(found.tokenAnalyses),
+            phraseAnalyses: idsOf(found.phraseAnalyses),
+            segmentAnalyses: idsOf(found.segmentAnalyses),
+          }).toStrictEqual({
+            // "and" already holds a French gloss.
+            tokenAnalyses: [ID.taAnd, ID.taBeginning].sort(),
+            phraseAnalyses: [ID.paInThe],
+            segmentAnalyses: [],
+          });
+        });
+
+        it('finds each payload holding text under a tag whole, free translations included', async () => {
+          const repository = await overFullDraft();
+
+          // Every payload of the full analysis holds English text.
+          const found = await repository.findPayloadsWithTextIn('en');
+
+          const { tokenAnalyses, phraseAnalyses, segmentAnalyses } = unstampedAnalysis({
+            ...emptyAnalysis(),
+            ...found,
+          });
+          const expected = unstampedAnalysis(fullAnalysis());
+          expect({ tokenAnalyses, phraseAnalyses, segmentAnalyses }).toStrictEqual({
+            tokenAnalyses: expected.tokenAnalyses,
+            phraseAnalyses: expected.phraseAnalyses,
+            segmentAnalyses: expected.segmentAnalyses,
+          });
+        });
+
+        it('finds no payloads holding text in a draft never saved', async () => {
+          await expect(
+            (await store.open(SOURCE)).findPayloadsWithTextIn('en'),
+          ).resolves.toStrictEqual({ tokenAnalyses: [], phraseAnalyses: [], segmentAnalyses: [] });
         });
 
         it('summarizes nothing in a draft never saved', async () => {

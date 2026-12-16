@@ -383,7 +383,8 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     ],
     result: {
       name: 'return value',
-      summary: 'JSON-stringified InterlinearProjectSummary[] for the given source',
+      summary:
+        'JSON-stringified InterlinearProjectSummary[] for the given source. A project whose saved copy holds no analysis is listed without an analysis count or books when the C# host may hold its analysis',
       schema: { type: 'string' },
     },
   },

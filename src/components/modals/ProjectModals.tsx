@@ -151,7 +151,7 @@ function retagMessage(
  * @param props.onCSharpStore - Whether the active project is open on the C# store, where the
  *   session edits it in place. The select modal then offers no Delete for that project. Save As
  *   prefills the active project's description, because the session's envelope misses Project Info
- *   edits.
+ *   edits. Save As's overwrite confirmation then mentions no draft.
  * @param props.projectsOpenOnCSharpStore - Whether interlinear projects open on the C# store, or
  *   `undefined` until the host says. The C# store keeps no draft. When true, Open only makes the
  *   project active, because that opens it, and New creates the project without seeding the draft.
@@ -722,6 +722,7 @@ export default function ProjectModals({
           sourceProjectId={projectId}
           activeProjectId={activeProject?.id}
           hasUnsavedWork={hasUnsavedWork}
+          onCSharpStore={onCSharpStore}
           activeProjectName={activeProject?.name}
           defaultDescription={
             onCSharpStore ? activeProject?.description : draftSnapshot?.suggestedDescription

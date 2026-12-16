@@ -7,6 +7,7 @@ import useSessionProject, { MOVE_STALL_MS } from '../../hooks/useSessionProject'
 import type { ScopeRecord } from '../../types/analysis-repository';
 import {
   fakeHost,
+  hostSettled,
   relayChange,
   replyOnCSharpStore,
   replyProjectMissing,
@@ -1435,6 +1436,111 @@ describe('useSessionProject on the C# store', () => {
       'interlinearizer.setSaveTarget',
       expect.anything(),
     );
+  });
+
+  /** Has the {@link fakeHost} refuse the first open and serve the rest. */
+  async function failFirstOpen(): Promise<void> {
+    let opens = 0;
+    await fakeHost(undefined, (command) => {
+      if (command !== 'interlinearizer.openSession') return undefined;
+      opens += 1;
+      return opens === 1 ? Promise.reject(new Error('no draft')) : undefined;
+    });
+  }
+
+  /** How often the WebView has asked to open a session on `interlinearProjectId`. */
+  function opensOn(interlinearProjectId: string): number {
+    return jest
+      .mocked(papi.commands.sendCommand)
+      .mock.calls.filter(
+        ([command, args]) =>
+          command === 'interlinearizer.openSession' &&
+          typeof args === 'object' &&
+          !!args &&
+          Reflect.get(args, 'interlinearProjectId') === interlinearProjectId,
+      ).length;
+  }
+
+  /**
+   * Holds the first open, as a move does, until the returned function is called; later opens get
+   * the host's answer.
+   */
+  function holdFirstOpen(): () => void {
+    const answer = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let opens = 0;
+    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+      if (call[0] === 'interlinearizer.openSession') {
+        opens += 1;
+        if (opens === 1) await held;
+      }
+      return answer?.(...call);
+    });
+    return release;
+  }
+
+  it('does not know where projects open until the host says', () => {
+    jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
+
+    const { result } = renderProject('proj-1');
+
+    expect(result.current.projectsOpenOnCSharpStore).toBeUndefined();
+  });
+
+  it('knows that projects open on the C# store after an open fails', async () => {
+    await failFirstOpen();
+    replyOnCSharpStore();
+
+    const { result } = renderProject('proj-1');
+
+    await waitFor(() => expect(result.current.openError).toBe('no draft'));
+    await waitFor(() => expect(result.current.projectsOpenOnCSharpStore).toBe(true));
+  });
+
+  it('opens a session on the project that the view names next after an open fails', async () => {
+    await failFirstOpen();
+    replyOnCSharpStore();
+    const { result, rerender } = renderProject('proj-1');
+    await waitFor(() => expect(result.current.projectsOpenOnCSharpStore).toBe(true));
+    await waitFor(() => expect(result.current.openError).toBe('no draft'));
+
+    rerender({ saveTargetId: 'proj-2' });
+
+    await waitFor(() => expect(result.current.session).toBeDefined());
+    expect(opensOn('proj-2')).toBe(1);
+  });
+
+  it('opens a session on the project that the view names next while a move holds the open', async () => {
+    await fakeHost();
+    replyOnCSharpStore();
+    const release = holdFirstOpen();
+    const { result, rerender } = renderProject('proj-1');
+    await waitFor(() => expect(result.current.projectsOpenOnCSharpStore).toBe(true));
+
+    rerender({ saveTargetId: 'proj-2' });
+
+    await waitFor(() => expect(result.current.session).toBeDefined());
+    expect(opensOn('proj-2')).toBe(1);
+    release();
+    await hostSettled();
+  });
+
+  it('opens no session on the project that the view names next while projects open on drafts', async () => {
+    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+      if (call[0] === 'interlinearizer.projectsOpenOnCSharpStore') return false;
+      if (call[0] === 'interlinearizer.openSession') throw new Error('no draft');
+      return undefined;
+    });
+    const { result, rerender } = renderProject('proj-1');
+    await waitFor(() => expect(result.current.projectsOpenOnCSharpStore).toBe(false));
+
+    rerender({ saveTargetId: 'proj-2' });
+    await act(async () => {});
+
+    expect(opensOn('proj-2')).toBe(0);
   });
 
   it('reads no envelope again once a copy from the C# store lands', async () => {

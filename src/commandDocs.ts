@@ -1395,6 +1395,16 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     ],
     result: { name: 'return value', summary: 'void', schema: { type: 'null' } },
   },
+  'interlinearizer.projectsOpenOnCSharpStore': {
+    summary:
+      'Return whether sessions opened from now on edit their interlinear project on the C# store, unless it is a Paratext 9 import. Answers even while no session is open',
+    params: [],
+    result: {
+      name: 'return value',
+      summary: 'Whether interlinear projects open on the C# store',
+      schema: { type: 'boolean' },
+    },
+  },
   'interlinearizer.sessionIdFor': {
     summary:
       "Return the id of the session open on a source project, for the performance harness to address the view's session",

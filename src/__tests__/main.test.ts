@@ -2350,6 +2350,9 @@ describe('main', () => {
         setCSharpStore: handler<CommandHandlers['interlinearizer.setCSharpStore']>(
           'interlinearizer.setCSharpStore',
         ),
+        projectsOpenOnCSharpStore: handler<
+          CommandHandlers['interlinearizer.projectsOpenOnCSharpStore']
+        >('interlinearizer.projectsOpenOnCSharpStore'),
         deleteProject: handler<CommandHandlers['interlinearizer.deleteProject']>(
           'interlinearizer.deleteProject',
         ),
@@ -2606,6 +2609,20 @@ describe('main', () => {
         { sourceProjectId: 'src-project', projectId: 'proj-1' },
       );
       expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
+    });
+
+    it('answers that projects open on the C# store once that is turned on, with no session open', async () => {
+      const { projectsOpenOnCSharpStore, setCSharpStore } = await activateSessionCommands();
+
+      await setCSharpStore(true);
+
+      await expect(projectsOpenOnCSharpStore()).resolves.toBe(true);
+    });
+
+    it('answers that projects open on drafts until the C# store is turned on', async () => {
+      const { projectsOpenOnCSharpStore } = await activateSessionCommands();
+
+      await expect(projectsOpenOnCSharpStore()).resolves.toBe(false);
     });
 
     it('stores the choice when the C# store is turned on', async () => {

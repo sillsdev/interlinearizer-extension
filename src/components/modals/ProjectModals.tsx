@@ -58,6 +58,13 @@ function hasReport({ words, morphemes, freeTranslations, skipped }: GlossRetagCo
   return words + morphemes + freeTranslations > 0 || hasText(skipped);
 }
 
+/** Tells the user to try again once the host says where projects open. */
+async function notifyStoreUnknown(): Promise<void> {
+  await papi.notifications
+    .send({ message: '%interlinearizer_info_store_unknown%', severity: 'info' })
+    .catch(() => {});
+}
+
 /** The message telling the reader what a move from `from` to `to` did, leaving out zero counts. */
 function retagMessage(
   from: string,
@@ -144,9 +151,10 @@ function retagMessage(
  *   session edits it in place. The select modal then offers no Delete for that project. Save As
  *   prefills the active project's description, because the session's envelope misses Project Info
  *   edits.
- * @param props.projectsOpenOnCSharpStore - Whether interlinear projects open on the C# store, which
- *   keeps no draft. When true, Open only makes the project active, because that opens it. New then
- *   creates the project without seeding the draft.
+ * @param props.projectsOpenOnCSharpStore - Whether interlinear projects open on the C# store, or
+ *   `undefined` until the host says. The C# store keeps no draft. When true, Open only makes the
+ *   project active, because that opens it, and New creates the project without seeding the draft.
+ *   While it is unknown, New and Open refuse with a notification.
  * @param props.modal - Which modal is currently open.
  * @param props.onImportPt9 - Called when the user chooses "Import from Paratext 9" in the select
  *   modal; the caller owns the import run and its modal.
@@ -215,7 +223,7 @@ export default function ProjectModals({
   loadFromProject: (projectId: string) => Settles<void>;
   newDraft: (config: NewDraftConfig) => Settles<void>;
   onCSharpStore: boolean;
-  projectsOpenOnCSharpStore: boolean;
+  projectsOpenOnCSharpStore: boolean | undefined;
   modal: ModalState;
   onImportPt9: () => void;
   onOpenImport: (
@@ -358,11 +366,17 @@ export default function ProjectModals({
 
   /**
    * Loads the given project into the draft as a working copy, makes it the Save target, and
-   * dismisses the modal. Logs and notifies on failure, leaving the draft untouched. While projects
-   * open on the C# store, making the project active opens it, so the draft is left alone.
+   * dismisses the modal. While projects open on the C# store, making the project active opens it,
+   * so the draft is left alone. Until the host says where projects open, opens nothing and tells
+   * the user to try again. On failure, logs and leaves the draft untouched, notifying the user
+   * unless the host already has.
    */
   const openProject = useCallback(
     async (project: InterlinearProjectSummary) => {
+      if (projectsOpenOnCSharpStore === undefined) {
+        await notifyStoreUnknown();
+        return;
+      }
       try {
         if (!projectsOpenOnCSharpStore) await loadFromProject(project.id);
         setActiveProject(project);
@@ -383,7 +397,8 @@ export default function ProjectModals({
    * Seeds the draft with the given config, then creates the project in storage with an empty
    * analysis, so that Save targets it. This is the "New" flow: the project is persisted immediately
    * so that it shows up in the Select interlinear dialog right away. While projects open on the C#
-   * store, no draft is seeded. Making the project active then opens it.
+   * store, no draft is seeded. Making the project active then opens it. Until the host says where
+   * projects open, creates nothing and tells the user to try again.
    *
    * A draft that can't be stored creates no project. When creation fails after the draft was
    * seeded, the active project is reset, because the draft no longer saves to it.
@@ -398,6 +413,10 @@ export default function ProjectModals({
    */
   const createAndPersistProject = useCallback(
     async (config: CreateDraftConfig): Promise<boolean> => {
+      if (projectsOpenOnCSharpStore === undefined) {
+        await notifyStoreUnknown();
+        return false;
+      }
       try {
         if (!projectsOpenOnCSharpStore)
           await newDraft({

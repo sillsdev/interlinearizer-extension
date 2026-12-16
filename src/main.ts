@@ -1179,6 +1179,7 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
       await projectStorage.setCSharpStore(executionToken, on);
       sessions.setCSharpStore(on);
     },
+    'interlinearizer.projectsOpenOnCSharpStore': async () => sessions.opensOnCSharpStore(),
     'interlinearizer.sessionIdFor': async (sourceProjectId: string) =>
       sessions.sessionIdFor(sourceProjectId),
     'interlinearizer.readPerf': async () => {

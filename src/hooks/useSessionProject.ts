@@ -48,9 +48,9 @@ const NO_ENVELOPE = new DraftEnvelopeStore(async () => {
 /**
  * Keeps the draft of `sourceProjectId` in a session on the host. The session saves to
  * `saveTargetId`, or views the Paratext 9 import `importProjectId` instead. It closes on unmount,
- * and when the source, the import, or the import's version changes. New and Open have the host
- * start the draft over, then open a fresh session, which has nothing to undo. Undo, redo, discards
- * and boundary edits are commands to the session.
+ * and when the source, the import, or the import's version changes. On a draft, New and Open have
+ * the host start the draft over, then open a fresh session, which has nothing to undo. Undo, redo,
+ * discards and boundary edits are commands to the session.
  *
  * Of the draft, the view holds only its envelope and the pages it shows. The whole analysis stays
  * on the host, which serves the view one page at a time.
@@ -70,6 +70,8 @@ export default function useSessionProject(
   const [isDraftNewer, setIsDraftNewer] = useState(false);
   const [openError, setOpenError] = useState<string>();
   const [moveStalled, setMoveStalled] = useState(false);
+  /** Whether projects open on the C# store, as the host last said; `undefined` until it has. */
+  const [storeOn, setStoreOn] = useState<boolean>();
   const moveStalledRef = useLatestRef(moveStalled);
   /** Bumped to open a fresh session on the same project. */
   const [openCount, setOpenCount] = useState(0);
@@ -92,6 +94,8 @@ export default function useSessionProject(
   }, []);
   const [hasFreeTranslations, setHasFreeTranslations] = useState(false);
 
+  /** The interlinear project that the latest open saves to, if any. */
+  const openingTargetRef = useRef<string | undefined>(undefined);
   /** The interlinear project that the open session was opened on, or was last told to save to. */
   const targetRef = useRef<string | undefined>(undefined);
   const saveTargetRef = useLatestRef(saveTargetId);
@@ -103,6 +107,7 @@ export default function useSessionProject(
     let isCurrent = true;
     const saveTarget = importProjectId === undefined ? saveTargetRef.current : undefined;
     const interlinearProjectId = importProjectId ?? saveTarget;
+    openingTargetRef.current = saveTarget;
     let sessionId: string | undefined;
     const opening = (async () => {
       try {
@@ -141,6 +146,15 @@ export default function useSessionProject(
         return sessionId;
       }
     })();
+    // Asked apart from the open, so that the answer arrives even when no session opens.
+    (async () => {
+      try {
+        const on = await papi.commands.sendCommand('interlinearizer.projectsOpenOnCSharpStore');
+        if (isCurrent) setStoreOn(on);
+      } catch (e) {
+        logger.error('Interlinearizer: could not ask whether projects open on the C# store', e);
+      }
+    })();
     return () => {
       isCurrent = false;
       setOpened(undefined);
@@ -167,6 +181,16 @@ export default function useSessionProject(
     namedProjectRef,
     moveStalledRef,
   ]);
+
+  const projectsOpenOnCSharpStore = opened ? opened.projectsOpenOnCSharpStore : storeOn;
+
+  // On the C# store, a save target that changes while no session is open, as during a move or after
+  // a failed open, needs a fresh open.
+  useEffect(() => {
+    if (opened || importProjectId !== undefined || !projectsOpenOnCSharpStore) return;
+    if (openingTargetRef.current === saveTargetId) return;
+    setOpenCount((count) => count + 1);
+  }, [opened, importProjectId, projectsOpenOnCSharpStore, saveTargetId]);
 
   const sessionId = opened?.sessionId;
   const envelope = opened?.envelope ?? NO_ENVELOPE;
@@ -503,7 +527,7 @@ export default function useSessionProject(
     draftVersion,
     dirty: draft?.dirty ?? false,
     onCSharpStore: opened?.onCSharpStore ?? false,
-    projectsOpenOnCSharpStore: opened?.projectsOpenOnCSharpStore ?? false,
+    projectsOpenOnCSharpStore,
     getDraftSnapshot,
     isSaving,
     commitDraft,

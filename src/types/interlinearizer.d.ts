@@ -1397,6 +1397,12 @@ declare module 'papi-shared-types' {
     'interlinearizer.setCSharpStore': (on: boolean) => Promise<void>;
 
     /**
+     * Whether sessions opened from now on edit their interlinear project on the C# store, unless it
+     * is a Paratext 9 import. Answers even while no session is open.
+     */
+    'interlinearizer.projectsOpenOnCSharpStore': () => Promise<boolean>;
+
+    /**
      * Turns the extension host's timing entries on or off, discarding any it holds. Off until
      * turned on.
      */

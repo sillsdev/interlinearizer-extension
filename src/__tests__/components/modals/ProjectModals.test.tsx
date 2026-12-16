@@ -1655,9 +1655,9 @@ describe('ProjectModals', () => {
       }
 
       /** Renders the metadata modal for proj-2 while proj-1 is active. */
-      async function renderOther(isDraftLoading = false) {
+      async function renderOther(overrides: ModalsOverrides = {}) {
         const useWebViewState = makeWebViewState();
-        const props = { activeProject: MOCK_PROJECT, useWebViewState, isDraftLoading };
+        const props = { activeProject: MOCK_PROJECT, useWebViewState, ...overrides };
         const { rerender } = render(
           <ProjectModals {...buildProps({ ...props, modal: 'select' })} />,
         );
@@ -1691,7 +1691,7 @@ describe('ProjectModals', () => {
         expect(screen.getByTestId('metadata-save')).toBeEnabled();
       });
 
-      it('blocks Save while Send/Receive blocks edits on the C# store', () => {
+      it('blocks Save while Send/Receive blocks edits and projects open on the C# store', () => {
         render(
           <ProjectModals
             {...buildProps({
@@ -1704,6 +1704,30 @@ describe('ProjectModals', () => {
         );
 
         expect(screen.getByTestId('metadata-save')).toBeDisabled();
+      });
+
+      it('blocks Save while Send/Receive blocks edits on a project whose session is on the C# store', () => {
+        render(
+          <ProjectModals
+            {...buildProps({
+              modal: 'metadata',
+              activeProject: MOCK_PROJECT,
+              isSyncLocked: true,
+              onCSharpStore: true,
+            })}
+          />,
+        );
+
+        expect(screen.getByTestId('metadata-save')).toBeDisabled();
+      });
+
+      it("doesn't block Save during Send/Receive for a project that no session edits on the C# store", async () => {
+        await renderOther({
+          isSyncLocked: true,
+          onCSharpStore: true,
+        });
+
+        expect(screen.getByTestId('metadata-save')).toBeEnabled();
       });
 
       it("gives Project Info the linked lexicon's analysis languages and the draft's view language", () => {
@@ -1724,7 +1748,7 @@ describe('ProjectModals', () => {
       });
 
       it("doesn't let the languages of a project that isn't open change, even while the draft loads", async () => {
-        await renderOther(true);
+        await renderOther({ isDraftLoading: true });
 
         expect(screen.getByTestId('metadata-save')).toBeEnabled();
         expect(screen.queryByTestId('metadata-change-languages')).toBeNull();

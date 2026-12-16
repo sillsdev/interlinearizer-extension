@@ -471,7 +471,9 @@ describe('useConcordanceRowOf', () => {
       wrapper,
     });
 
-    await waitFor(() => expect(result.current).toStrictEqual({ row: undefined, isAbsent: true }));
+    await waitFor(() =>
+      expect(result.current).toStrictEqual({ row: undefined, isAbsent: true, retry: undefined }),
+    );
   });
 
   it('reports a form that the search rejects as absent', async () => {
@@ -528,7 +530,9 @@ describe('useConcordanceRowOf', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
 
-    const { result } = renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, {}), { wrapper });
+    const { result } = renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, undefined, {}), {
+      wrapper,
+    });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
@@ -542,7 +546,9 @@ describe('useConcordanceRowOf', () => {
   it('fetches the row again when retried after a failure', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
-    const { result } = renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, {}), { wrapper });
+    const { result } = renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, undefined, {}), {
+      wrapper,
+    });
     await waitFor(() => expect(result.current.retry).toBeDefined());
 
     act(() => result.current.retry?.());

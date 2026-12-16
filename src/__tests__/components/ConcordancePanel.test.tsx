@@ -1103,6 +1103,58 @@ describe('ConcordancePanel', () => {
       expect(listedForms()).toEqual(['there', 'the']);
     });
 
+    describe('revealing the row', () => {
+      const scrollIntoView = jest.fn();
+
+      beforeEach(() => {
+        // jsdom implements no scrollIntoView.
+        Element.prototype.scrollIntoView = scrollIntoView;
+      });
+
+      afterEach(() => {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      });
+
+      it("scrolls to the form's row where it ranks past the rows first mounted", async () => {
+        // Each longer form occurs twice, so the searched form, which occurs once, ranks last.
+        const outranked = makeVerseBook([
+          {
+            sid: 'GEN 1:1',
+            text: Array.from(
+              { length: INITIAL_FETCH_COUNT },
+              (_unused, index) => `xw${index} xw${index}`,
+            )
+              .concat('xw')
+              .join(' '),
+          },
+        ]);
+        const ref = createRef<ConcordancePanelHandle>();
+        await renderPanel({
+          ref,
+          book: outranked,
+          scope: 'text',
+          text: textOf({ books: [outranked] }),
+        });
+
+        act(() => ref.current?.searchFor('xw'));
+        await settle();
+
+        expect(scrollIntoView.mock.contexts).toContain(rowFor('xw'));
+      });
+
+      it('leaves the list where it is once the reader picks another form first', async () => {
+        const ref = createRef<ConcordancePanelHandle>();
+        await renderPanel({ ref, book: THERE_THE, text: textOf({ books: [THERE_THE] }) });
+
+        act(() => ref.current?.searchFor('the'));
+        // Focused at once, so that the pick lands before the reveal's lookup answers.
+        act(() => rowFor('there').focus());
+        await settle();
+
+        expect(scrollIntoView).not.toHaveBeenCalled();
+      });
+    });
+
     it('clears the filters that would hide the form', async () => {
       const ref = await renderSearchable();
       await userEvent.click(screen.getByTestId('concordance-filters-button'));

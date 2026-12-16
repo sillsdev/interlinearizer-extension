@@ -7,7 +7,7 @@ import {
   useTruncationTooltip,
 } from 'platform-bible-react';
 import type { LanguageStrings } from 'platform-bible-utils';
-import { memo } from 'react';
+import { memo, useCallback } from 'react';
 import type { ConcordanceRowSummary } from '../services/sessionConcordanceHandlers';
 import ConcordanceStatusIcon, { CONCORDANCE_STATUS_STRING_KEYS } from './ConcordanceStatusIcon';
 
@@ -34,6 +34,8 @@ type ConcordanceRowViewProps = Readonly<{
   detailId: string;
   /** Whether the row shows the whole text's count beside the scope's count. */
   showsTotal: boolean;
+  /** Asks for the row to be scrolled into view, each new value asking again. */
+  revealRequest?: object;
 }>;
 
 /**
@@ -49,12 +51,26 @@ function ConcordanceRowView({
   sourceLanguageTag,
   detailId,
   showsTotal,
+  revealRequest,
 }: ConcordanceRowViewProps) {
   const formTooltip = useTruncationTooltip<HTMLSpanElement>();
   const { form } = row;
 
+  /**
+   * Scrolls the row into view each time `revealRequest` takes a new value, so a re-render that
+   * leaves it unchanged never drags a reader back.
+   */
+  const revealRef = useCallback(
+    (el: HTMLTableRowElement | null) => {
+      /* v8 ignore next -- jsdom implements no layout, so scrollIntoView is absent on the element */
+      if (revealRequest) el?.scrollIntoView?.({ block: 'nearest' });
+    },
+    [revealRequest],
+  );
+
   return (
     <TableRow
+      ref={revealRef}
       aria-controls={detailId}
       aria-current={isSelected || undefined}
       className="tw:cursor-pointer"

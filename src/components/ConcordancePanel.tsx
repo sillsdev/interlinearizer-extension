@@ -13,6 +13,7 @@ import {
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
 import {
   useCallback,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -259,6 +260,28 @@ export default function ConcordancePanel({
   );
   const scopeKey = keyOfScope(scope);
 
+  /** The form the reader picked to show below the list, or `undefined` before any pick. */
+  const [selectedForm, setSelectedForm] = useState<string | undefined>(undefined);
+
+  /** The picked form's row, to bring into view once rather than each time it remounts. */
+  const [rowToReveal, setRowToReveal] = useState<Readonly<{ form: string }> | undefined>(undefined);
+
+  const sentPick =
+    selectedForm === undefined ? undefined : view?.rows.find((row) => row.form === selectedForm);
+
+  /**
+   * The lookup of the picked form's row while the rows fetched lack it, as they can after a re-sort
+   * or a move of the scope, and while the row waits to be revealed.
+   */
+  const pickLookup = useConcordanceRowOf(
+    sentPick && !rowToReveal ? undefined : selectedForm,
+    order,
+    search,
+    filters,
+  );
+  const revealedRowIndex =
+    rowToReveal && rowToReveal.form === selectedForm ? pickLookup.index : undefined;
+
   /** What the row window starts over on. */
   const listing = useMemo(
     () => ({ sort, reversed, scopeKey, search, filters }),
@@ -272,9 +295,22 @@ export default function ConcordancePanel({
     initialFetchCount: INITIAL_FETCH_COUNT,
     step: INITIAL_FETCH_COUNT,
     listing,
+    mustMount: revealedRowIndex,
     retry: view?.retry,
   });
   const windowRows = useMemo(() => view?.rows.slice(0, windowCount) ?? [], [view, windowCount]);
+
+  // The reveal request holds until the window mounts the row where the lookup placed it in the
+  // current listing, which a later scope or search may have changed. A pick of another form drops
+  // the request.
+  useEffect(() => {
+    if (!rowToReveal) return;
+    if (
+      rowToReveal.form !== selectedForm ||
+      (revealedRowIndex !== undefined && windowRows[revealedRowIndex]?.form === rowToReveal.form)
+    )
+      setRowToReveal(undefined);
+  }, [rowToReveal, selectedForm, revealedRowIndex, windowRows]);
 
   /**
    * The reference each scope covers around the one in view. A section is named by its verse until
@@ -309,34 +345,19 @@ export default function ConcordancePanel({
 
   const { navigate, requestFocusToken } = useInterlinearNav();
 
-  /** The form the reader picked to show below the list, or `undefined` before any pick. */
-  const [selectedForm, setSelectedForm] = useState<string | undefined>(undefined);
-
   useImperativeHandle(
     ref,
     () => ({
       searchFor: (surfaceText: string) => {
+        const form = normalizeSurfaceForm(surfaceText);
         setSearchText(surfaceText);
         setSearchField('surfaceForm');
         setFilters({});
-        setSelectedForm(normalizeSurfaceForm(surfaceText));
+        setSelectedForm(form);
+        setRowToReveal({ form });
       },
     }),
     [],
-  );
-
-  const sentPick =
-    selectedForm === undefined ? undefined : view?.rows.find((row) => row.form === selectedForm);
-
-  /**
-   * The lookup of the picked form's row while the rows fetched lack it, as they can after a re-sort
-   * or a move of the scope.
-   */
-  const unsentPick = useConcordanceRowOf(
-    sentPick ? undefined : selectedForm,
-    scope,
-    search,
-    filters,
   );
 
   // A ref rather than state, so that each refetch's new row objects cost no extra render.
@@ -352,8 +373,8 @@ export default function ConcordancePanel({
    */
   const selectedRow =
     sentPick ??
-    unsentPick.row ??
-    (!unsentPick.isAbsent && shownRow && shownRow.form === selectedForm ? shownRow : undefined) ??
+    pickLookup.row ??
+    (!pickLookup.isAbsent && shownRow && shownRow.form === selectedForm ? shownRow : undefined) ??
     view?.rows[0];
   shownRowRef.current = selectedRow;
 
@@ -420,11 +441,11 @@ export default function ConcordancePanel({
         detail={
           selectedRow && (
             <>
-              {unsentPick.retry && (
+              {pickLookup.retry && (
                 <RetryableErrorView
                   className="tw:px-3 tw:py-2"
                   message={localizedStrings['%interlinearizer_concordance_pickLoadFailed%']}
-                  onRetry={unsentPick.retry}
+                  onRetry={pickLookup.retry}
                   retryLabel={localizedStrings['%interlinearizer_concordance_retry%']}
                 />
               )}
@@ -501,13 +522,18 @@ export default function ConcordancePanel({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {windowRows.map((row) => (
+                {windowRows.map((row, index) => (
                   <ConcordanceRowView
                     key={row.form}
                     isSelected={row.form === selectedRow?.form}
                     localizedStrings={localizedStrings}
                     onSelect={setSelectedForm}
                     detailId={DETAIL_ID}
+                    revealRequest={
+                      index === revealedRowIndex && row.form === rowToReveal?.form
+                        ? rowToReveal
+                        : undefined
+                    }
                     row={row}
                     showsTotal={!isWholeText}
                     sourceLanguageTag={sourceLanguageTag}

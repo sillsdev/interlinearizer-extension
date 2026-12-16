@@ -23,6 +23,7 @@ import {
   type ConcordanceOrder,
   type ConcordanceScope,
   type ConcordanceSearch,
+  type ConcordanceSort,
   type ConcordanceStatus,
   type GlossIndex,
   type ListScope,
@@ -58,6 +59,10 @@ export type ConcordanceRowRequest = Readonly<{
   /** The normalized form whose row is asked for. */
   rowOf: string;
   scope: ConcordanceScope;
+  /** The sort of the listing that the row's place is asked in; absent to ask no place. */
+  sort?: ConcordanceSort;
+  /** Reverses the order that `sort` sets. */
+  reversed?: boolean;
   /** A search that the row must match, or it is not found. */
   search?: ConcordanceSearch;
   /** Filters that the row must pass, or it is not found. */
@@ -113,6 +118,11 @@ export type ConcordanceRowAnswer = Readonly<{
    * reject its row.
    */
   row?: ConcordanceRowSummary;
+  /**
+   * The row's zero-based place in the listing that the request's sort orders and its search and
+   * filters narrow. Absent when the request names no sort, and whenever `row` is absent.
+   */
+  index?: number;
 }>;
 
 /** An occurrence as the concordance lists it, with the analysis its token is approved to. */
@@ -225,6 +235,11 @@ function narrowingSearch(search: ConcordanceSearch | undefined): ConcordanceSear
 }
 
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
+
+/** Refuses a `sort` that is no {@link ConcordanceSort}, as one from across PAPI can be. */
+function assertSort(sort: ConcordanceSort): void {
+  if (!CONCORDANCE_SORTS.includes(sort)) throw new Error(`Unknown concordance sort ${sort}`);
+}
 
 /** The handlers of the commands that read a session's concordance, keyed by command name. */
 export function sessionConcordanceHandlers({
@@ -388,14 +403,24 @@ export function sessionConcordanceHandlers({
             : matched;
         };
         if ('rowOf' in request) {
-          const scoped = entries.findInScope(request.rowOf, scope);
+          const { rowOf, sort, reversed } = request;
+          if (sort !== undefined) assertSort(sort);
+          const scoped = entries.findInScope(rowOf, scope);
           const kept = scoped ? await filtered([scoped]) : [];
+          if (kept.length === 0) return JSON.stringify({});
+          const row = (await summarizeRows(repository, kept))[0];
           const answer: ConcordanceRowAnswer =
-            kept.length > 0 ? { row: (await summarizeRows(repository, kept))[0] } : {};
+            sort === undefined
+              ? { row }
+              : {
+                  row,
+                  index: (await filtered(entries.inOrder({ sort, reversed, scope }))).findIndex(
+                    ({ entry }) => entry.form === rowOf,
+                  ),
+                };
           return JSON.stringify(answer);
         }
-        if (!CONCORDANCE_SORTS.includes(request.sort))
-          throw new Error(`Unknown concordance sort ${request.sort}`);
+        assertSort(request.sort);
         const { offset, count } = request;
         let total: number;
         let pageEntries: readonly ScopedEntry[];

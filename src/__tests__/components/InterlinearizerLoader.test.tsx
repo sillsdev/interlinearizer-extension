@@ -4383,10 +4383,14 @@ describe('InterlinearizerLoader', () => {
 
       // Nothing was pending, so the stored draft is already current: Save's first command is the
       // host copy, carrying ids and the target. The host takes the languages from the stored
-      // draft and marks it clean itself, so no draft write follows.
+      // draft and marks it clean itself, so no draft write follows. Envelope and page reads are
+      // left out. The change report of the load's language switch can land after the first page
+      // and fetch that page again.
       expect(
         mockSendCommand.mock.calls.filter(
-          ([command]) => command !== 'interlinearizer.getDraftEnvelope',
+          ([command]) =>
+            command !== 'interlinearizer.getDraftEnvelope' &&
+            command !== 'interlinearizer.getSegments',
         ),
       ).toEqual([
         [

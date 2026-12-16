@@ -44,7 +44,7 @@ npm run perf:pages       # Check session pages, outlines and change events again
 npm run perf:reports     # Measure the change reports of re-anchor passes
 npm run perf:first-open  # Time a book's first open in a session, with and without a stored anchor stamp, in Node
 npm run perf:host-apply  # Time creating and deleting an unlinked analysis through the published C# host, over seeded tiers
-npm run perf:store-sessions  # Time a session on the C# store, its open, edits, deletes, undo and redo, over seeded tiers
+npm run perf:store-sessions  # Time a saved project's move to the C# store, and a session there: its open, edits, deletes, undo and redo, over seeded tiers
 ```
 
 A template merge refreshes the dependency baseline in the same commit with `npm run template:baseline`; [README.md](README.md#to-update-this-extension-from-the-template) has the procedure.

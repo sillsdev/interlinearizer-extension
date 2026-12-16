@@ -212,6 +212,11 @@ export type AnalysisCatalogPanelHandle = Readonly<{
   revealRow: (analysisId: string) => void;
   /** Narrows the listing to exactly `filters`, clearing the search so nothing else hides a row. */
   filterTo: (filters: CatalogFilters) => void;
+  /**
+   * Searches for `text`, clearing the filters so nothing else hides a row. When `analysisId` is
+   * given and the listing holds its row, also scrolls to that row and shows its detail.
+   */
+  searchFor: (text: string, analysisId?: string) => void;
 }>;
 
 /** A merge picker being opened. */
@@ -744,6 +749,15 @@ export default function AnalysisCatalogPanel({
     setFilters(narrowedTo);
   }, []);
 
+  const searchFor = useCallback(
+    (text: string, analysisId?: string) => {
+      setSearch(text);
+      setFilters({});
+      if (analysisId !== undefined) revealRow(analysisId);
+    },
+    [revealRow],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -751,8 +765,9 @@ export default function AnalysisCatalogPanel({
       requestClose: handleCloseRequest,
       revealRow,
       filterTo,
+      searchFor,
     }),
-    [handleSwitchRequest, handleCloseRequest, revealRow, filterTo],
+    [handleSwitchRequest, handleCloseRequest, revealRow, filterTo, searchFor],
   );
 
   /**

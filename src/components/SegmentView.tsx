@@ -364,6 +364,8 @@ type BaselineSplitGapProps = Readonly<{
   gapSpaceWidth: number;
   /** The direction of the bidi run that holds the gap; the gap's markers face that run's start edge. */
   direction: TextDirection;
+  /** Ref of the word token that the gap's text is; `undefined` when the text is no word. */
+  wordRef: string | undefined;
   /** Whether the gap's text is the focused word. */
   isFocusedWord: boolean;
 }>;
@@ -381,6 +383,7 @@ function BaselineSplitGap({
   onSplit,
   gapSpaceWidth,
   direction,
+  wordRef,
   isFocusedWord,
 }: BaselineSplitGapProps) {
   const isBlank = text.trim() === '';
@@ -417,8 +420,14 @@ function BaselineSplitGap({
             onClick={(event) => onSplit(event, splitRef)}
             onMouseMove={onMouseMove}
           >
-            {!isBlank &&
-              (isFocusedWord ? <span className="tw:active-word-underline">{text}</span> : text)}
+            {!isBlank && (
+              <span
+                className={isFocusedWord ? 'tw:active-word-underline' : undefined}
+                data-word-ref={wordRef}
+              >
+                {text}
+              </span>
+            )}
             {/* Both layers sit back over the space this zero-width box follows. The tint stops at
                 the space so it never paints over a glyph; the target spills evenly past both edges,
                 since a line break consumes the space and would leave nothing to click. Keep this
@@ -695,18 +704,24 @@ function SegmentBaselineView({
                   onSplit={handleBaselineGapClick}
                   gapSpaceWidth={gapSpaceWidth}
                   direction={piece.direction}
+                  wordRef={piece.wordRef}
                   isFocusedWord={piece.wordRef !== undefined && piece.wordRef === focusedTokenRef}
                 />
               );
             }
-            if (piece.wordRef !== undefined && piece.wordRef === focusedTokenRef) {
-              return (
-                <span key={piece.key} className="tw:active-word-underline">
-                  {piece.text}
-                </span>
-              );
-            }
-            return <Fragment key={piece.key}>{piece.text}</Fragment>;
+            if (piece.wordRef === undefined)
+              return <Fragment key={piece.key}>{piece.text}</Fragment>;
+            return (
+              <span
+                key={piece.key}
+                className={
+                  piece.wordRef === focusedTokenRef ? 'tw:active-word-underline' : undefined
+                }
+                data-word-ref={piece.wordRef}
+              >
+                {piece.text}
+              </span>
+            );
           })}
         </span>
         {showFreeTranslation && (

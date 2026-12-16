@@ -14,6 +14,7 @@ import type {
 import {
   morphemeFormsLostByResplit,
   selectAnalysisDeletionOutcome,
+  selectApprovedAnalysisId,
   selectApprovedGloss,
   selectApprovedGlossSenseRef,
   selectApprovedMorphemes,
@@ -117,6 +118,25 @@ describe('selectApprovedGloss', () => {
     });
 
     expect(selectApprovedGloss(store.getState().analysis, 'tok-1')).toBe('');
+  });
+});
+
+describe('selectApprovedAnalysisId', () => {
+  it("returns the id of the token's approved analysis", () => {
+    const store = createAnalysisStore({
+      analysis: {
+        analysis: makeAnalysis({ ...FIXTURE_STAMPS, id: 'ta-1', surfaceText: 'word' }),
+        analysisLanguage: 'en',
+      },
+    });
+
+    expect(selectApprovedAnalysisId(store.getState().analysis, 'tok-1')).toBe('ta-1');
+  });
+
+  it('returns undefined for a token with no approved analysis', () => {
+    const store = createAnalysisStore();
+
+    expect(selectApprovedAnalysisId(store.getState().analysis, 'tok-1')).toBeUndefined();
   });
 });
 

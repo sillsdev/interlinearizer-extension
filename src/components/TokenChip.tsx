@@ -400,7 +400,7 @@ export function TokenChip({
   // descendant — the morpheme trigger button (or a morpheme gloss input) when showMorphology is on —
   // and clicking the chip would activate that instead.
   return (
-    <span className="tw:relative tw:inline-flex tw:shrink-0">
+    <span className="tw:relative tw:inline-flex tw:shrink-0" data-word-ref={token.ref}>
       {onRemove && (
         <Tooltip>
           <TooltipTrigger asChild>

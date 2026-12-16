@@ -35,6 +35,7 @@ import {
   useGlossSenseRef,
   useMorphemeBreakdownDispatch,
   useAllSuggestions,
+  useApprovedAnalysisId,
   useResolvedTokenAnalysis,
   useSuggestionAfterClearing,
   useMorphemeDeleteDispatch,
@@ -689,6 +690,8 @@ const READ_FIXTURE: Partial<TextAnalysis> = {
 /** Each read hook, a read of {@link READ_FIXTURE} through it, and what that read answers. */
 const READS: [string, () => unknown, unknown][] = [
   ['useMorphemes', () => useMorphemes(ref('Jacob')).map((m) => m.form), ['Jacob']],
+  ['useApprovedAnalysisId', () => useApprovedAnalysisId(ref('Jacob')), 'ta-jacob'],
+  ['useApprovedAnalysisId without a token', () => useApprovedAnalysisId(undefined), undefined],
   [
     'useUnapprovedTokenAnalysis',
     () => useUnapprovedTokenAnalysis(ref('well'), true)?.id,
@@ -777,6 +780,7 @@ const PROVIDER_HOOKS: [string, () => unknown][] = [
   ['useGloss', () => useGloss('t')],
   ['useGlossDispatch', () => useGlossDispatch()],
   ['useMorphemes', () => useMorphemes('t')],
+  ['useApprovedAnalysisId', () => useApprovedAnalysisId('t')],
   ['useAnalysisReadOnly', () => useAnalysisReadOnly()],
   ['useReportGlossEditing', () => useReportGlossEditing(false, () => {})],
   ['useAllSuggestions', () => useAllSuggestions('t', false)],

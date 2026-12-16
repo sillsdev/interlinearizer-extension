@@ -18,6 +18,7 @@ import type { ReactNode } from 'react';
 import { perfMarksEnabled, perfMeasureFromFirst } from '../utils/perf-marks';
 import {
   selectAnalysisLanguage,
+  selectApprovedAnalysisId,
   selectApprovedGloss,
   selectApprovedGlossSenseRef,
   selectApprovedMorphemes,
@@ -262,6 +263,20 @@ export function useGloss(tokenRef: string): string {
   useRequiredCallbacks('useGloss');
 
   return usePageSelector((state: AnalysisState) => selectApprovedGloss(state, tokenRef));
+}
+
+/**
+ * Returns the id of the given token's approved analysis, or `undefined` when it has none or no
+ * token is given. Re-renders only when that id changes.
+ *
+ * @throws When called outside a {@link SessionAnalysisProvider}.
+ */
+export function useApprovedAnalysisId(tokenRef: string | undefined): string | undefined {
+  useRequiredCallbacks('useApprovedAnalysisId');
+
+  return usePageSelector((state: AnalysisState) =>
+    tokenRef === undefined ? undefined : selectApprovedAnalysisId(state, tokenRef),
+  );
 }
 
 /**

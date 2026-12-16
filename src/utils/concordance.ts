@@ -774,8 +774,8 @@ export function deriveConcordanceRows(
 }
 
 /**
- * Indexes the glosses in `analysisLanguage` of `analyses`, the analyses that `approved` names,
- * beside `approved` itself.
+ * Builds the {@link GlossIndex} of `approved` from `analyses`, the analyses that `approved` names.
+ * An analysis with no gloss in `analysisLanguage` is left out of the index.
  */
 export function buildGlossIndex(
   approved: ApprovalsByForm,

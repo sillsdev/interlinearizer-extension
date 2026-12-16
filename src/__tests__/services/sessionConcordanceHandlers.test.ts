@@ -10,7 +10,8 @@ import {
 import { ConcordanceEntryList, indexBook, type BookConcordance } from '../../utils/concordance';
 import * as languageTags from '../../utils/language-tags';
 import { segmentationForBook } from '../../utils/segmentation';
-import { BOOK, GLOSSED, ref, sessionOver } from '../cache/session-source';
+import { DraftRepository } from '../../services/draftRepository';
+import { BOOK, GLOSSED, glossing, ref, sessionOver } from '../cache/session-source';
 import { makeVerseBook } from '../test-helpers';
 
 /**
@@ -44,7 +45,7 @@ async function handlersOver({
         ? resegmentBook(BOOK, segmentationForBook(segmentedBy, bookId))
         : undefined,
   });
-  return { handlers, sessionId, edit, logger };
+  return { handlers, sessions, sessionId, edit, logger };
 }
 
 /** A request for the concordance's first row, most frequent first. */
@@ -268,6 +269,98 @@ describe('getConcordance', () => {
     expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['a']);
   });
 
+  it('serves only the rows whose spelling the search matches, counting them', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, count: 40, search: { text: 'WE', field: 'surfaceForm' } },
+    });
+
+    const page = JSON.parse(json);
+    expect(page.rows.map((row: { form: string }) => row.form)).toEqual(['well', 'went']);
+    expect(page.total).toBe(2);
+    expect(page.formCount).toBe(13);
+  });
+
+  it('serves only the rows whose approved gloss the search matches', async () => {
+    const { handlers, sessionId, edit } = await handlersOver();
+    await edit('writeGloss', glossing('well', 'spring'));
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, count: 40, search: { text: 'SPR', field: 'gloss' } },
+    });
+
+    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['well']);
+  });
+
+  it('reads the analyses once across the keystrokes of a gloss search', async () => {
+    const { handlers, sessionId } = await handlersOver();
+    const getTokenAnalyses = jest.spyOn(DraftRepository.prototype, 'getTokenAnalyses');
+
+    await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, search: { text: 'j', field: 'gloss' } },
+    });
+    await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, search: { text: 'ja', field: 'gloss' } },
+    });
+
+    expect(getTokenAnalyses).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds a gloss written since the last gloss search', async () => {
+    const { handlers, sessionId, edit } = await handlersOver();
+    const request: ConcordanceRequest = {
+      ...FIRST_ROW,
+      search: { text: 'spring', field: 'gloss' },
+    };
+    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await edit('writeGloss', glossing('well', 'spring'));
+
+    const json = await handlers['interlinearizer.getConcordance']({ sessionId, request });
+
+    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['well']);
+  });
+
+  it('matches glosses in the analysis language switched to since the last gloss search', async () => {
+    const { handlers, sessions, sessionId } = await handlersOver();
+    const request: ConcordanceRequest = { ...FIRST_ROW, search: { text: 'jacob', field: 'gloss' } };
+    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await sessions.setAnalysisLanguage(sessionId, 'fr');
+
+    const json = await handlers['interlinearizer.getConcordance']({ sessionId, request });
+
+    expect(JSON.parse(json).rows).toEqual([]);
+  });
+
+  it('serves the default order without sorting every form when the search is blank', async () => {
+    const { handlers, sessionId } = await handlersOver();
+    const inOrder = jest.spyOn(ConcordanceEntryList.prototype, 'inOrder');
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, search: { text: ' ', field: 'surfaceForm' } },
+    });
+
+    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['and']);
+    expect(inOrder).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown search field', async () => {
+    const { handlers, sessionId } = await handlersOver();
+    // Round-tripped through JSON, as a request arrives over PAPI, to get a field the type forbids.
+    const request = JSON.parse(
+      JSON.stringify({ ...FIRST_ROW, search: { text: 'a', field: 'lemma' } }),
+    );
+
+    await expect(
+      handlers['interlinearizer.getConcordance']({ sessionId, request }),
+    ).rejects.toThrow('Unknown concordance search field lemma');
+  });
+
   it('rejects an unknown status filter', async () => {
     const { handlers, sessionId } = await handlersOver();
     // Round-tripped through JSON, as a request arrives over PAPI, to get a status the type forbids.
@@ -419,6 +512,21 @@ describe('getConcordance', () => {
     });
 
     expect(JSON.parse(json).row.form).toBe('jacob');
+  });
+
+  it('serves no row for a form that the search rejects', async () => {
+    const { handlers, sessionId } = await handlersOver();
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: {
+        rowOf: 'jacob',
+        scope: { kind: 'text' },
+        search: { text: 'well', field: 'surfaceForm' },
+      },
+    });
+
+    expect(JSON.parse(json)).toEqual({});
   });
 
   it('serves no row for a form that the filters reject', async () => {

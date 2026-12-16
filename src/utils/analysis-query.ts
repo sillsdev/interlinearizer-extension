@@ -312,6 +312,26 @@ function collapseLineEndings(text: string): string {
 }
 
 /**
+ * Folds `fields` into the one text that a search query is matched against. A query that
+ * {@link foldSearchQuery} folds never matches across two fields, though a line ending within a field
+ * matches a space.
+ */
+export function foldSearchFields(fields: readonly string[]): string {
+  return foldForSearch(fields.map(collapseLineEndings).join(FIELD_SEPARATOR));
+}
+
+/**
+ * The folded, trimmed form of `query`, comparable with the text that {@link foldSearchFields} folds.
+ * A line ending typed or pasted into the query reads as the ordinary space it stands for, rather
+ * than as the separator that a match may not span.
+ */
+export function foldSearchQuery(query: string): string {
+  // Trimmed after the fold: a spacing diacritic decomposes to a bare space, so it is whitespace
+  // only once folded.
+  return foldForSearch(collapseLineEndings(query)).trim();
+}
+
+/**
  * The folded text each analysis is searched by, held against the record it was folded from, so a
  * write re-folds the one analysis it replaced. A record edited in place keeps its old fold, so
  * callers must replace a record rather than edit it. Nothing enforces this.
@@ -332,11 +352,11 @@ function buildSearchText(ta: TokenAnalysis): string {
     m.form,
     ...Object.values(m.gloss ?? {}),
   ]);
-  const searchText = foldForSearch(
-    [ta.surfaceText, ...Object.values(ta.gloss ?? {}), ...morphemeText]
-      .map(collapseLineEndings)
-      .join(FIELD_SEPARATOR),
-  );
+  const searchText = foldSearchFields([
+    ta.surfaceText,
+    ...Object.values(ta.gloss ?? {}),
+    ...morphemeText,
+  ]);
   searchTextByAnalysis.set(ta, searchText);
   return searchText;
 }
@@ -844,12 +864,7 @@ export function narrowCatalog<Entry extends CatalogEntry>(
   rows: readonly Entry[],
   query: CatalogQuery,
 ): Entry[] {
-  // A line ending typed or pasted into the query reads as the ordinary space it stands for, rather
-  // than as the separator a match may not span, so it is collapsed here rather than inside
-  // foldForSearch, which also folds each row's search text, where the separators survive. Trimming
-  // follows the fold rather than preceding it: a spacing diacritic decomposes to a bare space, so
-  // it is whitespace only once folded.
-  const search = foldForSearch(collapseLineEndings(query.search)).trim();
+  const search = foldSearchQuery(query.search);
   return rows.filter(
     (row) =>
       row.searchText.includes(search) && passesFilters(row, query.filters, query.isFormInText),

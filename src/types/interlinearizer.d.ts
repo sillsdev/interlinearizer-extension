@@ -1213,9 +1213,10 @@ declare module 'papi-shared-types' {
 
     /**
      * Serves a page of a session's concordance rows within the request's scope, in the order that
-     * it asks for and narrowed by its filters. Or serves a page of one form's occurrences within
-     * the scope, or the form's row there wherever it ranks if the request's filters keep it. Each
-     * is joined to the approved analyses. Or serves the sections of one book.
+     * it asks for and narrowed by its search and filters. Or serves a page of one form's
+     * occurrences within the scope, or the form's row there wherever it ranks if the request's
+     * search and filters keep it. Each is joined to the approved analyses. Or serves the sections
+     * of one book.
      *
      * @returns A JSON string of the `ConcordancePage`, of the `ConcordanceOccurrencePage` when the
      *   request asks for a form's occurrences, of the `ConcordanceRowAnswer` when it asks for a
@@ -1224,8 +1225,9 @@ declare module 'papi-shared-types' {
      *   to the scope's book.
      * @throws If the request's scope is unknown, or a page request's offset or count is not a
      *   non-negative integer or its sort is unknown (logged before rethrowing).
-     * @throws If a page or row request's filters name an unknown status, or an occurrence bound
-     *   that is not a non-negative integer (logged before rethrowing).
+     * @throws If a page or row request's search names an unknown field, or the request's filters
+     *   name an unknown status or an occurrence bound that is not a non-negative integer (logged
+     *   before rethrowing).
      * @throws If the session is not open, or its analysis or its source's language tag cannot be
      *   read (logged before rethrowing).
      * @throws If the book of a segment scope cannot be read or tokenized (logged before

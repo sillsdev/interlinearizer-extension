@@ -41,6 +41,8 @@ import {
   type ConcordanceOccurrence,
   type ConcordanceScope,
   type ConcordanceScopeKind,
+  type ConcordanceSearch,
+  type ConcordanceSearchField,
   type ConcordanceSort,
 } from '../utils/concordance';
 import { runVerses } from '../utils/page-failures';
@@ -55,6 +57,7 @@ export const CONCORDANCE_PANEL_STRING_KEYS = [
   '%interlinearizer_concordance_close%',
   '%interlinearizer_concordance_empty%',
   '%interlinearizer_concordance_filteredEmpty%',
+  '%interlinearizer_concordance_searchEmpty%',
   '%interlinearizer_concordance_loadFailed%',
   '%interlinearizer_concordance_pickLoadFailed%',
   '%interlinearizer_concordance_booksRead%',
@@ -160,6 +163,18 @@ export default function ConcordancePanel({
   /** What narrows the rows. Held only while the panel is mounted, as the sort is. */
   const [filters, setFilters] = useState<ConcordanceFilters>({});
 
+  /** The query the search box holds, verbatim. Held only while the panel is mounted. */
+  const [searchText, setSearchText] = useState('');
+
+  /** What the query is matched against. */
+  const [searchField, setSearchField] = useState<ConcordanceSearchField>('surfaceForm');
+
+  const search = useMemo(
+    (): ConcordanceSearch | undefined =>
+      searchText.trim() ? { text: searchText, field: searchField } : undefined,
+    [searchText, searchField],
+  );
+
   const { book, chapterNum, verseNum } = currentRef;
 
   const segmentIndex = useReaderSegmentIndex(outline, currentRef);
@@ -187,7 +202,7 @@ export default function ConcordancePanel({
 
   // Asked for as many rows as the window mounts, so the window can grow past what has arrived.
   const [fetchCount, setFetchCount] = useState(INITIAL_FETCH_COUNT);
-  const view = useConcordanceView(order, filters, fetchCount);
+  const view = useConcordanceView(order, search, filters, fetchCount);
   const hasRows = Boolean(view);
   // Times the wait from opening the panel to its first page, including any wait for the whole-text
   // read.
@@ -223,8 +238,8 @@ export default function ConcordancePanel({
 
   /** What the row window starts over on. */
   const listing = useMemo(
-    () => ({ sort, reversed, scopeKey, filters }),
-    [sort, reversed, scopeKey, filters],
+    () => ({ sort, reversed, scopeKey, search, filters }),
+    [sort, reversed, scopeKey, search, filters],
   );
   const { windowCount, scrollRef, sentinelRef } = useFetchedRowWindow({
     total,
@@ -281,7 +296,12 @@ export default function ConcordancePanel({
    * The lookup of the picked form's row while the rows fetched lack it, as they can after a re-sort
    * or a move of the scope.
    */
-  const unsentPick = useConcordanceRowOf(sentPick ? undefined : selectedForm, scope, filters);
+  const unsentPick = useConcordanceRowOf(
+    sentPick ? undefined : selectedForm,
+    scope,
+    search,
+    filters,
+  );
 
   // A ref rather than state, so that each refetch's new row objects cost no extra render.
   const shownRowRef = useRef<ConcordanceRowSummary | undefined>(undefined);
@@ -349,7 +369,13 @@ export default function ConcordancePanel({
       <EmptyState
         className="tw:px-3 tw:py-2"
         id="concordance-filtered-empty"
-        message={localizedStrings['%interlinearizer_concordance_filteredEmpty%']}
+        message={
+          localizedStrings[
+            search
+              ? '%interlinearizer_concordance_searchEmpty%'
+              : '%interlinearizer_concordance_filteredEmpty%'
+          ]
+        }
       />
     );
   } else {
@@ -525,10 +551,14 @@ export default function ConcordancePanel({
           localizedStrings={localizedStrings}
           onFiltersChange={setFilters}
           onScopeKindChange={setScopeKind}
+          onSearchChange={setSearchText}
+          onSearchFieldChange={setSearchField}
           onSortChange={handleSortChange}
           reversed={reversed}
           scopeKind={scopeKind}
           scopeReferences={scopeReferences}
+          search={searchText}
+          searchField={searchField}
           sort={sort}
         />
         {view?.retry && (

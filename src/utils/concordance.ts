@@ -4,6 +4,7 @@ import type { Collator } from 'platform-bible-utils';
 import type { ApprovalsByForm } from '../types/analysis-repository';
 import { isWordToken } from '../types/type-guards';
 import { normalizeSurfaceForm } from './analysis-identity';
+import { foldSearchFields, foldSearchQuery } from './analysis-query';
 import { multiStringText } from './multi-string';
 import { segmentContainsVerse, verseOfId } from './verse-ref';
 
@@ -65,6 +66,8 @@ export interface ConcordanceEntry {
   form: string;
   /** The spelling the entry is shown by: its most frequent as-written one, ties to the earliest. */
   displayText: string;
+  /** Every as-written spelling of the form, in order of first appearance. */
+  spellings: readonly string[];
   /** Every occurrence, in canonical document order. */
   occurrences: readonly ConcordanceOccurrence[];
 }
@@ -217,6 +220,36 @@ export type ConcordanceFilters = Readonly<{
   minOccurrences?: number;
   /** Keeps forms that occur at most this many times. */
   maxOccurrences?: number;
+}>;
+
+/** What a concordance search matches its query against. */
+export type ConcordanceSearchField = 'surfaceForm' | 'gloss';
+
+/** Every {@link ConcordanceSearchField}, in the order a view offers them. */
+export const CONCORDANCE_SEARCH_FIELDS: readonly ConcordanceSearchField[] = [
+  'surfaceForm',
+  'gloss',
+];
+
+/**
+ * Narrows the forms the concordance lists to those that `text` matches as a substring, folded as
+ * the analysis catalog's search folds.
+ */
+export type ConcordanceSearch = Readonly<{
+  text: string;
+  /**
+   * Under `surfaceForm`, a form matches when one of its spellings matches. Under `gloss`, a form
+   * matches when an analysis approved on one of its occurrences within the scope has a matching
+   * gloss in the analysis language.
+   */
+  field: ConcordanceSearchField;
+}>;
+
+/** The approvals of every form, with the folded gloss of each analysis that they name. */
+export type GlossIndex = Readonly<{
+  approved: ApprovalsByForm;
+  /** Each approved analysis's gloss in the analysis language, folded; absent where it has none. */
+  foldedGlosses: ReadonlyMap<string, string>;
 }>;
 
 /** An entry with its occurrences within a scope, of which it has at least one. */
@@ -425,6 +458,7 @@ function mergeEntries(books: Iterable<BookConcordance>): ConcordanceEntry[] {
   return [...merged].map(([form, { occurrences, spellingCounts }]): ConcordanceEntry => ({
     form,
     displayText: mostFrequentSpelling(spellingCounts),
+    spellings: [...spellingCounts.keys()],
     occurrences,
   }));
 }
@@ -523,6 +557,11 @@ export class ConcordanceEntryList {
 
   get length(): number {
     return this.entries.length;
+  }
+
+  /** The normalized form of every entry, in no particular order. */
+  get forms(): string[] {
+    return [...this.byForm.keys()];
   }
 
   /** The entry of the normalized `form` with its occurrences in `scope`, if it has any there. */
@@ -683,6 +722,16 @@ export function approvedAnalysisOf(
 /** The token refs of each array of occurrences, gathered once per array. */
 const tokenRefsByOccurrences = new WeakMap<readonly ConcordanceOccurrence[], ReadonlySet<string>>();
 
+/** The token refs of `occurrences`, gathered once per array. */
+function tokenRefsOf(occurrences: readonly ConcordanceOccurrence[]): ReadonlySet<string> {
+  let tokenRefs = tokenRefsByOccurrences.get(occurrences);
+  if (!tokenRefs) {
+    tokenRefs = new Set(occurrences.map(({ tokenRef }) => tokenRef));
+    tokenRefsByOccurrences.set(occurrences, tokenRefs);
+  }
+  return tokenRefs;
+}
+
 /** How many of `occurrences` of `form` carry an approval, as {@link approvedAnalysisOf} finds them. */
 function countApproved(
   approved: ApprovalsByForm,
@@ -695,13 +744,8 @@ function countApproved(
   if (occurrences.length <= approvedRefs.length)
     return occurrences.filter(({ tokenRef }) => Object.hasOwn(approvals, tokenRef)).length;
   // Walks the form's approvals rather than its occurrences: a frequent form has far fewer.
-  let tokenRefs = tokenRefsByOccurrences.get(occurrences);
-  if (!tokenRefs) {
-    tokenRefs = new Set(occurrences.map(({ tokenRef }) => tokenRef));
-    tokenRefsByOccurrences.set(occurrences, tokenRefs);
-  }
-  const held = tokenRefs;
-  return approvedRefs.filter((tokenRef) => held.has(tokenRef)).length;
+  const tokenRefs = tokenRefsOf(occurrences);
+  return approvedRefs.filter((tokenRef) => tokenRefs.has(tokenRef)).length;
 }
 
 /** How much of `occurrences` is analyzed, given how many of them carry an approval. */
@@ -726,6 +770,64 @@ export function deriveConcordanceRows(
       analyzedCount,
       status: statusOf(occurrences, analyzedCount),
     };
+  });
+}
+
+/**
+ * Indexes the glosses in `analysisLanguage` of `analyses`, the analyses that `approved` names,
+ * beside `approved` itself.
+ */
+export function buildGlossIndex(
+  approved: ApprovalsByForm,
+  analyses: readonly TokenAnalysis[],
+  analysisLanguage: string,
+): GlossIndex {
+  const foldedGlosses = new Map<string, string>();
+  analyses.forEach((analysis) => {
+    const gloss = multiStringText(analysis.gloss, analysisLanguage);
+    if (gloss) foldedGlosses.set(analysis.id, foldSearchFields([gloss]));
+  });
+  return { approved, foldedGlosses };
+}
+
+/** The folded spellings of each entry, folded once per entry. */
+const foldedSpellingsByEntry = new WeakMap<ConcordanceEntry, string>();
+
+function foldedSpellingsOf(entry: ConcordanceEntry): string {
+  let folded = foldedSpellingsByEntry.get(entry);
+  if (folded === undefined) {
+    folded = foldSearchFields(entry.spellings);
+    foldedSpellingsByEntry.set(entry, folded);
+  }
+  return folded;
+}
+
+/**
+ * The scoped entries that `search` matches, in their order. A query that folds to nothing matches
+ * every entry. Calls `glossIndex` only for a gloss search whose query folds to something.
+ */
+export async function searchConcordanceEntries(
+  entries: readonly ScopedEntry[],
+  search: ConcordanceSearch,
+  glossIndex: () => Promise<GlossIndex>,
+): Promise<readonly ScopedEntry[]> {
+  const query = foldSearchQuery(search.text);
+  if (!query) return entries;
+  if (search.field === 'surfaceForm')
+    return entries.filter(({ entry }) => foldedSpellingsOf(entry).includes(query));
+  const { approved, foldedGlosses } = await glossIndex();
+  const matching = new Set<string>();
+  foldedGlosses.forEach((gloss, analysisId) => {
+    if (gloss.includes(query)) matching.add(analysisId);
+  });
+  if (matching.size === 0) return [];
+  return entries.filter(({ entry, occurrences }) => {
+    const approvals = approved[entry.form];
+    if (!approvals) return false;
+    const tokenRefs = tokenRefsOf(occurrences);
+    return Object.entries(approvals).some(
+      ([tokenRef, analysisId]) => matching.has(analysisId) && tokenRefs.has(tokenRef),
+    );
   });
 }
 

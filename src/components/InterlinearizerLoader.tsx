@@ -88,8 +88,12 @@ import AnalysisCatalogPanel, {
   type AnalysisCatalogPanelHandle,
 } from './AnalysisCatalogPanel';
 import BookNotInProjectView from './BookNotInProjectView';
-import ConcordancePanel, { CONCORDANCE_PANEL_STRING_KEYS } from './ConcordancePanel';
+import ConcordancePanel, {
+  CONCORDANCE_PANEL_STRING_KEYS,
+  type ConcordancePanelHandle,
+} from './ConcordancePanel';
 import type { SidePanelView } from './SidePanelTabs';
+import type { OpenWordIn, WordToFind } from './WordContextMenu';
 import AnalysisLanguageSelect from './controls/AnalysisLanguageSelect';
 import type { PhraseMode } from '../types/phrase-mode';
 import ProjectModals, { type ModalState } from './modals/ProjectModals';
@@ -1019,6 +1023,8 @@ function InterlinearizerLoaderInner({
    */
   // eslint-disable-next-line no-null/no-null -- React clears an object ref to null on unmount
   const catalogPanelRef = useRef<AnalysisCatalogPanelHandle>(null);
+  // eslint-disable-next-line no-null/no-null -- React clears an object ref to null on unmount
+  const concordancePanelRef = useRef<ConcordancePanelHandle>(null);
   const announcementsRef = useRef(Promise.resolve());
 
   /**
@@ -1524,6 +1530,38 @@ function InterlinearizerLoaderInner({
     setPendingCatalogFilters(undefined);
   }, [pendingCatalogFilters, sidePanel]);
 
+  /** The word a side panel is to show the entry for, held until that panel is open to take it. */
+  const [pendingWord, setPendingWord] = useState<
+    Readonly<{ view: SidePanelView; word: WordToFind }> | undefined
+  >();
+  // Laid out rather than passive, so a panel opening to take the word never paints before its
+  // search; rerun as the side panel changes, the panel mounting with it.
+  useLayoutEffect(() => {
+    if (!pendingWord) return;
+    const { view, word } = pendingWord;
+    if (view === 'catalog') {
+      /* v8 ignore next -- the panel mounts in the commit that opens it */
+      if (!catalogPanelRef.current) return;
+      catalogPanelRef.current.searchFor(word.surfaceText, word.analysisId);
+    } else {
+      /* v8 ignore next -- the panel mounts in the commit that opens it */
+      if (!concordancePanelRef.current) return;
+      concordancePanelRef.current.searchFor(word.surfaceText);
+    }
+    setPendingWord(undefined);
+  }, [pendingWord, sidePanel]);
+
+  const handleOpenWordIn = useCallback<OpenWordIn>(
+    (view, word) => {
+      // A catalog switching away sends its focused gloss field's draft first.
+      if (view === 'concordance' && catalogPanelRef.current)
+        catalogPanelRef.current.requestShowConcordance();
+      else setSidePanel(view);
+      setPendingWord({ view, word });
+    },
+    [setSidePanel],
+  );
+
   /** Opens the catalog on the analyses stale in the loaded book. */
   const handleReviewStaleGlosses = useCallback(() => {
     /* v8 ignore next -- the notice shows only once a book has loaded */
@@ -1957,6 +1995,7 @@ function InterlinearizerLoaderInner({
             segmentationDispatch={segmentationDispatch}
             formerBoundaries={formerBoundaries}
             unmergeableStarts={unmergeableStarts}
+            onOpenWordIn={handleOpenWordIn}
           />
         </TextDirectionProvider>
       </PendingViewWrapper>
@@ -2021,6 +2060,7 @@ function InterlinearizerLoaderInner({
             {keptPanels.includes('concordance') && (
               <SidePanelSlot isActive={sidePanel === 'concordance'} view="concordance">
                 <ConcordancePanel
+                  ref={concordancePanelRef}
                   currentRef={activeScrRef}
                   outline={pages?.outline}
                   localizedStrings={localizedStrings}

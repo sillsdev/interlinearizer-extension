@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { resegmentBook } from 'parsers/papi/resegmentBook';
 import Interlinearizer from '../../components/Interlinearizer';
+import type { OpenWordIn } from '../../components/WordContextMenu';
 import {
   InterlinearNavProvider,
   useInterlinearNav,
@@ -154,6 +155,7 @@ jest.mock('../../components/AnalysisStore', () => ({
   },
   useGloss: () => '',
   useGlossDispatch: () => () => {},
+  useApprovedAnalysisId: () => undefined,
   /** Returns an empty map; cross-segment arc logic is a layout effect that no-ops in jsdom. */
   usePhraseLinkMap: () => new Map(),
   /**
@@ -252,6 +254,7 @@ jest.mock('../../components/SegmentView', () => ({
         aria-current={isActive ? 'true' : undefined}
         data-testid="segment-view"
         data-segment-id={segment.id}
+        data-word-ref={segment.tokens.find((token) => token.type === 'word')?.ref}
       />
     );
   },
@@ -436,6 +439,7 @@ function renderInterlinearizer({
   formerBoundaries,
   unmergeableStarts,
   textDirection,
+  onOpenWordIn,
 }: {
   book?: Book;
   pages?: SegmentPages;
@@ -448,9 +452,11 @@ function renderInterlinearizer({
   formerBoundaries?: ReadonlyMap<string, string>;
   unmergeableStarts?: ReadonlySet<string>;
   textDirection?: TextDirection;
+  onOpenWordIn?: OpenWordIn;
 } = {}) {
   const view = (
     <Interlinearizer
+      onOpenWordIn={onOpenWordIn}
       pages={pages}
       continuousScroll={continuousScroll}
       segmentationDispatch={segmentationDispatch}
@@ -2319,6 +2325,23 @@ describe('Interlinearizer', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('word menu', () => {
+  it('hands a word right-clicked in the view to onOpenWordIn', async () => {
+    const onOpenWordIn = jest.fn();
+    renderInterlinearizer({ onOpenWordIn });
+
+    await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByTestId('segment-view') });
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '%interlinearizer_wordMenu_openInConcordance%' }),
+    );
+
+    expect(onOpenWordIn).toHaveBeenCalledWith('concordance', {
+      surfaceText: 'In',
+      analysisId: undefined,
+    });
   });
 });
 

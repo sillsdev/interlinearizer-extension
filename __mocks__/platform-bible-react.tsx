@@ -1900,6 +1900,85 @@ export function DropdownMenuItem({
   );
 }
 
+/** Context sharing a {@link ContextMenu}'s open state with its parts. */
+const ContextMenuContext = createContext<{ open: boolean; setOpen: (open: boolean) => void }>({
+  open: false,
+  setOpen: () => {},
+});
+
+/** Stub context-menu root that holds the menu's open state, as the real uncontrolled root does. */
+export function ContextMenu({ children }: Readonly<{ children?: ReactNode }>): ReactElement {
+  const [open, setOpen] = useState(false);
+  const contextValue = useMemo(() => ({ open, setOpen }), [open]);
+  return <ContextMenuContext.Provider value={contextValue}>{children}</ContextMenuContext.Provider>;
+}
+
+/**
+ * Stub context-menu trigger that behaves as with `asChild`, cloning its single child with its own
+ * capture handler and a context-menu handler that opens the menu. The child's own context-menu
+ * handler runs first, and preventing its event keeps the menu shut, as in the real trigger.
+ */
+export function ContextMenuTrigger({
+  children,
+  onContextMenuCapture,
+}: Readonly<{
+  children?: ReactNode;
+  asChild?: boolean;
+  onContextMenuCapture?: MouseEventHandler;
+}>): ReactNode {
+  const { setOpen } = useContext(ContextMenuContext);
+  if (!isValidElement<{ onContextMenu?: MouseEventHandler }>(children)) return <>{children}</>;
+  const childOnContextMenu = children.props.onContextMenu;
+  return cloneElement<{ onContextMenu?: MouseEventHandler; onContextMenuCapture?: MouseEventHandler }>(
+    children,
+    {
+      onContextMenuCapture,
+      onContextMenu: (event) => {
+        childOnContextMenu?.(event);
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        setOpen(true);
+      },
+    },
+  );
+}
+
+/** Stub context-menu content, rendered as a `role="menu"` element only while the menu is open. */
+export function ContextMenuContent({
+  children,
+}: Readonly<{ children?: ReactNode }>): ReactElement | undefined {
+  const { open } = useContext(ContextMenuContext);
+  return open ? (
+    <div data-slot="context-menu-content" role="menu">
+      {children}
+    </div>
+  ) : undefined;
+}
+
+/**
+ * Stub context-menu item rendered as a `role="menuitem"` button. Choosing it fires `onSelect` and
+ * then closes the menu unless the handler prevents the event, as the real item does.
+ */
+export function ContextMenuItem({
+  children,
+  onSelect,
+}: Readonly<{ children?: ReactNode; onSelect?: (event: Event) => void }>): ReactElement {
+  const { setOpen } = useContext(ContextMenuContext);
+  return (
+    <button
+      role="menuitem"
+      type="button"
+      onClick={() => {
+        const event = new Event('select', { cancelable: true });
+        onSelect?.(event);
+        if (!event.defaultPrevented) setOpen(false);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 /** Stub dropdown-menu separator rendered as a `role="separator"` element. */
 export function DropdownMenuSeparator(): ReactElement {
   return <div role="separator" />;

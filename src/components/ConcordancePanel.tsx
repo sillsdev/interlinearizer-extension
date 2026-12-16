@@ -11,7 +11,16 @@ import {
   TooltipProvider,
 } from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { useAnalysisLanguage } from './AnalysisStore';
 import ConcordanceDetail, { CONCORDANCE_DETAIL_STRING_KEYS } from './ConcordanceDetail';
 import ConcordanceQueryControls, {
@@ -45,6 +54,7 @@ import {
   type ConcordanceSearchField,
   type ConcordanceSort,
 } from '../utils/concordance';
+import { normalizeSurfaceForm } from '../utils/analysis-identity';
 import { runVerses } from '../utils/page-failures';
 import { perfMark, perfMeasure } from '../utils/perf-marks';
 import type { OutlineSegment } from '../types/segment-pages';
@@ -87,8 +97,19 @@ const SPLIT_ID_PREFIX = 'concordance';
 /** The DOM id of the detail pane, which each row controls. */
 const DETAIL_ID = sidePanelDetailId(SPLIT_ID_PREFIX);
 
+/** What {@link ConcordancePanel} lets its owner do through a ref. */
+export type ConcordancePanelHandle = Readonly<{
+  /**
+   * Searches the forms for `surfaceText`, clearing the filters so nothing else hides its form, and
+   * picks that form.
+   */
+  searchFor: (surfaceText: string) => void;
+}>;
+
 /** Props for {@link ConcordancePanel}. */
 type ConcordancePanelProps = Readonly<{
+  /** Receives the panel's handle, for requests made from outside the panel. */
+  ref?: Ref<ConcordancePanelHandle>;
   /** The reference in view, which every scope but the whole text is taken around. */
   currentRef: Readonly<{ book: string; chapterNum: number; verseNum: number }>;
   /**
@@ -117,6 +138,7 @@ type SectionScope = Extract<ConcordanceScope, Readonly<{ kind: 'section' }>>;
  * view while the list the jump came from stays on screen.
  */
 export default function ConcordancePanel({
+  ref,
   currentRef,
   outline,
   sourceLanguageTag,
@@ -288,6 +310,19 @@ export default function ConcordancePanel({
 
   /** The form the reader picked to show below the list, or `undefined` before any pick. */
   const [selectedForm, setSelectedForm] = useState<string | undefined>(undefined);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      searchFor: (surfaceText: string) => {
+        setSearchText(surfaceText);
+        setSearchField('surfaceForm');
+        setFilters({});
+        setSelectedForm(normalizeSurfaceForm(surfaceText));
+      },
+    }),
+    [],
+  );
 
   const sentPick =
     selectedForm === undefined ? undefined : view?.rows.find((row) => row.form === selectedForm);

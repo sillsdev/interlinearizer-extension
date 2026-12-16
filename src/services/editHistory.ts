@@ -1,5 +1,12 @@
 import type { ReadonlyBook } from 'interlinearizer';
-import type { AnalysisRepository, ApplyOptions, ChangeSet } from '../types/analysis-repository';
+import {
+  isDraftRepository,
+  type AnalysisRepository,
+  type ApplyOptions,
+  type ChangeSet,
+  type DraftApplyOptions,
+  type DraftApplyResult,
+} from '../types/analysis-repository';
 import type { EditStep } from '../types/edit-step';
 import type { AppliedChange } from './analysisChanges';
 import { invertChangeSet, mergeChangeSets, mergeOverStaleRead } from '../utils/change-set';
@@ -179,7 +186,7 @@ export class EditHistory {
   async apply(changes: ChangeSet, options?: EditOptions): Promise<AppliedChange> {
     const keep = options?.unsavedMark === 'keep';
     this.assertWritable?.();
-    const { applied, wasDirty, dirty } = await this.repository.apply(changes, {
+    const { applied, wasDirty, dirty } = await this.applyToRepository(changes, {
       ...(keep && { keepDirty: true }),
       ...(options?.unanchored && { unanchored: options.unanchored }),
     });
@@ -209,7 +216,7 @@ export class EditHistory {
    * @throws Whatever the repository's `markClean` throws.
    */
   async markClean(): Promise<void> {
-    await this.repository.markClean();
+    await this.markRepositoryClean();
     this.noteMark(false);
   }
 
@@ -247,7 +254,7 @@ export class EditHistory {
     book: ReadonlyBook,
     changes: ChangeSet | undefined,
   ): Promise<AppliedChange | undefined> {
-    const { applied } = await this.repository.apply(changes ?? { intent: REANCHOR_INTENT }, {
+    const { applied } = await this.applyToRepository(changes ?? { intent: REANCHOR_INTENT }, {
       keepDirty: true,
       anchoredTo: { bookCode: book.bookRef, textVersion: book.textVersion },
     });
@@ -308,7 +315,7 @@ export class EditHistory {
         : undefined;
     const changes = reanchored ? mergeOverStaleRead(step.changes, reanchored) : step.changes;
     this.assertWritable?.();
-    const { applied, wasDirty } = await this.repository.apply(changes);
+    const { applied, wasDirty } = await this.applyToRepository(changes);
     const inverse = invertChangeSet(
       reanchored ? mergeChangeSets(step.changes, reanchored) : step.changes,
       applied,
@@ -327,7 +334,7 @@ export class EditHistory {
     this.state = step.state;
     this.forgetUnneededPasses();
     const clean = this.cleanStates.has(this.state);
-    if (clean) await this.repository.markClean();
+    if (clean) await this.markRepositoryClean();
     return { changes: applied, inverse, ...(step.step && { step: step.step }), dirty: !clean };
   }
 
@@ -351,9 +358,28 @@ export class EditHistory {
     this.addCleanState();
   }
 
+  /**
+   * Applies `changes` to the repository. Reports a repository with no draft as saved before and
+   * after the apply.
+   */
+  private async applyToRepository(
+    changes: ChangeSet,
+    options?: DraftApplyOptions,
+  ): Promise<DraftApplyResult> {
+    const { repository } = this;
+    if (isDraftRepository(repository)) return repository.apply(changes, options);
+    const { applied } = await repository.apply(changes, options);
+    return { applied, wasDirty: false, dirty: false };
+  }
+
+  /** Marks the repository's draft saved; a repository with no draft is left alone. */
+  private async markRepositoryClean(): Promise<void> {
+    if (isDraftRepository(this.repository)) await this.repository.markClean();
+  }
+
   /** Marks the draft saved without superseding any earlier save, skipping the write check. */
   private async markCleanWithoutSuperseding(): Promise<void> {
-    await this.repository.markClean();
+    await this.markRepositoryClean();
     this.addCleanState();
   }
 

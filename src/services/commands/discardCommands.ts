@@ -1,6 +1,6 @@
 import type { TextAnalysis } from 'interlinearizer';
 import type { DraftContent } from '../../types/draft-content';
-import type { AnalysisRepository, ScopeRecord } from '../../types/analysis-repository';
+import type { DraftAnalysisRepository, ScopeRecord } from '../../types/analysis-repository';
 import { emptyAnalysis } from '../../types/empty-factories';
 import {
   booksLinkedIn,
@@ -23,7 +23,7 @@ export type SavedProject = DraftContent & Readonly<{ analysisLanguages: readonly
  * because calls for one draft must not overlap.
  */
 export type DiscardReader = Pick<
-  AnalysisRepository,
+  DraftAnalysisRepository,
   | 'getScope'
   | 'getDraftState'
   | 'getTokenAnalyses'

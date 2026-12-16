@@ -12,6 +12,8 @@ import {
   buildCatalogRows,
   catalogKeyOrder,
   deriveFacets,
+  foldSearchFields,
+  foldSearchQuery,
   narrowCatalog,
   placeHeadings,
   placeUsages,
@@ -1065,6 +1067,26 @@ describe('catalogKeyOrder', () => {
 
     expect(byKey(rows[0], rows[1])).toBe(0);
     expect(byKey(rows[2], rows[0])).toBeLessThan(0);
+  });
+});
+
+describe('foldSearchFields', () => {
+  it('folds each field and keeps them apart, so no match spans two', () => {
+    expect(foldSearchFields(['Brîght', 'Dark'])).toBe('bright\ndark');
+  });
+
+  it('reads a line ending within a field as a space', () => {
+    expect(foldSearchFields(['bright\r\nlight'])).toBe('bright light');
+  });
+});
+
+describe('foldSearchQuery', () => {
+  it('folds the query and trims it', () => {
+    expect(foldSearchQuery(' Brîght ')).toBe('bright');
+  });
+
+  it('reads a line ending in the query as a space', () => {
+    expect(foldSearchQuery('bright\nlight')).toBe('bright light');
   });
 });
 

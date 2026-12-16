@@ -11,18 +11,22 @@ import {
   KEPT_ORDERS,
   approvedAnalysisOf,
   buildConcordanceEntries,
+  buildGlossIndex,
   contextLine,
   deriveConcordanceRows,
   filterConcordanceEntries,
   indexBook,
   scopeAround,
   scopeReference,
+  searchConcordanceEntries,
   sectionAt,
   sectionNumbers,
   segmentWords,
   tallyAnalyses,
   type ConcordanceEntry,
   type ConcordanceOccurrence,
+  type ConcordanceSearch,
+  type GlossIndex,
   type ListOrder,
   type ScopedEntry,
 } from '../../utils/concordance';
@@ -145,6 +149,15 @@ describe('buildConcordanceEntries', () => {
     expect(entry.occurrences.map((o) => o.book)).toEqual(['GEN', 'EXO']);
   });
 
+  it("lists each form's spellings in order of first appearance", () => {
+    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'Light light' }]));
+    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'LIGHT light' }]));
+
+    const [entry] = buildConcordanceEntries([exodus, genesis], collator);
+
+    expect(entry.spellings).toEqual(['Light', 'light', 'LIGHT']);
+  });
+
   it('orders the most-occurring form first', () => {
     const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'a b b' }]));
 
@@ -220,6 +233,10 @@ describe('ConcordanceEntryList', () => {
       counting,
     );
   }
+
+  it('lists the form of every entry', () => {
+    expect(twoBookList().forms.sort()).toEqual(['apple', 'dark', 'light', 'zeal']);
+  });
 
   it('leaves a run of equally frequent forms uncollated until a slice reaches it', () => {
     const { collator: counting, compare } = countingCollator();
@@ -808,6 +825,107 @@ describe('filterConcordanceEntries', () => {
     await keptForms({ maxOccurrences: 1 }, find);
 
     expect(find).not.toHaveBeenCalled();
+  });
+});
+
+describe('searchConcordanceEntries', () => {
+  const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'Light light dark' }]));
+  const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'lîght light water' }]));
+  const entries = wholeText(buildConcordanceEntries([genesis, exodus], collator));
+  const [light, dark] = entries;
+  const [genesisLight, , exodusLight] = light.occurrences;
+  const noIndex = async (): Promise<GlossIndex> => ({ approved: {}, foldedGlosses: new Map() });
+
+  /** The forms of `scoped` that `search` matches, with the gloss index that `index` builds. */
+  async function matchedForms(
+    search: ConcordanceSearch,
+    index: () => Promise<GlossIndex> = noIndex,
+    scoped: readonly ScopedEntry[] = entries,
+  ): Promise<string[]> {
+    return (await searchConcordanceEntries(scoped, search, index)).map(({ entry }) => entry.form);
+  }
+
+  /**
+   * A gloss index of approvals filed under their form, `light` by default, glossed by each analysis
+   * id's gloss.
+   */
+  function glossIndex(
+    filed: readonly Approval[],
+    glosses: Readonly<Record<string, string>>,
+  ): () => Promise<GlossIndex> {
+    return async () => ({
+      approved: approvals(filed.map(([id, ref, form = 'light']) => [id, ref, form])),
+      foldedGlosses: new Map(Object.entries(glosses)),
+    });
+  }
+
+  it('keeps every entry when the query folds to nothing', async () => {
+    expect(await matchedForms({ text: '  ', field: 'surfaceForm' })).toEqual([
+      'light',
+      'dark',
+      'lîght',
+      'water',
+    ]);
+  });
+
+  it('matches a substring of a spelling, folding case and diacritics', async () => {
+    expect(await matchedForms({ text: 'IGH', field: 'surfaceForm' })).toEqual(['light', 'lîght']);
+  });
+
+  it('reads no gloss index for a surface form search', async () => {
+    const index = jest.fn(noIndex);
+
+    await matchedForms({ text: 'l', field: 'surfaceForm' }, index);
+
+    expect(index).not.toHaveBeenCalled();
+  });
+
+  it('matches a form by the gloss approved on one of its occurrences', async () => {
+    const index = glossIndex([['a1', genesisLight.tokenRef]], { a1: 'brightness' });
+
+    expect(await matchedForms({ text: 'BRIGHT', field: 'gloss' }, index)).toEqual(['light']);
+  });
+
+  it('matches no form when no gloss matches', async () => {
+    const index = glossIndex([['a1', genesisLight.tokenRef]], { a1: 'brightness' });
+
+    expect(await matchedForms({ text: 'shade', field: 'gloss' }, index)).toEqual([]);
+  });
+
+  it('skips a gloss approved only on an occurrence outside the scope', async () => {
+    const index = glossIndex([['a1', exodusLight.tokenRef]], { a1: 'brightness' });
+    const inGenesis = entries.map(({ entry }) => ({
+      entry,
+      occurrences: entry.occurrences.filter((o) => o.book === 'GEN'),
+    }));
+
+    expect(await matchedForms({ text: 'bright', field: 'gloss' }, index, inGenesis)).toEqual([]);
+  });
+
+  it('skips a gloss approved on a token that is no occurrence of the form', async () => {
+    const index = glossIndex([['a1', dark.occurrences[0].tokenRef]], { a1: 'brightness' });
+
+    expect(await matchedForms({ text: 'bright', field: 'gloss' }, index)).toEqual([]);
+  });
+});
+
+describe('buildGlossIndex', () => {
+  it("folds each analysis's gloss in the analysis language", () => {
+    const index = buildGlossIndex({}, [analysis('a1', 'Brîght')], 'en');
+
+    expect(index.foldedGlosses).toEqual(new Map([['a1', 'bright']]));
+  });
+
+  it('leaves out an analysis without a gloss in the analysis language', () => {
+    const index = buildGlossIndex({}, [analysis('a1', 'bright')], 'fr');
+
+    expect(index.foldedGlosses).toEqual(new Map());
+  });
+
+  it('keeps the approvals it was given', () => {
+    const approved = approvals([['a1', 'GEN 1:1:0']]);
+
+    expect(buildGlossIndex(approved, [], 'en').approved).toBe(approved);
   });
 });
 

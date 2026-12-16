@@ -1334,7 +1334,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     result: {
       name: 'return value',
       summary:
-        'JSON-stringified ConcordancePage, ConcordanceOccurrencePage for a form, ConcordanceRowAnswer for a form\'s row, or SectionRange[] for a book; "null" until the whole text has been read',
+        'JSON-stringified ConcordancePage, ConcordanceOccurrencePage for a form, ConcordanceRowAnswer for a form\'s row, or SectionRange[] for a book; "null" until the whole text has been read, and, for a segment scope, while that read lags an edit to the scope\'s book',
       schema: { type: 'string' },
     },
   },

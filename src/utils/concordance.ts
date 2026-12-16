@@ -5,7 +5,7 @@ import type { ApprovalsByForm } from '../types/analysis-repository';
 import { isWordToken } from '../types/type-guards';
 import { normalizeSurfaceForm } from './analysis-identity';
 import { multiStringText } from './multi-string';
-import { positionOf } from './verse-ref';
+import { segmentContainsVerse, verseOfId } from './verse-ref';
 
 /** One place in the source text where a word form appears, carried with the verse it sits in. */
 export interface ConcordanceOccurrence {
@@ -270,7 +270,8 @@ function compareVerses(a: VersePlace, b: VersePlace): number {
 
 /**
  * The run of words that `book`'s segment `segment` covers, numbered as {@link indexBook} numbers
- * them. A verse's SID that names no segment stands for the segment where the verse begins.
+ * them. A verse's SID that names no segment stands for the segment where the verse begins, alone or
+ * within a bridge.
  *
  * @returns The position of the segment's first word and the position just past its last;
  *   `undefined` when `book` holds no such segment.
@@ -280,10 +281,10 @@ export function segmentWords(
   segment: string,
 ): Readonly<{ start: number; end: number }> | undefined {
   let index = book.segments.findIndex((s) => s.id === segment);
-  if (index === -1)
-    index = book.segments.findIndex(
-      (s) => !s.heading && s.tokens.some((token) => positionOf(token.ref).verse === segment),
-    );
+  if (index === -1) {
+    const verse = verseOfId(segment);
+    index = book.segments.findIndex((s) => !s.heading && segmentContainsVerse(s, verse));
+  }
   if (index === -1) return undefined;
   const wordsIn = (s: ReadonlyBook['segments'][number]) => s.tokens.filter(isWordToken).length;
   const start = book.segments.slice(0, index).reduce((sum, s) => sum + wordsIn(s), 0);

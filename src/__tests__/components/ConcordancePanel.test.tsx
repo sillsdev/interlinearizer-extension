@@ -237,10 +237,10 @@ beforeEach(() => {
 });
 
 /**
- * Makes the host fail every fetch of the rows and no other, because a one-off failure could land on
- * a fetch of the detail instead.
+ * Makes the host fail every concordance request that carries the key `field`, and no other request,
+ * because a one-off failure could land on another fetch instead.
  */
-function failingRowsFetch(): void {
+function failingConcordanceRequests(field: string): void {
   const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
   jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
     const [command, args] = call;
@@ -251,7 +251,7 @@ function failingRowsFetch(): void {
       'request' in args &&
       typeof args.request === 'object' &&
       args.request &&
-      'sort' in args.request
+      field in args.request
     )
       throw new Error('offline');
     return serve?.(...call);
@@ -528,7 +528,7 @@ describe('ConcordancePanel', () => {
 
   it('shows no rows of the old scope when a change of scope fails', async () => {
     await renderPanel();
-    failingRowsFetch();
+    failingConcordanceRequests('sort');
 
     await userEvent.click(screen.getByTestId('concordance-scope-segment'));
     await settle();
@@ -910,6 +910,22 @@ describe('ConcordancePanel', () => {
       );
 
       expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent('light');
+    });
+
+    it('offers a retry when the picked form cannot be looked up under new filters', async () => {
+      await renderPanel({ scope: 'text' });
+      await userEvent.click(within(rowFor('had')).getByTestId('concordance-row-form'));
+      failingConcordanceRequests('rowOf');
+
+      await filterBy((panel) =>
+        userEvent.type(within(panel).getByTestId('concordance-filter-min'), '2'),
+      );
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('%interlinearizer_concordance_pickLoadFailed%');
+      expect(
+        within(alert).getByRole('button', { name: '%interlinearizer_concordance_retry%' }),
+      ).toBeInTheDocument();
     });
 
     it('shows the picked form again once the filters keep it', async () => {

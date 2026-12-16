@@ -223,16 +223,24 @@ export function sessionConcordanceHandlers({
    * segmentation. A segment that the session's book lacks, or a book that the source lacks, covers
    * no words.
    *
+   * @returns `undefined` when `books` were indexed from other text of the segment scope's book than
+   *   the session's book holds, as they are until the whole-text read catches up with an edit.
    * @throws If the session's segmentation cannot be read, or the book of a segment scope cannot be
    *   read or tokenized.
    */
-  async function listScopeOf(session: Session, scope: ConcordanceScope): Promise<ListScope> {
+  async function listScopeOf(
+    session: Session,
+    scope: ConcordanceScope,
+    books: readonly BookConcordance[],
+  ): Promise<ListScope | undefined> {
     if (scope.kind !== 'segment') return scope;
     const book = await getSegmentedBook(
       session.scope.sourceProjectId,
       scope.book,
       (await session.repository.getScope()).segmentation,
     );
+    const indexed = books.find((b) => b.book === scope.book);
+    if (book && indexed && indexed.textVersion !== book.textVersion) return undefined;
     const words = book && segmentWords(book, scope.segment);
     return { kind: 'segment', book: scope.book, ...(words ?? { start: 0, end: 0 }) };
   }
@@ -261,7 +269,8 @@ export function sessionConcordanceHandlers({
         }
         const { repository } = session;
         assertScopeValid(request.scope);
-        const scope = await listScopeOf(session, request.scope);
+        const scope = await listScopeOf(session, request.scope, books);
+        if (!scope) return 'null';
         if ('form' in request) {
           const scoped = entries.findInScope(request.form, scope);
           const occurrences = scoped?.occurrences ?? [];

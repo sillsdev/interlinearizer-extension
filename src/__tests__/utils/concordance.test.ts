@@ -933,6 +933,15 @@ describe('segmentWords', () => {
     expect(segmentWords(RESEGMENTED, 'GEN 1:4')).toEqual({ start: 0, end: 7 });
   });
 
+  it('takes the SID of a bridged verse for the bridge', () => {
+    const book = makeVerseBook([
+      { sid: 'GEN 1:2', text: 'and darkness' },
+      { sid: 'GEN 1:3-4', text: 'let there be light' },
+    ]);
+
+    expect(segmentWords(book, 'GEN 1:4')).toEqual({ start: 2, end: 6 });
+  });
+
   it('finds no words for a segment the book lacks', () => {
     expect(segmentWords(RESEGMENTED, 'GEN 2:1')).toBeUndefined();
   });

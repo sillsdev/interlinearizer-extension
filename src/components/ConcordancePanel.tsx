@@ -55,6 +55,7 @@ export const CONCORDANCE_PANEL_STRING_KEYS = [
   '%interlinearizer_concordance_empty%',
   '%interlinearizer_concordance_filteredEmpty%',
   '%interlinearizer_concordance_loadFailed%',
+  '%interlinearizer_concordance_pickLoadFailed%',
   '%interlinearizer_concordance_booksRead%',
   '%interlinearizer_concordance_unreadBooks%',
   '%interlinearizer_concordance_retry%',
@@ -306,8 +307,9 @@ export default function ConcordancePanel({
   /**
    * The row whose occurrences show below the list: the one picked, wherever it ranks, or the first
    * row while none is picked, or while the picked one falls outside the scope or the filters. While
-   * the picked row is looked up, the picked row shown before stays. The first row never becomes the
-   * pick, so a picked form that an edit to the text removes is picked again if it returns.
+   * the picked row is looked up, and once its lookup fails, the picked row shown before stays. The
+   * first row never becomes the pick, so a picked form that an edit to the text removes is picked
+   * again if it returns.
    */
   const selectedRow =
     sentPick ??
@@ -379,16 +381,26 @@ export default function ConcordancePanel({
       <SidePanelSplit
         detail={
           selectedRow && (
-            <ConcordanceDetail
-              key={`${selectedRow.form} ${scopeKey}`}
-              analysisLanguage={analysisLanguage}
-              localizedStrings={localizedStrings}
-              onOccurrenceSelect={handleOccurrenceSelect}
-              row={selectedRow}
-              scope={scope}
-              scopeLabel={scopeLabel}
-              sourceLanguageTag={sourceLanguageTag}
-            />
+            <>
+              {unsentPick.retry && (
+                <RetryableErrorView
+                  className="tw:px-3 tw:py-2"
+                  message={localizedStrings['%interlinearizer_concordance_pickLoadFailed%']}
+                  onRetry={unsentPick.retry}
+                  retryLabel={localizedStrings['%interlinearizer_concordance_retry%']}
+                />
+              )}
+              <ConcordanceDetail
+                key={`${selectedRow.form} ${scopeKey}`}
+                analysisLanguage={analysisLanguage}
+                localizedStrings={localizedStrings}
+                onOccurrenceSelect={handleOccurrenceSelect}
+                row={selectedRow}
+                scope={scope}
+                scopeLabel={scopeLabel}
+                sourceLanguageTag={sourceLanguageTag}
+              />
+            </>
           )
         }
         idPrefix={SPLIT_ID_PREFIX}

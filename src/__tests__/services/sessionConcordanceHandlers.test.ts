@@ -117,6 +117,19 @@ describe('getConcordance', () => {
     expect(page.total).toBe(3);
   });
 
+  it('serves "null" for a segment scope while the index holds other text of its book', async () => {
+    const { handlers, sessionId } = await handlersOver({
+      books: [{ ...indexBook(BOOK), textVersion: 'before-the-edit' }],
+    });
+
+    const json = await handlers['interlinearizer.getConcordance']({
+      sessionId,
+      request: { ...FIRST_ROW, scope: { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' } },
+    });
+
+    expect(json).toBe('null');
+  });
+
   /**
    * The forms of the rows within the segment `segment` of a session whose draft sets
    * `segmentation`, in collated order.

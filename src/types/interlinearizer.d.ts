@@ -1220,7 +1220,8 @@ declare module 'papi-shared-types' {
      * @returns A JSON string of the `ConcordancePage`, of the `ConcordanceOccurrencePage` when the
      *   request asks for a form's occurrences, of the `ConcordanceRowAnswer` when it asks for a
      *   form's row, or of the book's `SectionRange[]` when it asks for a book's sections; `"null"`
-     *   until the whole text has been read.
+     *   until the whole text has been read, and, for a segment scope, while that read lags an edit
+     *   to the scope's book.
      * @throws If the request's scope is unknown, or a page request's offset or count is not a
      *   non-negative integer or its sort is unknown (logged before rethrowing).
      * @throws If a page or row request's filters name an unknown status, or an occurrence bound

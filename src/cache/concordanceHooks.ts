@@ -61,7 +61,8 @@ export type ConcordanceView = ConcordancePage &
  * while the next is fetched. A failed fetch leaves the last page too, with
  * {@link ConcordanceView.retry} set.
  *
- * @returns `null` until the whole text has been read; `undefined` until the first answer arrives.
+ * @returns `null` until the whole text has been read, and, for a segment scope, while that read
+ *   lags an edit to the scope's book; `undefined` until the first answer arrives.
  */
 export function useConcordanceView(
   order: ConcordanceOrder,
@@ -100,8 +101,8 @@ export function useConcordanceView(
 /** What {@link useConcordanceRowOf} has found of one form's row. */
 export type ConcordanceRowLookup = Readonly<{
   /**
-   * The row; `undefined` until it arrives, after a failed fetch, while the text is unread, and
-   * while the scope lacks the form or the filters reject its row.
+   * The row; `undefined` until it arrives, after a failed fetch, while the host serves no
+   * concordance, and while the scope lacks the form or the filters reject its row.
    */
   row: ConcordanceRowSummary | undefined;
   /**
@@ -109,6 +110,8 @@ export type ConcordanceRowLookup = Readonly<{
    * its row.
    */
   isAbsent: boolean;
+  /** Fetches the row again; `undefined` unless the latest fetch of it failed. */
+  retry: (() => void) | undefined;
 }>;
 
 /**
@@ -142,7 +145,8 @@ export function useConcordanceRowOf(
   const answer = fetched?.value;
   const row = answer?.row;
   const isAbsent = answer ? !row : false;
-  return useMemo(() => ({ row, isAbsent }), [row, isAbsent]);
+  const retry = fetched?.failed ? fetched.retry : undefined;
+  return useMemo(() => ({ row, isAbsent, retry }), [row, isAbsent, retry]);
 }
 
 /**

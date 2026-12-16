@@ -400,7 +400,7 @@ export function TokenChip({
   // descendant — the morpheme trigger button (or a morpheme gloss input) when showMorphology is on —
   // and clicking the chip would activate that instead.
   return (
-    <span className="tw:relative tw:inline-flex tw:shrink-0" data-word-ref={token.ref}>
+    <span className="tw:relative tw:inline-flex tw:shrink-0">
       {onRemove && (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -432,7 +432,10 @@ export function TokenChip({
         onMouseLeave={() => setChipHovered(false)}
         htmlFor={readOnly ? undefined : glossInputId}
       >
-        <span className="tw:whitespace-nowrap tw:font-mono tw:text-sm tw:text-foreground tw:cursor-text">
+        <span
+          className="tw:whitespace-nowrap tw:font-mono tw:text-sm tw:text-foreground tw:cursor-text"
+          data-word-ref={token.ref}
+        >
           {token.surfaceText}
         </span>
         {/* The define-breakdown affordance is an editing control, so read-only drops it but keeps an

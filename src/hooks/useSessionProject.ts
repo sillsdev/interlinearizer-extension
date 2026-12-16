@@ -135,6 +135,7 @@ export default function useSessionProject(
         // A view whose move stalled shows that failure. Its cleanup closes the session.
         if (!isCurrent || moveStalledRef.current) return reply.sessionId;
         targetRef.current = reply.createdProject?.id ?? interlinearProjectId;
+        if (reply.createdProject) openingTargetRef.current = reply.createdProject.id;
         if (reply.projectMissing && namedProjectRef.current === interlinearProjectId)
           onProjectMissingRef.current?.();
         if (reply.createdProject && namedProjectRef.current === undefined)

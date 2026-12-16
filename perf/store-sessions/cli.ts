@@ -1,5 +1,5 @@
 /* eslint-disable no-console -- a command-line tool reports to its terminal */
-import type { Book, DraftProject, TokenAnalysisLink } from 'interlinearizer';
+import type { Book, DraftProject, InterlinearProject, TokenAnalysisLink } from 'interlinearizer';
 import { mkdtempSync, rmSync } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -7,6 +7,8 @@ import { performance } from 'perf_hooks';
 import { AnalysisSessions, type SessionHost } from '../../src/services/analysisSessions';
 import { type CommandSender, openHostProject } from '../../src/services/csharpRepository';
 import { sessionEditHandlers } from '../../src/services/sessionEditHandlers';
+import { openStoreProject, type SavedProjects } from '../../src/services/storeProjects';
+import { emptyAnalysis } from '../../src/types/empty-factories';
 import type { InterlinearProjectSummary } from '../../src/types/interlinear-project-summary';
 import { FakePapi } from '../../src/__tests__/c-sharp-host/fake-papi';
 import { loadBooks } from '../books';
@@ -19,6 +21,8 @@ import { readCaptureMeta } from '../usj-cache';
 const RUNS = Number(process.env.PERF_RUNS ?? 3);
 /** Narrows a run to the operations whose keys start with it; opening a session always runs. */
 const ONLY = process.env.PERF_ONLY;
+/** Whether to time only the moves, skipping the seeded project's session. */
+const MOVES_ONLY = process.env.PERF_MOVES_ONLY === 'true';
 /** How long PAPI waits on one request before failing it. */
 const PAPI_LIMIT_MS = 30_000;
 /** The tag that the whole-language move and delete give the analysis. */
@@ -45,6 +49,11 @@ class Series {
   constructor(
     readonly name: string,
     private readonly requests: HostRequest[],
+    /**
+     * Whether the operation as a whole has no request timeout, so that only a slow request flags
+     * it.
+     */
+    private readonly totalHasNoTimeout = false,
   ) {}
 
   get ran(): boolean {
@@ -76,7 +85,10 @@ class Series {
   report(tier: string) {
     const total = this.totals.length > 0 ? summarize(this.totals) : undefined;
     const over =
-      (total?.maxMs ?? 0) > PAPI_LIMIT_MS || this.slowest.ms > PAPI_LIMIT_MS ? '  OVER 30 s' : '';
+      (!this.totalHasNoTimeout && (total?.maxMs ?? 0) > PAPI_LIMIT_MS) ||
+      this.slowest.ms > PAPI_LIMIT_MS
+        ? '  OVER 30 s'
+        : '';
     const completed = total
       ? `median ${total.medianMs} ms, max ${total.maxMs} ms`
       : 'no run completed';
@@ -115,10 +127,12 @@ function usesByAnalysis(links: readonly TokenAnalysisLink[]): Map<string, number
 }
 
 /**
- * Seeds the tier into a project on the host, then times opening a session on it on the C# store,
- * edits, deletes, a whole-language move, and a whole-language delete with its undo and redo. Each
- * edit run ends with an untimed undo. A failure partway returns the series measured so far, with
- * the error and the step or request where it struck.
+ * Times a first open that moves the tier from a saved project to the C# store, and a reopen that
+ * finishes a move stopped halfway. Unless {@link MOVES_ONLY} is set, it then seeds the tier into a
+ * project on the host and times a session there: its open, edits, deletes, a whole-language move,
+ * and a whole-language delete with its undo and redo. Each edit run ends with an untimed undo. A
+ * failure partway returns the series measured so far, with the error and the step or request where
+ * it struck.
  */
 async function measureTier(papi: FakePapi, name: string, books: readonly Book[]) {
   const draft: DraftProject = JSON.parse(readDraftJson(name));
@@ -147,33 +161,127 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
     analysis.segmentAnalysisLinks.length +
     analysis.tokenAnalysisLinks.length +
     analysis.phraseAnalysisLinks.length;
-  const seedStarted = performance.now();
-  await seed(await openHostProject(send, project), draft);
-  const seedMs = Math.round(performance.now() - seedStarted);
-  console.log(`${name} seeded ${links} links in ${seedMs} ms`);
+  let seedMs: number | undefined;
 
   const bookById = new Map(books.map((b) => [b.bookRef, b]));
   const held = (bookId: string) => bookById.get(bookId);
-  const host: SessionHost = {
-    findProject: async () => project,
-    openDraftRepository: () => {
-      throw new Error('no drafts here');
-    },
-    releaseDraftRepository: async () => {},
-    openPt9ImportRepository: () => {
-      throw new Error('no imports here');
-    },
-    openCSharpRepository: (summary) => openHostProject(send, summary),
-    getInterfaceLanguages: async () => ['en'],
-    startTextRead: async () => {},
-    stopTextRead: async () => {},
-    holdTextRead: () => {},
-    heldBook: (_s, bookId) => held(bookId),
-    getOpenVerseBook: async (_s, bookId) => held(bookId),
-    reportChange: () => {},
+  /** Sessions over `summary` alone, opening it on the C# store through `openRepository`. */
+  const sessionsOn = (
+    summary: InterlinearProjectSummary,
+    openRepository: SessionHost['openCSharpRepository'],
+  ) => {
+    const opened = new AnalysisSessions({
+      findProject: async () => summary,
+      openDraftRepository: () => {
+        throw new Error('no drafts here');
+      },
+      releaseDraftRepository: async () => {},
+      openPt9ImportRepository: () => {
+        throw new Error('no imports here');
+      },
+      openCSharpRepository: openRepository,
+      getInterfaceLanguages: async () => ['en'],
+      startTextRead: async () => {},
+      stopTextRead: async () => {},
+      holdTextRead: () => {},
+      heldBook: (_s, bookId) => held(bookId),
+      getOpenVerseBook: async (_s, bookId) => held(bookId),
+      reportChange: () => {},
+    });
+    opened.setCSharpStore(true);
+    return opened;
   };
-  const sessions = new AnalysisSessions(host);
-  sessions.setCSharpStore(true);
+
+  const measured: Record<string, Series> = {};
+  const series = (key: string, label: string, totalHasNoTimeout = false) => {
+    measured[key] = new Series(label, requests, totalHasNoTimeout);
+    return measured[key];
+  };
+  /** The untimed step in progress, if any, for a failure partway to report. */
+  let untimedStep: string | undefined;
+  const untimed = async (step: string, run: () => Promise<unknown>) => {
+    untimedStep = step;
+    await run();
+    untimedStep = undefined;
+  };
+
+  /**
+   * Times a first open that moves the tier from a saved project to the C# store, and a reopen that
+   * finishes a move stopped halfway. Each move goes into a source database of its own, so the moves
+   * never weigh on the session timings.
+   */
+  const timeMoves = async (): Promise<void> => {
+    /**
+     * The summary of a fresh saved project that holds the tier, and sessions that move that project
+     * to the C# store on open. Given `stopHalfway`, the first move throws once half its records
+     * have moved.
+     */
+    const savedTier = (run: string, stopHalfway?: { stopped: boolean }) => {
+      const summary: InterlinearProjectSummary = {
+        ...project,
+        id: crypto.randomUUID(),
+        sourceProjectId: `perf-${name}-${run}`,
+      };
+      let saved: InterlinearProject | undefined = {
+        id: summary.id,
+        modelVersion: draft.modelVersion,
+        createdAt: now,
+        updatedAt: now,
+        name: summary.name,
+        sourceProjectId: summary.sourceProjectId,
+        analysisLanguages: draft.analysisLanguages,
+        analysis,
+        ...(draft.segmentation && { segmentation: draft.segmentation }),
+      };
+      const savedProjects: SavedProjects = {
+        getProject: async () => saved,
+        clearAnalysis: async () => {
+          saved = saved && { ...saved, analysis: emptyAnalysis(), segmentation: undefined };
+          return saved;
+        },
+      };
+      const tierSessions = sessionsOn(summary, (s) =>
+        openStoreProject(send, savedProjects, s, ({ moved, total }) => {
+          if (stopHalfway && !stopHalfway.stopped && moved >= total / 2) {
+            stopHalfway.stopped = true;
+            throw new Error('move stopped halfway');
+          }
+        }),
+      );
+      return { summary, tierSessions };
+    };
+    const move = series('firstOpenMove', 'first open, moving', true);
+    const resume = series('reopenResumedMove', 'reopen, resuming move', true);
+    for (let i = 0; i < RUNS; i += 1) {
+      const { summary, tierSessions } = savedTier(`move-${i}`);
+      // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+      await move.time(() => tierSessions.open(summary.sourceProjectId, summary.id));
+      // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+      await untimed('close sessions', () => tierSessions.closeAll());
+
+      const stop = { stopped: false };
+      const halfway = savedTier(`resume-${i}`, stop);
+      // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+      await untimed('move halfway', () =>
+        halfway.tierSessions.open(halfway.summary.sourceProjectId, halfway.summary.id).then(
+          () => {
+            throw new Error('the move did not stop halfway');
+          },
+          (error: unknown) => {
+            if (!stop.stopped) throw error;
+          },
+        ),
+      );
+      // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+      await resume.time(() =>
+        halfway.tierSessions.open(halfway.summary.sourceProjectId, halfway.summary.id),
+      );
+      // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+      await untimed('close sessions', () => halfway.tierSessions.closeAll());
+    }
+  };
+
+  const sessions = sessionsOn(project, (summary) => openHostProject(send, summary));
   const edits = sessionEditHandlers({
     sessions,
     logger: quiet,
@@ -193,11 +301,6 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
   const suggested = analysis.tokenAnalysisLinks.find((l) => l.status === 'suggested');
   if (!glossed || !suggested) throw new Error(`${name} has no approved or suggested link`);
 
-  const measured: Record<string, Series> = {};
-  const series = (key: string, label: string) => {
-    measured[key] = new Series(label, requests);
-    return measured[key];
-  };
   const results = () => ({
     links,
     seedMs,
@@ -209,13 +312,6 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         .map(([key, m]) => [key, m.report(name)]),
     ),
   });
-  /** The untimed step in progress, if any, for a failure partway to report. */
-  let untimedStep: string | undefined;
-  const untimed = async (step: string, run: () => Promise<unknown>) => {
-    untimedStep = step;
-    await run();
-    untimedStep = undefined;
-  };
   /** Times opening a session and each operation on it, in turn. */
   const timeSession = async (): Promise<void> => {
     const open = series('open', 'open');
@@ -315,6 +411,12 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
     await untimed('close sessions', () => sessions.closeAll());
   };
   try {
+    await timeMoves();
+    if (MOVES_ONLY) return results();
+    const seedStarted = performance.now();
+    await untimed('seed', async () => seed(await openHostProject(send, project), draft));
+    seedMs = Math.round(performance.now() - seedStarted);
+    console.log(`${name} seeded ${links} links in ${seedMs} ms`);
     await timeSession();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -350,6 +452,7 @@ async function main(): Promise<void> {
   const file = await writeResults('store-sessions', {
     ...provenance(meta.coreCommit),
     runs: RUNS,
+    movesOnly: MOVES_ONLY,
     papiLimitMs: PAPI_LIMIT_MS,
     tiers,
   });

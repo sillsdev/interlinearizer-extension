@@ -6,7 +6,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from 'platform-bible-react';
-import { useState, type MouseEvent, type ReactElement } from 'react';
+import { useState, type MouseEvent, type PointerEvent, type ReactElement } from 'react';
 import { useApprovedAnalysisId } from './AnalysisStore';
 import type { SidePanelView } from './SidePanelTabs';
 
@@ -51,18 +51,35 @@ export default function WordContextMenu({
 }: WordContextMenuProps) {
   const [localizedStrings] = useLocalizedStrings(STRING_KEYS);
   const [tokenRef, setTokenRef] = useState<string>();
+  const [pressedOffWord, setPressedOffWord] = useState(false);
   const analysisId = useApprovedAnalysisId(tokenRef);
   const token = tokenRef === undefined ? undefined : wordTokenByRef.get(tokenRef);
 
-  const handleContextMenuCapture = (event: MouseEvent) => {
-    const { target } = event;
-    /* v8 ignore next -- a right-click always lands on an element */
-    if (!(target instanceof Element)) return;
+  /** The ref of the word that the view renders at `target`, if any. */
+  const wordRefAt = (target: EventTarget): string | undefined => {
+    /* v8 ignore next -- a press or a right-click always lands on an element */
+    if (!(target instanceof Element)) return undefined;
     const ref = target.closest(`[${WORD_REF_ATTRIBUTE}]`)?.getAttribute(WORD_REF_ATTRIBUTE);
-    if (ref && wordTokenByRef.has(ref)) setTokenRef(ref);
+    return ref && wordTokenByRef.has(ref) ? ref : undefined;
+  };
+
+  const handleContextMenuCapture = (event: MouseEvent) => {
+    const ref = wordRefAt(event.target);
+    if (ref) setTokenRef(ref);
     // Stopped while capturing, the event never reaches the trigger, which would open the menu.
     else event.stopPropagation();
   };
+
+  // A touch or pen long-press opens the menu with no context-menu event first, so the press itself
+  // picks the word. A press off any word disables the trigger until the press ends.
+  const handlePointerDown = (event: PointerEvent) => {
+    if (event.pointerType === 'mouse') return;
+    const ref = wordRefAt(event.target);
+    if (ref) setTokenRef(ref);
+    setPressedOffWord(!ref);
+  };
+
+  const endPress = () => setPressedOffWord(false);
 
   const openIn = (view: SidePanelView) => {
     /* v8 ignore next -- the menu opens only over a word the view renders */
@@ -72,7 +89,16 @@ export default function WordContextMenu({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild onContextMenuCapture={handleContextMenuCapture}>
+      {/* Undoes the trigger's own class, which makes the view's text unselectable. */}
+      <ContextMenuTrigger
+        asChild
+        className="tw:select-auto"
+        disabled={pressedOffWord}
+        onContextMenuCapture={handleContextMenuCapture}
+        onPointerDown={handlePointerDown}
+        onPointerUp={endPress}
+        onPointerCancel={endPress}
+      >
         {children}
       </ContextMenuTrigger>
       <ContextMenuContent>

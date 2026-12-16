@@ -59,8 +59,8 @@ export type ProjectApi = {
    */
   openError: string | undefined;
   /**
-   * How far opening the session has got in moving its saved project's analysis to the C# store, or
-   * `undefined` when no unfinished move has reported.
+   * How far opening the session has got in moving its saved project's analysis to the C# store. It
+   * is `undefined` when no unfinished move has reported, or once the open has failed.
    */
   moveProgress: MoveProgress | undefined;
   /**

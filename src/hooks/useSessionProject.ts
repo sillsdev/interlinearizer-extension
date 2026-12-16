@@ -48,9 +48,10 @@ const NO_ENVELOPE = new DraftEnvelopeStore(async () => {
 /**
  * Keeps the draft of `sourceProjectId` in a session on the host. The session saves to
  * `saveTargetId`, or views the Paratext 9 import `importProjectId` instead. It closes on unmount,
- * and when the source, the import, or the import's version changes. On a draft, New and Open have
- * the host start the draft over, then open a fresh session, which has nothing to undo. Undo, redo,
- * discards and boundary edits are commands to the session.
+ * and when the source, the import, or the import's version changes. On the C# store, a change of
+ * `saveTargetId` opens a fresh session on the new project, closing any session that is open. On a
+ * draft, New and Open have the host start the draft over, then open a fresh session, which has
+ * nothing to undo. Undo, redo, discards and boundary edits are commands to the session.
  *
  * Of the draft, the view holds only its envelope and the pages it shows. The whole analysis stays
  * on the host, which serves the view one page at a time.
@@ -236,7 +237,11 @@ export default function useSessionProject(
     importProjectId === undefined ? saveTargetId : undefined,
   );
   const moving =
-    !opened && !moveStalled && !!moveProgress && moveProgress.moved < moveProgress.total;
+    !opened &&
+    openError === undefined &&
+    !moveStalled &&
+    !!moveProgress &&
+    moveProgress.moved < moveProgress.total;
   const movedSoFar = moveProgress?.moved;
   useEffect(() => {
     if (!moving) return undefined;

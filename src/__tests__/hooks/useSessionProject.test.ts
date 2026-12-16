@@ -382,6 +382,21 @@ describe('useSessionProject moving to the C# store', () => {
       expect(result.current.moveProgress).toBeUndefined();
     });
 
+    it('never reports a stall for an open that failed partway through its move', async () => {
+      jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+        if (call[0] === 'interlinearizer.openSession') throw new Error('apply failed');
+        return new Promise(() => {});
+      });
+      serveMoveEvent();
+      const { result } = renderProject('proj-1');
+      relayMove(5, 10);
+      await waitFor(() => expect(result.current.openError).toBe('apply failed'));
+
+      act(() => jest.advanceTimersByTime(MOVE_STALL_MS));
+
+      expect(result.current.moveStalled).toBe(false);
+    });
+
     it('never fails an open whose move does not report', () => {
       jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
       serveMoveEvent();

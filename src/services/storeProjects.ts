@@ -10,7 +10,7 @@ import type { InterlinearProjectSummary } from '../types/interlinear-project-sum
 import { deepEqual } from '../utils/analysis-identity';
 import { isEmptyDraft } from '../utils/empty-draft';
 import { isEmptyDelta } from '../utils/segmentation';
-import { type CommandSender, type CSharpRepository, openHostProject } from './csharpRepository';
+import { type CommandSender, CSharpRepository, openHostProject } from './csharpRepository';
 
 /** What {@link copyAnalysisInto} copies: an analysis and the fields of a scope that go with it. */
 export type CopiedAnalysis = Pick<
@@ -283,12 +283,13 @@ export async function openStoreProject(
 ): Promise<CSharpRepository> {
   const setLanguages = (analysisLanguages: string[]) =>
     saved.setAnalysisLanguages(summary.id, analysisLanguages);
-  const repository = await openHostProject(send, summary, setLanguages);
+  const moving = await openHostProject(send, summary);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
-    await moveAnalysisInto(repository, project, onProgress);
+    await moveAnalysisInto(moving, project, onProgress);
     await saved.clearAnalysis(summary.id);
   }
+  const repository = new CSharpRepository(send, summary.sourceProjectId, summary.id, setLanguages);
   const { analysisLanguages } = await repository.getScope();
   if (!deepEqual(analysisLanguages, summary.analysisLanguages))
     await setLanguages(analysisLanguages);

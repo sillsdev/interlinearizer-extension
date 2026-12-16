@@ -47,7 +47,11 @@ import {
   type InterlinearProjectSummary,
   type SavedAsProject,
 } from './types/interlinear-project-summary';
-import { CURRENT_MODEL_VERSION, failureNotice } from './types/model-version';
+import {
+  CURRENT_MODEL_VERSION,
+  failureNotice,
+  isNewerModelVersionRefusal,
+} from './types/model-version';
 import type { TextReadStatus } from './types/text-read-status';
 import { isDraftProject, isInterlinearProjectSummary } from './types/type-guards';
 import { commandDocs, extensionCommands, type ExtensionCommand } from './commandDocs';
@@ -823,11 +827,10 @@ async function openSession({
     );
     return JSON.stringify(opened);
   } catch (e) {
-    await reportFailure(
-      e,
-      `open a session on project ${sourceProjectId}`,
-      '%interlinearizer_error_open_session_failed%',
-    );
+    const description = `open a session on project ${sourceProjectId}`;
+    // Refusing a newer record sends no notice; the view's inline alert already tells the user to update.
+    if (isNewerModelVersionRefusal(e)) logger.error(`Interlinearizer: failed to ${description}`, e);
+    else await reportFailure(e, description, '%interlinearizer_error_open_session_failed%');
     throw e;
   }
 }

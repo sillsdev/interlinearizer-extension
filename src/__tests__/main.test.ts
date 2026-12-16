@@ -3058,6 +3058,21 @@ describe('main', () => {
       });
     });
 
+    it('logs and rethrows, but sends no notification, when the stored record is newer than this build', async () => {
+      const failure = new Error(NEWER_DRAFT_REFUSAL);
+      jest.mocked(projectStorage.getProjectSummariesForSource).mockRejectedValue(failure);
+      const { openSession } = await activateSessionCommands();
+
+      await expect(
+        openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' }),
+      ).rejects.toThrow(NEWER_DRAFT_REFUSAL);
+      expect(__mockLogger.error).toHaveBeenCalledWith(
+        'Interlinearizer: failed to open a session on project src-project',
+        failure,
+      );
+      expect(__mockNotificationsSend).not.toHaveBeenCalled();
+    });
+
     it("closes a session, releasing its draft's repository", async () => {
       const { openSession, closeSession } = await activateSessionCommands();
       const { sessionId } = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));

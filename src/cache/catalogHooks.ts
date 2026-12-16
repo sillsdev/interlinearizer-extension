@@ -61,7 +61,7 @@ export type CatalogView = Readonly<{
  * @returns The page as `view`, and as `retry` a call that fetches it again. `retry` is `undefined`
  *   unless the latest fetch failed. While a retry is fetched, `retry` stays defined and the same
  *   call. `currentView` is `view` once that page answers this `request` and `count`. It is
- *   `undefined` while the page is kept from an earlier request, and after a failed fetch.
+ *   `undefined` while the page is kept from an earlier request or count, and after a failed fetch.
  */
 export function useCatalogView(
   request: Omit<CatalogRowsRequest, 'offset' | 'count'>,

@@ -106,13 +106,14 @@ const UNREAD: FakeText = {
 };
 
 /**
- * The panel's strings as their own keys, except a `{scope}` template for the count within the scope
- * and any `overrides`.
+ * The panel's strings as their own keys, except templates for the count within the scope and for
+ * the occurrence bounds, and any `overrides`.
  */
 function panelStrings(overrides: Record<string, string> = {}): Record<string, string> {
   return {
     ...Object.fromEntries(CONCORDANCE_PANEL_STRING_KEYS.map((k) => [k, k])),
     '%interlinearizer_concordance_occurrenceCountInScope%': 'in {scope}',
+    '%interlinearizer_concordance_filter_occurrences%': '{min} to {max}',
     ...overrides,
   };
 }

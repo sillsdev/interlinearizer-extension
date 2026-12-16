@@ -1,5 +1,5 @@
 import { Checkbox, Input, Label } from 'platform-bible-react';
-import type { LanguageStrings } from 'platform-bible-utils';
+import { formatReplacementStringToArray, type LanguageStrings } from 'platform-bible-utils';
 import { useId, useState } from 'react';
 import FilterPopover from './FilterPopover';
 import {
@@ -22,48 +22,48 @@ export const CONCORDANCE_FILTER_STRING_KEYS = [
   '%interlinearizer_concordance_filter_status%',
   '%interlinearizer_concordance_filter_minOccurrences%',
   '%interlinearizer_concordance_filter_maxOccurrences%',
+  '%interlinearizer_concordance_filter_occurrences%',
+  '%interlinearizer_concordance_filter_anyOccurrences%',
   ...Object.values(STATUS_LABEL_KEYS),
 ] as const satisfies `%${string}%`[];
 
 /**
- * A field for one occurrence bound, which applies each count typed into it. Clearing it lifts the
- * bound; text that is no count leaves the bound as it was.
+ * A field for one occurrence bound, which applies each count typed into it. Clearing the field
+ * lifts the bound. Text that is not a count leaves the bound as it was.
  */
 function BoundField({
   bound,
   label,
   onChange,
+  placeholder,
   testId,
 }: Readonly<{
   bound: number | undefined;
+  /** Names the field for assistive technology; the field shows no label of its own. */
   label: string;
   onChange: (bound: number | undefined) => void;
+  placeholder: string;
   testId: string;
 }>) {
-  const inputId = useId();
   const [text, setText] = useState(bound === undefined ? '' : String(bound));
   return (
-    <div className="tw:flex tw:items-center tw:justify-between tw:gap-4">
-      <Label className="tw:text-sm" htmlFor={inputId}>
-        {label}
-      </Label>
-      <Input
-        className="tw:h-8 tw:w-20"
-        data-testid={testId}
-        id={inputId}
-        min={0}
-        onChange={(e) => {
-          const typed = e.target.value;
-          setText(typed);
-          // A partial entry such as `-` reads as empty, but leaves the bound as it was.
-          if (e.target.validity.badInput) return;
-          if (typed.trim() === '') onChange(undefined);
-          else if (Number.isInteger(Number(typed)) && Number(typed) >= 0) onChange(Number(typed));
-        }}
-        type="number"
-        value={text}
-      />
-    </div>
+    <Input
+      aria-label={label}
+      className="tw:h-8 tw:w-16"
+      data-testid={testId}
+      min={0}
+      onChange={(e) => {
+        const typed = e.target.value;
+        setText(typed);
+        // A partial entry such as `-` reads as empty, but leaves the bound as it was.
+        if (e.target.validity.badInput) return;
+        if (typed.trim() === '') onChange(undefined);
+        else if (Number.isInteger(Number(typed)) && Number(typed) >= 0) onChange(Number(typed));
+      }}
+      placeholder={placeholder}
+      type="number"
+      value={text}
+    />
   );
 }
 
@@ -92,6 +92,7 @@ export default function ConcordanceFilterPopover({
   ].filter(Boolean).length;
 
   const statuses = filters.statuses ?? [];
+  const anyCount = localizedStrings['%interlinearizer_concordance_filter_anyOccurrences%'];
 
   return (
     <FilterPopover
@@ -122,18 +123,36 @@ export default function ConcordanceFilterPopover({
         ))}
       </div>
 
-      <BoundField
-        bound={filters.minOccurrences}
-        label={localizedStrings['%interlinearizer_concordance_filter_minOccurrences%']}
-        onChange={(minOccurrences) => onFiltersChange({ ...filters, minOccurrences })}
-        testId="concordance-filter-min"
-      />
-      <BoundField
-        bound={filters.maxOccurrences}
-        label={localizedStrings['%interlinearizer_concordance_filter_maxOccurrences%']}
-        onChange={(maxOccurrences) => onFiltersChange({ ...filters, maxOccurrences })}
-        testId="concordance-filter-max"
-      />
+      <div
+        className="tw:flex tw:items-center tw:gap-2 tw:text-sm"
+        data-testid="concordance-filter-occurrences"
+      >
+        {formatReplacementStringToArray(
+          localizedStrings['%interlinearizer_concordance_filter_occurrences%'],
+          {
+            min: (
+              <BoundField
+                key="min"
+                bound={filters.minOccurrences}
+                label={localizedStrings['%interlinearizer_concordance_filter_minOccurrences%']}
+                onChange={(minOccurrences) => onFiltersChange({ ...filters, minOccurrences })}
+                placeholder={anyCount}
+                testId="concordance-filter-min"
+              />
+            ),
+            max: (
+              <BoundField
+                key="max"
+                bound={filters.maxOccurrences}
+                label={localizedStrings['%interlinearizer_concordance_filter_maxOccurrences%']}
+                onChange={(maxOccurrences) => onFiltersChange({ ...filters, maxOccurrences })}
+                placeholder={anyCount}
+                testId="concordance-filter-max"
+              />
+            ),
+          },
+        )}
+      </div>
     </FilterPopover>
   );
 }

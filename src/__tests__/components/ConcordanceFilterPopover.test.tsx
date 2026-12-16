@@ -11,6 +11,7 @@ import type { ConcordanceFilters } from '../../utils/concordance';
 const STRINGS: Record<string, string> = {
   ...Object.fromEntries(CONCORDANCE_FILTER_STRING_KEYS.map((key) => [key, key])),
   '%interlinearizer_concordance_filtersActive%': 'Filters ({count})',
+  '%interlinearizer_concordance_filter_occurrences%': 'Occurs {min} to {max} times',
 };
 
 /**
@@ -60,6 +61,41 @@ describe('ConcordanceFilterPopover', () => {
     await user.click(screen.getByTestId('concordance-filter-status-analyzed'));
 
     expect(onFiltersChange).toHaveBeenCalledWith({ statuses: ['unanalyzed'] });
+  });
+
+  it('sets the occurrence bounds into the sentence the localization gives', async () => {
+    await renderOpen();
+
+    const row = screen.getByTestId('concordance-filter-occurrences');
+    expect(
+      Array.from(row.childNodes, (node) =>
+        node instanceof HTMLElement ? node.dataset.testid : node.textContent,
+      ),
+    ).toEqual(['Occurs ', 'concordance-filter-min', ' to ', 'concordance-filter-max', ' times']);
+  });
+
+  it('names each bound field for screen readers', async () => {
+    await renderOpen();
+
+    expect(screen.getByTestId('concordance-filter-min')).toHaveAccessibleName(
+      '%interlinearizer_concordance_filter_minOccurrences%',
+    );
+    expect(screen.getByTestId('concordance-filter-max')).toHaveAccessibleName(
+      '%interlinearizer_concordance_filter_maxOccurrences%',
+    );
+  });
+
+  it('shows each unset bound as any count', async () => {
+    await renderOpen();
+
+    expect(screen.getByTestId('concordance-filter-min')).toHaveAttribute(
+      'placeholder',
+      '%interlinearizer_concordance_filter_anyOccurrences%',
+    );
+    expect(screen.getByTestId('concordance-filter-max')).toHaveAttribute(
+      'placeholder',
+      '%interlinearizer_concordance_filter_anyOccurrences%',
+    );
   });
 
   it('applies a count typed as a bound', async () => {

@@ -201,6 +201,7 @@ export async function fakeHost(
     logger: { error: () => {} },
     getConcordanceBooks: () => text.concordanceBooks?.(),
     getWritingSystem: async () => 'en',
+    getSegmentedBook: segmentedText,
   });
   const pages = sessionPageHandlers({
     sessions,

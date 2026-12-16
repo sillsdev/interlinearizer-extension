@@ -4383,10 +4383,14 @@ describe('InterlinearizerLoader', () => {
 
       // Nothing was pending, so the stored draft is already current: Save's first command is the
       // host copy, carrying ids and the target. The host takes the languages from the stored
-      // draft and marks it clean itself, so no draft write follows.
+      // draft and marks it clean itself, so no draft write follows. Envelope and page reads are
+      // left out. The change report of the load's language switch can land after the first page
+      // and fetch that page again.
       expect(
         mockSendCommand.mock.calls.filter(
-          ([command]) => command !== 'interlinearizer.getDraftEnvelope',
+          ([command]) =>
+            command !== 'interlinearizer.getDraftEnvelope' &&
+            command !== 'interlinearizer.getSegments',
         ),
       ).toEqual([
         [
@@ -4712,6 +4716,43 @@ describe('InterlinearizerLoader', () => {
 
       expect(screen.getByTestId('concordance-panel')).toBeInTheDocument();
       expect(screen.getByTestId('interlinearizer')).toBeInTheDocument();
+    });
+
+    it('scopes the concordance to the segment of the verse that the view resolves a verse-0 reference to', async () => {
+      mockBookData({
+        book: makeVerseBook([
+          { sid: 'GEN 3:2', text: 'And the woman said.' },
+          { sid: 'GEN 3:3', text: 'But of the fruit.' },
+        ]),
+      });
+      await flushHost(async () => {
+        renderLoader({
+          useWebViewScrollGroupScrRef: makeScrollGroupHook({
+            book: 'GEN',
+            chapterNum: 3,
+            verseNum: 0,
+          }),
+        });
+      });
+      await userEvent.click(screen.getByTestId('tab-toolbar-concordance'));
+
+      await userEvent.click(screen.getByTestId('concordance-scope-segment'));
+      await flushHost();
+
+      const listRequests = mockSendCommand.mock.calls.flatMap(([command, args]) =>
+        command === 'interlinearizer.getConcordance' &&
+        typeof args === 'object' &&
+        !!args &&
+        'request' in args &&
+        typeof args.request === 'object' &&
+        !!args.request &&
+        'sort' in args.request
+          ? [args.request]
+          : [],
+      );
+      expect(listRequests.at(-1)).toEqual(
+        expect.objectContaining({ scope: { kind: 'segment', book: 'GEN', segment: 'GEN 3:2' } }),
+      );
     });
 
     it('switches the side panel to the catalog from the concordance', async () => {

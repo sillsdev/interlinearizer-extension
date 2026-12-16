@@ -894,6 +894,7 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     logger,
     getConcordanceBooks: bookService.getConcordanceBooks,
     getWritingSystem: bookService.getWritingSystem,
+    getSegmentedBook: bookService.getSegmentedBook,
   });
   const pages = sessionPageHandlers({
     sessions: activeSessions,

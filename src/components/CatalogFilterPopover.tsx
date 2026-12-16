@@ -1,11 +1,6 @@
-import { ListFilter } from 'lucide-react';
 import {
-  Button,
   Label,
   MultiSelectComboBox,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   SELECT_BOOKS_STRING_KEYS,
   Select,
   SelectBooksPicker,
@@ -18,8 +13,9 @@ import {
 import { summarizeSelectedBooks } from 'platform-bible-react/experimental';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
 import { getBooksPresentFromBookIds } from 'platform-bible-utils/experimental';
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { Confidence } from 'interlinearizer';
+import FilterPopover from './FilterPopover';
 import {
   TOGGLE_FILTER_KEYS,
   type CatalogFacets,
@@ -309,8 +305,7 @@ type CatalogFilterPopoverProps = Readonly<{
 
 /**
  * The catalog's filters, behind one control so a panel narrow enough to need filtering is not
- * itself filled with them. The button names how many are active, since a narrowed list with its
- * filters folded away would otherwise look like a short draft.
+ * itself filled with them.
  *
  * A facet offering fewer than two choices raises no control at all: {@link CatalogFacets} omits it,
  * because a lone choice is the state every row is already in, so choosing it would narrow nothing.
@@ -326,8 +321,6 @@ export default function CatalogFilterPopover({
   analysisLanguageName,
   localizedStrings,
 }: CatalogFilterPopoverProps) {
-  const [isOpen, setIsOpen] = useState(false);
-
   const filtersLabel = localizedStrings['%interlinearizer_analysisCatalog_filters%'];
 
   const booksLabel = localizedStrings['%interlinearizer_analysisCatalog_filter_books%'];
@@ -366,140 +359,118 @@ export default function CatalogFilterPopover({
     TOGGLE_FILTER_KEYS.filter((key) => filters[key]).length;
 
   return (
-    <Popover onOpenChange={setIsOpen} open={isOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          className="tw:shrink-0"
-          data-testid="catalog-filters-button"
-          size="sm"
-          variant="ghost"
-        >
-          <ListFilter className="tw:size-4" />
-          {activeCount === 0
-            ? filtersLabel
-            : formatReplacementString(
-                localizedStrings['%interlinearizer_analysisCatalog_filtersActive%'],
-                { count: activeCount },
-              )}
-        </Button>
-      </PopoverTrigger>
-
-      {/* Mounted only while open so each opening starts from a fresh panel. */}
-      {isOpen && (
-        <PopoverContent
-          align="end"
-          aria-label={filtersLabel}
-          className="tw:flex tw:w-auto tw:min-w-56 tw:flex-col tw:gap-3"
-          data-testid="catalog-filters-panel"
-        >
-          {facets.books !== undefined && (
-            <SelectBooksPicker
-              availableBookInfo={getBooksPresentFromBookIds(facets.books)}
-              buttonClassName="tw:w-full tw:max-w-none"
-              customSelectedText={booksSelectedText}
-              id="catalog-filter-books"
-              localizedStrings={localizedStrings}
-              onChangeSelectedBookIds={(books) => onFiltersChange({ ...filters, books })}
-              placeholder={booksLabel}
-              // The picker's default width dwarfs the filter panel it opens from.
-              popoverContentClassName="tw:w-80"
-              selectedBookIds={[...(filters.books ?? [])]}
-            />
-          )}
-
-          {facets.pos !== undefined && (
-            <FacetFilter
-              choices={facets.pos}
-              id="catalog-filter-pos"
-              label={localizedStrings['%interlinearizer_analysisCatalog_filter_pos%']}
-              onChange={(pos) => onFiltersChange({ ...filters, pos })}
-              selected={filters.pos}
-              localizedStrings={localizedStrings}
-            />
-          )}
-
-          {facets.confidence !== undefined && (
-            <FacetFilter
-              choices={facets.confidence}
-              id="catalog-filter-confidence"
-              label={localizedStrings['%interlinearizer_analysisCatalog_filter_confidence%']}
-              labelFor={(confidence) => localizedStrings[CONFIDENCE_LABEL_KEYS[confidence]]}
-              onChange={(confidence) => onFiltersChange({ ...filters, confidence })}
-              selected={filters.confidence}
-              localizedStrings={localizedStrings}
-            />
-          )}
-
-          {/*
-            One control per named feature, each judged on its own values — a row satisfies the whole
-            selection only by satisfying every named feature in it. Feature names come out of the
-            data, so each is shown as it was recorded rather than under a localized name.
-          */}
-          {featureFacets.map(([name, choices]) => (
-            <FacetFilter
-              choices={choices}
-              id={`catalog-filter-feature-${name}`}
-              key={name}
-              label={name}
-              onChange={(values) =>
-                onFiltersChange({ ...filters, features: { ...filters.features, [name]: values } })
-              }
-              selected={filters.features?.[name]}
-              localizedStrings={localizedStrings}
-            />
-          ))}
-
-          {(showMorphology || filters.morphemes !== undefined) && (
-            <PresenceFilter
-              labels={{
-                [PRESENCE_EITHER]:
-                  localizedStrings['%interlinearizer_analysisCatalog_filter_morphemes%'],
-                has: localizedStrings['%interlinearizer_analysisCatalog_filter_morphemes_has%'],
-                lacks: localizedStrings['%interlinearizer_analysisCatalog_filter_morphemes_lacks%'],
-              }}
-              onChange={(morphemes) => onFiltersChange({ ...filters, morphemes })}
-              testId="catalog-filter-morphemes"
-              value={filters.morphemes}
-            />
-          )}
-
-          <PresenceFilter
-            labels={{
-              [PRESENCE_EITHER]: localizedStrings['%interlinearizer_analysisCatalog_filter_gloss%'],
-              has: formatReplacementString(
-                localizedStrings['%interlinearizer_analysisCatalog_filter_gloss_has%'],
-                { language: analysisLanguageName },
-              ),
-              lacks: formatReplacementString(
-                localizedStrings['%interlinearizer_analysisCatalog_filter_gloss_lacks%'],
-                { language: analysisLanguageName },
-              ),
-            }}
-            onChange={(gloss) => onFiltersChange({ ...filters, gloss })}
-            testId="catalog-filter-gloss"
-            value={filters.gloss}
-          />
-
-          {/* Matches nothing until a write path can leave an analysis unused, which none does yet. */}
-          <FilterToggle
-            isOn={filters.zeroUsages ?? false}
-            label={localizedStrings['%interlinearizer_analysisCatalog_filter_zeroUsages%']}
-            onChange={(zeroUsages) => onFiltersChange({ ...filters, zeroUsages })}
-          />
-
-          <FilterToggle
-            isOn={filters.stale ?? false}
-            label={localizedStrings['%interlinearizer_analysisCatalog_filter_stale%']}
-            onChange={(stale) => onFiltersChange({ ...filters, stale })}
-          />
-
-          <FilterToggle
-            isOn={filters.notInText ?? false}
-            label={localizedStrings['%interlinearizer_analysisCatalog_filter_notInText%']}
-            onChange={(notInText) => onFiltersChange({ ...filters, notInText })}
-          />
-        </PopoverContent>
+    <FilterPopover
+      activeCount={activeCount}
+      activeLabel={localizedStrings['%interlinearizer_analysisCatalog_filtersActive%']}
+      label={filtersLabel}
+      testIdPrefix="catalog-filters"
+    >
+      {facets.books !== undefined && (
+        <SelectBooksPicker
+          availableBookInfo={getBooksPresentFromBookIds(facets.books)}
+          buttonClassName="tw:w-full tw:max-w-none"
+          customSelectedText={booksSelectedText}
+          id="catalog-filter-books"
+          localizedStrings={localizedStrings}
+          onChangeSelectedBookIds={(books) => onFiltersChange({ ...filters, books })}
+          placeholder={booksLabel}
+          // The picker's default width dwarfs the filter panel it opens from.
+          popoverContentClassName="tw:w-80"
+          selectedBookIds={[...(filters.books ?? [])]}
+        />
       )}
-    </Popover>
+
+      {facets.pos !== undefined && (
+        <FacetFilter
+          choices={facets.pos}
+          id="catalog-filter-pos"
+          label={localizedStrings['%interlinearizer_analysisCatalog_filter_pos%']}
+          onChange={(pos) => onFiltersChange({ ...filters, pos })}
+          selected={filters.pos}
+          localizedStrings={localizedStrings}
+        />
+      )}
+
+      {facets.confidence !== undefined && (
+        <FacetFilter
+          choices={facets.confidence}
+          id="catalog-filter-confidence"
+          label={localizedStrings['%interlinearizer_analysisCatalog_filter_confidence%']}
+          labelFor={(confidence) => localizedStrings[CONFIDENCE_LABEL_KEYS[confidence]]}
+          onChange={(confidence) => onFiltersChange({ ...filters, confidence })}
+          selected={filters.confidence}
+          localizedStrings={localizedStrings}
+        />
+      )}
+
+      {/*
+          One control per named feature, each judged on its own values — a row satisfies the whole
+          selection only by satisfying every named feature in it. Feature names come out of the
+          data, so each is shown as it was recorded rather than under a localized name.
+        */}
+      {featureFacets.map(([name, choices]) => (
+        <FacetFilter
+          choices={choices}
+          id={`catalog-filter-feature-${name}`}
+          key={name}
+          label={name}
+          onChange={(values) =>
+            onFiltersChange({ ...filters, features: { ...filters.features, [name]: values } })
+          }
+          selected={filters.features?.[name]}
+          localizedStrings={localizedStrings}
+        />
+      ))}
+
+      {(showMorphology || filters.morphemes !== undefined) && (
+        <PresenceFilter
+          labels={{
+            [PRESENCE_EITHER]:
+              localizedStrings['%interlinearizer_analysisCatalog_filter_morphemes%'],
+            has: localizedStrings['%interlinearizer_analysisCatalog_filter_morphemes_has%'],
+            lacks: localizedStrings['%interlinearizer_analysisCatalog_filter_morphemes_lacks%'],
+          }}
+          onChange={(morphemes) => onFiltersChange({ ...filters, morphemes })}
+          testId="catalog-filter-morphemes"
+          value={filters.morphemes}
+        />
+      )}
+
+      <PresenceFilter
+        labels={{
+          [PRESENCE_EITHER]: localizedStrings['%interlinearizer_analysisCatalog_filter_gloss%'],
+          has: formatReplacementString(
+            localizedStrings['%interlinearizer_analysisCatalog_filter_gloss_has%'],
+            { language: analysisLanguageName },
+          ),
+          lacks: formatReplacementString(
+            localizedStrings['%interlinearizer_analysisCatalog_filter_gloss_lacks%'],
+            { language: analysisLanguageName },
+          ),
+        }}
+        onChange={(gloss) => onFiltersChange({ ...filters, gloss })}
+        testId="catalog-filter-gloss"
+        value={filters.gloss}
+      />
+
+      {/* Matches nothing until a write path can leave an analysis unused, which none does yet. */}
+      <FilterToggle
+        isOn={filters.zeroUsages ?? false}
+        label={localizedStrings['%interlinearizer_analysisCatalog_filter_zeroUsages%']}
+        onChange={(zeroUsages) => onFiltersChange({ ...filters, zeroUsages })}
+      />
+
+      <FilterToggle
+        isOn={filters.stale ?? false}
+        label={localizedStrings['%interlinearizer_analysisCatalog_filter_stale%']}
+        onChange={(stale) => onFiltersChange({ ...filters, stale })}
+      />
+
+      <FilterToggle
+        isOn={filters.notInText ?? false}
+        label={localizedStrings['%interlinearizer_analysisCatalog_filter_notInText%']}
+        onChange={(notInText) => onFiltersChange({ ...filters, notInText })}
+      />
+    </FilterPopover>
   );
 }

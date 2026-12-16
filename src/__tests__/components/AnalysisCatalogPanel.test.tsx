@@ -5530,6 +5530,32 @@ describe('AnalysisCatalogPanel', () => {
       }
     });
 
+    it('scrolls to a row asked for that has arrived but is not mounted', async () => {
+      const scrollIntoView = jest.fn();
+      // jsdom implements no scrollIntoView.
+      Element.prototype.scrollIntoView = scrollIntoView;
+      try {
+        const user = userEvent.setup();
+        const ref = createRef<AnalysisCatalogPanelHandle>();
+        await renderPanel({
+          ref,
+          analysis: FILLERS,
+        });
+        await user.click(screen.getByTestId('catalog-sort-gloss'));
+        // Revealing filler-60 fetches rows beyond it that the window does not mount.
+        act(() => ref.current?.revealRow('filler-60'));
+        await settle();
+        expect(listedAnalysisIds()).not.toContain('filler-70');
+
+        act(() => ref.current?.revealRow('filler-70'));
+        await settle();
+
+        expect(scrollIntoView.mock.contexts).toContain(rowFor('filler-70'));
+      } finally {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    });
+
     it('stops holding a revealed row mounted once the listing changes', async () => {
       const ref = createRef<AnalysisCatalogPanelHandle>();
       await renderPanel({

@@ -449,7 +449,7 @@ export default function AnalysisCatalogPanel({
     | Readonly<{
         analysisId: string;
         /**
-         * Makes the row the pick once the host sends it, leaving the pick alone when the listing
+         * Makes the row the pick once the window mounts it, leaving the pick alone when the listing
          * does not hold the row.
          */
         picks?: boolean;
@@ -482,17 +482,6 @@ export default function AnalysisCatalogPanel({
   const revealPositions = useCatalogPositions(request, rowToReveal && [rowToReveal.analysisId]);
   const revealedRowIndex = rowToReveal && revealPositions.value?.get(rowToReveal.analysisId);
 
-  // The reveal request holds until a page that answers the current listing and count holds its row;
-  // a page kept from an earlier one is about to be replaced. A row the listing does not hold drops
-  // the request.
-  useEffect(() => {
-    if (!rowToReveal) return;
-    if (currentView?.rows.some((row) => row.analysisId === rowToReveal.analysisId)) {
-      if (rowToReveal.picks) pick(rowToReveal.analysisId);
-      setRowToReveal(undefined);
-    } else if (revealPositions.value && revealedRowIndex === undefined) setRowToReveal(undefined);
-  }, [rowToReveal, currentView, revealPositions, revealedRowIndex, pick]);
-
   /**
    * How many of the listing's leading rows are mounted. A draft accumulates analyses without bound,
    * so the list grows as it is scrolled rather than rendering whole. The window reaches a revealed
@@ -509,6 +498,19 @@ export default function AnalysisCatalogPanel({
     mustMount: revealedRowIndex,
     retry,
   });
+
+  // The reveal request holds until the window mounts its row from a page that answers the current
+  // listing and count. A page kept from an earlier listing is about to be replaced. For a fetched
+  // row past the window, the request waits until the row's position extends the window. A row that
+  // the listing does not hold drops the request.
+  useEffect(() => {
+    if (!rowToReveal) return;
+    const index = currentView?.rows.findIndex((row) => row.analysisId === rowToReveal.analysisId);
+    if (index !== undefined && index >= 0 && index < windowCount) {
+      if (rowToReveal.picks) pick(rowToReveal.analysisId);
+      setRowToReveal(undefined);
+    } else if (revealPositions.value && revealedRowIndex === undefined) setRowToReveal(undefined);
+  }, [rowToReveal, currentView, windowCount, revealPositions, revealedRowIndex, pick]);
 
   const { navigate, requestFocusToken, cancelFocusRequest } = useInterlinearNav();
 

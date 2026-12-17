@@ -237,7 +237,7 @@ describe('getCatalogRows over lexicon senses', () => {
     expect(lexicon.readSenses).not.toHaveBeenCalled();
   });
 
-  it("lets the session's edits run while the lexicon is read", async () => {
+  it('lets an edit run while the lexicon is read, and lists the rows as the edit left them', async () => {
     let answer: (value?: unknown) => void = () => {};
     const lexicon = readingMango(
       new Promise((resolve) => {
@@ -258,6 +258,7 @@ describe('getCatalogRows over lexicon senses', () => {
 
   // Closing the session releases the senses only once its turn ends. A read started after the
   // turn would outlive the release.
+  // The second turn lists the rows once the senses are read.
   it("starts reading the senses before the session's turn ends", async () => {
     const order: string[] = [];
     const lexicon = {

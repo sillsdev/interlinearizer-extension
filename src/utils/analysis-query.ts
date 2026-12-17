@@ -156,7 +156,7 @@ export interface CatalogQuery {
   sort: CatalogSort;
   /**
    * Reverses the order that {@link CatalogQuery.sort} sets, leaving the rows that it ties in order.
-   * A gloss sort still lists the rows with no gloss in the scope's language last.
+   * A gloss sort still lists the rows that display no gloss last.
    */
   reversed?: boolean;
   filters: CatalogFilters;
@@ -165,7 +165,7 @@ export interface CatalogQuery {
   /** Collates glosses, so ordering follows the analysis language rather than code points. */
   glossCollator: Collator;
   /**
-   * The gloss in the scope's analysis language of the lexicon sense that `ref` names, `''` when
+   * The gloss of the lexicon sense that `ref` names, in the scope's analysis language; `''` when
    * none is known. A row with no gloss of its own sorts by its sense's gloss, the gloss it
    * displays. Absent, such a row sorts as one with no gloss.
    */
@@ -799,7 +799,7 @@ function passesFilters(
 /**
  * Orders two rows by the query's sort key: counts descending, so the most used lead; text and first
  * usage ascending. {@link CatalogQuery.reversed} reverses the order, except that a gloss sort keeps
- * the rows with no gloss in the scope's language last.
+ * the rows that display no gloss last.
  */
 function compareBySortKey(a: CatalogEntry, b: CatalogEntry, query: CatalogQuery): number {
   const blanksLast = query.sort === 'gloss' ? compareGlossPresence(a, b, query) : 0;

@@ -40,9 +40,7 @@ export type SessionCatalogHost = Readonly<{
    * been read.
    */
   isFormInText: (sourceProjectId: string, form: string) => boolean | undefined;
-  /** Reads lexicon senses for the source, as {@link HostLexicons.readSenses} does. */
   readSenses: HostLexicons['readSenses'];
-  /** The lexicon senses read for the source so far, as {@link HostLexicons.heldSenses} gives. */
   heldSenses: HostLexicons['heldSenses'];
 }>;
 
@@ -179,7 +177,7 @@ export function sessionCatalogHandlers({
   /**
    * Runs `list` on the session over what `request` lists rows from. Senses not read yet are awaited
    * outside the session's turns, so that its other commands never wait on the lexicon. The read
-   * starts within the first turn, so that closing the session releases what it reads. A sense not
+   * starts within the first turn, so that closing the session releases the senses read. A sense not
    * read by the time `list` runs reads as `undefined`.
    *
    * @throws If the session is not open, or `list` throws.

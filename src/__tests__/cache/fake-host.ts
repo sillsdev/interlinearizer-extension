@@ -21,6 +21,33 @@ import { BOOK, NOW, sessionOver } from './session-source';
 /** Stands in for the network event that sessions report their changes on. */
 export const ANALYSIS_CHANGED_EVENT = () => () => true;
 
+/** Stands in for the network event that the host reports a move's progress on. */
+export const STORE_MOVE_EVENT = () => () => true;
+
+/**
+ * Serves {@link ANALYSIS_CHANGED_EVENT} and {@link STORE_MOVE_EVENT} for the network events they
+ * stand in for, and a fresh stand-in for every other network event.
+ */
+export function serveNetworkEvents(): void {
+  jest.mocked(papi.network.getNetworkEvent).mockImplementation((name: string) => {
+    if (name === 'interlinearizer.onAnalysisChanged') return ANALYSIS_CHANGED_EVENT;
+    if (name === 'interlinearizer.onStoreMoveProgress') return STORE_MOVE_EVENT;
+    return () => () => true;
+  });
+}
+
+/**
+ * Hands `progress` to the latest listener that a view registered for {@link STORE_MOVE_EVENT}, as
+ * the platform relays a move's progress.
+ */
+export function relayMoveProgress(progress: unknown): void {
+  const handler = [...jest.mocked(useEvent).mock.calls]
+    .reverse()
+    .find(([event]) => event === STORE_MOVE_EVENT)?.[1];
+  if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
+  act(() => handler(progress));
+}
+
 /** Reads field `key` of a command's argument object, throwing unless it is a string. */
 function field(args: unknown, key: string): string {
   const value = typeof args === 'object' && args ? Reflect.get(args, key) : undefined;
@@ -210,11 +237,7 @@ export async function fakeHost(
     getOpenVerseBook: verseText,
     getSegmentedBook: segmentedText,
   });
-  jest
-    .mocked(papi.network.getNetworkEvent)
-    .mockImplementation((name: string) =>
-      name === 'interlinearizer.onAnalysisChanged' ? ANALYSIS_CHANGED_EVENT : () => () => true,
-    );
+  serveNetworkEvents();
   const serve = async (...call: unknown[]): Promise<string | number | void> => {
     const [command, first, ...rest] = call;
     const intercepted = intercept(String(command));
@@ -346,5 +369,25 @@ export function replyProjectMissing(
     if (command !== 'interlinearizer.openSession' || named !== missingId) return reply;
     await opened;
     return JSON.stringify({ ...JSON.parse(String(reply)), projectMissing: true });
+  });
+}
+
+/**
+ * Makes the {@link fakeHost} answer each open, and each question about where projects open, as if
+ * projects open on the C# store. An open that names a project edits that project there.
+ */
+export function replyOnCSharpStore(): void {
+  const serve = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    const [command, args] = call;
+    if (command === 'interlinearizer.projectsOpenOnCSharpStore') return true;
+    const reply = await serve?.(...call);
+    if (command !== 'interlinearizer.openSession') return reply;
+    const named = args && typeof args === 'object' && 'interlinearProjectId' in args;
+    return JSON.stringify({
+      ...JSON.parse(String(reply)),
+      onCSharpStore: named,
+      projectsOpenOnCSharpStore: true,
+    });
   });
 }

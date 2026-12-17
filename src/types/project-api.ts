@@ -5,6 +5,7 @@ import type { SegmentationDispatch } from '../components/SegmentationStore';
 import type { EditStep } from './edit-step';
 import type { SegmentPagesLoad } from './segment-pages';
 import type { TextCountsByTag } from '../utils/text-counts';
+import type { MoveProgress } from '../services/storeProjects';
 import type {
   AnalysisLanguagesChange,
   AnalysisLanguagesChangeOutcome,
@@ -52,12 +53,34 @@ export type ProjectApi = {
   isDraftLoading: boolean;
   /** Whether opening the session failed because a newer build stored a record that opening reads. */
   isDraftNewer: boolean;
+  /**
+   * Why the session failed to open or to read its draft, or `undefined` while it opens, once it has
+   * opened, and when {@link isDraftNewer} explains the failure.
+   */
+  openError: string | undefined;
+  /**
+   * How far opening the session has got in moving its saved project's analysis to the C# store. It
+   * is `undefined` when no unfinished move has reported, or once the open has failed.
+   */
+  moveProgress: MoveProgress | undefined;
+  /**
+   * True once a move under way has gone `MOVE_STALL_MS` without reporting progress. The view then
+   * gives up on the open, until the session opens afresh.
+   */
+  moveStalled: boolean;
   /** The draft's envelope as last read from the session, or `undefined` until the first read. */
   draft: DraftEnvelope | undefined;
   /** Bumped each time the draft is replaced wholesale: New, Open, Discard, or an undo of one. */
   draftVersion: number;
   /** Whether the draft has diverged from the project it saves to. */
   dirty: boolean;
+  /**
+   * Whether the session edits its interlinear project on the C# store, which leaves nothing to save
+   * or discard.
+   */
+  onCSharpStore: boolean;
+  /** Whether interlinear projects open on the C# store, or `undefined` until the host has said. */
+  projectsOpenOnCSharpStore: boolean | undefined;
   /** Returns the draft's envelope as of the moment of the call; `undefined` before the first read. */
   getDraftSnapshot: () => DraftEnvelope | undefined;
   /** True while {@link ProjectApi.commitDraft} runs. */
@@ -70,7 +93,7 @@ export type ProjectApi = {
    * or another save is in flight.
    *
    * @throws Whatever `copy` throws; the draft stays dirty.
-   * @throws If the draft cannot be read again once the copy lands.
+   * @throws If the draft cannot be read again once the copy lands, for a session on a draft.
    */
   commitDraft: (
     copy: (snapshot: DraftEnvelope, sessionId: string) => Promise<DraftCopyResult>,

@@ -20,7 +20,14 @@ import type {
 import useLatestRef from './useLatestRef';
 import useSessionChange from './useSessionChange';
 import useSessionPages from './useSessionPages';
+import useStoreMoveProgress from './useStoreMoveProgress';
 import { isNewerModelVersionRefusal } from '../types/model-version';
+
+/**
+ * How long a move to the C# store may go without reporting progress before the view gives up on the
+ * open.
+ */
+export const MOVE_STALL_MS = 60_000;
 
 /** The session open on the source, with what opening it answered. */
 type OpenedSession = Readonly<{
@@ -28,6 +35,8 @@ type OpenedSession = Readonly<{
   readOnly: boolean;
   hasFreeTranslations: boolean;
   projectMissing: boolean;
+  onCSharpStore: boolean;
+  projectsOpenOnCSharpStore: boolean;
   envelope: DraftEnvelopeStore;
 }>;
 
@@ -39,9 +48,10 @@ const NO_ENVELOPE = new DraftEnvelopeStore(async () => {
 /**
  * Keeps the draft of `sourceProjectId` in a session on the host. The session saves to
  * `saveTargetId`, or views the Paratext 9 import `importProjectId` instead. It closes on unmount,
- * and when the source, the import, or the import's version changes. New and Open have the host
- * start the draft over, then open a fresh session, which has nothing to undo. Undo, redo, discards
- * and boundary edits are commands to the session.
+ * and when the source, the import, or the import's version changes. On the C# store, a change of
+ * `saveTargetId` opens a fresh session on the new project, closing any session that is open. On a
+ * draft, New and Open have the host start the draft over, then open a fresh session, which has
+ * nothing to undo. Undo, redo, discards and boundary edits are commands to the session.
  *
  * Of the draft, the view holds only its envelope and the pages it shows. The whole analysis stays
  * on the host, which serves the view one page at a time.
@@ -59,6 +69,11 @@ export default function useSessionProject(
 ): ProjectApi {
   const [opened, setOpened] = useState<OpenedSession>();
   const [isDraftNewer, setIsDraftNewer] = useState(false);
+  const [openError, setOpenError] = useState<string>();
+  const [moveStalled, setMoveStalled] = useState(false);
+  /** Whether projects open on the C# store, as the host last said; `undefined` until it has. */
+  const [storeOn, setStoreOn] = useState<boolean>();
+  const moveStalledRef = useLatestRef(moveStalled);
   /** Bumped to open a fresh session on the same project. */
   const [openCount, setOpenCount] = useState(0);
   const [draftVersion, setDraftVersion] = useState(0);
@@ -80,6 +95,8 @@ export default function useSessionProject(
   }, []);
   const [hasFreeTranslations, setHasFreeTranslations] = useState(false);
 
+  /** The interlinear project that the latest open saves to, if any. */
+  const openingTargetRef = useRef<string | undefined>(undefined);
   /** The interlinear project that the open session was opened on, or was last told to save to. */
   const targetRef = useRef<string | undefined>(undefined);
   const saveTargetRef = useLatestRef(saveTargetId);
@@ -91,6 +108,7 @@ export default function useSessionProject(
     let isCurrent = true;
     const saveTarget = importProjectId === undefined ? saveTargetRef.current : undefined;
     const interlinearProjectId = importProjectId ?? saveTarget;
+    openingTargetRef.current = saveTarget;
     let sessionId: string | undefined;
     const opening = (async () => {
       try {
@@ -107,7 +125,8 @@ export default function useSessionProject(
           JSON.parse(await papi.commands.sendCommand('interlinearizer.getDraftEnvelope', address)),
         );
         if (isCurrent) await envelope.refresh();
-        if (!isCurrent) return reply.sessionId;
+        // A view whose move stalled shows that failure. Its cleanup closes the session.
+        if (!isCurrent || moveStalledRef.current) return reply.sessionId;
         targetRef.current = interlinearProjectId;
         if (reply.projectMissing && namedProjectRef.current === interlinearProjectId)
           onProjectMissingRef.current?.();
@@ -122,14 +141,27 @@ export default function useSessionProject(
         if (isCurrent) {
           logger.error(`Interlinearizer: failed to open a session on ${sourceProjectId}`, e);
           if (isNewerModelVersionRefusal(e)) setIsDraftNewer(true);
+          /* v8 ignore next -- PAPI rejects a failed command with an Error */ else
+            setOpenError(e instanceof Error ? e.message : String(e));
         }
         return sessionId;
+      }
+    })();
+    // Asked apart from the open, so that the answer arrives even when no session opens.
+    (async () => {
+      try {
+        const on = await papi.commands.sendCommand('interlinearizer.projectsOpenOnCSharpStore');
+        if (isCurrent) setStoreOn(on);
+      } catch (e) {
+        logger.error('Interlinearizer: could not ask whether projects open on the C# store', e);
       }
     })();
     return () => {
       isCurrent = false;
       setOpened(undefined);
       setIsDraftNewer(false);
+      setOpenError(undefined);
+      setMoveStalled(false);
       // Closed once opened, so a session still opening when the view moves on is not left open.
       opening
         .then((openedId) =>
@@ -148,15 +180,33 @@ export default function useSessionProject(
     saveTargetRef,
     onProjectMissingRef,
     namedProjectRef,
+    moveStalledRef,
   ]);
+
+  const projectsOpenOnCSharpStore = opened ? opened.projectsOpenOnCSharpStore : storeOn;
+
+  // On the C# store, a save target that changes while no session is open, as during a move or after
+  // a failed open, needs a fresh open.
+  useEffect(() => {
+    if (opened || importProjectId !== undefined || !projectsOpenOnCSharpStore) return;
+    if (openingTargetRef.current === saveTargetId) return;
+    setOpenCount((count) => count + 1);
+  }, [opened, importProjectId, projectsOpenOnCSharpStore, saveTargetId]);
 
   const sessionId = opened?.sessionId;
   const envelope = opened?.envelope ?? NO_ENVELOPE;
 
   // A draft's session follows the project that the draft saves to, keeping what there is to undo.
+  // While projects open on the C# store, a session edits its project itself, so another project
+  // needs a fresh session.
   useEffect(() => {
     if (!opened || opened.readOnly || targetRef.current === saveTargetId) return;
     targetRef.current = saveTargetId;
+    if (opened.projectsOpenOnCSharpStore) {
+      setOpened(undefined);
+      setOpenCount((count) => count + 1);
+      return;
+    }
     papi.commands
       .sendCommand('interlinearizer.setSaveTarget', {
         sessionId: opened.sessionId,
@@ -182,6 +232,22 @@ export default function useSessionProject(
     useCallback((listener: () => void) => envelope.subscribe(listener), [envelope]),
     () => envelope.envelope,
   );
+  const moveProgress = useStoreMoveProgress(
+    sourceProjectId,
+    importProjectId === undefined ? saveTargetId : undefined,
+  );
+  const moving =
+    !opened &&
+    openError === undefined &&
+    !moveStalled &&
+    !!moveProgress &&
+    moveProgress.moved < moveProgress.total;
+  const movedSoFar = moveProgress?.moved;
+  useEffect(() => {
+    if (!moving) return undefined;
+    const timer = setTimeout(() => setMoveStalled(true), MOVE_STALL_MS);
+    return () => clearTimeout(timer);
+  }, [moving, movedSoFar]);
   const pages = useSessionPages({ sessionId, bookId, scrRef });
   const { client, heldClient } = pages;
 
@@ -338,13 +404,14 @@ export default function useSessionProject(
       setIsSaving(true);
       try {
         const copied = await copy(snapshot, sessionId);
-        await envelope.refresh();
+        // A copy from the C# store leaves the session's project as it was.
+        if (!opened?.onCSharpStore) await envelope.refresh();
         return copied !== false;
       } finally {
         setIsSaving(false);
       }
     },
-    [envelope, isSaving, sessionId],
+    [envelope, isSaving, sessionId, opened],
   );
 
   /**
@@ -458,9 +525,14 @@ export default function useSessionProject(
   return {
     isDraftLoading: !opened || !draft,
     isDraftNewer,
+    openError,
+    moveProgress: moving ? moveProgress : undefined,
+    moveStalled,
     draft,
     draftVersion,
     dirty: draft?.dirty ?? false,
+    onCSharpStore: opened?.onCSharpStore ?? false,
+    projectsOpenOnCSharpStore,
     getDraftSnapshot,
     isSaving,
     commitDraft,

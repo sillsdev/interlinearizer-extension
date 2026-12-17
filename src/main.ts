@@ -125,6 +125,9 @@ const mainWebViewProvider: IWebViewProvider = {
         ? await papi.localization.getLocalizedProjectTitle({
             localizeKey: '%interlinearizer_tabTitle%',
             projectId,
+            // A WebView that never sets its own title would keep a stale saved one for good. A
+            // duplicate is offered no saved title because it never sets its own.
+            ...(duplicateOf === undefined && { savedWebView }),
           })
         : baseTabTitle,
       content: interlinearizerReact,

@@ -15,6 +15,7 @@ import {
   APPLY_CHUNK_RECORDS,
   copyAnalysisInto,
   copyToStoreProject,
+  IncompleteCopyError,
   openStoreProject,
   type SavedProjects,
 } from '../../src/services/storeProjects';
@@ -482,12 +483,12 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
         const halfway = await filledTarget();
         let applies = 0;
+        const stopped = new Error('save stopped halfway');
         /** Fails the copy near its middle apply. */
         const stopping: CommandSender = (command, args) => {
           if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) {
             applies += 1;
-            if (applies === Math.ceil(analysisRecords / APPLY_CHUNK_RECORDS))
-              throw new Error('save stopped halfway');
+            if (applies === Math.ceil(analysisRecords / APPLY_CHUNK_RECORDS)) throw stopped;
           }
           return send(command, args);
         };
@@ -498,8 +499,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
               throw new Error('the save did not stop halfway');
             },
             (error: unknown) => {
-              if (!(error instanceof Error && error.message === 'save stopped halfway'))
-                throw error;
+              if (!(error instanceof IncompleteCopyError && error.cause === stopped)) throw error;
             },
           ),
         );

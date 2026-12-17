@@ -66,6 +66,7 @@ async function benchTier(tier: TierSpec, books: readonly Book[]) {
     },
     openDraftRepository: (id) => new DraftRepository(storage, id, SILENT),
     releaseDraftRepository: async () => {},
+    isStoreProject: async () => false,
     openPt9ImportRepository: () => {
       throw new Error('no imports');
     },

@@ -457,9 +457,9 @@ declare module 'papi-shared-types' {
      *
      * The host builds and writes the draft from `from`, so no draft crosses PAPI.
      *
-     * @throws If `from` names a project that is not stored, or if reading that project, closing the
-     *   session, or writing the draft fails. The error is logged and an error notification is sent
-     *   before rethrowing; the stored draft is left as it was.
+     * @throws If `from` names a project that is not stored or that the C# store holds, or if
+     *   reading that project, closing the session, or writing the draft fails. The error is logged
+     *   and an error notification is sent before rethrowing; the stored draft is left as it was.
      */
     'interlinearizer.startDraftOver': (args: {
       sourceProjectId: string;
@@ -474,14 +474,16 @@ declare module 'papi-shared-types' {
      * an import. While projects open on the C# store, a session on a named interlinear project
      * other than an import edits that project there, first moving any analysis that the saved
      * project holds to the store and reporting `onStoreMoveProgress`, and an open that names none
-     * creates a project and edits that. Closes the source's earlier session, if any. Warns the user
-     * of each book whose stored analysis could not be read.
+     * creates a project and edits that. While they do not, an open of a project that the C# store
+     * holds is refused. Closes the source's earlier session, if any. Warns the user of each book
+     * whose stored analysis could not be read.
      *
      * @returns A JSON string of an `OpenedSession`.
-     * @throws If both ids are given, an id names a project of the wrong kind, or creating or
-     *   finding the project, opening it on the C# store, loading the analysis, or marking the draft
-     *   unsaved fails. The error is logged and an error notification is sent before rethrowing,
-     *   except for a refused newer model version, which is only logged.
+     * @throws If both ids are given, an id names a project of the wrong kind, the C# store holds
+     *   the named project while projects do not open there, or creating or finding the project,
+     *   checking whether the C# store holds the project, opening it on the C# store, loading the
+     *   analysis, or marking the draft unsaved fails. The error is logged and an error notification
+     *   is sent before rethrowing, except for a refused newer model version, which is only logged.
      */
     'interlinearizer.openSession': (args: {
       sourceProjectId: string;

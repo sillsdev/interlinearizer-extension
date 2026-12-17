@@ -13,6 +13,7 @@ import {
   type DraftState,
 } from '../types/analysis-repository';
 import { ReadOnlyAnalysisError } from '../types/read-only-analysis-error';
+import { StoreOffError } from '../types/store-off-error';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import type { CommandReply } from '../types/command-reply';
 import type { EditStep } from '../types/edit-step';
@@ -177,6 +178,8 @@ export interface SessionHost {
    * each interlinear project other than an import on its draft.
    */
   openCSharpRepository?(project: InterlinearProjectSummary): Promise<AnalysisRepository>;
+  /** Whether the C# store holds the analysis of the interlinear project `interlinearProjectId`. */
+  isStoreProject(interlinearProjectId: string): Promise<boolean>;
   /**
    * Releases what the C# store holds open for the source project, which a later command on the
    * source opens again. A host that gives {@link openCSharpRepository} gives this too.
@@ -543,20 +546,24 @@ export class AnalysisSessions {
    * A draft that holds analysis is then marked unsaved, unless the missing project was an import,
    * which the draft never saved to. While {@link setCSharpStore} is on and the host can open the C#
    * store, a session on a named interlinear project other than an import edits that project there
-   * rather than a draft. While the store is on, an open that names no project creates a project
-   * there and edits it. When no open of the source has succeeded since such an open created a
-   * project and failed, it reopens that project instead. Opening closes the source's earlier
-   * session, if any. The new session starts on what storage holds, with nothing to undo. Opening
-   * builds the repository's indexes. It reads none of the source's text; {@link startTextRead}
-   * starts that.
+   * rather than a draft. Otherwise, an open of a project that the store holds is refused, because
+   * the draft lacks that project's analysis. While the store is on, an open that names no project
+   * creates a project there and edits it. When no open of the source has succeeded since such an
+   * open created a project and failed, it reopens that project instead. Opening closes the source's
+   * earlier session, if any. The new session starts on what storage holds, with nothing to undo.
+   * Opening builds the repository's indexes. It reads none of the source's text;
+   * {@link startTextRead} starts that.
    *
    * The session starts on the opened scope's first analysis language. When the scope lists none, it
    * starts on the platform's first interface language, or {@link UNDETERMINED_LANGUAGE} when the
    * platform lists none either. A project that the open creates lists that same language.
    *
    * @throws {Error} If both ids are given, or an id names a project of the wrong kind.
-   * @throws Whatever creating or finding the project, opening it on the C# store, loading the
-   *   scope's analysis, or marking the draft unsaved throws; the source is left with no session.
+   * @throws {StoreOffError} If the session would open the named project on its draft, and the C#
+   *   store holds that project's analysis.
+   * @throws Whatever creating or finding the project, checking whether the C# store holds it,
+   *   opening it on the C# store, loading the scope's analysis, or marking the draft unsaved
+   *   throws; the source is left with no session.
    */
   open(
     sourceProjectId: string,
@@ -585,6 +592,15 @@ export class AnalysisSessions {
           importProjectId === undefined
             ? `Interlinearizer: cannot save a draft to the Paratext 9 import ${named}`
             : `Interlinearizer: ${named} is not a Paratext 9 import`,
+        );
+      if (
+        project &&
+        !project.pt9Import &&
+        !this.opensOnCSharpStore() &&
+        (await this.host.isStoreProject(project.id))
+      )
+        throw new StoreOffError(
+          `Interlinearizer: ${project.id} is on the C# store, which is off, so it was not opened`,
         );
       const projectMissing = named !== undefined && !project;
       const store = await this.openScope(sourceProjectId, project);

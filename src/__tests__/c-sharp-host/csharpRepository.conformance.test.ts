@@ -267,6 +267,7 @@ describe('AnalysisSessions over the C# store', () => {
         throw new Error('no drafts here');
       },
       releaseDraftRepository: async () => {},
+      isStoreProject: async () => false,
       openPt9ImportRepository: () => {
         throw new Error('no imports here');
       },

@@ -76,6 +76,7 @@ export async function sessionOver(
     },
     openDraftRepository: (source) => new DraftRepository(storage, source, silentLogger()),
     releaseDraftRepository: async () => {},
+    isStoreProject: async () => false,
     openPt9ImportRepository: () => {
       throw new Error('no imports here');
     },

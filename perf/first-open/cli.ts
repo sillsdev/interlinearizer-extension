@@ -42,6 +42,7 @@ function sessionHost(storage: KeyValueStorage, book: Book): SessionHost {
     },
     openDraftRepository: (sourceProjectId) => new DraftRepository(storage, sourceProjectId, SILENT),
     releaseDraftRepository: async () => {},
+    isStoreProject: async () => false,
     openPt9ImportRepository: () => {
       throw new Error('no imports here');
     },

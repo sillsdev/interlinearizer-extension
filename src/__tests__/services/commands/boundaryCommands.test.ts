@@ -67,6 +67,7 @@ describe('splitSegment', () => {
       openDraftRepository: (sourceProjectId) =>
         new DraftRepository(storage, sourceProjectId, logger),
       releaseDraftRepository: async () => {},
+      isStoreProject: async () => false,
       openPt9ImportRepository: () => {
         throw new Error('no import in this test');
       },

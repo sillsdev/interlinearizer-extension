@@ -905,6 +905,15 @@ export function markStoreProject(token: ExecutionToken, id: string): Promise<voi
 }
 
 /**
+ * Whether {@link markStoreProject} marked the project `id`.
+ *
+ * @throws If `papi.storage.readUserData` rejects for any non-ENOENT reason.
+ */
+export async function isStoreProject(token: ExecutionToken, id: string): Promise<boolean> {
+  return (await readRecord(token, storeProjectKey(id))) !== undefined;
+}
+
+/**
  * Thrown where a draft would be saved into a project marked as on the C# store. The saved copy must
  * stay empty, or the project no longer opens on the store.
  */
@@ -1088,7 +1097,7 @@ export async function saveDraftToProject(
   config?: Pick<ProjectConfig, 'targetProjectId'>,
 ): Promise<InterlinearProject | undefined> {
   const { draft, unreadableBooks, writesBefore } = await readDraftForCopy(token, sourceProjectId);
-  if ((await readRecord(token, storeProjectKey(id))) !== undefined)
+  if (await isStoreProject(token, id))
     throw new StoreProjectSaveError(
       `Interlinearizer: ${id} is on the C# store, so the draft of ${sourceProjectId} was not saved to it`,
     );

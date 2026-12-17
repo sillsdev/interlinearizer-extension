@@ -183,6 +183,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         throw new Error('no drafts here');
       },
       releaseDraftRepository: async () => {},
+      isStoreProject: async () => false,
       openPt9ImportRepository: () => {
         throw new Error('no imports here');
       },

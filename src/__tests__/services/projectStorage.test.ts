@@ -19,6 +19,7 @@ import {
   getPt9ImportForSource,
   getRememberedActiveProject,
   hasDraft,
+  isStoreProject,
   markStoreProject,
   openDraftRepository,
   openPt9ImportRepository,
@@ -1864,6 +1865,22 @@ describe('projectStorage', () => {
       await setCSharpStore(token, true);
 
       await expect(getCSharpStore(token)).resolves.toBe(true);
+    });
+  });
+
+  describe('the C# store mark', () => {
+    it('answers false for a project never marked', async () => {
+      writeThroughStore();
+
+      await expect(isStoreProject(token, 'proj-id')).resolves.toBe(false);
+    });
+
+    it('answers true for a marked project', async () => {
+      writeThroughStore();
+
+      await markStoreProject(token, 'proj-id');
+
+      await expect(isStoreProject(token, 'proj-id')).resolves.toBe(true);
     });
   });
 

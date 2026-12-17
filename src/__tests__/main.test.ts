@@ -33,6 +33,7 @@ import { emptyAnalysis, emptyDraft } from '../types/empty-factories';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
 import type { CommandReply } from '../types/command-reply';
 import { toProjectSummary } from '../types/interlinear-project-summary';
+import { StoreOffError } from '../types/store-off-error';
 import {
   createTestActivationContext,
   FIXTURE_STAMPS,
@@ -2276,6 +2277,20 @@ describe('main', () => {
       expect(mockStartDraftOver).not.toHaveBeenCalled();
     });
 
+    it('tells the user the storage is off, and rethrows, for a project that the C# store holds, writing nothing', async () => {
+      jest.mocked(projectStorage.isStoreProject).mockResolvedValue(true);
+      const handler = await getStartDraftOverHandler();
+
+      await expect(
+        handler({ sourceProjectId: 'src-project', from: { interlinearProjectId: 'proj-id' } }),
+      ).rejects.toThrow(StoreOffError);
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_open_storeOff%',
+        severity: 'error',
+      });
+      expect(mockStartDraftOver).not.toHaveBeenCalled();
+    });
+
     it('rejects a configuration that makes no valid draft, writing nothing', async () => {
       const handler = await getStartDraftOverHandler();
 
@@ -3290,6 +3305,22 @@ describe('main', () => {
       );
       expect(__mockNotificationsSend).toHaveBeenCalledWith({
         message: '%interlinearizer_error_open_session_failed%',
+        severity: 'error',
+      });
+    });
+
+    it('tells the user the storage is off, and rethrows, when the C# store holds the project', async () => {
+      jest
+        .mocked(projectStorage.getProjectSummariesForSource)
+        .mockResolvedValue([toProjectSummary(makeStubProject('proj-1'))]);
+      jest.mocked(projectStorage.isStoreProject).mockResolvedValue(true);
+      const { openSession } = await activateSessionCommands();
+
+      await expect(
+        openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' }),
+      ).rejects.toThrow(StoreOffError);
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_open_storeOff%',
         severity: 'error',
       });
     });

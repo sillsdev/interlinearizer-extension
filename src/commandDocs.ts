@@ -461,7 +461,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.startDraftOver': {
     summary:
-      "Start a source project's draft over, from a stored project or empty, closing the source's session first",
+      "Start a source project's draft over, from a stored project or empty, closing the source's session first. A project that the C# store holds is refused",
     params: [
       {
         name: 'args',
@@ -570,7 +570,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.openSession': {
     summary:
-      "Open a session on a source project's interlinear project or its draft, or read-only on its Paratext 9 import, closing the source's earlier session. While the C# store is on, a session on an interlinear project opens there, first moving any analysis that the saved project holds and reporting onStoreMoveProgress, and an open that names no project creates one",
+      "Open a session on a source project's interlinear project or its draft, or read-only on its Paratext 9 import, closing the source's earlier session. While the C# store is on, a session on an interlinear project opens there, first moving any analysis that the saved project holds and reporting onStoreMoveProgress, and an open that names no project creates one. While the store is off, an open of a project that the store holds is refused",
     params: argsParam('The source project, and the interlinear project to open with it', [
       {
         name: 'sourceProjectId',

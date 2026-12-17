@@ -18,6 +18,7 @@ import type { ChangeBuffer } from '../../services/commands/changeBuffer';
 import { DraftRepository } from '../../services/draftRepository';
 import type { EditOptions } from '../../services/editHistory';
 import { Pt9ImportRepository } from '../../services/pt9ImportRepository';
+import { StoreOffError } from '../../types/store-off-error';
 import { draftAnalysisKey, draftKey } from '../../services/storageKeys';
 import * as sessionPages from '../../services/sessionPages';
 import type { AnalysisRepository } from '../../types/analysis-repository';
@@ -84,6 +85,7 @@ function makeSessions(projects: InterlinearProject[] = []) {
       (sourceProjectId: string) => new DraftRepository(storage, sourceProjectId, logger),
     ),
     releaseDraftRepository: jest.fn<Promise<void>, [string]>(async () => {}),
+    isStoreProject: jest.fn<Promise<boolean>, [string]>(async () => false),
     openPt9ImportRepository: jest.fn(
       (interlinearProjectId: string) =>
         new Pt9ImportRepository(
@@ -2938,6 +2940,26 @@ describe('AnalysisSessions on the C# store', () => {
       kind: 'draft',
     });
     expect(host.openCSharpRepository).not.toHaveBeenCalled();
+  });
+
+  it('refuses to open a project that the C# store holds while the store is off', async () => {
+    const { host, sessions } = makeSessions([makeStubProject('proj-1')]);
+    host.isStoreProject.mockResolvedValue(true);
+
+    await expect(sessions.open(SOURCE, 'proj-1')).rejects.toThrow(StoreOffError);
+    expect(host.openDraftRepository).not.toHaveBeenCalled();
+    expect(sessions.sessionIdFor(SOURCE)).toBeUndefined();
+  });
+
+  it('opens a project marked as on the C# store there while the store is on', async () => {
+    const { host, sessions } = onCSharpStore();
+    host.isStoreProject.mockResolvedValue(true);
+
+    const { sessionId } = await sessions.open(SOURCE, 'proj-1');
+
+    await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toMatchObject({
+      kind: 'csharp',
+    });
   });
 
   it('opens the named project on its draft when the host offers no C# store', async () => {

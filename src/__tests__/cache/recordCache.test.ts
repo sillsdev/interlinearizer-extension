@@ -4,7 +4,7 @@ import * as discardCommands from '../../services/commands/discardCommands';
 import * as freeTranslationCommands from '../../services/commands/freeTranslationCommands';
 import { RecordCache } from '../../cache/recordCache';
 import type { CommandReply } from '../../types/command-reply';
-import { FIXTURE_STAMPS, makePhraseLink, makeVerseBook } from '../test-helpers';
+import { asDraftRepository, FIXTURE_STAMPS, makePhraseLink, makeVerseBook } from '../test-helpers';
 import { BOOK, comparable, GLOSSED, glossing, NOW, ref, sessionOver } from './session-source';
 
 describe('RecordCache', () => {
@@ -438,7 +438,12 @@ describe('RecordCache and discards', () => {
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
     const reply = await edit('discardBook', async (buffer, session) => {
-      await discardCommands.discardBook(buffer, session.repository, 'GEN', undefined);
+      await discardCommands.discardBook(
+        buffer,
+        asDraftRepository(session.repository),
+        'GEN',
+        undefined,
+      );
       return { reanchorTo: [BOOK] };
     });
 
@@ -452,7 +457,7 @@ describe('RecordCache and discards', () => {
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
     const reply = await edit('discardAll', async (buffer, session) => {
-      await discardCommands.discardAll(buffer, session.repository, undefined);
+      await discardCommands.discardAll(buffer, asDraftRepository(session.repository), undefined);
       return { reanchorTo: [BOOK] };
     });
 
@@ -469,7 +474,12 @@ describe('RecordCache and discards', () => {
     cache.absorb(await fetchPage(0, 3), cache.beginFetch());
 
     const reply = await edit('discardBook', async (buffer, session) => {
-      await discardCommands.discardBook(buffer, session.repository, 'GEN', undefined);
+      await discardCommands.discardBook(
+        buffer,
+        asDraftRepository(session.repository),
+        'GEN',
+        undefined,
+      );
       return { reanchorTo: [BOOK] };
     });
 

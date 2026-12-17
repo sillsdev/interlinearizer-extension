@@ -83,6 +83,8 @@ async function benchTier(tier: TierSpec, books: readonly Book[]) {
     getOpenVerseBook: async (_s, id) => held(id),
     getVerseBook: async (_s, id) => held(id),
     isFormInText: () => undefined,
+    readSenses: async () => {},
+    heldSenses: () => ({ senseOf: () => undefined, unread: [] }),
   });
   const concordance = sessionConcordanceHandlers({
     sessions,

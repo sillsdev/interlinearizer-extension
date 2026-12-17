@@ -1,12 +1,13 @@
 /// <reference types="jest" />
 
-import type { TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
+import type { MultiString, TextAnalysis, TokenAnalysisLink } from 'interlinearizer';
 import { AnalysisIndex } from '../../services/analysisIndex';
 import { emptyAnalysis } from '../../types/empty-factories';
 import { FIXTURE_STAMPS } from '../test-helpers';
 import {
   CATALOG_FIRST_PLACES,
   countUsages,
+  displayedSenseRefs,
   getCatalogPage,
   getCatalogPlaces,
   getHomographRows,
@@ -17,6 +18,7 @@ import {
   type CatalogPageRequest,
 } from '../../services/catalogPages';
 import type { CatalogScope } from '../../utils/analysis-query';
+import { testSenseRef } from '../components/test-helpers';
 
 const scope: CatalogScope = { analysisLanguage: 'en', currentBook: 'GEN' };
 
@@ -78,6 +80,26 @@ function fiveWords(): TextAnalysis {
 }
 
 const formInText = () => true;
+
+const MANGO_SENSE = testSenseRef('mango');
+
+/** Rows glossed `apple` and `zebra`, and a row glossed only by {@link MANGO_SENSE}. */
+function lexiconGlossed(): TextAnalysis {
+  return {
+    ...emptyAnalysis(),
+    tokenAnalyses: [
+      { ...FIXTURE_STAMPS, id: 'ta-zebra', surfaceText: 'a', gloss: { en: 'zebra' } },
+      { ...FIXTURE_STAMPS, id: 'ta-mango', surfaceText: 'b', glossSenseRef: MANGO_SENSE },
+      { ...FIXTURE_STAMPS, id: 'ta-apple', surfaceText: 'c', gloss: { en: 'apple' } },
+    ],
+  };
+}
+
+/**
+ * Reads {@link MANGO_SENSE} as glossed `mango` in English and `aaa` in French, which would sort
+ * ahead of `apple`.
+ */
+const readMango = () => ({ gloss: { fr: 'aaa', en: 'mango' } });
 
 /** The summaries a repository over `analysis` would give. */
 function summariesOf(analysis: TextAnalysis) {
@@ -252,6 +274,47 @@ describe('getCatalogPage', () => {
   });
 });
 
+describe('getCatalogPage over lexicon senses', () => {
+  it("orders a row glossed only by its sense by the sense's gloss in the scope's language", () => {
+    const page = getCatalogPage(
+      summariesOf(lexiconGlossed()),
+      scope,
+      makeRequest({ sort: 'gloss' }),
+      formInText,
+      readMango,
+    );
+
+    expect(page.rows.map(({ analysisId }) => analysisId)) //
+      .toEqual(['ta-apple', 'ta-mango', 'ta-zebra']);
+  });
+});
+
+describe('displayedSenseRefs', () => {
+  it('lists the sense of a row that has no gloss of its own', () => {
+    expect(displayedSenseRefs(summariesOf(lexiconGlossed()), scope)).toEqual([MANGO_SENSE]);
+  });
+
+  /** One row linked to {@link MANGO_SENSE}, with `gloss` of its own. */
+  function linkedRow(gloss: MultiString): TextAnalysis {
+    return {
+      ...emptyAnalysis(),
+      tokenAnalyses: [
+        { ...FIXTURE_STAMPS, id: 'ta-linked', surfaceText: 'a', gloss, glossSenseRef: MANGO_SENSE },
+      ],
+    };
+  }
+
+  it("lists the sense of a row glossed only outside the scope's language", () => {
+    expect(displayedSenseRefs(summariesOf(linkedRow({ fr: 'mangue' })), scope)).toEqual([
+      MANGO_SENSE,
+    ]);
+  });
+
+  it('leaves out the sense of a row whose own gloss it displays', () => {
+    expect(displayedSenseRefs(summariesOf(linkedRow({ en: 'mango' })), scope)).toEqual([]);
+  });
+});
+
 describe('locateCatalogRows', () => {
   it('places every kept row in listing order when no ids are named', () => {
     const located = locateCatalogRows(
@@ -292,6 +355,19 @@ describe('locateCatalogRows', () => {
     );
 
     expect(located).toEqual([['ta-b', 0]]);
+  });
+
+  it("places a row glossed only by its sense by the sense's gloss", () => {
+    const located = locateCatalogRows(
+      summariesOf(lexiconGlossed()),
+      scope,
+      makeRequest({ sort: 'gloss' }),
+      formInText,
+      ['ta-mango'],
+      readMango,
+    );
+
+    expect(located).toEqual([['ta-mango', 1]]);
   });
 });
 

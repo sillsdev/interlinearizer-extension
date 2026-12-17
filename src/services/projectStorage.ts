@@ -1110,15 +1110,7 @@ export async function updateProjectMetadata(
   description: string | undefined,
   targetProjectId?: string,
 ): Promise<InterlinearProject | undefined> {
-  return enqueueProjectOp(id, async () => {
-    const project = await getProject(token, id);
-    if (!project) return undefined;
-    if (project.pt9Import) throw pt9ImportReadOnlyError(id);
-    const updated: InterlinearProject = {
-      ...project,
-      modelVersion: CURRENT_MODEL_VERSION,
-      updatedAt: new Date().toISOString(),
-    };
+  return rewriteProject(token, id, (updated) => {
     if (name === undefined) {
       delete updated.name;
     } else {
@@ -1134,9 +1126,6 @@ export async function updateProjectMetadata(
     } else {
       updated.targetProjectId = targetProjectId;
     }
-    await detachSummary(token, id);
-    await papi.storage.writeUserData(token, projectKey(id), JSON.stringify(updated));
-    return (await refreshSummary(token, storedSummaryOf(updated))) ? updated : undefined;
   });
 }
 
@@ -1157,16 +1146,34 @@ export async function updateAnalysisLanguages(
   id: string,
   analysisLanguages: string[],
 ): Promise<InterlinearProject | undefined> {
+  return rewriteProject(token, id, (updated) => {
+    updated.analysisLanguages = analysisLanguages;
+  });
+}
+
+/**
+ * Applies `change` in place to a restamped copy of a listed project's record, then writes the copy
+ * and refreshes the project's summary. Answers `undefined` when the project is missing or
+ * unlisted.
+ *
+ * @throws {Error} If the project is a Paratext 9 import, because imports are read-only.
+ * @throws Whatever {@link getProject} or a storage write throws.
+ */
+async function rewriteProject(
+  token: ExecutionToken,
+  id: string,
+  change: (updated: InterlinearProject) => void,
+): Promise<InterlinearProject | undefined> {
   return enqueueProjectOp(id, async () => {
     const project = await getProject(token, id);
     if (!project) return undefined;
     if (project.pt9Import) throw pt9ImportReadOnlyError(id);
     const updated: InterlinearProject = {
       ...project,
-      analysisLanguages,
       modelVersion: CURRENT_MODEL_VERSION,
       updatedAt: new Date().toISOString(),
     };
+    change(updated);
     await detachSummary(token, id);
     await papi.storage.writeUserData(token, projectKey(id), JSON.stringify(updated));
     return (await refreshSummary(token, storedSummaryOf(updated))) ? updated : undefined;

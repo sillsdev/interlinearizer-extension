@@ -213,6 +213,44 @@ public class OpenSourcesTests : IAsyncDisposable
     }
 
     [Test]
+    public async Task WorkOnTheStoredProjectsOfASourceWithNoDatabaseAnswersAbsentAndCreatesNone()
+    {
+        var called = false;
+
+        var answer = await _sources.OnStoredProjects(S1, _ =>
+        {
+            called = true;
+            return Task.FromResult("called");
+        }, "absent");
+
+        await Assert.That(answer).IsEqualTo("absent");
+        await Assert.That(called).IsFalse();
+        await Assert.That(File.Exists(DbPath(S1))).IsFalse();
+    }
+
+    [Test]
+    public async Task WorkOnTheStoredProjectsOfAClosedSourceRunsOnItsDatabase()
+    {
+        await OpenWithProjects(S1, P1);
+        await _sources.Close(S1);
+
+        var listed = await _sources.OnStoredProjects(S1, projects => projects.List(), []);
+
+        await Assert.That(listed.Select(p => p.Id)).IsEquivalentTo([Guid.Parse(P1)]);
+    }
+
+    [Test]
+    public async Task WorkOnTheStoredProjectsOfAClosedSourceLeavesItClosed()
+    {
+        await OpenWithProjects(S1, P1);
+        await _sources.Close(S1);
+
+        await _sources.OnStoredProjects(S1, projects => projects.List(), []);
+
+        await Assert.That(_sources.IsOpen(S1)).IsFalse();
+    }
+
+    [Test]
     public async Task AReopenedSourceStillHoldsItsProjectsAndTheirAnalysis()
     {
         await OpenWithProjects(S1, P1);

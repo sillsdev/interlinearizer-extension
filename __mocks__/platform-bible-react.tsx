@@ -541,6 +541,26 @@ export function isMacOs(): boolean {
 }
 
 /**
+ * Whether this window is a web view, decided as the real helper does. Answers `false` in jsdom's
+ * main window.
+ */
+export function isRunningInWebView(): boolean {
+  try {
+    return window.top !== window;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Whether a closing surface must leave focus alone, decided as the real helper does. A test that
+ * needs `true` focuses an `<iframe>` rather than stubbing this function.
+ */
+export function shouldSuppressFocusReturn(doc: Document, isInWebView: boolean): boolean {
+  return doc.activeElement instanceof HTMLIFrameElement || (!doc.hasFocus() && isInWebView);
+}
+
+/**
  * Stub button that passes the attributes the extension relies on through to a native `<button>`
  * element; `variant` and `size` are accepted but ignored for rendering (jsdom does not apply
  * styling, so tests assert on behavior/testid/role, not the visual variant). Children still go

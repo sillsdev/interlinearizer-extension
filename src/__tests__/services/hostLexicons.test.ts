@@ -147,6 +147,14 @@ describe('createHostLexicons', () => {
     expect(fake.resolveSense).not.toHaveBeenCalled();
   });
 
+  it('asks the lexicon once for a sense that two overlapping reads name', async () => {
+    const { fake, lexicons } = await linkedHost();
+
+    await Promise.all([lexicons.readSenses('src', [MANGO]), lexicons.readSenses('src', [MANGO])]);
+
+    expect(fake.resolveSense).toHaveBeenCalledTimes(1);
+  });
+
   it('reports the project when its link changes', async () => {
     const { fake, onChange } = await linkedHost();
 
@@ -610,6 +618,32 @@ describe('createHostLexicons', () => {
       expect(onChange).toHaveBeenCalledTimes(1);
     });
 
+    it('opens no further link watch for a project released by a link reported while subscribing', async () => {
+      const first = fakeProvider();
+      const second = fakeProvider();
+      jest.mocked(first.provider.subscribeToLink).mockImplementation(async (_projectId, report) => {
+        report('lex-1');
+        return first.stopLink;
+      });
+      const onChange = jest.fn();
+      const lexicons = createHostLexicons({
+        providers: [first.provider, second.provider],
+        onChange,
+        logger: { debug: () => {} },
+      });
+      await lexicons.readSenses('other', []);
+      await flush();
+      first.setAvailable(true);
+      second.setAvailable(true);
+      await flush();
+      onChange.mockImplementation((projectId: string) => lexicons.release(projectId));
+
+      await lexicons.readSenses('src', []);
+      await flush();
+
+      expect(second.provider.subscribeToLink).not.toHaveBeenCalledWith('src', expect.anything());
+    });
+
     it('closes nothing for a project whose senses were never read', async () => {
       const { fake, lexicons } = await linkedHost();
 
@@ -637,15 +671,17 @@ describe('createHostLexicons', () => {
 
   it('closes a watch that finishes opening after disposal', async () => {
     const fake = fakeProvider();
+    const opened = deferred<void>();
     jest.mocked(fake.provider.subscribeToAvailability).mockImplementation(async () => {
-      await flush();
+      await opened.promise;
       return fake.stopAvailability;
     });
     const { lexicons } = hostOver(fake);
     await lexicons.readSenses('src', []);
 
-    await lexicons.dispose();
-    await flush();
+    const disposing = lexicons.dispose();
+    opened.resolve();
+    await disposing;
 
     expect(fake.stopAvailability).toHaveBeenCalled();
   });
@@ -677,5 +713,85 @@ describe('createHostLexicons', () => {
 
     await expect(lexicons.dispose()).resolves.toBe(false);
     expect(fake.stopAvailability).toHaveBeenCalled();
+  });
+
+  it('reports a failed disposal when a watch that opens after disposal fails to close', async () => {
+    const fake = fakeProvider();
+    const opened = deferred<void>();
+    jest.mocked(fake.provider.subscribeToAvailability).mockImplementation(async () => {
+      await opened.promise;
+      return fake.stopAvailability;
+    });
+    fake.stopAvailability.mockResolvedValue(false);
+    const { lexicons } = hostOver(fake);
+    await lexicons.readSenses('src', []);
+
+    const disposing = lexicons.dispose();
+    opened.resolve();
+
+    await expect(disposing).resolves.toBe(false);
+  });
+
+  it('reports a failed disposal when a link watch fails to close after its software leaves', async () => {
+    const { fake, lexicons } = await linkedHost();
+    fake.stopLink.mockResolvedValue(false);
+    fake.setAvailable(false);
+    await flush();
+
+    await expect(lexicons.dispose()).resolves.toBe(false);
+  });
+
+  it('waits on disposal until a link watch finishes closing after its software leaves', async () => {
+    const { fake, lexicons } = await linkedHost();
+    const closed = deferred<boolean>();
+    fake.stopLink.mockImplementation(() => closed.promise);
+    fake.setAvailable(false);
+    let disposed = false;
+
+    const disposing = (async () => {
+      await lexicons.dispose();
+      disposed = true;
+    })();
+    await flush();
+    const disposedBeforeClose = disposed;
+    closed.resolve(true);
+    await disposing;
+
+    expect(disposedBeforeClose).toBe(false);
+  });
+
+  it('subscribes to availability once when a report made while subscribing prompts a read of another project', async () => {
+    const fake = fakeProvider();
+    jest.mocked(fake.provider.subscribeToAvailability).mockImplementation(async (report) => {
+      report(true);
+      return fake.stopAvailability;
+    });
+    const { onChange, lexicons } = hostOver(fake);
+    onChange.mockImplementation((projectId: string) => {
+      if (projectId === 'src') lexicons.readSenses('other', []);
+    });
+
+    await lexicons.readSenses('src', []);
+    await flush();
+
+    expect(fake.provider.subscribeToAvailability).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a failed disposal when an availability report made while subscribing prompts the disposal and that watch fails to close', async () => {
+    const fake = fakeProvider();
+    jest.mocked(fake.provider.subscribeToAvailability).mockImplementation(async (report) => {
+      report(true);
+      return fake.stopAvailability;
+    });
+    fake.stopAvailability.mockResolvedValue(false);
+    const { onChange, lexicons } = hostOver(fake);
+    let disposing: Promise<boolean> | undefined;
+    onChange.mockImplementation(() => {
+      disposing = lexicons.dispose();
+    });
+
+    await lexicons.readSenses('src', []);
+
+    await expect(disposing).resolves.toBe(false);
   });
 });

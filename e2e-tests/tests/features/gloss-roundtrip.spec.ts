@@ -35,6 +35,9 @@ test.describe('Gloss round-trip', () => {
 
     await expect(glossInput).toHaveValue(gloss);
 
+    // No UI shows when the gloss write lands. A clear sent before the write lands writes nothing.
+    // The write's reply then puts the gloss back.
+    await mainPage.waitForTimeout(1_000);
     await clearTokenGloss(mainPage, 'beginning');
   });
 });

@@ -8,6 +8,7 @@ import type { PhraseAnalysisLink } from 'interlinearizer';
 import EditPhraseControls from '../../../components/controls/EditPhraseControls';
 import type { PhraseMode } from '../../../types/phrase-mode';
 import { makePhraseLink } from '../../test-helpers';
+import { mockKeyAsValueLocalizedStrings } from '../test-helpers';
 
 const mockUsePhraseLinkByIdMap = jest.fn<Map<string, PhraseAnalysisLink>, []>();
 
@@ -44,45 +45,58 @@ describe('EditPhraseControls', () => {
    * Builds an `EditPhraseControls` element with the phrase-link map stubbed to a phrase of the
    * given size.
    */
-  function renderWithPhraseSize(tokenCount: number, setPhraseMode: jest.Mock): ReactElement {
+  function elementWithPhraseSize(tokenCount: number, setPhraseMode: jest.Mock): ReactElement {
     mockUsePhraseLinkByIdMap.mockReturnValue(makePhraseLinkByIdMap(tokenCount));
     return <EditPhraseControls phraseMode={PHRASE_MODE} setPhraseMode={setPhraseMode} />;
   }
 
-  it('renders Done and Cancel buttons', () => {
-    render(renderWithPhraseSize(2, jest.fn()));
-    expect(screen.getByTestId('done-edit-btn')).toBeInTheDocument();
-    expect(screen.getByTestId('cancel-phrase-btn')).toBeInTheDocument();
+  beforeEach(() => {
+    mockKeyAsValueLocalizedStrings();
+  });
+
+  it('renders the localized label, Done and Cancel', () => {
+    render(elementWithPhraseSize(2, jest.fn()));
+    expect(screen.getByText('%interlinearizer_editPhrase_label%')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '%interlinearizer_editPhrase_done%' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '%interlinearizer_editPhrase_cancel%' }),
+    ).toBeInTheDocument();
   });
 
   it('Done is enabled and commits view mode for a 2+-token phrase', async () => {
+    const user = userEvent.setup();
     const setPhraseMode = jest.fn();
-    render(renderWithPhraseSize(2, setPhraseMode));
+    render(elementWithPhraseSize(2, setPhraseMode));
 
     expect(screen.getByTestId('done-edit-btn')).toBeEnabled();
-    await userEvent.click(screen.getByTestId('done-edit-btn'));
+    await user.click(screen.getByTestId('done-edit-btn'));
 
+    expect(setPhraseMode).toHaveBeenCalledTimes(1);
     expect(setPhraseMode).toHaveBeenCalledWith({ kind: 'view' });
   });
 
   it('Done is disabled for a 1-token phrase', () => {
-    render(renderWithPhraseSize(1, jest.fn()));
+    render(elementWithPhraseSize(1, jest.fn()));
 
     expect(screen.getByTestId('done-edit-btn')).toBeDisabled();
   });
 
   it('Done is disabled when the phrase is absent from the store', () => {
-    render(renderWithPhraseSize(0, jest.fn()));
+    render(elementWithPhraseSize(0, jest.fn()));
 
     expect(screen.getByTestId('done-edit-btn')).toBeDisabled();
   });
 
   it('clicking Cancel calls setPhraseMode with revert: true', async () => {
+    const user = userEvent.setup();
     const setPhraseMode = jest.fn();
-    render(renderWithPhraseSize(2, setPhraseMode));
+    render(elementWithPhraseSize(2, setPhraseMode));
 
-    await userEvent.click(screen.getByTestId('cancel-phrase-btn'));
+    await user.click(screen.getByTestId('cancel-phrase-btn'));
 
+    expect(setPhraseMode).toHaveBeenCalledTimes(1);
     expect(setPhraseMode).toHaveBeenCalledWith({ ...PHRASE_MODE, revert: true });
   });
 });

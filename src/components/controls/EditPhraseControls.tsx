@@ -1,7 +1,14 @@
+import { useLocalizedStrings } from '@papi/frontend/react';
 import { Button } from 'platform-bible-react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { PhraseMode } from '../../types/phrase-mode';
 import { usePhraseLinkByIdMap } from '../AnalysisStore';
+
+const STRING_KEYS = [
+  '%interlinearizer_editPhrase_label%',
+  '%interlinearizer_editPhrase_done%',
+  '%interlinearizer_editPhrase_cancel%',
+] as const satisfies `%${string}%`[];
 
 /** Props for {@link EditPhraseControls}. */
 type EditPhraseControlsProps = Readonly<{
@@ -27,10 +34,11 @@ type EditPhraseControlsProps = Readonly<{
 export default function EditPhraseControls({ phraseMode, setPhraseMode }: EditPhraseControlsProps) {
   const phraseLinkById = usePhraseLinkByIdMap();
   const liveTokenCount = phraseLinkById.get(phraseMode.phraseId)?.tokens.length ?? 0;
+  const [localizedStrings] = useLocalizedStrings(STRING_KEYS);
 
   return (
     <div className="tw:confirm-controls" data-testid="edit-phrase-controls">
-      <span>Editing Phrase</span>
+      <span>{localizedStrings['%interlinearizer_editPhrase_label%']}</span>
       <Button
         data-testid="done-edit-btn"
         disabled={liveTokenCount < 2}
@@ -38,7 +46,7 @@ export default function EditPhraseControls({ phraseMode, setPhraseMode }: EditPh
         size="sm"
         type="button"
       >
-        Done
+        {localizedStrings['%interlinearizer_editPhrase_done%']}
       </Button>
       <Button
         data-testid="cancel-phrase-btn"
@@ -47,7 +55,7 @@ export default function EditPhraseControls({ phraseMode, setPhraseMode }: EditPh
         type="button"
         variant="secondary"
       >
-        Cancel
+        {localizedStrings['%interlinearizer_editPhrase_cancel%']}
       </Button>
     </div>
   );

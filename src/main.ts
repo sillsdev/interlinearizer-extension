@@ -550,7 +550,7 @@ async function savingInSession<T>(
 
 /**
  * Copies everything that the session's project on the C# store holds over the interlinear project
- * `interlinearProjectId`, under fresh ids.
+ * `interlinearProjectId`, under ids derived from that project's id.
  *
  * @returns The saved project as emptied, or `undefined` when no project is saved under
  *   `interlinearProjectId`.
@@ -592,7 +592,8 @@ async function discardStoreProject(project: InterlinearProjectSummary): Promise<
 /**
  * Copies the source's draft into an existing interlinearizer project. A draft that cannot be read
  * for some book is not copied, and the user is told which books and how to recover. A session on
- * the C# store instead copies its project over the one named, on the store and under fresh ids.
+ * the C# store instead copies its project over the one named, on the store and under ids derived
+ * from the named one's id.
  *
  * @throws {Error} If `interlinearProjectId` names a Paratext 9 import or, on the C# store, the
  *   session's own project.
@@ -643,8 +644,8 @@ async function saveDraftToProject(
 /**
  * Creates an interlinearizer project holding a copy of the source's draft. A book of the draft that
  * cannot be read is left out, and the user is told which. A session on the C# store instead copies
- * its project into the new one on the store, under fresh ids, and deletes the new project when the
- * copy fails.
+ * its project into the new one on the store, under ids derived from the new one's id, and deletes
+ * the new project when the copy fails.
  *
  * @throws {Error} If the new project is deleted while the copy is saved.
  * @throws {ReadOnlyAnalysisError} If the session is on the C# store and Send/Receive blocks edits
@@ -1252,9 +1253,11 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     // Import time grows with the project's data, so any fixed timeout reports a false failure on a
     // large project while the host finishes the import.
     'interlinearizer.importPt9Project': { timeoutMilliseconds: 0 },
-    // Opening a saved project on the C# store first moves its analysis there, in applies that each
-    // finish within the timeout but together can take minutes.
+    // Opening a saved project on the C# store, or saving a session there, writes its analysis in
+    // applies that each finish within the timeout but together can take minutes.
     'interlinearizer.openSession': { timeoutMilliseconds: 0 },
+    'interlinearizer.saveDraftToProject': { timeoutMilliseconds: 0 },
+    'interlinearizer.saveDraftAsProject': { timeoutMilliseconds: 0 },
   };
 
   // Registered one at a time, so a failed registration leaves none in flight to leak.

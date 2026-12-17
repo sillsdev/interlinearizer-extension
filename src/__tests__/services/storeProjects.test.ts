@@ -7,9 +7,9 @@ import type {
 import { REPOSITORY_COMMAND_PREFIX } from '../../services/csharpRepository';
 import { DraftRepository } from '../../services/draftRepository';
 import {
+  APPLY_CHUNK_RECORDS,
   copyAnalysisInto,
   copyToStoreProject,
-  MOVE_CHUNK_RECORDS,
   movedId,
   openStoreProject,
   type SavedProjects,
@@ -129,27 +129,95 @@ describe('movedId', () => {
   });
 });
 
+/** Mints the id that a copy into `proj-9` gives the record or morpheme `id`. */
+function intoProj9(id: string): string {
+  return movedId('proj-9', id);
+}
+
 describe('copyAnalysisInto', () => {
-  it('replaces the records that the target stores with copies under fresh ids', async () => {
+  it('replaces the records that the target stores with copies under the minted ids', async () => {
     const target = memoryRepository();
     await seedRepository(target, {
       ...emptyDraft(SOURCE),
       analysisLanguages: ['en'],
       analysis: {
         ...emptyAnalysis(),
-        tokenAnalyses: [{ id: 'old', ...FIXTURE_STAMPS, surfaceText: 'earlier' }],
+        tokenAnalyses: [{ ...BEGINNING, id: 'old' }],
       },
     });
 
-    await copyAnalysisInto(target, { analysis: analysisOfBeginning(), analysisLanguages: ['en'] });
+    await copyAnalysisInto(
+      target,
+      { analysis: analysisOfBeginning(), analysisLanguages: ['en'] },
+      intoProj9,
+    );
 
     const { analysis } = await target.getWholeDraft();
-    expect(analysis.tokenAnalyses).toStrictEqual([
-      { ...BEGINNING, id: expect.stringMatching(GUID) },
-    ]);
+    expect(analysis.tokenAnalyses).toStrictEqual([{ ...BEGINNING, id: intoProj9('ta-1') }]);
     expect(analysis.tokenAnalysisLinks).toStrictEqual([
-      expect.objectContaining({ analysisId: analysis.tokenAnalyses[0].id }),
+      makeTokenLink(intoProj9('ta-1'), 'GEN 1:1:0', { id: intoProj9('link-1') }),
     ]);
+  });
+
+  it('writes no records when the target already holds the copy', async () => {
+    const target = memoryRepository();
+    const copied = { analysis: analysisOfBeginning(), analysisLanguages: ['en'] };
+    await copyAnalysisInto(target, copied, intoProj9);
+    const apply = jest.spyOn(target, 'apply');
+
+    await copyAnalysisInto(target, copied, intoProj9);
+
+    expect(apply.mock.calls).toStrictEqual([
+      [{ intent: 'copyProject', scope: expect.any(Object) }],
+    ]);
+  });
+
+  it('updates a copy that the target holds with other content', async () => {
+    const target = memoryRepository();
+    await seedRepository(target, {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['en'],
+      analysis: {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ ...BEGINNING, id: intoProj9('ta-1'), surfaceText: 'earlier' }],
+      },
+    });
+
+    await copyAnalysisInto(
+      target,
+      { analysis: analysisOfBeginning(), analysisLanguages: ['en'] },
+      intoProj9,
+    );
+
+    const { analysis } = await target.getWholeDraft();
+    expect(analysis.tokenAnalyses).toStrictEqual([{ ...BEGINNING, id: intoProj9('ta-1') }]);
+  });
+
+  it('deletes the links that the copy lacks before the analyses', async () => {
+    const target = memoryRepository();
+    await seedRepository(target, {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['en'],
+      analysis: {
+        ...emptyAnalysis(),
+        tokenAnalyses: [{ ...BEGINNING, id: 'old' }],
+        tokenAnalysisLinks: [makeTokenLink('old', 'GEN 1:1:0', { id: 'old-link' })],
+      },
+    });
+    const apply = jest.spyOn(target, 'apply');
+
+    await copyAnalysisInto(
+      target,
+      { analysis: emptyAnalysis(), analysisLanguages: ['en'] },
+      intoProj9,
+    );
+
+    expect(apply.mock.calls.map(([changes]) => Object.keys(changes))).toStrictEqual([
+      ['intent', 'scope'],
+      ['intent', 'tokenAnalysisLinks'],
+      ['intent', 'tokenAnalyses'],
+    ]);
+    await expect(target.getWholeDraft()).resolves.toMatchObject({ analysis: emptyAnalysis() });
   });
 
   it("gives the target the copy's languages, target project and boundaries, keeping its description", async () => {
@@ -160,12 +228,16 @@ describe('copyAnalysisInto', () => {
       suggestedDescription: 'kept',
     });
 
-    await copyAnalysisInto(target, {
-      analysis: emptyAnalysis(),
-      analysisLanguages: ['fr'],
-      targetProjectId: 'tgt',
-      segmentation: MOVED_BOUNDARY,
-    });
+    await copyAnalysisInto(
+      target,
+      {
+        analysis: emptyAnalysis(),
+        analysisLanguages: ['fr'],
+        targetProjectId: 'tgt',
+        segmentation: MOVED_BOUNDARY,
+      },
+      intoProj9,
+    );
 
     await expect(target.getScope()).resolves.toMatchObject({
       analysisLanguages: ['fr'],
@@ -184,7 +256,11 @@ describe('copyAnalysisInto', () => {
       segmentation: MOVED_BOUNDARY,
     });
 
-    await copyAnalysisInto(target, { analysis: emptyAnalysis(), analysisLanguages: ['en'] });
+    await copyAnalysisInto(
+      target,
+      { analysis: emptyAnalysis(), analysisLanguages: ['en'] },
+      intoProj9,
+    );
 
     const scope = await target.getScope();
     expect(scope.targetProjectId).toBeUndefined();
@@ -332,9 +408,9 @@ describe('openStoreProject', () => {
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
   });
 
-  it(`creates at most ${MOVE_CHUNK_RECORDS} records in each apply`, async () => {
+  it(`creates at most ${APPLY_CHUNK_RECORDS} records in each apply`, async () => {
     const { sender, applied } = fakeHostCommands();
-    const tokenAnalyses = Array.from({ length: MOVE_CHUNK_RECORDS + 1 }, (_, index) => ({
+    const tokenAnalyses = Array.from({ length: APPLY_CHUNK_RECORDS + 1 }, (_, index) => ({
       ...BEGINNING,
       id: `ta-${index}`,
     }));
@@ -347,7 +423,7 @@ describe('openStoreProject', () => {
 
     expect(createsOf(applied)).toStrictEqual([
       {},
-      { tokenAnalyses: MOVE_CHUNK_RECORDS },
+      { tokenAnalyses: APPLY_CHUNK_RECORDS },
       { tokenAnalyses: 1 },
     ]);
   });
@@ -368,7 +444,7 @@ describe('openStoreProject', () => {
     const { sender, applied } = fakeHostCommands({
       hostHolds: { ...emptyAnalysis(), tokenAnalyses: [MOVED_BEGINNING] },
     });
-    const tokenAnalysisLinks = Array.from({ length: MOVE_CHUNK_RECORDS + 1 }, (_, index) =>
+    const tokenAnalysisLinks = Array.from({ length: APPLY_CHUNK_RECORDS + 1 }, (_, index) =>
       makeTokenLink('ta-1', 'GEN 1:1:0', { id: `link-${index}` }),
     );
     const { saved } = savedHolding({
@@ -379,7 +455,7 @@ describe('openStoreProject', () => {
     // Reports join the applies in one log, so the log shows when each report came.
     await openStoreProject(sender, saved, PROJ_1_SUMMARY, (progress) => applied.push(progress));
 
-    const total = MOVE_CHUNK_RECORDS + 2;
+    const total = APPLY_CHUNK_RECORDS + 2;
     const log = applied.map((entry) =>
       typeof entry === 'object' && entry && 'moved' in entry ? entry : 'apply',
     );
@@ -387,7 +463,7 @@ describe('openStoreProject', () => {
       'apply',
       { moved: 1, total },
       'apply',
-      { moved: MOVE_CHUNK_RECORDS + 1, total },
+      { moved: APPLY_CHUNK_RECORDS + 1, total },
       'apply',
       { moved: total, total },
     ]);
@@ -544,39 +620,106 @@ describe('openStoreProject', () => {
 });
 
 describe('copyToStoreProject', () => {
-  it('copies what the repository stores into the project on the host, emptying the saved project', async () => {
+  it('copies what the repository stores into the project on the host under moved ids, returning the emptied project', async () => {
     const { sender, applied } = fakeHostCommands();
     const target = makeStubProject('proj-1');
-    const { saved, clearAnalysis } = savedHolding(target);
+    const { saved } = savedHolding(target);
     const from = memoryRepository();
-    await seedRepository(from, {
-      ...emptyDraft(SOURCE),
-      analysisLanguages: ['fr'],
-      targetProjectId: 'tgt',
-      analysis: analysisOfBeginning(),
-    });
+    await seedRepository(from, { ...emptyDraft(SOURCE), analysis: analysisOfBeginning() });
 
     await expect(copyToStoreProject(sender, saved, from, toProjectSummary(target))).resolves.toBe(
       target,
     );
 
-    expect(applied).toStrictEqual([
-      expect.objectContaining({
-        projectId: 'proj-1',
-        changes: expect.objectContaining({
-          intent: 'copyProject',
-          tokenAnalyses: {
-            creates: [expect.objectContaining({ surfaceText: 'beginning' })],
-            updates: [],
-            deletes: [],
-          },
-        }),
-      }),
-    ]);
+    expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }, { tokenAnalysisLinks: 1 }]);
+    expect(applied[1]).toMatchObject({
+      projectId: 'proj-1',
+      changes: { intent: 'copyProject', tokenAnalyses: { creates: [MOVED_BEGINNING] } },
+    });
+  });
+
+  it("empties the saved project before the copy, giving it the copy's languages and target project", async () => {
+    const { sender } = fakeHostCommands();
+    const { saved, clearAnalysis } = savedHolding(makeStubProject('proj-1'));
+    clearAnalysis.mockImplementation(async () => {
+      expect(sender).not.toHaveBeenCalled();
+      return makeStubProject('proj-1');
+    });
+    const from = memoryRepository();
+    await seedRepository(from, {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['fr'],
+      targetProjectId: 'tgt',
+    });
+
+    await copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY);
+
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1', {
       analysisLanguages: ['fr'],
       targetProjectId: 'tgt',
     });
+  });
+
+  it('copies nothing when the saved project is no longer saved', async () => {
+    const { sender } = fakeHostCommands();
+    const { saved } = savedHolding(undefined);
+    const from = memoryRepository();
+    await seedRepository(from, { ...emptyDraft(SOURCE), analysis: analysisOfBeginning() });
+
+    await expect(copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY)).resolves.toBeUndefined();
+    expect(sender).not.toHaveBeenCalled();
+  });
+
+  it(`writes at most ${APPLY_CHUNK_RECORDS} records in each apply`, async () => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved } = savedHolding(makeStubProject('proj-1'));
+    const tokenAnalyses = Array.from({ length: APPLY_CHUNK_RECORDS + 1 }, (_, index) => ({
+      ...BEGINNING,
+      id: `ta-${index}`,
+    }));
+    const from = memoryRepository();
+    await seedRepository(from, {
+      ...emptyDraft(SOURCE),
+      analysis: { ...emptyAnalysis(), tokenAnalyses },
+    });
+
+    await copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY);
+
+    expect(createsOf(applied)).toStrictEqual([
+      {},
+      { tokenAnalyses: APPLY_CHUNK_RECORDS },
+      { tokenAnalyses: 1 },
+    ]);
+  });
+
+  it('creates only the records that the host lacks when an earlier copy stopped partway', async () => {
+    const { sender, applied } = fakeHostCommands({
+      hostHolds: { ...emptyAnalysis(), tokenAnalyses: [MOVED_BEGINNING] },
+    });
+    const { saved } = savedHolding(makeStubProject('proj-1'));
+    const from = memoryRepository();
+    await seedRepository(from, { ...emptyDraft(SOURCE), analysis: analysisOfBeginning() });
+
+    await copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY);
+
+    expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalysisLinks: 1 }]);
+  });
+
+  it('rethrows what the copy throws', async () => {
+    const { sender } = fakeHostCommands();
+    const answer = sender.getMockImplementation();
+    sender.mockImplementation(async (command: string, args: object) => {
+      if (command === `${REPOSITORY_COMMAND_PREFIX}apply`)
+        throw new Error('the host refused the changes');
+      return answer?.(command, args);
+    });
+    const { saved } = savedHolding(makeStubProject('proj-1'));
+    const from = memoryRepository();
+    await seedRepository(from, { ...emptyDraft(SOURCE), analysis: analysisOfBeginning() });
+
+    await expect(copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY)).rejects.toThrow(
+      'the host refused the changes',
+    );
   });
 
   it('gives the saved project no target project when the copy has none', async () => {
@@ -585,7 +728,7 @@ describe('copyToStoreProject', () => {
     const from = memoryRepository();
     await seedRepository(from, { ...emptyDraft(SOURCE), analysisLanguages: ['fr'] });
 
-    await copyToStoreProject(sender, saved, from, toProjectSummary(makeStubProject('proj-1')));
+    await copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY);
 
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1', { analysisLanguages: ['fr'] });
   });

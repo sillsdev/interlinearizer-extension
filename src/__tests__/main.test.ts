@@ -1935,7 +1935,7 @@ describe('main', () => {
   describe('interlinearizer.saveDraftToProject command', () => {
     const mockSaveDraftToProject = jest.mocked(projectStorage.saveDraftToProject);
 
-    it('registers the interlinearizer.saveDraftToProject command', async () => {
+    it('registers the interlinearizer.saveDraftToProject command with no caller timeout', async () => {
       const context = createTestActivationContext();
 
       await activate(context);
@@ -1944,7 +1944,7 @@ describe('main', () => {
         'interlinearizer.saveDraftToProject',
         expect.any(Function),
         expect.any(Object),
-        undefined,
+        { timeoutMilliseconds: 0 },
       );
     });
 
@@ -2053,7 +2053,7 @@ describe('main', () => {
   describe('interlinearizer.saveDraftAsProject command', () => {
     const mockSaveDraftAsNewProject = jest.mocked(projectStorage.saveDraftAsNewProject);
 
-    it('registers the interlinearizer.saveDraftAsProject command', async () => {
+    it('registers the interlinearizer.saveDraftAsProject command with no caller timeout', async () => {
       const context = createTestActivationContext();
 
       await activate(context);
@@ -2062,7 +2062,7 @@ describe('main', () => {
         'interlinearizer.saveDraftAsProject',
         expect.any(Function),
         expect.any(Object),
-        undefined,
+        { timeoutMilliseconds: 0 },
       );
     });
 
@@ -2863,6 +2863,7 @@ describe('main', () => {
       it('deletes the new project from the host and storage when the copy into it fails', async () => {
         const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
         jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(makeStubProject('proj-2'));
         const reply = jest.mocked(sendRepositoryCommand).getMockImplementation();
         jest.mocked(sendRepositoryCommand).mockImplementation(async (command, args) => {
           if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) throw new Error('the host is gone');

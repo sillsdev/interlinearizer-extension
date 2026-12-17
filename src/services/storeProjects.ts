@@ -5,7 +5,12 @@ import type {
   ProjectConfig,
   TextAnalysis,
 } from 'interlinearizer';
-import type { AnalysisRepository, ChangeSet, ScopeRecord } from '../types/analysis-repository';
+import type {
+  AnalysisRepository,
+  ChangeSet,
+  RecordUpdate,
+  ScopeRecord,
+} from '../types/analysis-repository';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import { deepEqual } from '../utils/analysis-identity';
 import { isEmptyDraft } from '../utils/empty-draft';
@@ -101,43 +106,56 @@ function scopesFor(
 }
 
 /**
- * Replaces everything that `target` stores with a copy of `copied`'s analysis under fresh ids, in
- * one apply. The target's scope takes `copied`'s analysis languages, target project and boundaries,
- * and keeps its suggested description.
- *
- * @throws Whatever reading `target` or applying to it throws; nothing is applied.
+ * The most records that one apply of a move or copy writes, few enough that the apply finishes well
+ * within PAPI's 30 s request timeout. The host takes under half a millisecond a record, however
+ * large the record.
  */
-export async function copyAnalysisInto(
-  target: AnalysisRepository,
-  copied: CopiedAnalysis,
-): Promise<void> {
-  const { draft } = await target.exportAll();
-  const stored = draft.analysis;
-  const copy = withFreshIds(copied.analysis);
-  const changes: ChangeSet = { intent: 'copyProject', scope: scopesFor(draft, copied) };
-  RECORD_KINDS.forEach((kind) => {
-    if (stored[kind].length === 0 && copy[kind].length === 0) return;
-    // Each kind's records share its type; the union of kinds does not narrow per key.
-    Object.assign(changes, { [kind]: { creates: copy[kind], updates: [], deletes: stored[kind] } });
-  });
-  await target.apply(changes);
-}
+export const APPLY_CHUNK_RECORDS = 10000;
 
 /**
- * The most records that one apply of a move creates, few enough that the apply finishes well within
- * PAPI's 30 s request timeout. The host takes under half a millisecond a record, however large the
- * record.
- */
-export const MOVE_CHUNK_RECORDS = 10000;
-
-/**
- * The id that the record or morpheme `id` of the saved project `projectId` takes on the C# store: a
- * GUID that depends only on the two, so that a move that resumes recognizes what it already moved.
+ * The id that the record or morpheme `id` takes in the project `projectId` when moved or copied to
+ * the C# store: a GUID that depends only on the two, so that a move or copy that resumes recognizes
+ * what it already wrote.
  */
 export function movedId(projectId: string, id: string): string {
   const hex = createHash('sha256').update(`${projectId}/${id}`).digest('hex');
   const variant = ((parseInt(hex[16], 16) % 4) + 8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** A change set of one apply, and how many records it writes. */
+type Chunk = { changes: ChangeSet; count: number };
+
+/** `records` as the `part` of `kind` in change sets of at most {@link APPLY_CHUNK_RECORDS} records. */
+function chunked(
+  intent: string,
+  kind: (typeof RECORD_KINDS)[number],
+  part: 'creates' | 'updates' | 'deletes',
+  records: readonly unknown[],
+): Chunk[] {
+  return Array.from({ length: Math.ceil(records.length / APPLY_CHUNK_RECORDS) }, (_, index) => {
+    const slice = records.slice(index * APPLY_CHUNK_RECORDS, (index + 1) * APPLY_CHUNK_RECORDS);
+    const changes: ChangeSet = { intent };
+    // Each kind's records share its type; the union of kinds does not narrow per key.
+    Object.assign(changes, { [kind]: { creates: [], updates: [], deletes: [], [part]: slice } });
+    return { changes, count: slice.length };
+  });
+}
+
+/**
+ * Applies `chunks` to `target` one at a time, so that each finishes within the request timeout.
+ * Passes each chunk's count to `onApplied` once that chunk is applied.
+ */
+function applyInTurn(
+  target: AnalysisRepository,
+  chunks: readonly Chunk[],
+  onApplied: (count: number) => void = () => {},
+): Promise<void> {
+  return chunks.reduce<Promise<void>>(
+    (previous, { changes, count }) =>
+      previous.then(() => target.apply(changes)).then(() => onApplied(count)),
+    Promise.resolve(),
+  );
 }
 
 /** Whether two records hold the same content, their timestamps aside. */
@@ -147,8 +165,51 @@ function sameContent<T extends { createdAt: string; updatedAt: string }>(a: T, b
 }
 
 /**
+ * Makes `target` store `copied`'s analysis, languages, target project and boundaries, keeping its
+ * suggested description, each record and morpheme under the id that `mint` gives for its own.
+ * Writes only the records that differ, timestamps aside, in applies of at most
+ * {@link APPLY_CHUNK_RECORDS} records, so a copy that failed partway resumes when run again.
+ *
+ * @throws Whatever reading `target` or applying to it throws; the applies that finished before stay
+ *   applied.
+ */
+export async function copyAnalysisInto(
+  target: AnalysisRepository,
+  copied: CopiedAnalysis,
+  mint: (id: string) => string,
+): Promise<void> {
+  const { draft } = await target.exportAll();
+  const copy = withFreshIds(copied.analysis, mint);
+  const intent = 'copyProject';
+  const kinds = RECORD_KINDS.map((kind) => {
+    const stored = new Map<string, TextAnalysis[typeof kind][number]>(
+      draft.analysis[kind].map((record) => [record.id, record]),
+    );
+    const kept = new Set(copy[kind].map((record) => record.id));
+    const creates: TextAnalysis[typeof kind][number][] = [];
+    const updates: RecordUpdate<TextAnalysis[typeof kind][number]>[] = [];
+    copy[kind].forEach((record) => {
+      const before = stored.get(record.id);
+      if (!before) creates.push(record);
+      else if (!sameContent(before, record)) updates.push({ before, after: record });
+    });
+    const deletes = draft.analysis[kind].filter((record) => !kept.has(record.id));
+    return { kind, creates, updates, deletes };
+  });
+  await target.apply({ intent, scope: scopesFor(draft, copied) });
+  // A link is deleted before its analysis, so that no apply deletes a link that is already gone.
+  await applyInTurn(target, [
+    ...kinds.toReversed().flatMap(({ kind, deletes }) => chunked(intent, kind, 'deletes', deletes)),
+    ...kinds.flatMap(({ kind, creates, updates }) => [
+      ...chunked(intent, kind, 'creates', creates),
+      ...chunked(intent, kind, 'updates', updates),
+    ]),
+  ]);
+}
+
+/**
  * Moves `project`'s analysis into `target` under ids from {@link movedId}, creating only the records
- * that `target` lacks, in applies of at most {@link MOVE_CHUNK_RECORDS} records. The target's scope
+ * that `target` lacks, in applies of at most {@link APPLY_CHUNK_RECORDS} records. The target's scope
  * first takes `project`'s analysis languages, target project and boundaries. Reports to
  * `onProgress` how many of the project's records `target` holds, before the first apply of records
  * and after each one.
@@ -187,27 +248,14 @@ async function moveAnalysisInto(
   });
   const intent = 'moveSavedProject';
   await target.apply({ intent, scope: scopesFor(draft, project) });
-  const chunks = pending.flatMap(([kind, records]) =>
-    Array.from({ length: Math.ceil(records.length / MOVE_CHUNK_RECORDS) }, (_, index) => {
-      const creates = records.slice(index * MOVE_CHUNK_RECORDS, (index + 1) * MOVE_CHUNK_RECORDS);
-      const changes: ChangeSet = { intent, [kind]: { creates, updates: [], deletes: [] } };
-      return { changes, count: creates.length };
-    }),
-  );
+  const chunks = pending.flatMap(([kind, records]) => chunked(intent, kind, 'creates', records));
   const total = RECORD_KINDS.reduce((sum, kind) => sum + moved[kind].length, 0);
   let held = total - chunks.reduce((sum, { count }) => sum + count, 0);
   onProgress({ moved: held, total });
-  // One apply at a time, so that each finishes within the request timeout.
-  await chunks.reduce<Promise<void>>(
-    (previous, { changes, count }) =>
-      previous
-        .then(() => target.apply(changes))
-        .then(() => {
-          held += count;
-          return onProgress({ moved: held, total });
-        }),
-    Promise.resolve(),
-  );
+  await applyInTurn(target, chunks, (count) => {
+    held += count;
+    onProgress({ moved: held, total });
+  });
 }
 
 /** How far a move of a saved project to the C# store has got, in records. */
@@ -272,13 +320,14 @@ export async function openStoreProject(
 }
 
 /**
- * Copies everything that `from` stores into the interlinear project that `to` describes on the C#
- * host, replacing what the host stored there, under fresh ids. The saved project is emptied and
- * given the copy's languages and target project, so that it never moves its old analysis over the
- * copy.
+ * Copies everything that `from` stores over the interlinear project that `to` describes on the C#
+ * host, under ids from {@link movedId}. Before copying, the saved project is emptied and given the
+ * copy's languages and target project, so that its old analysis never moves over the copy, even
+ * when the copy fails partway.
  *
- * @returns The saved project as emptied, or `undefined` when it was no longer saved.
- * @throws Whatever reading `from`, opening `to`, the copy, or emptying the saved project throws.
+ * @returns The saved project as emptied, or `undefined`, copying nothing, when it was no longer
+ *   saved.
+ * @throws Whatever reading `from`, emptying the saved project, opening `to`, or the copy throws.
  */
 export async function copyToStoreProject(
   send: CommandSender,
@@ -287,10 +336,12 @@ export async function copyToStoreProject(
   to: InterlinearProjectSummary,
 ): Promise<InterlinearProject | undefined> {
   const { draft } = await from.exportAll();
-  const repository = await openHostProject(send, to);
-  await copyAnalysisInto(repository, draft);
-  return saved.clearAnalysis(to.id, {
+  const emptied = await saved.clearAnalysis(to.id, {
     analysisLanguages: draft.analysisLanguages,
     ...(draft.targetProjectId !== undefined && { targetProjectId: draft.targetProjectId }),
   });
+  if (!emptied) return undefined;
+  const repository = await openHostProject(send, to);
+  await copyAnalysisInto(repository, draft, (id) => movedId(to.id, id));
+  return emptied;
 }

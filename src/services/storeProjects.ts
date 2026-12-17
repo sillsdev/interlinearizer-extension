@@ -197,13 +197,19 @@ export async function copyAnalysisInto(
     return { kind, creates, updates, deletes };
   });
   await target.apply({ intent, scope: scopesFor(draft, copied) });
-  // A link is deleted before its analysis, so that no apply deletes a link that is already gone.
+  const isLink = ({ kind }: (typeof kinds)[number]) => kind.endsWith('Links');
+  const deletesOf = ({ kind, deletes }: (typeof kinds)[number]) =>
+    chunked(intent, kind, 'deletes', deletes);
+  // Links are deleted before analyses, so that no apply deletes a link that an analysis's delete
+  // already took. Analyses are deleted after the updates, so that their deletes take no link that
+  // an update moves off them.
   await applyInTurn(target, [
-    ...kinds.toReversed().flatMap(({ kind, deletes }) => chunked(intent, kind, 'deletes', deletes)),
+    ...kinds.filter(isLink).flatMap(deletesOf),
     ...kinds.flatMap(({ kind, creates, updates }) => [
       ...chunked(intent, kind, 'creates', creates),
       ...chunked(intent, kind, 'updates', updates),
     ]),
+    ...kinds.filter((entry) => !isLink(entry)).flatMap(deletesOf),
   ]);
 }
 

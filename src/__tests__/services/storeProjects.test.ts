@@ -220,6 +220,36 @@ describe('copyAnalysisInto', () => {
     await expect(target.getWholeDraft()).resolves.toMatchObject({ analysis: emptyAnalysis() });
   });
 
+  it('keeps a link that the copy moves off an analysis that it deletes', async () => {
+    const target = memoryRepository();
+    await seedRepository(target, {
+      ...emptyDraft(SOURCE),
+      analysisLanguages: ['en'],
+      analysis: {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          { ...BEGINNING, id: intoProj9('ta-1') },
+          { ...BEGINNING, id: intoProj9('donor') },
+        ],
+        tokenAnalysisLinks: [
+          makeTokenLink(intoProj9('ta-1'), 'GEN 1:1:0', { id: intoProj9('link-1') }),
+          makeTokenLink(intoProj9('donor'), 'GEN 1:1:1', { id: intoProj9('link-2') }),
+        ],
+      },
+    });
+    const merged = analysisOfBeginning();
+    merged.tokenAnalysisLinks.push(makeTokenLink('ta-1', 'GEN 1:1:1', { id: 'link-2' }));
+
+    await copyAnalysisInto(target, { analysis: merged, analysisLanguages: ['en'] }, intoProj9);
+
+    const { analysis } = await target.getWholeDraft();
+    expect(analysis.tokenAnalyses).toStrictEqual([{ ...BEGINNING, id: intoProj9('ta-1') }]);
+    expect(analysis.tokenAnalysisLinks).toStrictEqual([
+      makeTokenLink(intoProj9('ta-1'), 'GEN 1:1:0', { id: intoProj9('link-1') }),
+      makeTokenLink(intoProj9('ta-1'), 'GEN 1:1:1', { id: intoProj9('link-2') }),
+    ]);
+  });
+
   it("gives the target the copy's languages, target project and boundaries, keeping its description", async () => {
     const target = memoryRepository();
     await seedRepository(target, {

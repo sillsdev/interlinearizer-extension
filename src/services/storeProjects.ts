@@ -231,12 +231,19 @@ export interface SavedProjects {
    * under `id`.
    */
   clearAnalysis(id: string, config?: ProjectConfig): Promise<InterlinearProject | undefined>;
+  /**
+   * Sets the analysis languages of the saved project `id` to `analysisLanguages`. Never rejects; a
+   * failed write is logged.
+   */
+  setAnalysisLanguages(id: string, analysisLanguages: string[]): Promise<void>;
 }
 
 /**
  * A repository over the interlinear project that `summary` describes, on the C# host. Opens the
  * project on the host, first moving any analysis that the saved project holds. A move that stops
- * partway is finished by the next open.
+ * partway is finished by the next open. The saved project takes the host's analysis languages when
+ * they differ from the summary's. It takes them again after each apply that changes them, so that
+ * the project list shows them.
  *
  * @throws If the host's project holds a record or boundaries that differ from what the move
  *   creates, timestamps aside, because either project may hold work that the other lacks; nothing
@@ -249,12 +256,17 @@ export async function openStoreProject(
   summary: InterlinearProjectSummary,
   onProgress: MoveProgressListener,
 ): Promise<CSharpRepository> {
-  const repository = await openHostProject(send, summary);
+  const setLanguages = (analysisLanguages: string[]) =>
+    saved.setAnalysisLanguages(summary.id, analysisLanguages);
+  const repository = await openHostProject(send, summary, setLanguages);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
     await moveAnalysisInto(repository, project, onProgress);
     await saved.clearAnalysis(summary.id);
   }
+  const { analysisLanguages } = await repository.getScope();
+  if (!deepEqual(analysisLanguages, summary.analysisLanguages))
+    await setLanguages(analysisLanguages);
   return repository;
 }
 

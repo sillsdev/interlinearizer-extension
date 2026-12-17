@@ -6,6 +6,7 @@ import type {
   TokenSnapshot,
 } from 'interlinearizer';
 import type { CommandHandlers } from 'papi-shared-types';
+import { isDraftRepository } from '../types/analysis-repository';
 import {
   assertOnDraft,
   type AnalysisSessions,
@@ -889,8 +890,9 @@ export function sessionEditHandlers({
         if (retag && deleteTextOf !== undefined)
           throw new Error('Interlinearizer: a language change either moves text or deletes it');
         const changedTag = retag?.from ?? deleteTextOf;
-        if (changedTag !== undefined) {
-          const { unreadableBooks } = await session.repository.getDraftState();
+        const { repository } = session;
+        if (changedTag !== undefined && isDraftRepository(repository)) {
+          const { unreadableBooks } = await repository.getDraftState();
           // A book that can't be read would keep the text that this change moves or deletes.
           if (unreadableBooks.length > 0)
             throw new Error(
@@ -900,7 +902,7 @@ export function sessionEditHandlers({
         const payloads =
           changedTag === undefined
             ? emptyAnalysis()
-            : await session.repository.findPayloadsWithTextIn(changedTag);
+            : await repository.findPayloadsWithTextIn(changedTag);
         const outcome = await languageCommands.changeAnalysisLanguages(buffer, payloads, {
           analysisLanguages,
           retag,
@@ -971,9 +973,9 @@ export function sessionEditHandlers({
       target,
       intent,
       async (buffer, session) => {
-        assertOnDraft(session, 'discard');
+        const draft = assertOnDraft(session, 'discard');
         const saved = await savedContentOf(session);
-        const outcome = await stage(buffer, session.repository, saved);
+        const outcome = await stage(buffer, draft, saved);
         const { sourceProjectId } = session.scope;
         const reanchorTo = await Promise.all(
           outcome.changedBooks.map(

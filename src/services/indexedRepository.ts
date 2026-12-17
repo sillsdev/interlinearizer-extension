@@ -11,8 +11,9 @@ import type {
 import type {
   AnalysisLinks,
   AnalysisPayloads,
-  AnalysisRepository,
+  AnalysisState,
   ApprovalsByForm,
+  DraftAnalysisRepository,
   DraftState,
   IndexDifference,
   ScopeRecord,
@@ -38,9 +39,10 @@ export type IndexedDraft = {
 
 /** The reads of a repository that answers lookups from an {@link AnalysisIndex} over its records. */
 export abstract class IndexedRepository implements Pick<
-  AnalysisRepository,
+  DraftAnalysisRepository,
   | 'getWholeDraft'
   | 'getScope'
+  | 'getState'
   | 'getDraftState'
   | 'getTokenAnalyses'
   | 'getPhraseAnalyses'
@@ -69,15 +71,19 @@ export abstract class IndexedRepository implements Pick<
     return jsonCopy(scopeRecordOf((await this.indexed()).draft));
   }
 
-  async getDraftState(): Promise<DraftState> {
+  async getState(): Promise<AnalysisState> {
     const { draft } = await this.indexed();
     return {
-      dirty: draft.dirty,
       empty: isEmptyDraft(draft),
       hasFreeTranslations: analysisHasFreeTranslations(draft.analysis),
-      unreadableBooks: this.unreadableBooks(),
       anchoredVersions: this.anchoredVersions(),
     };
+  }
+
+  async getDraftState(): Promise<DraftState> {
+    const state = await this.getState();
+    const { draft } = await this.indexed();
+    return { ...state, dirty: draft.dirty, unreadableBooks: this.unreadableBooks() };
   }
 
   getTokenAnalyses(ids: string[]): Promise<TokenAnalysis[]> {
@@ -210,6 +216,6 @@ export abstract class IndexedRepository implements Pick<
   /** The books whose stored analysis the last load could not read, which it loaded as empty. */
   protected abstract unreadableBooks(): string[];
 
-  /** As {@link DraftState.anchoredVersions}, for the draft as last loaded or applied to. */
+  /** As {@link AnalysisState.anchoredVersions}, for the draft as last loaded or applied to. */
   protected abstract anchoredVersions(): Record<string, string>;
 }

@@ -913,6 +913,28 @@ describe('main', () => {
       expect(result?.state).toEqual({ duplicateOf: 'tab-a' });
     });
 
+    it('titles a duplicate without offering its saved title', async () => {
+      await activate(createTestActivationContext());
+      getUpdateWebViewCallback()({
+        webView: { id: 'tab-a', webViewType: mainWebViewType, projectId: 'my-project' },
+      });
+
+      await getRegisteredProvider().getWebView(
+        {
+          id: 'tab-b',
+          webViewType: mainWebViewType,
+          projectId: 'my-project',
+          title: 'Interlinearizer: saved',
+        },
+        {},
+      );
+
+      expect(__mockGetLocalizedProjectTitle).toHaveBeenCalledWith({
+        localizeKey: '%interlinearizer_tabTitle%',
+        projectId: 'my-project',
+      });
+    });
+
     it('lets a duplicate take the project once the tab holding it closes', async () => {
       await activate(createTestActivationContext());
       const provider = getRegisteredProvider();
@@ -1003,17 +1025,21 @@ describe('main', () => {
       });
     });
 
-    it("titles the WebView from the project's localized title", async () => {
+    it("titles the WebView from the project's localized title, offering its saved title as a fallback", async () => {
       await activate(createTestActivationContext());
 
-      const result = await getRegisteredProvider().getWebView(
-        { id: 'test-webview-id', webViewType: mainWebViewType },
-        myProjectOptions,
-      );
+      const savedWebView: SavedWebViewDefinition = {
+        id: 'test-webview-id',
+        webViewType: mainWebViewType,
+        title: 'Interlinearizer: saved',
+      };
+
+      const result = await getRegisteredProvider().getWebView(savedWebView, myProjectOptions);
 
       expect(__mockGetLocalizedProjectTitle).toHaveBeenCalledWith({
         localizeKey: '%interlinearizer_tabTitle%',
         projectId: 'my-project',
+        savedWebView,
       });
       expect(result?.title).toBe('Interlinearizer: WEB');
     });

@@ -365,6 +365,9 @@
       "%interlinearizer_unlinkPhraseConfirm_prompt%": "Unlink this phrase?",
       "%interlinearizer_unlinkPhraseConfirm_confirm%": "Unlink",
       "%interlinearizer_unlinkPhraseConfirm_cancel%": "Cancel",
+      "%interlinearizer_editPhrase_label%": "Editing Phrase",
+      "%interlinearizer_editPhrase_done%": "Done",
+      "%interlinearizer_editPhrase_cancel%": "Cancel",
       "%interlinearizer_segmentList_scrollToActiveVerse%": "Scroll to active verse",
       "%interlinearizer_segmentList_noVerseData%": "No verse data for {book} {chapter}.",
       "%interlinearizer_continuousView_previousToken%": "Previous word",
@@ -379,6 +382,7 @@
       "%interlinearizer_duplicateTab_title%": "This project is open in another tab",
       "%interlinearizer_duplicateTab_description%": "A project can be open in one Interlinearizer tab at a time. Close this tab, or go to the one that has the project open.",
       "%interlinearizer_duplicateTab_goToTab%": "Go to the open tab",
+      "%interlinearizer_webView_noProject%": "Open this WebView from a Paratext project to load its source book.",
 
       "%interlinearizer_modal_create_title%": "New interlinear: {projectName}",
       "%interlinearizer_modal_create_name_label%": "Name",

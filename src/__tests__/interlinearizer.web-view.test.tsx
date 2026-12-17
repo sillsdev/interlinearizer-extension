@@ -2,8 +2,8 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import type { WebViewProps } from '@papi/core';
-import type { SerializedVerseRef } from '@sillsdev/scripture';
 import { render, screen } from '@testing-library/react';
+import { mockKeyAsValueLocalizedStrings } from './components/test-helpers';
 import { defaultScrRef, type ScrollGroupTuple } from './test-helpers';
 
 jest.mock('../components/DuplicateTabNotice', () => ({
@@ -39,18 +39,14 @@ function stateHook(state: Record<string, unknown>) {
 }
 
 /** Builds a minimal WebViewProps for tests. */
-function makeProps(
-  projectId?: string,
-  scrRef: SerializedVerseRef = defaultScrRef,
-  state: Record<string, unknown> = {},
-): WebViewProps {
+function makeProps(projectId?: string, state: Record<string, unknown> = {}): WebViewProps {
   return {
     id: 'test-id',
     webViewType: 'interlinearizer.mainWebView',
     projectId,
     useWebViewState: stateHook(state),
     useWebViewScrollGroupScrRef: (): ScrollGroupTuple => [
-      scrRef,
+      defaultScrRef,
       () => {},
       undefined,
       () => {},
@@ -62,17 +58,14 @@ function makeProps(
 
 describe('InterlinearizerWebView', () => {
   it('shows a prompt to open from a project when no projectId is provided', () => {
+    mockKeyAsValueLocalizedStrings();
     render(<InterlinearizerWebView {...makeProps()} />);
 
-    expect(screen.getByText(/open this webview from a paratext project/i)).toBeInTheDocument();
+    expect(screen.getByText('%interlinearizer_webView_noProject%')).toBeInTheDocument();
   });
 
-  it('shows a duplicate tab the notice pointing at the tab holding its project', () => {
-    render(
-      <InterlinearizerWebView
-        {...makeProps('test-project-id', defaultScrRef, { duplicateOf: 'tab-a' })}
-      />,
-    );
+  it('shows the duplicate-tab notice, given its own WebView id, instead of the loader when duplicateOf is set', () => {
+    render(<InterlinearizerWebView {...makeProps('test-project-id', { duplicateOf: 'tab-a' })} />);
 
     expect(screen.getByTestId('duplicate-tab-notice')).toHaveTextContent('Duplicate test-id');
     expect(screen.queryByTestId('interlinearizer-loader')).not.toBeInTheDocument();
@@ -81,6 +74,8 @@ describe('InterlinearizerWebView', () => {
   it('renders InterlinearizerLoader when a projectId is provided', () => {
     render(<InterlinearizerWebView {...makeProps('test-project-id')} />);
 
-    expect(screen.getByTestId('interlinearizer-loader')).toBeInTheDocument();
+    expect(screen.getByTestId('interlinearizer-loader')).toHaveTextContent(
+      'Loader for test-project-id',
+    );
   });
 });

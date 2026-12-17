@@ -1,6 +1,19 @@
 import type { WebViewProps } from '@papi/core';
+import { useLocalizedStrings } from '@papi/frontend/react';
 import DuplicateTabNotice from './components/DuplicateTabNotice';
 import InterlinearizerLoader from './components/InterlinearizerLoader';
+
+const STRING_KEYS = ['%interlinearizer_webView_noProject%'] as const satisfies `%${string}%`[];
+
+/** Tells the user to open the WebView from a project. */
+function NoProjectNotice() {
+  const [localizedStrings] = useLocalizedStrings(STRING_KEYS);
+  return (
+    <p className="tw:text-sm tw:text-muted-foreground">
+      {localizedStrings['%interlinearizer_webView_noProject%']}
+    </p>
+  );
+}
 
 /**
  * Root WebView component for the Interlinearizer.
@@ -34,9 +47,7 @@ globalThis.webViewComponent = function InterlinearizerWebView({
           updateWebViewDefinition={updateWebViewDefinition}
         />
       ) : (
-        <p className="tw:text-sm tw:text-muted-foreground">
-          Open this WebView from a Paratext project to load its source book.
-        </p>
+        <NoProjectNotice />
       )}
     </div>
   );

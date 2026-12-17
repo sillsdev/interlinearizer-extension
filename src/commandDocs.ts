@@ -570,7 +570,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.openSession': {
     summary:
-      "Open a session on a source project's draft, or read-only on its Paratext 9 import, closing the source's earlier session. While the C# store is on, a session on an interlinear project opens there, first moving any analysis that the saved project holds and reporting onStoreMoveProgress",
+      "Open a session on a source project's interlinear project or its draft, or read-only on its Paratext 9 import, closing the source's earlier session. While the C# store is on, a session on an interlinear project opens there, first moving any analysis that the saved project holds and reporting onStoreMoveProgress, and an open that names no project creates one",
     params: argsParam('The source project, and the interlinear project to open with it', [
       {
         name: 'sourceProjectId',
@@ -581,7 +581,8 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       {
         name: 'interlinearProjectId',
         required: false,
-        summary: 'UUID of the interlinear project the draft saves to; omit for the draft alone',
+        summary:
+          'UUID of the interlinear project to open; omit to open the draft, or to create a project while projects open on the C# store',
         schema: { type: 'string' },
       },
       {
@@ -1387,7 +1388,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.setCSharpStore': {
     summary:
-      'Turn on or off opening interlinear projects other than Paratext 9 imports on the C# store, for sessions opened from now on. The choice is stored, so it outlasts a restart',
+      'Turn on or off opening interlinear projects other than Paratext 9 imports on the C# store, for sessions opened from now on. On until turned off. The choice is stored, so it outlasts a restart',
     params: [
       {
         name: 'on',

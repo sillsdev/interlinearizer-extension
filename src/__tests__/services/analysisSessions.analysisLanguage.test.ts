@@ -20,6 +20,9 @@ describe('AnalysisSessions.setAnalysisLanguage', () => {
     const savedWrites = writes.length;
     const sessions = new AnalysisSessions({
       findProject: async () => undefined,
+      createProject: async () => {
+        throw new Error('no projects created here');
+      },
       openDraftRepository: (sourceProjectId) =>
         new DraftRepository(storage, sourceProjectId, logger),
       releaseDraftRepository: async () => {},
@@ -52,6 +55,9 @@ describe('AnalysisSessions.setAnalysisLanguage', () => {
     await new DraftRepository(storage, SOURCE, logger).startOver(draft);
     const sessions = new AnalysisSessions({
       findProject: async () => undefined,
+      createProject: async () => {
+        throw new Error('no projects created here');
+      },
       openDraftRepository: (sourceProjectId) =>
         new DraftRepository(storage, sourceProjectId, logger),
       releaseDraftRepository: async () => {},

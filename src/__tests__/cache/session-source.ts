@@ -71,6 +71,9 @@ export async function sessionOver(
   });
   const sessions = new AnalysisSessions({
     findProject: async () => undefined,
+    createProject: async () => {
+      throw new Error('no projects created here');
+    },
     openDraftRepository: (source) => new DraftRepository(storage, source, silentLogger()),
     releaseDraftRepository: async () => {},
     openPt9ImportRepository: () => {

@@ -95,7 +95,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
 
     private Task CloseSource(SourceArgs args) => sources.Exclusive(args.SourceProjectId, () => sources.Close(args.SourceProjectId));
 
-    private Task<List<InterlinearProject>> ListProjects(SourceArgs args) => OnProjects(args.SourceProjectId, p => p.List());
+    private Task<List<InterlinearProject>> ListProjects(SourceArgs args) => sources.OnStoredProjects(args.SourceProjectId, p => p.List(), []);
 
     private Task CreateProject(CreateProjectArgs args) => OnProjects(args.SourceProjectId, p => p.Create(new InterlinearProject
     {
@@ -112,40 +112,11 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
     // Deleting a project that only a draft holds must neither create its source's database nor
     // leave that database open.
     private Task DeleteProject(ProjectArgs args) =>
-        sources.Exclusive(args.SourceProjectId, async () =>
+        sources.OnStoredProjects(args.SourceProjectId, async p =>
         {
-            var id = ParseProjectId(args.ProjectId);
-            if (sources.IsOpen(args.SourceProjectId))
-            {
-                await (await sources.Projects(args.SourceProjectId)).Delete(id);
-                return;
-            }
-            if (!DatabaseExists(args.SourceProjectId)) return;
-            await sources.Open(args.SourceProjectId);
-            try
-            {
-                await (await sources.Projects(args.SourceProjectId)).Delete(id);
-            }
-            finally
-            {
-                await sources.Close(args.SourceProjectId);
-            }
-        });
-
-    // Lets access errors through, whereas File.Exists answers false for a path it cannot reach.
-    // That false answer would report success for a delete that never touched the database.
-    private bool DatabaseExists(string sourceProjectId)
-    {
-        try
-        {
-            File.GetAttributes(sources.DbPath(sourceProjectId));
+            await p.Delete(ParseProjectId(args.ProjectId));
             return true;
-        }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return false;
-        }
-    }
+        }, true);
 
     private Task<AppliedChangeSet> Apply(ApplyArgs args) => OnRepository(args, r => r.Apply(args.Changes));
 

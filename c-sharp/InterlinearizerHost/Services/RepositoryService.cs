@@ -34,9 +34,13 @@ public record ApplyArgs(string SourceProjectId, string ProjectId, ChangeSet Chan
 
 public record IdsArgs(string SourceProjectId, string ProjectId, List<Guid> Ids) : IProjectArgs;
 
+public record LinksToAnalysesArgs(string SourceProjectId, string ProjectId, List<Guid> Ids, List<AssignmentStatus>? Statuses) : IProjectArgs;
+
 public record KeysArgs(string SourceProjectId, string ProjectId, List<string> Keys) : IProjectArgs;
 
 public record SummaryArgs(string SourceProjectId, string ProjectId, int PlaceCount) : IProjectArgs;
+
+public record TagArgs(string SourceProjectId, string ProjectId, string Tag) : IProjectArgs;
 
 public record LinksInBooksArgs(string SourceProjectId, string ProjectId, List<string> BookCodes, List<AssignmentStatus>? Statuses) : IProjectArgs;
 
@@ -70,7 +74,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
             ("getPhraseAnalysisLinks", (Func<IdsArgs, Task<List<PhraseAnalysisLink>>>)GetPhraseAnalysisLinks),
             ("findLinksByToken", (Func<KeysArgs, Task<TokenLinks>>)FindLinksByToken),
             ("findLinksBySegment", (Func<KeysArgs, Task<List<SegmentAnalysisLink>>>)FindLinksBySegment),
-            ("findLinksToAnalyses", (Func<IdsArgs, Task<AnalysisLinks>>)FindLinksToAnalyses),
+            ("findLinksToAnalyses", (Func<LinksToAnalysesArgs, Task<AnalysisLinks>>)FindLinksToAnalyses),
             ("findLinksInBooks", (Func<LinksInBooksArgs, Task<AnalysisLinks>>)FindLinksInBooks),
             ("findLinkedBooks", (Func<ProjectArgs, Task<List<string>>>)FindLinkedBooks),
             ("findTokenAnalysesByForm", (Func<KeysArgs, Task<List<TokenAnalysis>>>)FindTokenAnalysesByForm),
@@ -79,6 +83,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
             ("findApprovalsByForm", (Func<KeysArgs, Task<Dictionary<string, Dictionary<string, Guid>>>>)FindApprovalsByForm),
             ("summarizeTokenAnalyses", (Func<SummaryArgs, Task<List<TokenAnalysisSummary>>>)SummarizeTokenAnalyses),
             ("countTextByTag", (Func<ProjectArgs, Task<Dictionary<string, LanguageTextCounts>>>)CountTextByTag),
+            ("findPayloadsWithTextIn", (Func<TagArgs, Task<AnalysisPayloads>>)FindPayloadsWithTextIn),
         };
         foreach (var (name, handler) in registrations)
         {
@@ -126,7 +131,7 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
 
     private Task<List<SegmentAnalysisLink>> FindLinksBySegment(KeysArgs args) => OnRepository(args, r => r.FindLinksBySegment(args.Keys));
 
-    private Task<AnalysisLinks> FindLinksToAnalyses(IdsArgs args) => OnRepository(args, r => r.FindLinksToAnalyses(args.Ids));
+    private Task<AnalysisLinks> FindLinksToAnalyses(LinksToAnalysesArgs args) => OnRepository(args, r => r.FindLinksToAnalyses(args.Ids, args.Statuses));
 
     private Task<AnalysisLinks> FindLinksInBooks(LinksInBooksArgs args) => OnRepository(args, r => r.FindLinksInBooks(args.BookCodes, args.Statuses));
 
@@ -145,6 +150,8 @@ internal sealed class RepositoryService(PapiClient papi, OpenSources sources)
         OnRepository(args, r => r.SummarizeTokenAnalyses(args.PlaceCount));
 
     private Task<Dictionary<string, LanguageTextCounts>> CountTextByTag(ProjectArgs args) => OnRepository(args, r => r.CountTextByTag());
+
+    private Task<AnalysisPayloads> FindPayloadsWithTextIn(TagArgs args) => OnRepository(args, r => r.FindPayloadsWithTextIn(args.Tag));
 
     private static Guid ParseProjectId(string projectId) =>
         Guid.TryParse(projectId, out var id) ? id : throw new ArgumentException($"Project ids are GUIDs, not {projectId}", nameof(projectId));

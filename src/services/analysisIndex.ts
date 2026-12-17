@@ -498,12 +498,17 @@ export class AnalysisIndex {
     return this.segmentLinks.find('segmentId', segmentIds);
   }
 
-  /** The links of every kind to any of `analysisIds`. */
-  findLinksToAnalyses(analysisIds: readonly string[]): AnalysisLinks {
+  /** The links of every kind to any of `analysisIds`, limited to `statuses` when given. */
+  findLinksToAnalyses(
+    analysisIds: readonly string[],
+    statuses?: readonly AssignmentStatus[],
+  ): AnalysisLinks {
+    const kept = <Link extends { status: AssignmentStatus }>(links: Link[]) =>
+      statuses ? links.filter(({ status }) => statuses.includes(status)) : links;
     return {
-      tokenAnalysisLinks: this.tokenLinks.find('analysisId', analysisIds),
-      phraseAnalysisLinks: this.phraseLinks.find('analysisId', analysisIds),
-      segmentAnalysisLinks: this.segmentLinks.find('analysisId', analysisIds),
+      tokenAnalysisLinks: kept(this.tokenLinks.find('analysisId', analysisIds)),
+      phraseAnalysisLinks: kept(this.phraseLinks.find('analysisId', analysisIds)),
+      segmentAnalysisLinks: kept(this.segmentLinks.find('analysisId', analysisIds)),
     };
   }
 

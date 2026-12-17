@@ -40,6 +40,10 @@ const LOCALIZED: Record<string, string> = {
   '%interlinearizer_pt9ImportModal_reason_unparseableLexemeId%': 'unreadable data',
   '%interlinearizer_pt9ImportModal_reason_blankMorphemeForm%': 'blank morpheme form',
   '%interlinearizer_pt9ImportModal_missingBooks%': 'Books with no text: {books}',
+  '%interlinearizer_pt9ImportModal_modelText_label%': 'Model text',
+  '%interlinearizer_pt9ImportModal_outputText_label%': 'Output text',
+  '%interlinearizer_pt9ImportModal_setupText%': '{text} ({language})',
+  '%interlinearizer_pt9ImportModal_missingTexts%': 'Texts not on this machine: {texts}',
   '%interlinearizer_pt9ImportModal_filesTooLarge%':
     'Larger than the {limit} one read can carry, so left out: {files}',
   '%interlinearizer_pt9ImportModal_filesNeverLoaded%':
@@ -135,6 +139,7 @@ function makeReport(): Pt9ImportReport {
     },
     filesPt9NeverLoads: [],
     filesTooLargeToRead: [],
+    setupTexts: [],
   };
 }
 
@@ -711,6 +716,112 @@ describe('Pt9ImportModal', () => {
     expect(screen.getByTestId('pt9-files-never-loaded')).toHaveTextContent(
       'Interlinear_en/Interlinear_en_opy.xml',
     );
+  });
+
+  it("names each setup's model and output texts with its gloss language", () => {
+    const report = makeReport();
+    report.setupTexts = [
+      {
+        languageId: 'en',
+        modelText: { name: 'MDL', projectId: 'A1', isResource: false },
+        outputText: { name: 'OUT', projectId: 'B2' },
+      },
+      { languageId: 'fr', modelText: { name: 'RES', projectId: 'C3', isResource: false } },
+    ];
+    render(
+      <Pt9ImportModal
+        phase={{ kind: 'report', report }}
+        mode="import"
+        sourceShortName="SRC"
+        onOpen={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    );
+
+    const shown = screen.getByTestId('pt9-import-report');
+    expect(shown).toHaveTextContent('Model text: MDL (en), RES (fr)');
+    expect(shown).toHaveTextContent('Output text: OUT (en)');
+  });
+
+  it('omits the missing-text note when every text has a PT10 project', () => {
+    const report = makeReport();
+    report.setupTexts = [
+      { languageId: 'en', modelText: { name: 'MDL', projectId: 'A1', isResource: false } },
+    ];
+    render(
+      <Pt9ImportModal
+        phase={{ kind: 'report', report }}
+        mode="import"
+        sourceShortName="SRC"
+        onOpen={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('pt9-missing-texts')).not.toBeInTheDocument();
+  });
+
+  it('names a text whose setup has no gloss language by the text alone', () => {
+    const report = makeReport();
+    report.setupTexts = [{ modelText: { name: 'MDL', projectId: 'A1', isResource: false } }];
+    render(
+      <Pt9ImportModal
+        phase={{ kind: 'report', report }}
+        mode="import"
+        sourceShortName="SRC"
+        onOpen={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('MDL')).toBeInTheDocument();
+  });
+
+  it('notes each text with no PT10 project once, however many setups name it', () => {
+    const report = makeReport();
+    report.setupTexts = [
+      {
+        languageId: 'en',
+        modelText: { name: 'MDL', isResource: false },
+        outputText: { name: 'OUT', projectId: 'B2' },
+      },
+      {
+        languageId: 'fr',
+        modelText: { name: 'MDL', isResource: false },
+        outputText: { name: 'GONE' },
+      },
+    ];
+    render(
+      <Pt9ImportModal
+        phase={{ kind: 'report', report }}
+        mode="import"
+        sourceShortName="SRC"
+        onOpen={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('pt9-missing-texts')).toHaveTextContent(
+      'Texts not on this machine: MDL, GONE',
+    );
+  });
+
+  it('omits the model and output rows when no setup names a text', () => {
+    const report = makeReport();
+    report.setupTexts = [{ languageId: 'en' }];
+    render(
+      <Pt9ImportModal
+        phase={{ kind: 'report', report }}
+        mode="import"
+        sourceShortName="SRC"
+        onOpen={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    );
+
+    const shown = screen.getByTestId('pt9-import-report');
+    expect(shown).not.toHaveTextContent('Model text');
+    expect(shown).not.toHaveTextContent('Output text');
   });
 
   it('names the files Paratext 9 never loads', () => {

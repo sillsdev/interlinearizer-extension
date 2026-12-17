@@ -3,18 +3,28 @@
 import type { TokenAnalysis } from 'interlinearizer';
 import { Collator } from 'platform-bible-utils';
 import type { ApprovalsByForm } from '../../types/analysis-repository';
-import { FIXTURE_STAMPS, makeVerseBook } from '../test-helpers';
+import { resegmentBook } from '../../parsers/papi/resegmentBook';
+import { FIXTURE_STAMPS, makeVerseBook, tokenRefOf } from '../test-helpers';
 import {
   CONTEXT_RADIUS,
   ConcordanceEntryList,
-  type ConcordanceOrder,
+  KEPT_ORDERS,
   approvedAnalysisOf,
   buildConcordanceEntries,
   contextLine,
   deriveConcordanceRows,
+  filterConcordanceEntries,
   indexBook,
+  scopeAround,
+  scopeReference,
+  sectionAt,
+  sectionNumbers,
+  segmentWords,
   tallyAnalyses,
+  type ConcordanceEntry,
   type ConcordanceOccurrence,
+  type ListOrder,
+  type ScopedEntry,
 } from '../../utils/concordance';
 
 const collator = new Collator('en');
@@ -36,6 +46,11 @@ function approvals(filed: readonly Approval[]): ApprovalsByForm {
   return byForm;
 }
 
+/** Each of `entries` with every occurrence it has, as a scope over the whole text holds it. */
+function wholeText(entries: readonly ConcordanceEntry[]): ScopedEntry[] {
+  return entries.map((entry) => ({ entry, occurrences: entry.occurrences }));
+}
+
 /** Builds an occurrence of the form at `charStart` in `contextText`. */
 function occurrenceIn(contextText: string, form: string): ConcordanceOccurrence {
   const charStart = contextText.indexOf(form);
@@ -44,6 +59,9 @@ function occurrenceIn(contextText: string, form: string): ConcordanceOccurrence 
     book: 'GEN',
     chapter: 1,
     verse: 1,
+    section: 0,
+    segment: 'GEN 1:1',
+    position: 0,
     surfaceText: form,
     contextText,
     charStart,
@@ -70,12 +88,44 @@ describe('indexBook', () => {
         book: 'EXO',
         chapter: 15,
         verse: 27,
+        section: 0,
+        segment: 'EXO 15:27',
+        position: 1,
         surfaceText: 'encamped',
         contextText: 'They encamped there by the waters.',
         charStart: 5,
         charEnd: 13,
       },
     ]);
+  });
+
+  it('opens a section at verse text after a heading, joining a run of headings', () => {
+    const index = indexBook(
+      makeVerseBook([
+        { sid: 'EXO 1:1', text: 'names' },
+        { heading: 'ms', verseId: 'EXO 1:1', text: 'Part' },
+        { heading: 's1', verseId: 'EXO 1:1', text: 'Sons' },
+        { sid: 'EXO 1:2', text: 'sons' },
+      ]),
+    );
+
+    expect(index.sections).toEqual([
+      { start: { chapter: 1, verse: 1 }, end: { chapter: 1, verse: 1 } },
+      { start: { chapter: 1, verse: 2 }, end: { chapter: 1, verse: 2 } },
+    ]);
+    expect(index.occurrencesByForm.get('part')?.[0].section).toBe(1);
+  });
+
+  it('records the segment each occurrence sits in', () => {
+    const index = indexBook(
+      makeVerseBook([
+        { sid: 'EXO 1:1', text: 'names' },
+        { heading: 's1', verseId: 'EXO 1:1', text: 'Sons' },
+      ]),
+    );
+
+    expect(index.occurrencesByForm.get('names')?.[0].segment).toBe('EXO 1:1');
+    expect(index.occurrencesByForm.get('sons')?.[0].segment).toBe('EXO 1:1/s1');
   });
 
   it('stamps the index with the book and the text version it was read from', () => {
@@ -93,15 +143,6 @@ describe('buildConcordanceEntries', () => {
     const [entry] = buildConcordanceEntries([exodus, genesis], collator);
 
     expect(entry.occurrences.map((o) => o.book)).toEqual(['GEN', 'EXO']);
-  });
-
-  it('counts occurrences per book', () => {
-    const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'light light' }]));
-    const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'light' }]));
-
-    const [entry] = buildConcordanceEntries([genesis, exodus], collator);
-
-    expect(Object.fromEntries(entry.countByBook)).toEqual({ GEN: 2, EXO: 1 });
   });
 
   it('orders the most-occurring form first', () => {
@@ -169,6 +210,17 @@ describe('ConcordanceEntryList', () => {
     return { collator: counting, compare: jest.spyOn(counting, 'compare') };
   }
 
+  /** "light" thrice in Genesis, "dark" twice in Exodus, "apple" and "zeal" once in Genesis. */
+  function twoBookList(counting: Collator = collator) {
+    return new ConcordanceEntryList(
+      [
+        indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light light apple' }])),
+        indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'dark dark' }])),
+      ],
+      counting,
+    );
+  }
+
   it('leaves a run of equally frequent forms uncollated until a slice reaches it', () => {
     const { collator: counting, compare } = countingCollator();
     const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light apple' }]));
@@ -206,33 +258,23 @@ describe('ConcordanceEntryList', () => {
     expect(new ConcordanceEntryList([book], collator).length).toBe(3);
   });
 
-  it('finds an entry by its form', () => {
+  it('finds an entry by its form, shown in its most frequent spelling', () => {
     const book = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal Light' }]));
     const list = new ConcordanceEntryList([book], collator);
 
-    expect(list.find('light')?.displayText).toBe('Light');
-    expect(list.find('dark')).toBeUndefined();
+    expect(list.findInScope('light', { kind: 'text' })?.entry.displayText).toBe('Light');
   });
 
-  describe('sliceInOrder', () => {
-    /** "light" thrice in Genesis, "dark" twice in Exodus, "apple" and "zeal" once in Genesis. */
-    function twoBookList() {
-      return new ConcordanceEntryList(
-        [
-          indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal light light light apple' }])),
-          indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'dark dark' }])),
-        ],
-        collator,
-      );
-    }
+  describe('inOrder', () => {
+    const WHOLE_TEXT = { kind: 'text' } as const;
 
-    /** The forms of every entry of `list` in `order`. */
-    function formsIn(list: ConcordanceEntryList, order: ConcordanceOrder) {
-      return list.sliceInOrder(order, 0, list.length).map((e) => e.form);
+    /** The forms of the entries that `list` holds within `order`'s scope, in `order`. */
+    function formsIn(list: ConcordanceEntryList, order: ListOrder) {
+      return list.inOrder(order).map(({ entry }) => entry.form);
     }
 
     it('orders the most frequent first, unreversed', () => {
-      expect(formsIn(twoBookList(), { sort: 'occurrenceCount', currentBook: 'GEN' })).toEqual([
+      expect(formsIn(twoBookList(), { sort: 'occurrenceCount', scope: WHOLE_TEXT })).toEqual([
         'light',
         'dark',
         'apple',
@@ -242,18 +284,54 @@ describe('ConcordanceEntryList', () => {
 
     it('orders the least frequent first, ties still collated, when reversed', () => {
       expect(
-        formsIn(twoBookList(), { sort: 'occurrenceCount', reversed: true, currentBook: 'GEN' }),
+        formsIn(twoBookList(), { sort: 'occurrenceCount', reversed: true, scope: WHOLE_TEXT }),
       ).toEqual(['apple', 'zeal', 'dark', 'light']);
     });
 
-    it('orders by how often each form occurs in the current book', () => {
-      expect(formsIn(twoBookList(), { sort: 'occurrenceCountInBook', currentBook: 'EXO' })).toEqual(
-        ['dark', 'apple', 'light', 'zeal'],
+    it('lists only the forms of the book that a book scope names', () => {
+      expect(
+        formsIn(twoBookList(), { sort: 'occurrenceCount', scope: { kind: 'book', book: 'EXO' } }),
+      ).toEqual(['dark']);
+    });
+
+    it('orders by how often each form occurs within the scope', () => {
+      const list = new ConcordanceEntryList(
+        [
+          indexBook(
+            makeVerseBook([
+              { sid: 'GEN 1:1', text: 'light dark dark' },
+              { sid: 'GEN 2:1', text: 'light light light' },
+            ]),
+          ),
+        ],
+        collator,
       );
+
+      expect(
+        formsIn(list, {
+          sort: 'occurrenceCountInScope',
+          scope: { kind: 'chapter', book: 'GEN', chapter: 1 },
+        }),
+      ).toEqual(['dark', 'light']);
+    });
+
+    it('orders forms by where they first occur within the scope', () => {
+      expect(
+        formsIn(twoBookList(), { sort: 'firstOccurrence', scope: { kind: 'book', book: 'GEN' } }),
+      ).toEqual(['zeal', 'light', 'apple']);
+    });
+
+    it('orders forms by book, in canonical order, before their place in a book', () => {
+      expect(formsIn(twoBookList(), { sort: 'firstOccurrence', scope: WHOLE_TEXT })).toEqual([
+        'zeal',
+        'light',
+        'apple',
+        'dark',
+      ]);
     });
 
     it('orders forms by the collator', () => {
-      expect(formsIn(twoBookList(), { sort: 'form', currentBook: 'GEN' })).toEqual([
+      expect(formsIn(twoBookList(), { sort: 'form', scope: WHOLE_TEXT })).toEqual([
         'apple',
         'dark',
         'light',
@@ -262,7 +340,7 @@ describe('ConcordanceEntryList', () => {
     });
 
     it('orders forms in reverse when reversed', () => {
-      expect(formsIn(twoBookList(), { sort: 'form', reversed: true, currentBook: 'GEN' })).toEqual([
+      expect(formsIn(twoBookList(), { sort: 'form', reversed: true, scope: WHOLE_TEXT })).toEqual([
         'zeal',
         'light',
         'dark',
@@ -270,40 +348,316 @@ describe('ConcordanceEntryList', () => {
       ]);
     });
 
-    it('slices the ordered entries', () => {
-      const list = twoBookList();
-
-      expect(
-        list.sliceInOrder({ sort: 'form', currentBook: 'GEN' }, 1, 3).map((e) => e.form),
-      ).toEqual(['dark', 'light']);
-    });
-
-    it('sorts an order once however often it is sliced', () => {
+    it('sorts an order once however often it is asked for', () => {
       const counting = new Collator('en');
       const compare = jest.spyOn(counting, 'compare');
-      const list = new ConcordanceEntryList(
-        [indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'zeal apple light' }]))],
-        counting,
-      );
-      list.sliceInOrder({ sort: 'form', currentBook: 'GEN' }, 0, 1);
+      const list = twoBookList(counting);
+      list.inOrder({ sort: 'form', scope: WHOLE_TEXT });
       const compared = compare.mock.calls.length;
 
-      list.sliceInOrder({ sort: 'form', currentBook: 'GEN' }, 1, 2);
+      list.inOrder({ sort: 'form', scope: WHOLE_TEXT });
 
       expect(compare).toHaveBeenCalledTimes(compared);
     });
 
-    it('sorts the per-book order afresh for another book', () => {
-      const list = twoBookList();
-      formsIn(list, { sort: 'occurrenceCountInBook', currentBook: 'EXO' });
+    it('sorts an order afresh once enough later orders have pushed it out', () => {
+      const counting = new Collator('en');
+      const compare = jest.spyOn(counting, 'compare');
+      const list = twoBookList(counting);
+      list.inOrder({ sort: 'form', scope: WHOLE_TEXT });
+      Array.from({ length: KEPT_ORDERS }, (_, verse) =>
+        list.inOrder({
+          sort: 'form',
+          scope: { kind: 'segment', book: 'GEN', start: verse, end: verse + 1 },
+        }),
+      );
+      const compared = compare.mock.calls.length;
 
-      expect(formsIn(list, { sort: 'occurrenceCountInBook', currentBook: 'GEN' })).toEqual([
-        'light',
-        'apple',
-        'zeal',
-        'dark',
+      list.inOrder({ sort: 'form', scope: WHOLE_TEXT });
+
+      expect(compare.mock.calls.length).toBeGreaterThan(compared);
+    });
+  });
+
+  describe('page', () => {
+    it("serves the whole text's default order without collating the runs the page leaves out, counting every entry", () => {
+      const { collator: counting, compare } = countingCollator();
+      const list = twoBookList(counting);
+
+      const { total, entries } = list.page(
+        { sort: 'occurrenceCount', scope: { kind: 'text' } },
+        0,
+        2,
+      );
+
+      expect(entries.map(({ entry }) => entry.form)).toEqual(['light', 'dark']);
+      expect(total).toBe(4);
+      expect(compare).not.toHaveBeenCalled();
+    });
+
+    it('serves every occurrence of an entry in the whole text', () => {
+      const { entries } = twoBookList().page(
+        { sort: 'occurrenceCount', scope: { kind: 'text' } },
+        0,
+        1,
+      );
+
+      expect(entries[0].occurrences).toHaveLength(3);
+    });
+
+    it.each<[string, ListOrder, string[], number]>([
+      [
+        'the whole text reversed',
+        { sort: 'occurrenceCount', reversed: true, scope: { kind: 'text' } },
+        ['zeal', 'dark', 'light'],
+        4,
+      ],
+      [
+        'the whole text by form',
+        { sort: 'form', scope: { kind: 'text' } },
+        ['dark', 'light', 'zeal'],
+        4,
+      ],
+      [
+        'a book reversed',
+        { sort: 'occurrenceCount', reversed: true, scope: { kind: 'book', book: 'GEN' } },
+        ['zeal', 'light'],
+        3,
+      ],
+    ])(
+      'serves %s from the sorted scope, from the offset to the last entry, counting the scope',
+      (_, order, forms, scopeTotal) => {
+        const afterFirst = 1;
+        const pastTheEnd = 5;
+
+        const { total, entries } = twoBookList().page(order, afterFirst, pastTheEnd);
+
+        expect(entries.map(({ entry }) => entry.form)).toEqual(forms);
+        expect(total).toBe(scopeTotal);
+      },
+    );
+  });
+
+  describe('findInScope', () => {
+    const list = new ConcordanceEntryList(
+      [
+        indexBook(
+          makeVerseBook([
+            { sid: 'GEN 1:1', text: 'light dark' },
+            { sid: 'GEN 1:2', text: 'light' },
+            { sid: 'GEN 2:1', text: 'light' },
+          ]),
+        ),
+      ],
+      collator,
+    );
+
+    /** The verses of the occurrences of `form` that `list` finds within `scope`. */
+    function versesOf(form: string, scope: Parameters<ConcordanceEntryList['findInScope']>[1]) {
+      return list
+        .findInScope(form, scope)
+        ?.occurrences.map(({ chapter, verse }) => `${chapter}:${verse}`);
+    }
+
+    it('finds every occurrence within the whole text', () => {
+      expect(versesOf('light', { kind: 'text' })).toEqual(['1:1', '1:2', '2:1']);
+    });
+
+    it('finds the occurrences within a chapter', () => {
+      expect(versesOf('light', scopeAround('chapter', 'GEN', 1, 2))).toEqual(['1:1', '1:2']);
+    });
+
+    /** The words of GEN 1:2 in {@link list}. */
+    const SEGMENT_1_2 = { kind: 'segment', book: 'GEN', start: 2, end: 3 } as const;
+
+    it("finds the occurrences among a segment's words, leaving out the words before and after them", () => {
+      expect(versesOf('light', SEGMENT_1_2)).toEqual(['1:2']);
+    });
+
+    it('finds nothing for a form that does not occur within the scope', () => {
+      expect(list.findInScope('dark', SEGMENT_1_2)).toBeUndefined();
+    });
+
+    it('finds nothing in a book the list does not hold', () => {
+      expect(list.findInScope('light', { kind: 'book', book: 'EXO' })).toBeUndefined();
+    });
+
+    it('finds nothing for a form the text lacks', () => {
+      expect(list.findInScope('water', { kind: 'text' })).toBeUndefined();
+    });
+  });
+
+  describe('section scopes', () => {
+    const list = new ConcordanceEntryList(
+      [
+        indexBook(
+          makeVerseBook([
+            { heading: 's1', verseId: 'GEN 1:0', text: 'Beginning' },
+            { sid: 'GEN 1:1', text: 'light dark' },
+            { sid: 'GEN 1:2', text: 'light' },
+            { heading: 's1', verseId: 'GEN 1:2', text: 'Water' },
+            { sid: 'GEN 1:3', text: 'light water' },
+          ]),
+        ),
+      ],
+      collator,
+    );
+
+    it('finds the occurrences in the section around the verse, its heading included', () => {
+      expect(
+        list
+          .findInScope('water', scopeAround('section', 'GEN', 1, 3))
+          ?.occurrences.map(({ surfaceText }) => surfaceText),
+      ).toEqual(['Water', 'water']);
+    });
+
+    it('leaves out the occurrences of other sections', () => {
+      expect(
+        list
+          .findInScope('light', scopeAround('section', 'GEN', 1, 1))
+          ?.occurrences.map(({ chapter, verse }) => `${chapter}:${verse}`),
+      ).toEqual(['1:1', '1:2']);
+    });
+
+    it('lists the sections of a book by the verses they span', () => {
+      expect(list.sectionsOf('GEN')).toEqual([
+        { start: { chapter: 1, verse: 1 }, end: { chapter: 1, verse: 2 } },
+        { start: { chapter: 1, verse: 3 }, end: { chapter: 1, verse: 3 } },
       ]);
     });
+
+    it('finds the occurrences in the section that the scope names, whatever its verse', () => {
+      expect(
+        list
+          .findInScope('light', { kind: 'section', book: 'GEN', chapter: 1, verse: 2, section: 1 })
+          ?.occurrences.map(({ chapter, verse }) => `${chapter}:${verse}`),
+      ).toEqual(['1:3']);
+    });
+
+    it('lists no sections for a book it does not hold', () => {
+      expect(list.sectionsOf('EXO')).toEqual([]);
+    });
+  });
+});
+
+describe('sectionAt', () => {
+  const sections = [
+    { start: { chapter: 1, verse: 3 }, end: { chapter: 1, verse: 9 } },
+    { start: { chapter: 1, verse: 10 }, end: { chapter: 2, verse: 4 } },
+  ];
+
+  it('finds the section spanning the verse', () => {
+    expect(sectionAt(sections, { chapter: 2, verse: 1 })).toBe(1);
+  });
+
+  it('finds the last section starting before a verse that no section spans', () => {
+    expect(sectionAt(sections, { chapter: 2, verse: 7 })).toBe(1);
+  });
+
+  it('finds the first section for a verse ahead of every section', () => {
+    expect(sectionAt(sections, { chapter: 1, verse: 1 })).toBe(0);
+  });
+
+  describe('where a mid-verse heading divides a verse', () => {
+    const divided = indexBook(
+      makeVerseBook([
+        { sid: 'PSA 1:1', text: 'light ' },
+        { heading: 's1', verseId: 'PSA 1:1', charIndex: 6, text: 'Water' },
+        { sid: 'PSA 1:1', text: 'dark', charOffset: 6 },
+        { sid: 'PSA 1:2', text: 'light' },
+      ]),
+    ).sections;
+
+    it('finds the section that the verse opens in', () => {
+      expect(sectionAt(divided, { chapter: 1, verse: 1 })).toBe(0);
+    });
+
+    it('finds the section after the heading from a later verse', () => {
+      expect(sectionAt(divided, { chapter: 1, verse: 2 })).toBe(1);
+    });
+  });
+});
+
+describe('sectionNumbers', () => {
+  /** A heading segment, reduced to its `heading` field. */
+  const HEADING = { heading: { marker: 's1', verseId: 'GEN 1:1', verseNumber: '1' } };
+
+  it('numbers verse text with no heading before it as the first section', () => {
+    expect(sectionNumbers([{}, {}])).toEqual([0, 0]);
+  });
+
+  it('puts a run of headings in the section that the verse text after them opens', () => {
+    expect(sectionNumbers([{}, HEADING, HEADING, {}])).toEqual([0, 1, 1, 1]);
+  });
+
+  it('puts headings ahead of any verse text in the first section', () => {
+    expect(sectionNumbers([HEADING, {}])).toEqual([0, 0]);
+  });
+
+  it('puts a heading that no verse text follows one past the last section', () => {
+    expect(sectionNumbers([{}, HEADING])).toEqual([0, 1]);
+  });
+});
+
+describe('scopeAround', () => {
+  it('keeps only the book for a book scope', () => {
+    expect(scopeAround('book', 'MAT', 2, 2)).toStrictEqual({ kind: 'book', book: 'MAT' });
+  });
+
+  it('keeps the book and chapter for a chapter scope', () => {
+    expect(scopeAround('chapter', 'MAT', 2, 2)).toStrictEqual({
+      kind: 'chapter',
+      book: 'MAT',
+      chapter: 2,
+    });
+  });
+
+  it('keeps the whole reference for a section scope', () => {
+    expect(scopeAround('section', 'MAT', 2, 2)).toStrictEqual({
+      kind: 'section',
+      book: 'MAT',
+      chapter: 2,
+      verse: 2,
+    });
+  });
+
+  it('keeps no reference for the whole text', () => {
+    expect(scopeAround('text', 'MAT', 2, 2)).toStrictEqual({ kind: 'text' });
+  });
+});
+
+describe('scopeReference', () => {
+  it.each([
+    [scopeAround('chapter', 'MAT', 2, 2), 'MAT 2'],
+    [scopeAround('book', 'MAT', 2, 2), 'MAT'],
+  ])('names %o as %s', (scope, reference) => {
+    expect(scopeReference(scope, undefined)).toBe(reference);
+  });
+
+  it('names a section within one chapter by its verses', () => {
+    const section = { start: { chapter: 2, verse: 1 }, end: { chapter: 2, verse: 12 } };
+
+    expect(scopeReference(scopeAround('section', 'MAT', 2, 2), section)).toBe('MAT 2:1–12');
+  });
+
+  it('names a section across chapters by both chapters', () => {
+    const section = { start: { chapter: 1, verse: 18 }, end: { chapter: 2, verse: 12 } };
+
+    expect(scopeReference(scopeAround('section', 'MAT', 2, 2), section)).toBe('MAT 1:18–2:12');
+  });
+
+  it('names a one-verse section by its verse', () => {
+    const section = { start: { chapter: 2, verse: 1 }, end: { chapter: 2, verse: 1 } };
+
+    expect(scopeReference(scopeAround('section', 'MAT', 2, 1), section)).toBe('MAT 2:1');
+  });
+
+  it('names no section it was not given', () => {
+    expect(scopeReference(scopeAround('section', 'MAT', 2, 1), undefined)).toBeUndefined();
+  });
+
+  it('names nothing for the whole text', () => {
+    expect(scopeReference({ kind: 'text' }, undefined)).toBeUndefined();
   });
 });
 
@@ -315,21 +669,21 @@ describe('approvedAnalysisOf', () => {
   it('finds the analysis an occurrence is approved to', () => {
     const approved = approvals([['a1', 'GEN 1:1:0', 'dark']]);
 
-    expect(approvedAnalysisOf(approved, entry, first)).toBe('a1');
-    expect(approvedAnalysisOf(approved, entry, second)).toBeUndefined();
+    expect(approvedAnalysisOf(approved, entry.form, first)).toBe('a1');
+    expect(approvedAnalysisOf(approved, entry.form, second)).toBeUndefined();
   });
 
   it('ignores an approval recorded against a different word at the same place', () => {
     const approved = approvals([['a1', 'GEN 1:1:0', 'light']]);
 
-    expect(approvedAnalysisOf(approved, entry, first)).toBeUndefined();
+    expect(approvedAnalysisOf(approved, entry.form, first)).toBeUndefined();
   });
 });
 
 describe('deriveConcordanceRows', () => {
   const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'light light' }]));
   const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'light' }]));
-  const entries = buildConcordanceEntries([genesis, exodus], collator);
+  const entries = wholeText(buildConcordanceEntries([genesis, exodus], collator));
 
   it('marks a form with every occurrence approved as analyzed', () => {
     const approved = approvals([
@@ -338,7 +692,7 @@ describe('deriveConcordanceRows', () => {
       ['a1', 'EXO 1:1:0', 'light'],
     ]);
 
-    expect(deriveConcordanceRows(entries, approved, 'GEN')[0]).toMatchObject({
+    expect(deriveConcordanceRows(entries, approved)[0]).toMatchObject({
       analyzedCount: 3,
       status: 'analyzed',
     });
@@ -347,14 +701,14 @@ describe('deriveConcordanceRows', () => {
   it('marks a form with some occurrences approved as partly analyzed', () => {
     const approved = approvals([['a1', 'GEN 1:1:0', 'light']]);
 
-    expect(deriveConcordanceRows(entries, approved, 'GEN')[0]).toMatchObject({
+    expect(deriveConcordanceRows(entries, approved)[0]).toMatchObject({
       analyzedCount: 1,
       status: 'partlyAnalyzed',
     });
   });
 
   it('marks a form with no occurrence approved as unanalyzed', () => {
-    expect(deriveConcordanceRows(entries, {}, 'GEN')[0]).toMatchObject({
+    expect(deriveConcordanceRows(entries, {})[0]).toMatchObject({
       analyzedCount: 0,
       status: 'unanalyzed',
     });
@@ -363,7 +717,7 @@ describe('deriveConcordanceRows', () => {
   it('does not count an occurrence whose token was approved as a different word', () => {
     const approved = approvals([['a1', 'GEN 1:1:0', 'dark']]);
 
-    expect(deriveConcordanceRows(entries, approved, 'GEN')[0]).toMatchObject({
+    expect(deriveConcordanceRows(entries, approved)[0]).toMatchObject({
       analyzedCount: 0,
       status: 'unanalyzed',
     });
@@ -375,18 +729,85 @@ describe('deriveConcordanceRows', () => {
       ['a1', 'GEN 1:2:0', 'light'],
     ]);
 
-    expect(deriveConcordanceRows(entries, approved, 'GEN')[0]).toMatchObject({
+    expect(deriveConcordanceRows(entries, approved)[0]).toMatchObject({
       analyzedCount: 1,
       status: 'partlyAnalyzed',
     });
   });
 
-  it('counts the occurrences in the current book', () => {
-    expect(deriveConcordanceRows(entries, {}, 'EXO')[0].occurrenceCountInBook).toBe(1);
+  it('counts and judges only the occurrences within the scope', () => {
+    const [{ entry }] = entries;
+    const inExodus = { entry, occurrences: entry.occurrences.filter((o) => o.book === 'EXO') };
+    const approved = approvals([['a1', 'EXO 1:1:0', 'light']]);
+
+    expect(deriveConcordanceRows([inExodus], approved)[0]).toMatchObject({
+      occurrenceCountInScope: 1,
+      analyzedCount: 1,
+      status: 'analyzed',
+    });
+  });
+});
+
+describe('filterConcordanceEntries', () => {
+  const genesis = indexBook(makeVerseBook([{ sid: 'GEN 1:1', text: 'light light dark' }]));
+  const exodus = indexBook(makeVerseBook([{ sid: 'EXO 1:1', text: 'light water' }]));
+  const entries = wholeText(buildConcordanceEntries([genesis, exodus], collator));
+  const noApprovals = async () => ({});
+
+  /** The forms of `scoped` that `filters` keeps, with approvals found by `find`. */
+  async function keptForms(
+    filters: Parameters<typeof filterConcordanceEntries>[1],
+    find: Parameters<typeof filterConcordanceEntries>[2] = noApprovals,
+    scoped: readonly ScopedEntry[] = entries,
+  ): Promise<string[]> {
+    return (await filterConcordanceEntries(scoped, filters, find)).map(({ entry }) => entry.form);
+  }
+
+  it('keeps every entry, in order, when nothing narrows', async () => {
+    expect(await keptForms({ statuses: [] })).toEqual(['light', 'dark', 'water']);
   });
 
-  it('counts none in a current book the form does not occur in', () => {
-    expect(deriveConcordanceRows(entries, {}, 'LEV')[0].occurrenceCountInBook).toBe(0);
+  it('keeps the forms that occur at least the minimum number of times', async () => {
+    expect(await keptForms({ minOccurrences: 2 })).toEqual(['light']);
+  });
+
+  it('keeps the forms that occur at most the maximum number of times', async () => {
+    expect(await keptForms({ maxOccurrences: 1 })).toEqual(['dark', 'water']);
+  });
+
+  it('counts only the occurrences within the scope against the bounds', async () => {
+    const inGenesis = entries.map(({ entry }) => ({
+      entry,
+      occurrences: entry.occurrences.filter((o) => o.book === 'GEN'),
+    }));
+
+    expect(await keptForms({ maxOccurrences: 2 }, noApprovals, inGenesis)).toEqual([
+      'light',
+      'dark',
+      'water',
+    ]);
+  });
+
+  it('keeps the forms in one of the statuses', async () => {
+    const find = async () => approvals([['a1', 'GEN 1:1:0', 'light']]);
+
+    expect(await keptForms({ statuses: ['partlyAnalyzed', 'analyzed'] }, find)).toEqual(['light']);
+  });
+
+  it('looks up approvals only for the forms that its other fields keep', async () => {
+    const find = jest.fn(async () => ({}));
+
+    await keptForms({ maxOccurrences: 1, statuses: ['unanalyzed'] }, find);
+
+    expect(find.mock.calls).toEqual([[['dark', 'water']]]);
+  });
+
+  it('looks up no approvals without a status filter', async () => {
+    const find = jest.fn(async () => ({}));
+
+    await keptForms({ maxOccurrences: 1 }, find);
+
+    expect(find).not.toHaveBeenCalled();
   });
 });
 
@@ -405,7 +826,7 @@ describe('tallyAnalyses', () => {
       ['common', analysis('common', 'word')],
     ]);
 
-    expect(tallyAnalyses(entry, approved, records, 'en')).toEqual([
+    expect(tallyAnalyses(entry.form, entry.occurrences, approved, records, 'en')).toEqual([
       { analysisId: 'common', gloss: 'word', count: 2 },
       { analysisId: 'rare', gloss: 'utterance', count: 1 },
     ]);
@@ -421,23 +842,24 @@ describe('tallyAnalyses', () => {
       ['second', analysis('second', 'two')],
     ]);
 
-    expect(tallyAnalyses(entry, approved, records, 'en').map((t) => t.analysisId)).toEqual([
-      'first',
-      'second',
-    ]);
+    expect(
+      tallyAnalyses(entry.form, entry.occurrences, approved, records, 'en').map(
+        (t) => t.analysisId,
+      ),
+    ).toEqual(['first', 'second']);
   });
 
   it('leaves out an approval recorded against a different word', () => {
     const approved = approvals([['a1', 'GEN 1:1:0', 'light']]);
 
-    expect(tallyAnalyses(entry, approved, new Map(), 'en')).toEqual([]);
+    expect(tallyAnalyses(entry.form, entry.occurrences, approved, new Map(), 'en')).toEqual([]);
   });
 
   it('reads an analysis with no gloss in the language as unglossed', () => {
     const approved = approvals([['a1', 'GEN 1:1:0']]);
     const records = new Map([['a1', analysis('a1', 'word')]]);
 
-    expect(tallyAnalyses(entry, approved, records, 'fr')[0].gloss).toBe('');
+    expect(tallyAnalyses(entry.form, entry.occurrences, approved, records, 'fr')[0].gloss).toBe('');
   });
 });
 
@@ -496,5 +918,53 @@ describe('contextLine', () => {
 
     expect(line.before).toBe(`${'𠀀'.repeat(CONTEXT_RADIUS / 2 - 1)}x`);
     expect(line.after).toBe(`x${'𠀀'.repeat(CONTEXT_RADIUS / 2 - 1)}`);
+  });
+});
+
+/**
+ * GEN 1:3 to 1:5 with verse 4 merged into 3 and verse 5 split before "night". Its words sit at
+ * positions 0–6 in the merged segment, 7–8 before the split, and 9 after it.
+ */
+function resegmentedBook() {
+  const book = makeVerseBook([
+    { sid: 'GEN 1:3', text: 'Let there be light' },
+    { sid: 'GEN 1:4', text: 'it was good' },
+    { sid: 'GEN 1:5', text: 'day and night' },
+  ]);
+  return resegmentBook(book, {
+    removedVerseStarts: [tokenRefOf(book, 'it')],
+    addedStarts: [{ tokenRef: tokenRefOf(book, 'night'), surfaceText: 'night' }],
+  });
+}
+
+const RESEGMENTED = resegmentedBook();
+
+describe('segmentWords', () => {
+  it("finds the words of a segment that merges verses, by the first verse's id", () => {
+    expect(segmentWords(RESEGMENTED, 'GEN 1:3')).toEqual({ start: 0, end: 7 });
+  });
+
+  it('finds the words of the later piece of a split verse', () => {
+    expect(segmentWords(RESEGMENTED, tokenRefOf(RESEGMENTED, 'night'))).toEqual({
+      start: 9,
+      end: 10,
+    });
+  });
+
+  it('takes the SID of a merged verse for the segment where the verse begins', () => {
+    expect(segmentWords(RESEGMENTED, 'GEN 1:4')).toEqual({ start: 0, end: 7 });
+  });
+
+  it('takes the SID of a bridged verse for the bridge', () => {
+    const book = makeVerseBook([
+      { sid: 'GEN 1:2', text: 'and darkness' },
+      { sid: 'GEN 1:3-4', text: 'let there be light' },
+    ]);
+
+    expect(segmentWords(book, 'GEN 1:4')).toEqual({ start: 2, end: 6 });
+  });
+
+  it('finds no words for a segment the book lacks', () => {
+    expect(segmentWords(RESEGMENTED, 'GEN 2:1')).toBeUndefined();
   });
 });

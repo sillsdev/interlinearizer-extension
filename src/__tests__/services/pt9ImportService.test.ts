@@ -24,6 +24,7 @@ import {
  */
 interface BackendMock {
   __mockProjectDataProvidersGet: jest.Mock;
+  __mockGetMetadataForAllProjects: jest.Mock;
   __mockGetLocalizedString: jest.Mock;
   __mockReadUserData: jest.Mock;
   __mockWriteUserData: jest.Mock;
@@ -36,6 +37,7 @@ function isBackendMock(m: unknown): m is BackendMock {
     !!m &&
     typeof m === 'object' &&
     '__mockProjectDataProvidersGet' in m &&
+    '__mockGetMetadataForAllProjects' in m &&
     '__mockGetLocalizedString' in m &&
     '__mockReadUserData' in m &&
     '__mockWriteUserData' in m
@@ -45,6 +47,7 @@ function isBackendMock(m: unknown): m is BackendMock {
 if (!isBackendMock(papiBackendMock)) throw new Error('Expected mocked @papi/backend');
 const {
   __mockProjectDataProvidersGet,
+  __mockGetMetadataForAllProjects,
   __mockGetLocalizedString,
   __mockReadUserData,
   __mockWriteUserData,
@@ -215,6 +218,7 @@ describe('importPt9Project', () => {
       Promise.resolve(LOCALIZED[localizeKey] ?? localizeKey),
     );
     mockPdps();
+    __mockGetMetadataForAllProjects.mockResolvedValue([]);
     jest.useFakeTimers().setSystemTime(new Date(IMPORT_TIME));
     jest.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-0000-0000-000000000001');
   });
@@ -253,6 +257,22 @@ describe('importPt9Project', () => {
       },
     });
     expect(project.analysis.tokenAnalyses).toHaveLength(17);
+  });
+
+  it("names each setup's model text, paired with the PT10 project that has its id", async () => {
+    // The fixture's fr setup names its model by id 1234567890abcdef; PT10 writes ids upper-cased.
+    const modelProjectId = '1234567890abcdef'.toUpperCase();
+    __mockGetMetadataForAllProjects.mockResolvedValue([{ id: modelProjectId }]);
+
+    const result = await importPt9Project(token, 'src-project');
+
+    expect(result.report?.setupTexts).toEqual([
+      { languageId: 'en' },
+      {
+        languageId: 'fr',
+        modelText: { name: 'MDL', projectId: modelProjectId, isResource: false },
+      },
+    ]);
   });
 
   it('names the import after the project id when the short name cannot be read', async () => {

@@ -1,3 +1,5 @@
+import { isPt9SetupTextsList, type Pt9SetupTexts } from './setupTexts';
+
 /**
  * Why a cluster could not be converted into an analysis record.
  *
@@ -151,6 +153,8 @@ export interface Pt9ImportReport {
    * case.
    */
   filesTooLargeToRead: Pt9UnreadableFile[];
+  /** The model and output texts of each PT9 interlinear setup, one entry per setup. */
+  setupTexts: Pt9SetupTexts[];
 }
 
 /** One interlinear file the source holds that no read could retrieve. */
@@ -235,6 +239,7 @@ export function emptyPt9ImportReport(): Pt9ImportReport {
     },
     filesPt9NeverLoads: [],
     filesTooLargeToRead: [],
+    setupTexts: [],
   };
 }
 
@@ -322,6 +327,8 @@ export function isPt9ImportReport(value: unknown): value is Pt9ImportReport {
     value.filesPt9NeverLoads.every((path) => typeof path === 'string') &&
     'filesTooLargeToRead' in value &&
     isPt9UnreadableFileList(value.filesTooLargeToRead) &&
+    'setupTexts' in value &&
+    isPt9SetupTextsList(value.setupTexts) &&
     'languages' in value &&
     Array.isArray(value.languages) &&
     value.languages.every(

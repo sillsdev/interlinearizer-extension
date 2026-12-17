@@ -28,6 +28,7 @@ import type { EditOptions } from './editHistory';
 import { catalogStepOf, deletionStepOf, phraseStartOf } from './editSteps';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only for its doc links
 import type { CommandReply } from '../types/command-reply';
+import { emptyAnalysis } from '../types/empty-factories';
 import type { EditStep, StepSummary } from '../types/edit-step';
 import { bookOfRef } from '../utils/analysis-book';
 import { bookIndexesOf } from '../utils/book-indexes';
@@ -887,14 +888,20 @@ export function sessionEditHandlers({
           throw new Error(`Interlinearizer: glosses cannot move from ${retag.to} to itself`);
         if (retag && deleteTextOf !== undefined)
           throw new Error('Interlinearizer: a language change either moves text or deletes it');
-        const draft = await session.repository.getWholeDraft();
-        const { unreadableBooks } = await session.repository.getDraftState();
-        // A book that can't be read would keep the text that this change moves or deletes.
-        if ((retag || deleteTextOf !== undefined) && unreadableBooks.length > 0)
-          throw new Error(
-            `Interlinearizer: cannot move or delete language text while ${unreadableBooks.join(', ')} cannot be read`,
-          );
-        const outcome = await languageCommands.changeAnalysisLanguages(buffer, draft.analysis, {
+        const changedTag = retag?.from ?? deleteTextOf;
+        if (changedTag !== undefined) {
+          const { unreadableBooks } = await session.repository.getDraftState();
+          // A book that can't be read would keep the text that this change moves or deletes.
+          if (unreadableBooks.length > 0)
+            throw new Error(
+              `Interlinearizer: cannot move or delete language text while ${unreadableBooks.join(', ')} cannot be read`,
+            );
+        }
+        const payloads =
+          changedTag === undefined
+            ? emptyAnalysis()
+            : await session.repository.findPayloadsWithTextIn(changedTag);
+        const outcome = await languageCommands.changeAnalysisLanguages(buffer, payloads, {
           analysisLanguages,
           retag,
           deleteTextOf,

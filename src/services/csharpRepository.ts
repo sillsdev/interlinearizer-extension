@@ -178,8 +178,11 @@ export class CSharpRepository implements AnalysisRepository {
     return this.command('findLinksBySegment', { keys: segmentIds });
   }
 
-  findLinksToAnalyses(analysisIds: string[]): Promise<AnalysisLinks> {
-    return this.command('findLinksToAnalyses', { ids: analysisIds });
+  findLinksToAnalyses(
+    analysisIds: string[],
+    statuses?: AssignmentStatus[],
+  ): Promise<AnalysisLinks> {
+    return this.command('findLinksToAnalyses', { ids: analysisIds, statuses });
   }
 
   findLinksInBooks(bookCodes: string[], statuses?: AssignmentStatus[]): Promise<AnalysisLinks> {
@@ -216,6 +219,10 @@ export class CSharpRepository implements AnalysisRepository {
 
   countTextByTag(): Promise<TextCountsByTag> {
     return this.command('countTextByTag', {});
+  }
+
+  findPayloadsWithTextIn(tag: string): Promise<AnalysisPayloads> {
+    return this.command('findPayloadsWithTextIn', { tag });
   }
 
   /** Nothing, since the host answers every lookup from its tables rather than a kept index. */

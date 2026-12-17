@@ -7,11 +7,19 @@ import type { ReactNode } from 'react';
 import {
   INTERNAL_NAV_TTL_MS,
   InterlinearNavProvider,
+  landedSegmentId,
   useInterlinearNav,
   usePublishedFocus,
+  useReaderSegmentIndex,
 } from '../../components/InterlinearNavContext';
 import { RECENTER_FADE_MS } from '../../components/recenter-fade';
-import { makeScrollGroupHook, type ScrollGroupTuple } from '../test-helpers';
+import {
+  makeScrollGroupHook,
+  makeVerseBook,
+  outlineOf,
+  tokenRefOf,
+  type ScrollGroupTuple,
+} from '../test-helpers';
 
 /** Renders {@link useInterlinearNav} inside a provider wired to the given scroll-group hook. */
 function renderNav(hook: () => ScrollGroupTuple) {
@@ -594,8 +602,158 @@ describe('InterlinearNavContext', () => {
     });
   });
 
+  const PLACE: SerializedVerseRef = { book: 'GEN', chapterNum: 1, verseNum: 2 };
+  const BOOK = makeVerseBook([
+    { sid: 'GEN 1:1', text: 'In the beginning' },
+    { sid: 'GEN 1:2', text: 'And the earth ' },
+    { heading: 's1', verseId: 'GEN 1:2', text: 'The Earth', charIndex: 14 },
+    { sid: 'GEN 1:2', text: 'was without form', charOffset: 14 },
+  ]);
+  const OUTLINE = outlineOf(BOOK.segments);
+  const [, firstOfVerse, heading, secondOfVerse] = OUTLINE;
+
+  describe('jump landings', () => {
+    const wordlessHeading = { ...heading, wordTokenCount: 0 };
+
+    it('names the landed segment while the reader stays at its verse', () => {
+      const { result } = renderNavMutable(PLACE);
+
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      expect(landedSegmentId(result.current.jumpLandings.get(), PLACE, undefined)).toBe(
+        secondOfVerse.id,
+      );
+    });
+
+    it('names no landed segment once the reader is at another verse', () => {
+      const { result } = renderNavMutable(PLACE);
+
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      expect(
+        landedSegmentId(result.current.jumpLandings.get(), { ...PLACE, verseNum: 1 }, undefined),
+      ).toBeUndefined();
+    });
+
+    it('names no landed segment that holds words once any word is focused, even the one focused before the jump', () => {
+      const { result } = renderNavMutable(PLACE);
+      const before = tokenRefOf(BOOK, 'earth');
+      act(() => result.current.publishedFocus.publish(before));
+
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      expect(landedSegmentId(result.current.jumpLandings.get(), PLACE, before)).toBeUndefined();
+    });
+
+    it('names a landed segment that holds no words while the focus it left stays', () => {
+      const { result } = renderNavMutable(PLACE);
+      const left = tokenRefOf(BOOK, 'earth');
+      act(() => result.current.publishedFocus.publish(left));
+
+      act(() => result.current.jumpLandings.record(wordlessHeading));
+
+      expect(landedSegmentId(result.current.jumpLandings.get(), PLACE, left)).toBe(heading.id);
+    });
+
+    it('names no landed segment that holds no words once the reader focuses another word', () => {
+      const { result } = renderNavMutable(PLACE);
+      act(() => result.current.publishedFocus.publish(tokenRefOf(BOOK, 'earth')));
+
+      act(() => result.current.jumpLandings.record(wordlessHeading));
+
+      expect(
+        landedSegmentId(result.current.jumpLandings.get(), PLACE, tokenRefOf(BOOK, 'without')),
+      ).toBeUndefined();
+    });
+
+    it('forgets the landing once the reader leaves its verse, and has none on returning', () => {
+      const { result, rerender, setRef } = renderNavMutable(PLACE);
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      setRef({ ...PLACE, verseNum: 3 });
+      rerender();
+      setRef({ ...PLACE });
+      rerender();
+
+      expect(result.current.jumpLandings.get()).toBeUndefined();
+    });
+
+    it('tells subscribers when it drops the landing', () => {
+      const { result, rerender, setRef } = renderNavMutable(PLACE);
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+      const onChange = jest.fn();
+      result.current.jumpLandings.subscribe(onChange);
+
+      setRef({ ...PLACE, verseNum: 3 });
+      rerender();
+
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a landing in another verse until the reader has arrived there and left', () => {
+      const { result, rerender, setRef } = renderNavMutable({ ...PLACE, verseNum: 1 });
+      act(() => result.current.jumpLandings.record(secondOfVerse));
+
+      setRef({ ...PLACE, verseNum: 3 });
+      rerender();
+      const onTheWay = result.current.jumpLandings.get();
+      setRef({ ...PLACE });
+      rerender();
+      const arrived = result.current.jumpLandings.get();
+      setRef({ ...PLACE, verseNum: 1 });
+      rerender();
+
+      expect(onTheWay?.segment.id).toBe(secondOfVerse.id);
+      expect(arrived?.segment.id).toBe(secondOfVerse.id);
+      expect(result.current.jumpLandings.get()).toBeUndefined();
+    });
+  });
+
+  describe('reader segment index', () => {
+    /** Renders the nav surface alongside the reader's segment index in `outline` at {@link PLACE}. */
+    function renderReaderIndex(outline: typeof OUTLINE | undefined) {
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <InterlinearNavProvider useWebViewScrollGroupScrRef={makeScrollGroupHook(PLACE)}>
+          {children}
+        </InterlinearNavProvider>
+      );
+      return renderHook(
+        () => ({ nav: useInterlinearNav(), index: useReaderSegmentIndex(outline, PLACE) }),
+        { wrapper },
+      );
+    }
+
+    it("places the reader at the verse's first segment before any focus or landing", () => {
+      const { result } = renderReaderIndex(OUTLINE);
+
+      expect(result.current.index).toBe(OUTLINE.indexOf(firstOfVerse));
+    });
+
+    it('places the reader at the segment holding the published focus', () => {
+      const { result } = renderReaderIndex(OUTLINE);
+
+      act(() => result.current.nav.publishedFocus.publish(tokenRefOf(BOOK, 'without')));
+
+      expect(result.current.index).toBe(OUTLINE.indexOf(secondOfVerse));
+    });
+
+    it('places the reader at the segment the last jump landed on', () => {
+      const { result } = renderReaderIndex(OUTLINE);
+
+      act(() => result.current.nav.jumpLandings.record(heading));
+
+      expect(result.current.index).toBe(OUTLINE.indexOf(heading));
+    });
+
+    it('places the reader nowhere without an outline', () => {
+      const { result } = renderReaderIndex(undefined);
+
+      expect(result.current.index).toBe(-1);
+    });
+  });
+
   describe('cross-book focus requests', () => {
-    it('hands a requested token to the book it belongs to', () => {
+    it('hands a requested token to the book it belongs to, as a plain request', () => {
       // The request must outlive the book load it triggers: the view that will focus the token
       // does not exist when the request is made.
       const { result } = renderNav(
@@ -604,7 +762,20 @@ describe('InterlinearNavContext', () => {
 
       act(() => result.current.requestFocusToken('LUK 2:4:0'));
 
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')).toEqual({
+        ref: 'LUK 2:4:0',
+        origin: 'request',
+      });
+    });
+
+    it('hands over the origin that the request was made with', () => {
+      const { result } = renderNav(
+        makeScrollGroupHook({ book: 'GEN', chapterNum: 1, verseNum: 1 }),
+      );
+
+      act(() => result.current.requestFocusToken('LUK 2:4:0', 'history'));
+
+      expect(result.current.consumeFocusRequest('LUK')?.origin).toBe('history');
     });
 
     it('hands the request over only once', () => {
@@ -635,7 +806,7 @@ describe('InterlinearNavContext', () => {
       });
 
       expect(result.current.focusRequestCount).not.toBe(claimedAt);
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
     });
 
     it('hands out nothing once a request is withdrawn', () => {
@@ -659,7 +830,7 @@ describe('InterlinearNavContext', () => {
       act(() => result.current.requestFocusToken('LUK 2:4:0'));
 
       expect(result.current.consumeFocusRequest('GEN')).toBeUndefined();
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
     });
 
     it('holds a request while navigation is still headed for its book', () => {
@@ -675,7 +846,7 @@ describe('InterlinearNavContext', () => {
       act(() => setRef({ book: 'LUK', chapterNum: 2, verseNum: 4 }));
       rerender();
 
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
     });
 
     it('abandons a request once navigation lands on a different book', () => {
@@ -702,8 +873,8 @@ describe('InterlinearNavContext', () => {
 
       act(() => result.current.requestFocusToken('LUK 2:4:0'));
 
-      expect(result.current.peekFocusRequest('LUK')).toBe('LUK 2:4:0');
-      expect(result.current.consumeFocusRequest('LUK')).toBe('LUK 2:4:0');
+      expect(result.current.peekFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
+      expect(result.current.consumeFocusRequest('LUK')?.ref).toBe('LUK 2:4:0');
     });
 
     it('shows no request to a book it does not name', () => {

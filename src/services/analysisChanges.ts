@@ -87,12 +87,13 @@ async function anyLinkedStale(
   analysisIds: readonly string[],
 ): Promise<boolean> {
   if (analysisIds.length === 0) return false;
-  const links = await repository.findLinksToAnalyses([...analysisIds]);
-  return [
-    ...links.tokenAnalysisLinks,
-    ...links.phraseAnalysisLinks,
-    ...links.segmentAnalysisLinks,
-  ].some(({ status }) => status === 'stale');
+  const links = await repository.findLinksToAnalyses([...analysisIds], ['stale']);
+  return (
+    links.tokenAnalysisLinks.length +
+      links.phraseAnalysisLinks.length +
+      links.segmentAnalysisLinks.length >
+    0
+  );
 }
 
 /**
@@ -182,8 +183,10 @@ export async function describeChange(
     });
 
   const queries: AnalysisQuery[] = [];
-  if (tokenPayloads.length > 0 || tokenLinks.length > 0)
-    queries.push('getCatalogRows', 'getConcordance');
+  if (tokenPayloads.length > 0 || tokenLinks.length > 0) queries.push('getCatalogRows');
+  // Moving boundaries changes which words a concordance segment scope covers.
+  if (tokenPayloads.length > 0 || tokenLinks.length > 0 || resegmented.length > 0)
+    queries.push('getConcordance');
   if (
     resegmented.length > 0 ||
     links.some(({ status }) => status === 'stale') ||

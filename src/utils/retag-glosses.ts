@@ -1,10 +1,5 @@
-import type {
-  MultiString,
-  PhraseAnalysis,
-  SegmentAnalysis,
-  TextAnalysis,
-  TokenAnalysis,
-} from 'interlinearizer';
+import type { MultiString, PhraseAnalysis, SegmentAnalysis, TokenAnalysis } from 'interlinearizer';
+import type { AnalysisPayloads } from '../types/analysis-repository';
 import { isLanguageTextCounts, type LanguageTextCounts } from './text-counts';
 
 /** How many glosses and free translations a retag moved, and how many it left where they were. */
@@ -84,7 +79,7 @@ function retagMultiString(
  * as skipped.
  */
 export function retagGlosses(
-  analysis: TextAnalysis,
+  analysis: AnalysisPayloads,
   from: string,
   to: string,
   now: string,

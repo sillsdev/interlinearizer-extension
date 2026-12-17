@@ -1,14 +1,7 @@
-import { ArrowUpDown } from 'lucide-react';
-import {
-  SearchBar,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from 'platform-bible-react';
+import { SearchBar } from 'platform-bible-react';
 import { formatReplacementString, type LanguageStrings } from 'platform-bible-utils';
 import CatalogFilterPopover, { FILTER_STRING_KEYS } from './CatalogFilterPopover';
+import SortSelect from './SortSelect';
 import {
   USAGE_SORTS,
   type CatalogFacets,
@@ -104,36 +97,16 @@ export default function CatalogQueryControls({
       />
 
       <div className="tw:flex tw:items-center tw:gap-2">
-        <Select
-          onValueChange={(value) => {
-            /* v8 ignore next -- the select only ever reports back one of the keys it was given */
-            if (isSortKey(value)) onSortChange(value);
-          }}
-          // Selects no option while reversed, so that picking the current key still reports a change.
-          value={reversed ? '' : sort}
-        >
-          <SelectTrigger
-            aria-label={localizedStrings['%interlinearizer_analysisCatalog_sort%']}
-            className="tw:min-w-0 tw:flex-1"
-            data-testid="catalog-sort"
-            size="sm"
-          >
-            <ArrowUpDown className="tw:size-4 tw:shrink-0 tw:opacity-60" />
-            <SelectValue placeholder={sortLabel(sort)} />
-          </SelectTrigger>
-          <SelectContent>
-            {sortKeys.map((sortKey) => (
-              <SelectItem
-                data-testid={`catalog-sort-${sortKey}`}
-                disabled={filters.zeroUsages && USAGE_SORTS.has(sortKey)}
-                key={sortKey}
-                value={sortKey}
-              >
-                {sortLabel(sortKey)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SortSelect
+          ariaLabel={localizedStrings['%interlinearizer_analysisCatalog_sort%']}
+          isDisabled={(sortKey) => Boolean(filters.zeroUsages) && USAGE_SORTS.has(sortKey)}
+          keys={sortKeys}
+          labelOf={sortLabel}
+          onSortChange={onSortChange}
+          reversed={reversed}
+          sort={sort}
+          testId="catalog-sort"
+        />
 
         <CatalogFilterPopover
           analysisLanguageName={analysisLanguageName}

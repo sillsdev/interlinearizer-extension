@@ -1,6 +1,7 @@
 import type {
   AssignmentStatus,
   DraftProject,
+  MultiString,
   PhraseAnalysis,
   PhraseAnalysisLink,
   SegmentAnalysis,
@@ -23,6 +24,11 @@ import { analysisHasFreeTranslations } from '../utils/free-translations';
 import { jsonCopy } from '../utils/json-copy';
 import { countTextOfEveryTag, type TextCountsByTag } from '../utils/text-counts';
 import type { AnalysisIndex } from './analysisIndex';
+
+/** Whether `text` holds a value under `tag`, blank or not. */
+function holdsTag(text: MultiString | undefined, tag: string): boolean {
+  return text?.[tag] !== undefined;
+}
 
 /** An index, with the draft whose records it is kept over. */
 export type IndexedDraft = {
@@ -52,6 +58,7 @@ export abstract class IndexedRepository implements Pick<
   | 'countApprovals'
   | 'summarizeTokenAnalyses'
   | 'countTextByTag'
+  | 'findPayloadsWithTextIn'
   | 'checkIndexes'
 > {
   async getWholeDraft(): Promise<DraftProject> {
@@ -99,8 +106,11 @@ export abstract class IndexedRepository implements Pick<
     return this.query((index) => index.findLinksBySegment(segmentIds));
   }
 
-  findLinksToAnalyses(analysisIds: string[]): Promise<AnalysisLinks> {
-    return this.query((index) => index.findLinksToAnalyses(analysisIds));
+  findLinksToAnalyses(
+    analysisIds: string[],
+    statuses?: AssignmentStatus[],
+  ): Promise<AnalysisLinks> {
+    return this.query((index) => index.findLinksToAnalyses(analysisIds, statuses));
   }
 
   findLinksInBooks(bookCodes: string[], statuses?: AssignmentStatus[]): Promise<AnalysisLinks> {
@@ -149,6 +159,28 @@ export abstract class IndexedRepository implements Pick<
    */
   async countTextByTag(): Promise<TextCountsByTag> {
     return countTextOfEveryTag((await this.indexed()).draft.analysis);
+  }
+
+  /**
+   * The payloads holding text under `tag`, blank text included: a token analysis's gloss or one of
+   * its morphemes' glosses, a phrase analysis's gloss, or a segment analysis's free translation.
+   *
+   * @throws Whatever loading the stored records throws.
+   */
+  async findPayloadsWithTextIn(tag: string): Promise<AnalysisPayloads> {
+    const { tokenAnalyses, phraseAnalyses, segmentAnalyses } = (await this.indexed()).draft
+      .analysis;
+    return jsonCopy({
+      tokenAnalyses: tokenAnalyses.filter(
+        ({ gloss, morphemes }) =>
+          holdsTag(gloss, tag) ||
+          (morphemes ?? []).some((morpheme) => holdsTag(morpheme.gloss, tag)),
+      ),
+      phraseAnalyses: phraseAnalyses.filter(({ gloss }) => holdsTag(gloss, tag)),
+      segmentAnalyses: segmentAnalyses.filter(({ freeTranslation }) =>
+        holdsTag(freeTranslation, tag),
+      ),
+    });
   }
 
   /**

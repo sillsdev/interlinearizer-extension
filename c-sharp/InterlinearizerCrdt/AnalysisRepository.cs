@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Interlinearizer.Crdt.Entities;
 using SIL.Harmony;
 using SIL.Harmony.Changes;
+using SIL.Harmony.Db;
 
 namespace Interlinearizer.Crdt;
 
@@ -228,14 +229,18 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         return Query<SegmentAnalysisLink>(q => q.Where(l => ids.Contains(l.SegmentId)));
     }
 
-    /// <summary>The links of every kind to any of <paramref name="analysisIds"/>.</summary>
-    public async Task<AnalysisLinks> FindLinksToAnalyses(IReadOnlyCollection<Guid> analysisIds)
+    /// <summary>
+    /// The links of every kind to any of <paramref name="analysisIds"/>, limited to
+    /// <paramref name="statuses"/> when given.
+    /// </summary>
+    public async Task<AnalysisLinks> FindLinksToAnalyses(IReadOnlyCollection<Guid> analysisIds, IReadOnlyCollection<AssignmentStatus>? statuses = null)
     {
         var ids = analysisIds.ToList();
+        var wanted = statuses?.ToList();
         return new AnalysisLinks(
-            await Query<TokenAnalysisLink>(q => q.Where(l => ids.Contains(l.AnalysisId))),
-            await Query<PhraseAnalysisLink>(q => q.Where(l => ids.Contains(l.AnalysisId))),
-            await Query<SegmentAnalysisLink>(q => q.Where(l => ids.Contains(l.AnalysisId))));
+            await Query<TokenAnalysisLink>(q => ToAnalyses(q, ids, wanted)),
+            await Query<PhraseAnalysisLink>(q => ToAnalyses(q, ids, wanted)),
+            await Query<SegmentAnalysisLink>(q => ToAnalyses(q, ids, wanted)));
     }
 
     /// <summary>
@@ -382,6 +387,20 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
             tag => new LanguageTextCounts(glosses.GetValueOrDefault(tag), freeTranslations.GetValueOrDefault(tag)));
     }
 
+    /// <summary>
+    /// The payloads holding text under <paramref name="tag"/>, blank text included: a token
+    /// analysis's gloss or one of its morphemes', a phrase analysis's gloss, or a segment analysis's
+    /// free translation.
+    /// </summary>
+    public async Task<AnalysisPayloads> FindPayloadsWithTextIn(string tag) => new(
+        (await Query<TokenAnalysis>(q => q))
+            .Where(a => HoldsTag(a.Gloss, tag) || (a.Morphemes ?? []).Any(m => HoldsTag(m.Gloss, tag)))
+            .ToList(),
+        (await Query<PhraseAnalysis>(q => q)).Where(a => HoldsTag(a.Gloss, tag)).ToList(),
+        (await Query<SegmentAnalysis>(q => q)).Where(a => HoldsTag(a.FreeTranslation, tag)).ToList());
+
+    private static bool HoldsTag(MultiString? text, string tag) => text?.ContainsKey(tag) == true;
+
     private sealed record LinkedToken(Guid AnalysisId, AssignmentStatus Status, string TokenRef);
 
     private static HashSet<string> TokensWith(IEnumerable<LinkedToken> links, AssignmentStatus status) =>
@@ -428,6 +447,13 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
         Query<TokenAnalysisLink, Approval>(q => q
             .Where(l => l.Status == AssignmentStatus.Approved && tokenRefs.Contains(l.TokenRef))
             .Select(l => new Approval(l.Id, l.AnalysisId, l.TokenRef, l.NormalizedForm, l.UpdatedAt)));
+
+    private static IQueryable<T> ToAnalyses<T>(IQueryable<T> links, List<Guid> ids, List<AssignmentStatus>? statuses)
+        where T : AnalysisLink
+    {
+        var toAnalyses = links.Where(l => ids.Contains(l.AnalysisId));
+        return statuses is null ? toAnalyses : toAnalyses.Where(l => statuses.Contains(l.Status));
+    }
 
     private static IQueryable<T> InBooks<T>(IQueryable<T> links, List<string> books, List<AssignmentStatus>? statuses)
         where T : AnalysisLink
@@ -487,11 +513,22 @@ public class AnalysisRepository(DataModel dataModel, InterlinearizerCrdtDbContex
     {
         var deleted = new Dictionary<Guid, IObjectBase>();
         if (unstoredCreateIds.Count == 0) return deleted;
-        var everStored = await db.Snapshots.Where(s => unstoredCreateIds.Contains(s.EntityId)).Select(s => s.EntityId).Distinct().ToListAsync();
-        foreach (var id in everStored)
+        // One query reads the snapshots of all the ids, because a query per id makes undoing a large delete take tens of seconds.
+        var latest = new Dictionary<Guid, ObjectSnapshot>();
+        await foreach (var snapshot in db.Snapshots.AsNoTracking().Include(s => s.Commit)
+                           .Where(s => unstoredCreateIds.Contains(s.EntityId)).DefaultOrder().AsAsyncEnumerable())
         {
-            var previous = (await dataModel.GetLatestSnapshotByObjectId(id)).Entity;
-            var kind = kinds.First(k => k.CreateIds.Contains(id));
+            latest[snapshot.EntityId] = snapshot;
+        }
+        var kindOf = new Dictionary<Guid, IKindChanges>();
+        foreach (var kind in kinds)
+        {
+            foreach (var id in kind.CreateIds) kindOf.TryAdd(id, kind);
+        }
+        foreach (var (id, snapshot) in latest)
+        {
+            var previous = snapshot.Entity;
+            var kind = kindOf[id];
             var previousAs = kinds.FirstOrDefault(k => k.IsKindOf(previous))?.Name
                 ?? (previous is InterlinearProject ? "interlinear project" : previous.GetType().Name);
             if (previousAs != kind.Name) throw new ArgumentException($"The {kind.Name} {id} has been stored as kind {previousAs}", "changes");

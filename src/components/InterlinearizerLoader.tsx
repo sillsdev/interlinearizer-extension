@@ -70,7 +70,7 @@ import useProjectBookIds from '../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../hooks/useStaleAnalysisDismissal';
 import useWritingSystem from '../hooks/useWritingSystem';
 import useProjectTextDirection from '../hooks/useProjectTextDirection';
-import type { ReviewTarget, OutlineSegment } from '../types/segment-pages';
+import type { ReviewTarget } from '../types/segment-pages';
 import { heldSurfaceText } from '../utils/page-indexes';
 import { perfMark, perfTrack } from '../utils/perf-marks';
 import { isInterlinearProjectSummary } from '../types/type-guards';
@@ -104,12 +104,16 @@ import { Pt9ReadOnlyIntroModal } from './modals/Pt9ReadOnlyIntroModal';
 import { usePt9ImportProbe } from '../hooks/usePt9ImportAvailability';
 import { DiscardChangesModal, type DiscardScope } from './modals/DiscardChangesModal';
 import ScriptureNavControls from './controls/ScriptureNavControls';
-import { InterlinearNavProvider, useInterlinearNav, type FadePhase } from './InterlinearNavContext';
+import {
+  InterlinearNavProvider,
+  landedSegmentId,
+  useInterlinearNav,
+  type FadePhase,
+} from './InterlinearNavContext';
 import { RECENTER_FADE_TRANSITION_STYLE } from './recenter-fade';
 import { TextDirectionProvider } from './TextDirectionContext';
 import {
   firstVerseNumber,
-  isSameVerse,
   segmentContainsVerse,
   toSerializedVerseRef,
   verseOfId,
@@ -518,6 +522,7 @@ function InterlinearizerLoaderInner({
     cancelFocusRequest,
     requestRecenter,
     publishedFocus,
+    jumpLandings,
   } = useInterlinearNav();
   const [localizedStrings, stringsLoading] = useLocalizedStrings(STRING_KEYS);
 
@@ -1055,7 +1060,7 @@ function InterlinearizerLoaderInner({
           : VIEW_PHRASE_MODE,
       );
       if (step?.location) {
-        requestFocusToken(step.location);
+        requestFocusToken(step.location, 'history');
         navigate(verseOfId(step.location));
       } else if (step?.summary) {
         const { kind, ...replacers } = step.summary;
@@ -1528,15 +1533,6 @@ function InterlinearizerLoaderInner({
   }, [pages, setSidePanel]);
 
   /**
-   * The segment the last jump to a stale free translation landed on. When the segment holds no
-   * words, `focus` is the focus that the jump left in place. Otherwise `focus` is `undefined`,
-   * because the jump moved focus into the segment.
-   */
-  const lastStaleJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
-    undefined,
-  );
-
-  /**
    * Takes the reader to the next segment showing a stale free translation the notice reports,
    * wrapping around, and turns the free translation line on to show it.
    */
@@ -1544,25 +1540,16 @@ function InterlinearizerLoaderInner({
     /* v8 ignore next -- the notice shows only once a book has loaded */
     if (!pages) return;
     const focus = publishedFocus.get();
-    const lastJump = lastStaleJumpRef.current;
-    // A reseed on landing in another verse withdraws the published focus without the reader moving.
-    const stayedPut =
-      lastJump !== undefined &&
-      isSameVerse(lastJump.segment.startRef, activeScrRef) &&
-      (focus === undefined || focus === lastJump.focus);
     const target = nextSegmentAmong(
       pages.outline,
       staleFreeTranslationSegmentIds,
       focus,
       activeScrRef,
-      stayedPut ? lastJump.segment.id : undefined,
+      landedSegmentId(jumpLandings.get(), activeScrRef, focus),
     );
     /* v8 ignore next -- the notice offers this only while a segment of the book shows one */
     if (!target) return;
-    lastStaleJumpRef.current = {
-      segment: target,
-      focus: target.wordTokenCount > 0 ? undefined : focus,
-    };
+    jumpLandings.record(target);
     if (!showFreeTranslation) handleShowFreeTranslationChange(true);
     if (target.wordTokenCount > 0) requestFocusToken(target.id);
     else cancelFocusRequest();
@@ -1574,6 +1561,7 @@ function InterlinearizerLoaderInner({
     pages,
     staleFreeTranslationSegmentIds,
     publishedFocus,
+    jumpLandings,
     activeScrRef,
     showFreeTranslation,
     handleShowFreeTranslationChange,
@@ -1583,14 +1571,6 @@ function InterlinearizerLoaderInner({
     navigate,
   ]);
 
-  /**
-   * The segment that the last review jump landed on. When the segment holds no words, `focus` is
-   * the focus that the jump left in place. Otherwise `focus` is `undefined`, because the jump moved
-   * focus into the segment.
-   */
-  const lastReviewJumpRef = useRef<{ segment: OutlineSegment; focus: string | undefined }>(
-    undefined,
-  );
   const scrRefBookRef = useLatestRef(scrRef.book);
   const activeScrRefRef = useLatestRef(activeScrRef);
   const sessionIdRef = useLatestRef(session?.sessionId);
@@ -1618,12 +1598,6 @@ function InterlinearizerLoaderInner({
       );
       const place = activeScrRefRef.current;
       const focus = publishedFocus.get();
-      const lastJump = lastReviewJumpRef.current;
-      // A reseed on landing in another verse withdraws the published focus without the reader moving.
-      const stayedPut =
-        lastJump !== undefined &&
-        isSameVerse(lastJump.segment.startRef, place) &&
-        (focus === undefined || focus === lastJump.focus);
       const json = await papi.commands.sendCommand('interlinearizer.findSegmentToReview', {
         sessionId: session.sessionId,
         bookId: pages.bookRef,
@@ -1631,7 +1605,7 @@ function InterlinearizerLoaderInner({
         direction,
         scrRef: place,
         focusedTokenRef: focus,
-        landedSegmentId: stayedPut ? lastJump.segment.id : undefined,
+        landedSegmentId: landedSegmentId(jumpLandings.get(), place, focus),
       });
       // A jump into a book that the reader has since left would drag them back into it.
       // A lookup that the view's former session answered names a segment of another analysis.
@@ -1657,10 +1631,7 @@ function InterlinearizerLoaderInner({
         tokenRef,
         staleFreeTranslationOnly,
       }: ReviewTarget = JSON.parse(json);
-      lastReviewJumpRef.current = {
-        segment: target,
-        focus: target.wordTokenCount > 0 ? undefined : focus,
-      };
+      jumpLandings.record(target);
       if (staleFreeTranslationOnly && !showFreeTranslation) handleShowFreeTranslationChange(true);
       if (tokenRef !== undefined) requestFocusToken(tokenRef);
       else if (target.wordTokenCount > 0) requestFocusToken(target.id);
@@ -1676,6 +1647,7 @@ function InterlinearizerLoaderInner({
       scrRefBookRef,
       sessionIdRef,
       publishedFocus,
+      jumpLandings,
       activeScrRefRef,
       webViewId,
       showFreeTranslation,
@@ -2049,8 +2021,8 @@ function InterlinearizerLoaderInner({
             {keptPanels.includes('concordance') && (
               <SidePanelSlot isActive={sidePanel === 'concordance'} view="concordance">
                 <ConcordancePanel
-                  currentBook={scrRef.book}
-                  currentBookName={currentBookName}
+                  currentRef={activeScrRef}
+                  outline={pages?.outline}
                   localizedStrings={localizedStrings}
                   onClose={handleConcordanceClose}
                   onShowCatalog={handleShowCatalog}

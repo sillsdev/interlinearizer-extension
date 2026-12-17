@@ -18,7 +18,7 @@ import { isWordToken } from '../types/type-guards';
 import { outlineRangeOf, type PageIndexes } from '../utils/page-indexes';
 import { perfMark, perfMarksEnabled } from '../utils/perf-marks';
 import { isSameVerse, segmentContainsVerse, toSerializedVerseRef } from '../utils/verse-ref';
-import { useInterlinearNav, verseKey } from './InterlinearNavContext';
+import { type FocusRequestOrigin, useInterlinearNav, verseKey } from './InterlinearNavContext';
 
 /**
  * Where a focus change came from, recorded _at the call site_ rather than reconstructed by the
@@ -32,9 +32,11 @@ import { useInterlinearNav, verseKey } from './InterlinearNavContext';
  * - `list` — a click or focus inside the segment list.
  * - `reseed` — focus following the reference rather than driving it, when a navigation lands
  *   somewhere the focused token cannot stay.
- * - `request` — a focus asked for from outside the views, claimed by the book that resolves it.
+ * - `request` — a focus asked for from outside the views, other than by undo or redo, claimed by the
+ *   book that resolves it.
+ * - `history` — a focus request made by undo or redo.
  */
-export type FocusOrigin = 'seed' | 'strip' | 'list' | 'reseed' | 'request';
+export type FocusOrigin = 'seed' | 'strip' | 'list' | 'reseed' | FocusRequestOrigin;
 
 /** The focused word token together with the origin of the write that put it there. */
 export type Focus = Readonly<{
@@ -260,13 +262,13 @@ export function FocusProvider({ pages, scrRef, indexes, children }: FocusProvide
   if (storeRef.current === undefined) {
     // Seeded from a pending request so the views mount already framing it; the claim follows.
     const requested = peekFocusRequest(pages.bookRef);
-    const target = requested === undefined ? undefined : requestedToken(requested);
+    const target = requested === undefined ? undefined : requestedToken(requested.ref);
     const seed = activeSeed();
     /* v8 ignore next -- the pages publish once the active verse's page has loaded */
     if (seed === 'unloaded') reseedPendingRef.current = true;
     storeRef.current =
       target !== undefined
-        ? createFocusStore(target, 'request')
+        ? createFocusStore(target, requested?.origin)
         : createFocusStore(seed === 'unloaded' ? undefined : seed);
   }
   const store = storeRef.current;
@@ -355,11 +357,11 @@ export function FocusProvider({ pages, scrRef, indexes, children }: FocusProvide
     // Claiming clears it, so a run that finds nothing left is a no-op.
     const requested = peekFocusRequest(pages.bookRef);
     if (requested !== undefined) {
-      const target = requestedToken(requested);
+      const target = requestedToken(requested.ref);
       if (target !== undefined) {
         consumeFocusRequest(pages.bookRef);
         reseedPendingRef.current = false;
-        store.write(target, 'request');
+        store.write(target, requested.origin);
         // A write naming the focused token moves nothing, so the claim itself marks the choice.
         markChosen();
         return;
@@ -367,9 +369,9 @@ export function FocusProvider({ pages, scrRef, indexes, children }: FocusProvide
       // Once its page has loaded, a request that still matches nothing is dropped rather than held:
       // a request outliving the load it was made for would fire on an unrelated navigation. Logged
       // because the drop is otherwise invisible.
-      if (!awaitsPage(requested)) {
+      if (!awaitsPage(requested.ref)) {
         consumeFocusRequest(pages.bookRef);
-        logger.warn(`Interlinearizer: focus request "${requested}" matched no word token`);
+        logger.warn(`Interlinearizer: focus request "${requested.ref}" matched no word token`);
       }
     }
 

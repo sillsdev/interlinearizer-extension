@@ -397,11 +397,11 @@ export interface AnalysisRepository {
   findLinksBySegment(segmentIds: string[]): Promise<SegmentAnalysisLink[]>;
 
   /**
-   * The links of every kind to any of `analysisIds`.
+   * The links of every kind to any of `analysisIds`, limited to `statuses` when given.
    *
    * @throws Whatever {@link AnalysisRepository.exportAll} throws.
    */
-  findLinksToAnalyses(analysisIds: string[]): Promise<AnalysisLinks>;
+  findLinksToAnalyses(analysisIds: string[], statuses?: AssignmentStatus[]): Promise<AnalysisLinks>;
 
   /**
    * The links of every kind into any of `bookCodes`, limited to `statuses` when given.
@@ -475,6 +475,14 @@ export interface AnalysisRepository {
    * @throws Whatever {@link AnalysisRepository.exportAll} throws.
    */
   countTextByTag(): Promise<TextCountsByTag>;
+
+  /**
+   * The payloads holding text under `tag`, blank text included: a token analysis's gloss or one of
+   * its morphemes' glosses, a phrase analysis's gloss, or a segment analysis's free translation.
+   *
+   * @throws Whatever {@link AnalysisRepository.exportAll} throws.
+   */
+  findPayloadsWithTextIn(tag: string): Promise<AnalysisPayloads>;
 
   /**
    * Reports where the derived indexes the repository keeps differ from ones built afresh from its

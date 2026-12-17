@@ -3,7 +3,6 @@
 import papi, { logger } from '@papi/frontend';
 import { useData, useProjectSetting, useSetting } from '@papi/frontend/react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useEvent } from 'platform-bible-react';
 import { useGloss, useGlossDispatch } from '../../components/AnalysisStore';
 import InterlinearizerLoader from '../../components/InterlinearizerLoader';
 import { MOVE_STALL_MS } from '../../hooks/useSessionProject';
@@ -14,7 +13,12 @@ import useLostBoundaryDismissal from '../../hooks/useLostBoundaryDismissal';
 import useOptimisticBooleanSetting from '../../hooks/useOptimisticBooleanSetting';
 import useProjectBookIds from '../../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../../hooks/useStaleAnalysisDismissal';
-import { fakeHost, replyProjectMissing, STORED_PROJECT } from '../cache/fake-host';
+import {
+  fakeHost,
+  relayMoveProgress,
+  replyProjectMissing,
+  STORED_PROJECT,
+} from '../cache/fake-host';
 import { ref } from '../cache/session-source';
 import { makeScrollGroupHook, makeWebViewState } from '../test-helpers';
 import { mockKeyAsValueLocalizedStrings } from './test-helpers';
@@ -409,15 +413,9 @@ describe('InterlinearizerLoader moving to the C# store', () => {
    * @returns A relay of the move's progress to the loader.
    */
   async function renderMoving(strings: Record<string, string>) {
-    const moveEvent = () => () => true;
     await fakeHost(undefined, (command) =>
       command === 'interlinearizer.openSession' ? new Promise(() => {}) : undefined,
     );
-    jest
-      .mocked(papi.network.getNetworkEvent)
-      .mockImplementation((name: string) =>
-        name === 'interlinearizer.onStoreMoveProgress' ? moveEvent : () => () => true,
-      );
     mockKeyAsValueLocalizedStrings(strings);
     // Inside `act`, so the view's lexicon lookup settles before the test goes on.
     await act(async () => {
@@ -431,13 +429,8 @@ describe('InterlinearizerLoader moving to the C# store', () => {
         />,
       );
     });
-    return (moved: number, total: number) => {
-      const handler = [...jest.mocked(useEvent).mock.calls]
-        .reverse()
-        .find(([event]) => event === moveEvent)?.[1];
-      if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
-      act(() => handler({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved, total }));
-    };
+    return (moved: number, total: number) =>
+      relayMoveProgress({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved, total });
   }
 
   it('shows how far the move has got while the session opens', async () => {

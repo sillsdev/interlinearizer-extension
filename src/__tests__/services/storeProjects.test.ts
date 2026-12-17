@@ -141,11 +141,7 @@ describe('copyAnalysisInto', () => {
       },
     });
 
-    await copyAnalysisInto(
-      target,
-      { analysis: analysisOfBeginning(), analysisLanguages: ['en'] },
-      'copy',
-    );
+    await copyAnalysisInto(target, { analysis: analysisOfBeginning(), analysisLanguages: ['en'] });
 
     const { analysis } = await target.getWholeDraft();
     expect(analysis.tokenAnalyses).toStrictEqual([
@@ -156,36 +152,6 @@ describe('copyAnalysisInto', () => {
     ]);
   });
 
-  it('returns the changes that put back what the target stored before the copy', async () => {
-    const target = memoryRepository();
-    const before = {
-      ...emptyDraft(SOURCE),
-      analysisLanguages: ['en'],
-      analysis: {
-        ...emptyAnalysis(),
-        tokenAnalyses: [{ id: 'old', ...FIXTURE_STAMPS, surfaceText: 'earlier' }],
-      },
-    };
-    await seedRepository(target, before);
-    const scopeBefore = await target.getScope();
-
-    const undo = await copyAnalysisInto(
-      target,
-      {
-        analysis: analysisOfBeginning(),
-        analysisLanguages: ['fr'],
-        targetProjectId: 'tgt',
-        segmentation: MOVED_BOUNDARY,
-      },
-      'copy',
-    );
-    await target.apply(undo);
-
-    const { analysis } = await target.getWholeDraft();
-    expect(analysis).toStrictEqual(before.analysis);
-    await expect(target.getScope()).resolves.toStrictEqual(scopeBefore);
-  });
-
   it("gives the target the copy's languages, target project and boundaries, keeping its description", async () => {
     const target = memoryRepository();
     await seedRepository(target, {
@@ -193,24 +159,19 @@ describe('copyAnalysisInto', () => {
       analysisLanguages: ['en'],
       suggestedDescription: 'kept',
     });
-    const segmentation = MOVED_BOUNDARY;
 
-    await copyAnalysisInto(
-      target,
-      {
-        analysis: emptyAnalysis(),
-        analysisLanguages: ['fr'],
-        targetProjectId: 'tgt',
-        segmentation,
-      },
-      'copy',
-    );
+    await copyAnalysisInto(target, {
+      analysis: emptyAnalysis(),
+      analysisLanguages: ['fr'],
+      targetProjectId: 'tgt',
+      segmentation: MOVED_BOUNDARY,
+    });
 
     await expect(target.getScope()).resolves.toMatchObject({
       analysisLanguages: ['fr'],
       targetProjectId: 'tgt',
       suggestedDescription: 'kept',
-      segmentation,
+      segmentation: MOVED_BOUNDARY,
     });
   });
 
@@ -223,11 +184,7 @@ describe('copyAnalysisInto', () => {
       segmentation: MOVED_BOUNDARY,
     });
 
-    await copyAnalysisInto(
-      target,
-      { analysis: emptyAnalysis(), analysisLanguages: ['en'] },
-      'copy',
-    );
+    await copyAnalysisInto(target, { analysis: emptyAnalysis(), analysisLanguages: ['en'] });
 
     const scope = await target.getScope();
     expect(scope.targetProjectId).toBeUndefined();

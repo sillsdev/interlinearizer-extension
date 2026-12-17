@@ -181,6 +181,12 @@ async function activateAndGetHandler<T>(commandName: string): Promise<T> {
 const NEWER_DRAFT_REFUSAL =
   'Interlinearizer: draft has model version 2, which is newer than this build supports (1)';
 
+/** The summary of a Paratext 9 import over `src-project`. */
+const IMPORTED_SUMMARY = toProjectSummary({
+  ...makeStubProject('import-id'),
+  pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
+});
+
 /** Activates the extension and returns the `interlinearizer.openForWebView` handler. */
 const getOpenForWebViewHandler = () =>
   activateAndGetHandler<(webViewId?: string) => Promise<string | undefined>>(
@@ -2649,16 +2655,9 @@ describe('main', () => {
 
     it('keeps the C# store off, logging why, when reading the stored choice fails', async () => {
       jest.mocked(projectStorage.getCSharpStore).mockRejectedValue(new Error('disk'));
-      jest
-        .mocked(projectStorage.getProjectSummary)
-        .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
-      // A delete waits for the host only while projects open on the C# store.
-      jest.mocked(sendRepositoryCommand).mockReturnValue(new Promise(() => {}));
-      const { deleteProject } = await activateSessionCommands();
+      const { projectsOpenOnCSharpStore } = await activateSessionCommands();
 
-      await deleteProject('proj-1');
-
-      expect(projectStorage.deleteProject).toHaveBeenCalledWith(expect.anything(), 'proj-1');
+      await expect(projectsOpenOnCSharpStore()).resolves.toBe(false);
       expect(__mockLogger.error).toHaveBeenCalledWith(
         'Interlinearizer: could not read whether the C# store is on; it stays off',
         expect.any(Error),
@@ -2827,12 +2826,7 @@ describe('main', () => {
 
       it('refuses to save over a Paratext 9 import', async () => {
         const { sessionId, saveDraftToProject } = await openOnCSharpStore();
-        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(
-          toProjectSummary({
-            ...makeStubProject('import-id'),
-            pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
-          }),
-        );
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(IMPORTED_SUMMARY);
 
         await expect(saveDraftToProject(sessionId, 'src-project', 'import-id')).rejects.toThrow(
           'cannot save over the Paratext 9 import import-id',
@@ -2956,12 +2950,7 @@ describe('main', () => {
 
       it('leaves the host alone when deleting a Paratext 9 import', async () => {
         const { deleteProject } = await openOnCSharpStore();
-        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(
-          toProjectSummary({
-            ...makeStubProject('import-id'),
-            pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
-          }),
-        );
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(IMPORTED_SUMMARY);
 
         await deleteProject('import-id');
 
@@ -3015,16 +3004,9 @@ describe('main', () => {
     });
 
     it("opens a Paratext 9 import's session read-only, found among the source's projects", async () => {
-      const imported = {
-        ...makeStubProject('import-id'),
-        pt9Import: { fileHashes: {}, importedAt: '2026-02-01T00:00:00.000Z' },
-      };
       jest
         .mocked(projectStorage.getProjectSummariesForSource)
-        .mockResolvedValue([
-          toProjectSummary(makeStubProject('other-id')),
-          toProjectSummary(imported),
-        ]);
+        .mockResolvedValue([toProjectSummary(makeStubProject('other-id')), IMPORTED_SUMMARY]);
       jest
         .mocked(projectStorage.openPt9ImportRepository)
         .mockReturnValue(await stubRepository(emptyDraft('src-project'), true));

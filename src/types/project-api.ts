@@ -79,11 +79,7 @@ export type ProjectApi = {
    * or discard.
    */
   onCSharpStore: boolean;
-  /**
-   * Whether interlinear projects open on the C# store, or `undefined` until the host has said. New
-   * then creates the project before opening it, and Open opens the project itself rather than
-   * copying it into the draft.
-   */
+  /** Whether interlinear projects open on the C# store, or `undefined` until the host has said. */
   projectsOpenOnCSharpStore: boolean | undefined;
   /** Returns the draft's envelope as of the moment of the call; `undefined` before the first read. */
   getDraftSnapshot: () => DraftEnvelope | undefined;

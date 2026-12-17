@@ -281,13 +281,14 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     },
   },
   'interlinearizer.saveDraftToProject': {
-    summary: "Copy a source project's stored draft into an existing interlinearizer project",
+    summary:
+      "Copy a source project's stored draft, or the project of a session on the C# store, into an existing interlinearizer project",
     params: [
       {
         name: 'sessionId',
         required: true,
         summary:
-          'The session editing the draft; the copy runs in its turn, and its history marks the draft saved',
+          'The session whose draft or project is copied; the copy runs in its turn, and a session on a draft then marks its draft saved',
         schema: { type: 'string' },
       },
       {
@@ -306,7 +307,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
         name: 'config',
         required: false,
         summary:
-          "The project's target to set in the same write, along with the draft's analysis languages, a missing target clearing the binding; omit to leave its configuration unchanged",
+          "The project's target to set in the same write, along with the draft's analysis languages, a missing target clearing the binding; omit to leave its configuration unchanged; a session on the C# store ignores it",
         schema: {
           type: 'object',
           properties: {
@@ -323,13 +324,14 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     },
   },
   'interlinearizer.saveDraftAsProject': {
-    summary: "Create an interlinearizer project holding a copy of a source project's draft",
+    summary:
+      "Create an interlinearizer project holding a copy of a source project's draft, or of the project of a session on the C# store",
     params: [
       {
         name: 'sessionId',
         required: true,
         summary:
-          'The session editing the draft; the copy runs in its turn, and when no book is left out, its history marks the draft saved',
+          'The session whose draft or project is copied; the copy runs in its turn, and a session on a draft then marks its draft saved when no book is left out',
         schema: { type: 'string' },
       },
       {
@@ -567,7 +569,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.openSession': {
     summary:
-      "Open a session on a source project's draft, or read-only on its Paratext 9 import, closing the source's earlier session",
+      "Open a session on a source project's draft, or read-only on its Paratext 9 import, closing the source's earlier session. While the C# store is on, a session on an interlinear project opens there, first moving any analysis that the saved project holds and reporting onStoreMoveProgress",
     params: argsParam('The source project, and the interlinear project to open with it', [
       {
         name: 'sourceProjectId',
@@ -1384,7 +1386,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.setCSharpStore': {
     summary:
-      'Turn on or off opening interlinear projects other than Paratext 9 imports on the C# store, for sessions opened from now on',
+      'Turn on or off opening interlinear projects other than Paratext 9 imports on the C# store, for sessions opened from now on. The choice is stored, so it outlasts a restart',
     params: [
       {
         name: 'on',

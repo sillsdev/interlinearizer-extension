@@ -1,33 +1,15 @@
 /// <reference types="jest" />
 
-import papi from '@papi/frontend';
-import { act, renderHook } from '@testing-library/react';
-import { useEvent } from 'platform-bible-react';
+import { renderHook } from '@testing-library/react';
 import useStoreMoveProgress from '../../hooks/useStoreMoveProgress';
-
-const MOVE_PROGRESS_EVENT = () => () => true;
+import { relayMoveProgress, serveNetworkEvents } from '../cache/fake-host';
 
 /** Progress of moving `interlinearProjectId` over `sourceProjectId`, halfway through. */
 function progressOf(interlinearProjectId: string, sourceProjectId = 'src') {
   return { sourceProjectId, interlinearProjectId, moved: 5, total: 10 };
 }
 
-/** Relays `progress` to the hook's latest listener, as the platform does. */
-function relay(progress: unknown): void {
-  const handler = [...jest.mocked(useEvent).mock.calls]
-    .reverse()
-    .find(([event]) => event === MOVE_PROGRESS_EVENT)?.[1];
-  if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
-  act(() => handler(progress));
-}
-
-beforeEach(() => {
-  jest
-    .mocked(papi.network.getNetworkEvent)
-    .mockImplementation((name: string) =>
-      name === 'interlinearizer.onStoreMoveProgress' ? MOVE_PROGRESS_EVENT : () => () => true,
-    );
-});
+beforeEach(serveNetworkEvents);
 
 describe('useStoreMoveProgress', () => {
   it('answers undefined until the host reports a move of the project', () => {
@@ -39,7 +21,7 @@ describe('useStoreMoveProgress', () => {
   it("answers the latest progress of the project's move", () => {
     const { result } = renderHook(() => useStoreMoveProgress('src', 'proj-1'));
 
-    relay(progressOf('proj-1'));
+    relayMoveProgress(progressOf('proj-1'));
 
     expect(result.current).toStrictEqual({ moved: 5, total: 10 });
   });
@@ -50,7 +32,7 @@ describe('useStoreMoveProgress', () => {
   ])('ignores progress of %s', (_case, progress) => {
     const { result } = renderHook(() => useStoreMoveProgress('src', 'proj-1'));
 
-    relay(progress);
+    relayMoveProgress(progress);
 
     expect(result.current).toBeUndefined();
   });
@@ -58,7 +40,7 @@ describe('useStoreMoveProgress', () => {
   it('ignores every move while no project is named', () => {
     const { result } = renderHook(() => useStoreMoveProgress('src', undefined));
 
-    relay(progressOf('proj-1'));
+    relayMoveProgress(progressOf('proj-1'));
 
     expect(result.current).toBeUndefined();
   });
@@ -68,7 +50,7 @@ describe('useStoreMoveProgress', () => {
       ({ project }: { project: string }) => useStoreMoveProgress('src', project),
       { initialProps: { project: 'proj-1' } },
     );
-    relay(progressOf('proj-1'));
+    relayMoveProgress(progressOf('proj-1'));
 
     rerender({ project: 'proj-2' });
 

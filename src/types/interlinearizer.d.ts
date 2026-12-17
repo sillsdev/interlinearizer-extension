@@ -470,13 +470,16 @@ declare module 'papi-shared-types' {
      * the source project's draft, which saves to `interlinearProjectId` when given. When the source
      * has no project of the id named, the session opens on the draft, which then saves to no
      * project. A draft that holds analysis is then marked unsaved, unless the missing project was
-     * an import. Closes the source's earlier session, if any. Warns the user of each book whose
-     * stored analysis could not be read.
+     * an import. Once the C# store is turned on, a session on an interlinear project other than an
+     * import opens on the store instead. Opening it there first moves any analysis that the saved
+     * project holds to the store, reporting `onStoreMoveProgress`. Closes the source's earlier
+     * session, if any. Warns the user of each book whose stored analysis could not be read.
      *
      * @returns A JSON string of an `OpenedSession`.
      * @throws If both ids are given, an id names a project of the wrong kind, or finding the
-     *   project, loading the analysis, or marking the draft unsaved fails (logged before
-     *   rethrowing).
+     *   project, opening it on the C# store, loading the analysis, or marking the draft unsaved
+     *   fails. The error is logged and an error notification is sent before rethrowing, except for
+     *   a refused newer model version, which is only logged.
      */
     'interlinearizer.openSession': (args: {
       sourceProjectId: string;

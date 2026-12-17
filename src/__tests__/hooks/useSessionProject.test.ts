@@ -9,8 +9,10 @@ import {
   fakeHost,
   hostSettled,
   relayChange,
+  relayMoveProgress,
   replyOnCSharpStore,
   replyProjectMissing,
+  serveNetworkEvents,
   STORED_PROJECT,
 } from '../cache/fake-host';
 import { glossing, ref } from '../cache/session-source';
@@ -286,33 +288,37 @@ const EMPTY_REPLY = JSON.stringify({
   hasFreeTranslations: true,
 });
 
+/**
+ * Holds the first open, as a move does, until the returned function is called; later opens get the
+ * host's answer.
+ */
+function holdOpen(): () => void {
+  const answer = jest.mocked(papi.commands.sendCommand).getMockImplementation();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let opens = 0;
+  jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
+    if (call[0] === 'interlinearizer.openSession') {
+      opens += 1;
+      if (opens === 1) await held;
+    }
+    return answer?.(...call);
+  });
+  return release;
+}
+
 describe('useSessionProject moving to the C# store', () => {
-  const MOVE_PROGRESS_EVENT = () => () => true;
+  beforeEach(serveNetworkEvents);
 
-  /** Relays the host's progress of moving `proj-1` over `src` to the hook's latest listener. */
+  /** Relays the host's progress of moving `proj-1` over `src`. */
   function relayMove(moved: number, total: number): void {
-    const handler = [...jest.mocked(useEvent).mock.calls]
-      .reverse()
-      .find(([event]) => event === MOVE_PROGRESS_EVENT)?.[1];
-    if (typeof handler !== 'function') throw new Error('nothing listens for the progress event');
-    act(() => handler({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved, total }));
-  }
-
-  /**
-   * Serves the move's progress event as `MOVE_PROGRESS_EVENT`, and every other network event as a
-   * fresh stand-in.
-   */
-  function serveMoveEvent(): void {
-    jest
-      .mocked(papi.network.getNetworkEvent)
-      .mockImplementation((name: string) =>
-        name === 'interlinearizer.onStoreMoveProgress' ? MOVE_PROGRESS_EVENT : () => () => true,
-      );
+    relayMoveProgress({ sourceProjectId: 'src', interlinearProjectId: 'proj-1', moved, total });
   }
 
   it('shows how far the move of the project it opens has got while the session opens', () => {
     jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
-    serveMoveEvent();
     const { result } = renderProject('proj-1');
 
     relayMove(5, 10);
@@ -322,27 +328,12 @@ describe('useSessionProject moving to the C# store', () => {
 
   it('shows no progress once the move has finished', () => {
     jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
-    serveMoveEvent();
     const { result } = renderProject('proj-1');
 
     relayMove(10, 10);
 
     expect(result.current.moveProgress).toBeUndefined();
   });
-
-  /** Holds the host's answer to `openSession` until the returned function is called. */
-  function holdOpen(): () => void {
-    const answer = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-      if (call[0] === 'interlinearizer.openSession') await held;
-      return answer?.(...call);
-    });
-    return release;
-  }
 
   describe('giving up on a move that stops reporting', () => {
     beforeEach(() => {
@@ -355,7 +346,6 @@ describe('useSessionProject moving to the C# store', () => {
 
     it('opens a session whose slow move keeps reporting progress', async () => {
       await fakeHost();
-      serveMoveEvent();
       const release = holdOpen();
       const { result } = renderProject('proj-1');
 
@@ -372,7 +362,6 @@ describe('useSessionProject moving to the C# store', () => {
 
     it(`fails the open once its move goes ${MOVE_STALL_MS} ms without reporting progress`, () => {
       jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
-      serveMoveEvent();
       const { result } = renderProject('proj-1');
 
       relayMove(5, 10);
@@ -387,7 +376,6 @@ describe('useSessionProject moving to the C# store', () => {
         if (call[0] === 'interlinearizer.openSession') throw new Error('apply failed');
         return new Promise(() => {});
       });
-      serveMoveEvent();
       const { result } = renderProject('proj-1');
       relayMove(5, 10);
       await waitFor(() => expect(result.current.openError).toBe('apply failed'));
@@ -399,7 +387,6 @@ describe('useSessionProject moving to the C# store', () => {
 
     it('never fails an open whose move does not report', () => {
       jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
-      serveMoveEvent();
       const { result } = renderProject('proj-1');
 
       act(() => jest.advanceTimersByTime(MOVE_STALL_MS * 2));
@@ -409,7 +396,6 @@ describe('useSessionProject moving to the C# store', () => {
 
     it('keeps a stalled open failed when the session opens late', async () => {
       await fakeHost();
-      serveMoveEvent();
       const release = holdOpen();
       const { result } = renderProject('proj-1');
       relayMove(5, 10);
@@ -424,7 +410,6 @@ describe('useSessionProject moving to the C# store', () => {
 
     it('closes the session that a stalled open got late once unmounted', async () => {
       await fakeHost();
-      serveMoveEvent();
       const release = holdOpen();
       const { unmount } = renderProject('proj-1');
       relayMove(5, 10);
@@ -444,7 +429,6 @@ describe('useSessionProject moving to the C# store', () => {
 
   it('shows no progress once the session has opened', async () => {
     await fakeHost();
-    serveMoveEvent();
     const { result } = renderProject('proj-1');
     await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
 
@@ -1476,27 +1460,6 @@ describe('useSessionProject on the C# store', () => {
       ).length;
   }
 
-  /**
-   * Holds the first open, as a move does, until the returned function is called; later opens get
-   * the host's answer.
-   */
-  function holdFirstOpen(): () => void {
-    const answer = jest.mocked(papi.commands.sendCommand).getMockImplementation();
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let opens = 0;
-    jest.mocked(papi.commands.sendCommand).mockImplementation(async (...call) => {
-      if (call[0] === 'interlinearizer.openSession') {
-        opens += 1;
-        if (opens === 1) await held;
-      }
-      return answer?.(...call);
-    });
-    return release;
-  }
-
   it('does not know where projects open until the host says', () => {
     jest.mocked(papi.commands.sendCommand).mockImplementation(() => new Promise(() => {}));
 
@@ -1531,7 +1494,7 @@ describe('useSessionProject on the C# store', () => {
   it('opens a session on the project that the view names next while a move holds the open', async () => {
     await fakeHost();
     replyOnCSharpStore();
-    const release = holdFirstOpen();
+    const release = holdOpen();
     const { result, rerender } = renderProject('proj-1');
     await waitFor(() => expect(result.current.projectsOpenOnCSharpStore).toBe(true));
 

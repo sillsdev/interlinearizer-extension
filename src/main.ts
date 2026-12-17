@@ -54,6 +54,7 @@ import {
 } from './types/model-version';
 import type { TextReadStatus } from './types/text-read-status';
 import { StoreOffError } from './types/store-off-error';
+import { sessionKept } from './types/session-kept';
 import { isDraftProject, isInterlinearProjectSummary } from './types/type-guards';
 import { commandDocs, extensionCommands, type ExtensionCommand } from './commandDocs';
 import { BOOKLESS_PARTITION } from './utils/analysis-book';
@@ -824,8 +825,10 @@ async function startDraftOver({
   sourceProjectId,
   from,
 }: ArgsOf<'interlinearizer.startDraftOver'>): Promise<void> {
+  let closing = false;
   try {
     const draft = await startedDraft(sourceProjectId, from);
+    closing = true;
     await sessions.closeAndRun(sourceProjectId, () =>
       projectStorage.startDraftOver(executionToken, sourceProjectId, draft),
     );
@@ -837,7 +840,7 @@ async function startDraftOver({
         ? '%interlinearizer_error_open_storeOff%'
         : '%interlinearizer_error_save_draft_failed%',
     );
-    throw e;
+    throw closing ? e : sessionKept(e);
   }
 }
 

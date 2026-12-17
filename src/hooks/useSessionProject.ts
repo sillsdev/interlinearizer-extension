@@ -24,6 +24,7 @@ import useSessionChange from './useSessionChange';
 import useSessionPages from './useSessionPages';
 import useStoreMoveProgress from './useStoreMoveProgress';
 import { isNewerModelVersionRefusal } from '../types/model-version';
+import { isSessionKept } from '../types/session-kept';
 
 /**
  * How long a move to the C# store may go without reporting progress before the view gives up on the
@@ -74,6 +75,7 @@ export default function useSessionProject(
   }: ProjectViewOptions,
 ): ProjectApi {
   const [opened, setOpened] = useState<OpenedSession>();
+  const openedRef = useLatestRef(opened);
   const [isDraftNewer, setIsDraftNewer] = useState(false);
   const [openError, setOpenError] = useState<string>();
   const [moveStalled, setMoveStalled] = useState(false);
@@ -371,23 +373,31 @@ export default function useSessionProject(
    * Starts the stored draft over from `from`, then opens a fresh session on whatever draft is
    * stored.
    *
-   * @throws If the host cannot start the draft over. The fresh session then opens on the draft
-   *   stored before.
+   * @throws If the host cannot start the draft over. A failure before the host starts closing the
+   *   session keeps that session, with its edits to undo; any later failure opens a fresh session
+   *   on the draft stored before.
    */
   const startOver = useCallback(
     async (from: DraftStart) => {
-      // Dropped first, so that a save target changed meanwhile goes to the fresh session.
+      const kept = openedRef.current;
+      // Dropped first, so that a save target changed meanwhile reaches the session that follows.
       setOpened(undefined);
       try {
         await papi.commands.sendCommand('interlinearizer.startDraftOver', {
           sourceProjectId,
           from,
         });
-      } finally {
+      } catch (e) {
+        if (isSessionKept(e)) {
+          setOpened(kept);
+          throw e;
+        }
         setOpenCount((count) => count + 1);
+        throw e;
       }
+      setOpenCount((count) => count + 1);
     },
-    [sourceProjectId],
+    [sourceProjectId, openedRef],
   );
 
   const loadFromProject = useCallback(

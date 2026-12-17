@@ -459,7 +459,9 @@ declare module 'papi-shared-types' {
      *
      * @throws If `from` names a project that is not stored or that the C# store holds, or if
      *   reading that project, closing the session, or writing the draft fails. The error is logged
-     *   and an error notification is sent before rethrowing; the stored draft is left as it was.
+     *   and an error notification is sent before rethrowing; the stored draft is left as it was. A
+     *   failure before the source's session starts to close leaves that session open, and the
+     *   rethrown error is marked as such.
      */
     'interlinearizer.startDraftOver': (args: {
       sourceProjectId: string;

@@ -19,6 +19,7 @@ import {
 } from '../cache/fake-host';
 import { glossing, ref } from '../cache/session-source';
 import { makeVerseBook } from '../test-helpers';
+import { sessionKept } from '../../types/session-kept';
 
 const SCR_REF = { book: 'GEN', chapterNum: 1, verseNum: 1 };
 
@@ -729,6 +730,31 @@ describe('useSessionProject starting over', () => {
     });
 
     await waitFor(() => expect(result.current.session?.sessionId).not.toBe(sessionId));
+  });
+
+  it('keeps the session, and its edit to undo, when the host refuses to start over before closing it', async () => {
+    const { result } = await renderLoaded();
+    await glossWell(result, 'spring');
+    const { sessionId } = result.current.session ?? {};
+    jest
+      .mocked(papi.commands.sendCommand)
+      .mockRejectedValueOnce({ message: sessionKept(new Error('on the C# store')).message });
+
+    await act(async () => {
+      await expect(result.current.loadFromProject(STORED_PROJECT.id)).rejects.toMatchObject({
+        message: expect.stringContaining('on the C# store'),
+      });
+    });
+
+    expect(result.current.session?.sessionId).toBe(sessionId);
+    expect(result.current.canUndo).toBe(true);
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(result.current.canUndo).toBe(false);
+    expect(papi.commands.sendCommand).not.toHaveBeenCalledWith('interlinearizer.closeSession', {
+      sessionId,
+    });
   });
 
   it('tells the view once its session opens on a project the source does not have', async () => {

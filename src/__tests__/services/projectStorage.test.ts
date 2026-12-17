@@ -19,6 +19,7 @@ import {
   getPt9ImportForSource,
   getRememberedActiveProject,
   hasDraft,
+  markStoreProject,
   openDraftRepository,
   openPt9ImportRepository,
   rememberActiveProject,
@@ -29,6 +30,7 @@ import {
   savePt9Import,
   setCSharpStore,
   startDraftOver,
+  StoreProjectSaveError,
   sweepPendingCleanup,
   updateAnalysis,
   updateAnalysisLanguages,
@@ -1927,6 +1929,19 @@ describe('projectStorage', () => {
         };
         expect(result).toEqual(expected);
         expect(storedProject(stored, 'proj-id')).toEqual(expected);
+      });
+
+      it('refuses a project marked as on the C# store, writing nothing', async () => {
+        const stored = backStorageWithMap();
+        storeListedProject(stored, makeStubProject('proj-id'));
+        await storeDraft(token, 'src-proj', makeDraftSpanningBooks('src-proj', 'GEN'));
+        await markStoreProject(token, 'proj-id');
+        __mockWriteUserData.mockClear();
+
+        await expect(saveDraftToProject(token, 'src-proj', 'proj-id')).rejects.toThrow(
+          StoreProjectSaveError,
+        );
+        expect(__mockWriteUserData).not.toHaveBeenCalled();
       });
 
       it('clears the boundaries the project stored when the draft has none', async () => {

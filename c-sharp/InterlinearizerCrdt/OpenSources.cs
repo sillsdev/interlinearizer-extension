@@ -132,18 +132,49 @@ public sealed class OpenSources(IServiceProvider rootServices, SourcesDirectory 
     /// <exception cref="ArgumentException">If the source's id cannot name a file.</exception>
     /// <exception cref="ObjectDisposedException">If this is disposed before <paramref name="call"/> starts.</exception>
     public Task<T> OnProjects<T>(string sourceProjectId, Func<InterlinearProjects, Task<T>> call) =>
-        Exclusive(sourceProjectId, async () =>
+        Exclusive(sourceProjectId, () => OnOpenedProjects(sourceProjectId, call));
+
+    /// <summary>
+    /// Runs <paramref name="call"/> as <see cref="OnProjects"/> does, but answers
+    /// <paramref name="absent"/> without creating a database for a source that has none.
+    /// </summary>
+    /// <exception cref="ArgumentException">If the source's id cannot name a file.</exception>
+    /// <exception cref="ObjectDisposedException">If this is disposed before the work on the source starts.</exception>
+    /// <exception cref="IOException">If the source's database cannot be reached.</exception>
+    /// <exception cref="UnauthorizedAccessException">If access to the source's database is denied.</exception>
+    public Task<T> OnStoredProjects<T>(string sourceProjectId, Func<InterlinearProjects, Task<T>> call, T absent) =>
+        Exclusive(sourceProjectId, () =>
+            IsOpen(sourceProjectId) || DatabaseExists(sourceProjectId)
+                ? OnOpenedProjects(sourceProjectId, call)
+                : Task.FromResult(absent));
+
+    private async Task<T> OnOpenedProjects<T>(string sourceProjectId, Func<InterlinearProjects, Task<T>> call)
+    {
+        var wasOpen = IsOpen(sourceProjectId);
+        try
         {
-            var wasOpen = IsOpen(sourceProjectId);
-            try
-            {
-                return await call(Projects(await Open(sourceProjectId)));
-            }
-            finally
-            {
-                if (!wasOpen) await Close(sourceProjectId);
-            }
-        });
+            return await call(Projects(await Open(sourceProjectId)));
+        }
+        finally
+        {
+            if (!wasOpen) await Close(sourceProjectId);
+        }
+    }
+
+    // Lets access errors through, whereas File.Exists answers false for a path it cannot reach.
+    // That false answer would report a source as holding nothing when its database is unreachable.
+    private bool DatabaseExists(string sourceProjectId)
+    {
+        try
+        {
+            File.GetAttributes(DbPath(sourceProjectId));
+            return true;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
 
     /// <exception cref="ArgumentException">If the source's id cannot name a file.</exception>
     public bool IsOpen(string sourceProjectId) => _scopes.ContainsKey(Key(sourceProjectId));

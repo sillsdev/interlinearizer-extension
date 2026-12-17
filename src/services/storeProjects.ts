@@ -326,6 +326,17 @@ export async function openStoreProject(
 }
 
 /**
+ * Thrown when a copy onto the C# store fails after emptying the saved project that it copies into.
+ * That project may then hold only part of the copy until the copy runs again.
+ */
+export class IncompleteCopyError extends Error {
+  constructor(projectId: string, options: ErrorOptions) {
+    super(`Interlinearizer: the copy into ${projectId} stopped partway`, options);
+    this.name = 'IncompleteCopyError';
+  }
+}
+
+/**
  * Copies everything that `from` stores over the interlinear project that `to` describes on the C#
  * host, under ids from {@link movedId}. Before copying, the saved project is emptied and given the
  * copy's languages and target project, so that its old analysis never moves over the copy, even
@@ -333,7 +344,8 @@ export async function openStoreProject(
  *
  * @returns The saved project as emptied, or `undefined`, copying nothing, when it was no longer
  *   saved.
- * @throws Whatever reading `from`, emptying the saved project, opening `to`, or the copy throws.
+ * @throws {IncompleteCopyError} If opening `to` or the copy fails, with that failure as its cause.
+ * @throws Whatever reading `from`, or emptying the saved project, throws.
  */
 export async function copyToStoreProject(
   send: CommandSender,
@@ -347,7 +359,11 @@ export async function copyToStoreProject(
     ...(draft.targetProjectId !== undefined && { targetProjectId: draft.targetProjectId }),
   });
   if (!emptied) return undefined;
-  const repository = await openHostProject(send, to);
-  await copyAnalysisInto(repository, draft, (id) => movedId(to.id, id));
+  try {
+    const repository = await openHostProject(send, to);
+    await copyAnalysisInto(repository, draft, (id) => movedId(to.id, id));
+  } catch (e) {
+    throw new IncompleteCopyError(to.id, { cause: e });
+  }
   return emptied;
 }

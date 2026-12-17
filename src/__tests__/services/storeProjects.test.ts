@@ -10,6 +10,7 @@ import {
   APPLY_CHUNK_RECORDS,
   copyAnalysisInto,
   copyToStoreProject,
+  IncompleteCopyError,
   movedId,
   openStoreProject,
   type SavedProjects,
@@ -735,21 +736,23 @@ describe('copyToStoreProject', () => {
     expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalysisLinks: 1 }]);
   });
 
-  it('rethrows what the copy throws', async () => {
+  it('throws an IncompleteCopyError, caused by what the copy throws, when the copy fails', async () => {
     const { sender } = fakeHostCommands();
     const answer = sender.getMockImplementation();
+    const refusal = new Error('the host refused the changes');
     sender.mockImplementation(async (command: string, args: object) => {
-      if (command === `${REPOSITORY_COMMAND_PREFIX}apply`)
-        throw new Error('the host refused the changes');
+      if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) throw refusal;
       return answer?.(command, args);
     });
     const { saved } = savedHolding(makeStubProject('proj-1'));
     const from = memoryRepository();
-    await seedRepository(from, { ...emptyDraft(SOURCE), analysis: analysisOfBeginning() });
+    await seedRepository(from, emptyDraft(SOURCE));
 
-    await expect(copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY)).rejects.toThrow(
-      'the host refused the changes',
-    );
+    const copying = copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY);
+
+    await expect(copying).rejects.toThrow('the copy into proj-1 stopped partway');
+    await expect(copying).rejects.toBeInstanceOf(IncompleteCopyError);
+    await expect(copying).rejects.toHaveProperty('cause', refusal);
   });
 
   it('gives the saved project no target project when the copy has none', async () => {

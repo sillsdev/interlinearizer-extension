@@ -2833,6 +2833,15 @@ describe('main', () => {
           .map(([, args]) => args);
       }
 
+      /** Has the host refuse every apply. */
+      function hostRefusesApplies(): void {
+        const reply = jest.mocked(sendRepositoryCommand).getMockImplementation();
+        jest.mocked(sendRepositoryCommand).mockImplementation(async (command, args) => {
+          if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) throw new Error('the host is gone');
+          return reply?.(command, args);
+        });
+      }
+
       it('saves a copy of its project as a new project on the store', async () => {
         const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
         const created = makeStubProject('proj-2');
@@ -2864,15 +2873,11 @@ describe('main', () => {
         const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
         jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
         jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(makeStubProject('proj-2'));
-        const reply = jest.mocked(sendRepositoryCommand).getMockImplementation();
-        jest.mocked(sendRepositoryCommand).mockImplementation(async (command, args) => {
-          if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) throw new Error('the host is gone');
-          return reply?.(command, args);
-        });
+        hostRefusesApplies();
 
         await expect(
           saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
-        ).rejects.toThrow('the host is gone');
+        ).rejects.toThrow('the copy into proj-2 stopped partway');
         expect(sentAs('deleteProject')).toStrictEqual([
           { sourceProjectId: 'src-project', projectId: 'proj-2' },
         ]);
@@ -2922,6 +2927,22 @@ describe('main', () => {
           { analysisLanguages: ['en'] },
         );
         expect(projectStorage.saveDraftToProject).not.toHaveBeenCalled();
+      });
+
+      it('tells the user to save over the project again when the copy stops partway', async () => {
+        const { sessionId, saveDraftToProject } = await openOnCSharpStore();
+        const target = makeStubProject('proj-2');
+        jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(toProjectSummary(target));
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(target);
+        hostRefusesApplies();
+
+        await expect(saveDraftToProject(sessionId, 'src-project', 'proj-2')).rejects.toThrow(
+          'the copy into proj-2 stopped partway',
+        );
+        expect(__mockNotificationsSend).toHaveBeenCalledWith({
+          message: '%interlinearizer_error_save_incompleteCopy%',
+          severity: 'error',
+        });
       });
 
       it('answers nothing when the project to save over is not saved', async () => {

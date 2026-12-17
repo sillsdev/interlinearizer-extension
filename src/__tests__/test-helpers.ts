@@ -23,11 +23,13 @@ import {
 } from '../components/PhraseStripContext';
 import type { usePhraseDispatch } from '../cache/sessionEdits';
 import { summarizeProject } from '../services/projectSummaries';
-import type {
-  AnalysisRepository,
-  KeyValueStorage,
-  RecordChanges,
-  WarningLogger,
+import {
+  isDraftRepository,
+  type AnalysisRepository,
+  type DraftAnalysisRepository,
+  type KeyValueStorage,
+  type RecordChanges,
+  type WarningLogger,
 } from '../types/analysis-repository';
 import { emptyAnalysis } from '../types/empty-factories';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
@@ -740,7 +742,13 @@ export async function seedRepository(
     phraseAnalyses: creating(analysis.phraseAnalyses),
     phraseAnalysisLinks: creating(analysis.phraseAnalysisLinks),
   });
-  if (!draft.dirty) await repository.markClean();
+  if (!draft.dirty && isDraftRepository(repository)) await repository.markClean();
+}
+
+/** `repository` as one over a draft, throwing when it keeps none. */
+export function asDraftRepository(repository: AnalysisRepository): DraftAnalysisRepository {
+  if (!isDraftRepository(repository)) throw new Error('The repository keeps no draft');
+  return repository;
 }
 
 /** A logger whose warnings a test can inspect instead of printing. */

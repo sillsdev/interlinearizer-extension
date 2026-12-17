@@ -1401,6 +1401,8 @@ declare module 'papi-shared-types' {
      * for sessions opened from now on. A session there edits the project itself rather than a
      * draft. The choice is stored, so it outlasts a restart. On until turned off.
      *
+     * For testing only. Issue #952 removes this command.
+     *
      * @throws If storing the choice fails; the choice then stays as it was.
      */
     'interlinearizer.setCSharpStore': (on: boolean) => Promise<void>;

@@ -1388,7 +1388,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.setCSharpStore': {
     summary:
-      'Turn on or off opening interlinear projects other than Paratext 9 imports on the C# store, for sessions opened from now on. On until turned off. The choice is stored, so it outlasts a restart',
+      'Turn on or off opening interlinear projects other than Paratext 9 imports on the C# store, for sessions opened from now on. On until turned off. The choice is stored, so it outlasts a restart. For testing only. Issue #952 removes this command',
     params: [
       {
         name: 'on',

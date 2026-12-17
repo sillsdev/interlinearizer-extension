@@ -28,7 +28,7 @@ import {
   type ScopedEntry,
   type SectionRange,
 } from '../utils/concordance';
-import { foldSearchQuery } from '../utils/analysis-query';
+import { foldSearchQuery } from '../utils/search-fold';
 import { collatorForTag } from '../utils/language-tags';
 
 /**

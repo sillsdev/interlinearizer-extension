@@ -47,6 +47,7 @@ import {
 } from '../utils/concordance';
 import { runVerses } from '../utils/page-failures';
 import { perfMark, perfMeasure } from '../utils/perf-marks';
+import { foldSearchQuery } from '../utils/search-fold';
 import type { OutlineSegment } from '../types/segment-pages';
 
 /**
@@ -171,7 +172,7 @@ export default function ConcordancePanel({
 
   const search = useMemo(
     (): ConcordanceSearch | undefined =>
-      searchText.trim() ? { text: searchText, field: searchField } : undefined,
+      foldSearchQuery(searchText) ? { text: searchText, field: searchField } : undefined,
     [searchText, searchField],
   );
 

@@ -245,19 +245,6 @@ describe('getConcordance', () => {
     expect(page.formCount).toBe(13);
   });
 
-  it('serves the default order without sorting every form when the filters narrow nothing', async () => {
-    const { handlers, sessionId } = await handlersOver();
-    const inOrder = jest.spyOn(ConcordanceEntryList.prototype, 'inOrder');
-
-    const json = await handlers['interlinearizer.getConcordance']({
-      sessionId,
-      request: { ...FIRST_ROW, filters: { statuses: [], minOccurrences: 0 } },
-    });
-
-    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['and']);
-    expect(inOrder).not.toHaveBeenCalled();
-  });
-
   it('pages through the filtered rows', async () => {
     const { handlers, sessionId } = await handlersOver();
 
@@ -353,6 +340,44 @@ describe('getConcordance', () => {
     expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['well']);
   });
 
+  it('drops a gloss that an undo removes since the last gloss search', async () => {
+    const { handlers, sessions, sessionId, edit } = await handlersOver();
+    const request: ConcordanceRequest = {
+      ...FIRST_ROW,
+      search: { text: 'spring', field: 'gloss' },
+    };
+    await edit('writeGloss', glossing('well', 'spring'));
+    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    await sessions.undo(sessionId);
+
+    const json = await handlers['interlinearizer.getConcordance']({ sessionId, request });
+
+    expect(JSON.parse(json).rows).toEqual([]);
+  });
+
+  it('finds a gloss on a form that the text has gained since the last gloss search', async () => {
+    let books = [indexBook(makeVerseBook([{ sid: 'GEN 29:1', text: 'Then Jacob went' }]))];
+    const { handlers, sessionId } = await handlersOver({
+      books: () => books,
+      analysis: {
+        tokenAnalyses: [
+          { id: 'ta-spring', ...FIXTURE_STAMPS, surfaceText: 'well', gloss: { en: 'spring' } },
+        ],
+        tokenAnalysisLinks: [makeTokenLink('ta-spring', ref('well'), { surfaceText: 'well' })],
+      },
+    });
+    const request: ConcordanceRequest = {
+      ...FIRST_ROW,
+      search: { text: 'spring', field: 'gloss' },
+    };
+    await handlers['interlinearizer.getConcordance']({ sessionId, request });
+    books = [indexBook(BOOK)];
+
+    const json = await handlers['interlinearizer.getConcordance']({ sessionId, request });
+
+    expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['well']);
+  });
+
   it('matches glosses in the analysis language switched to since the last gloss search', async () => {
     const { handlers, sessions, sessionId } = await handlersOver();
     const request: ConcordanceRequest = { ...FIRST_ROW, search: { text: 'jacob', field: 'gloss' } };
@@ -364,13 +389,16 @@ describe('getConcordance', () => {
     expect(JSON.parse(json).rows).toEqual([]);
   });
 
-  it('serves the default order without sorting every form when the search is blank', async () => {
+  it.each<[string, Partial<ConcordanceRowsRequest>]>([
+    ['the filters narrow nothing', { filters: { statuses: [], minOccurrences: 0 } }],
+    ['the search is blank', { search: { text: ' ', field: 'surfaceForm' } }],
+  ])('serves the default order without sorting every form when %s', async (_case, narrowing) => {
     const { handlers, sessionId } = await handlersOver();
     const inOrder = jest.spyOn(ConcordanceEntryList.prototype, 'inOrder');
 
     const json = await handlers['interlinearizer.getConcordance']({
       sessionId,
-      request: { ...FIRST_ROW, search: { text: ' ', field: 'surfaceForm' } },
+      request: { ...FIRST_ROW, ...narrowing },
     });
 
     expect(JSON.parse(json).rows.map((row: { form: string }) => row.form)).toEqual(['and']);

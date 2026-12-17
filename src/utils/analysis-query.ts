@@ -14,7 +14,7 @@ import type { TokenAnalysisSummary } from '../types/analysis-repository';
 import { bookOfRef } from './analysis-book';
 import { normalizeSurfaceForm } from './analysis-identity';
 import { multiStringText } from './multi-string';
-import { foldForSearch } from './search-fold';
+import { foldSearchFields, foldSearchQuery } from './search-fold';
 import { firstVerseNumber } from './verse-ref';
 
 /** The values every row is derived relative to. */
@@ -297,38 +297,6 @@ function groupLocationsByAnalysisId(
   return new Map(
     [...byId].map(([id, usages]) => [id, [...usages.values()].sort(compareDocumentOrder)]),
   );
-}
-
-/** Separates the fields a match may not span, and so the one character no field may hold. */
-const FIELD_SEPARATOR = '\n';
-
-/**
- * Reads a line ending as the ordinary space it stands for between words, taking every line and
- * paragraph break Unicode defines, so a field arriving from another format reads as a typed one
- * does.
- */
-function collapseLineEndings(text: string): string {
-  return text.replace(/\r\n?|[\n\v\f\u0085\u2028\u2029]/g, ' ');
-}
-
-/**
- * Folds `fields` into the one text that a search query is matched against. A query that
- * {@link foldSearchQuery} folds never matches across two fields, though a line ending within a field
- * matches a space.
- */
-export function foldSearchFields(fields: readonly string[]): string {
-  return foldForSearch(fields.map(collapseLineEndings).join(FIELD_SEPARATOR));
-}
-
-/**
- * The folded, trimmed form of `query`, comparable with the text that {@link foldSearchFields} folds.
- * A line ending typed or pasted into the query reads as the ordinary space it stands for, rather
- * than as the separator that a match may not span.
- */
-export function foldSearchQuery(query: string): string {
-  // Trimmed after the fold: a spacing diacritic decomposes to a bare space, so it is whitespace
-  // only once folded.
-  return foldForSearch(collapseLineEndings(query)).trim();
 }
 
 /**

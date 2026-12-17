@@ -99,10 +99,9 @@ type ConcordanceQueryControlsProps = Readonly<{
 }>;
 
 /**
- * The controls that vary the concordance's listing: a search box with the field that its query
- * matches, and beneath them the sort, the part of the text that the listing covers, and the
- * filters. The sort matches the column headers, and adds the order of first occurrence, which has
- * no column.
+ * The controls that vary the concordance's listing. The search box and its field picker sit above
+ * the sort, the part of the text that the listing covers, and the filters. The sort matches the
+ * column headers. It adds the order of first occurrence, which has no column.
  */
 export default function ConcordanceQueryControls({
   search,

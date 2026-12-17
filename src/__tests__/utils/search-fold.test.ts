@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 
-import { foldForSearch } from '../../utils/search-fold';
+import { foldForSearch, foldSearchFields, foldSearchQuery } from '../../utils/search-fold';
 
 describe('foldForSearch', () => {
   it('folds Greek accents and the iota subscript away', () => {
@@ -71,5 +71,29 @@ describe('foldForSearch', () => {
     const folded = foldForSearch('Straße');
     expect(folded).toBe('straße');
     expect(folded).not.toBe(foldForSearch('strasse'));
+  });
+});
+
+describe('foldSearchFields', () => {
+  it('folds each field and keeps them apart, so no match spans two', () => {
+    expect(foldSearchFields(['Brîght', 'Dark'])).toBe('bright\ndark');
+  });
+
+  it('reads a line ending within a field as a space', () => {
+    expect(foldSearchFields(['bright\r\nlight'])).toBe('bright light');
+  });
+});
+
+describe('foldSearchQuery', () => {
+  it('folds the query and trims it', () => {
+    expect(foldSearchQuery(' Brîght ')).toBe('bright');
+  });
+
+  it('trims a spacing diacritic that folds to a space', () => {
+    expect(foldSearchQuery('\u00b4')).toBe('');
+  });
+
+  it('reads a line ending in the query as a space', () => {
+    expect(foldSearchQuery('bright\nlight')).toBe('bright light');
   });
 });

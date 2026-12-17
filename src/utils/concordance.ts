@@ -4,7 +4,7 @@ import type { Collator } from 'platform-bible-utils';
 import type { ApprovalsByForm } from '../types/analysis-repository';
 import { isWordToken } from '../types/type-guards';
 import { normalizeSurfaceForm } from './analysis-identity';
-import { foldSearchFields, foldSearchQuery } from './analysis-query';
+import { foldSearchFields, foldSearchQuery } from './search-fold';
 import { multiStringText } from './multi-string';
 import { segmentContainsVerse, verseOfId } from './verse-ref';
 

@@ -115,7 +115,7 @@ export type ConcordanceRowLookup = Readonly<{
   isAbsent: boolean;
   /**
    * The row's zero-based place in the listing that `order`, `search` and `filters` give;
-   * `undefined` while {@link ConcordanceRowLookup.row} is.
+   * `undefined` while {@link ConcordanceRowLookup.row} is, and unless the place was asked for.
    */
   index: number | undefined;
   /** Fetches the row again; `undefined` unless the latest fetch of it failed. */
@@ -123,21 +123,28 @@ export type ConcordanceRowLookup = Readonly<{
 }>;
 
 /**
- * The row of `form` in the session's concordance within `order`'s scope, wherever it ranks in
- * `order`, if `search` and `filters` keep it. Fetched again whenever a change names the concordance
- * or the text's read status, unless the change provably leaves `form` as it was. Under a status
- * filter or a gloss search, no change is ruled out, because one that touches another form can move
- * that form into or out of the rows ranked ahead. Nothing is fetched while `form` is `undefined`.
+ * The row of `form` in the session's concordance within `order`'s scope, if `search` and `filters`
+ * keep it. When `withPlace` is set, the lookup also gives the row's place in that listing. Ask for
+ * the place only when it is needed, because it is costly for the host. Nothing is fetched while
+ * `form` is `undefined`.
+ *
+ * Fetched again whenever a change names the concordance or the text's read status, unless the
+ * change provably leaves `form` as it was. While `withPlace` is set under a status filter or a
+ * gloss search, no change is ruled out. A change to another form can move that other form into or
+ * out of the rows ranked ahead of `form`.
  */
 export function useConcordanceRowOf(
   form: string | undefined,
   order: ConcordanceOrder,
   search: ConcordanceSearch | undefined,
   filters: ConcordanceFilters,
+  withPlace: boolean,
 ): ConcordanceRowLookup {
   const { sessionId } = usePageSession();
-  const { sort, reversed, scope } = order;
-  const byAnalysis = Boolean(filters.statuses?.length) || search?.field === 'gloss';
+  const { scope } = order;
+  const sort = withPlace ? order.sort : undefined;
+  const reversed = withPlace ? order.reversed : undefined;
+  const byAnalysis = withPlace && (Boolean(filters.statuses?.length) || search?.field === 'gloss');
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     "a form's concordance row",

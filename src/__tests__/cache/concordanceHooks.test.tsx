@@ -444,6 +444,7 @@ describe('useConcordanceRowOf', () => {
           { sort: 'form', scope: { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' } },
           undefined,
           {},
+          true,
         ),
       { wrapper },
     );
@@ -469,7 +470,7 @@ describe('useConcordanceRowOf', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
     const { result } = renderHook(
-      () => useConcordanceRowOf('light', MOST_FREQUENT, undefined, {}),
+      () => useConcordanceRowOf('light', MOST_FREQUENT, undefined, {}, false),
       {
         wrapper,
       },
@@ -495,6 +496,7 @@ describe('useConcordanceRowOf', () => {
           MOST_FREQUENT,
           { text: 'well', field: 'surfaceForm' },
           NO_FILTERS,
+          false,
         ),
       { wrapper },
     );
@@ -519,6 +521,7 @@ describe('useConcordanceRowOf', () => {
           { sort: 'occurrenceCount', scope: { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' } },
           undefined,
           { minOccurrences: 2 },
+          true,
         ),
       { wrapper },
     );
@@ -537,7 +540,7 @@ describe('useConcordanceRowOf', () => {
     const wrapper = await wrapperOver(unreadText());
 
     const { result } = renderHook(
-      () => useConcordanceRowOf('light', MOST_FREQUENT, undefined, {}),
+      () => useConcordanceRowOf('light', MOST_FREQUENT, undefined, {}, false),
       {
         wrapper,
       },
@@ -558,7 +561,7 @@ describe('useConcordanceRowOf', () => {
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
 
     const { result } = renderHook(
-      () => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}),
+      () => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}, false),
       {
         wrapper,
       },
@@ -578,7 +581,7 @@ describe('useConcordanceRowOf', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
     const { result } = renderHook(
-      () => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}),
+      () => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}, false),
       {
         wrapper,
       },
@@ -594,7 +597,9 @@ describe('useConcordanceRowOf', () => {
   it('fetches nothing while no form is given', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
-    renderHook(() => useConcordanceRowOf(undefined, MOST_FREQUENT, undefined, {}), { wrapper });
+    renderHook(() => useConcordanceRowOf(undefined, MOST_FREQUENT, undefined, {}, false), {
+      wrapper,
+    });
     await settle();
 
     expect(timesSent('interlinearizer.getConcordance')).toBe(0);
@@ -602,7 +607,9 @@ describe('useConcordanceRowOf', () => {
 
   it('fetches again when a change names the form', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}), { wrapper });
+    renderHook(() => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}, false), {
+      wrapper,
+    });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
@@ -614,7 +621,9 @@ describe('useConcordanceRowOf', () => {
 
   it('skips a change that names only other forms', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}), { wrapper });
+    renderHook(() => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}, true), {
+      wrapper,
+    });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
@@ -624,10 +633,23 @@ describe('useConcordanceRowOf', () => {
     expect(timesSent('interlinearizer.getConcordance')).toBe(before);
   });
 
-  it('fetches again when the order changes', async () => {
+  it('serves no place unless asked for one', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+
+    const { result } = renderHook(
+      () => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, {}, false),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.row?.form).toBe('jacob'));
+    expect(result.current.index).toBeUndefined();
+  });
+
+  it('fetches again when the order changes while the place is asked for', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     const { rerender } = renderHook(
-      ({ reversed }) => useConcordanceRowOf('jacob', { ...MOST_FREQUENT, reversed }, undefined, {}),
+      ({ reversed }) =>
+        useConcordanceRowOf('jacob', { ...MOST_FREQUENT, reversed }, undefined, {}, true),
       { wrapper, initialProps: { reversed: false } },
     );
     await settle();
@@ -639,10 +661,27 @@ describe('useConcordanceRowOf', () => {
     expect(timesSent('interlinearizer.getConcordance')).toBe(before + 1);
   });
 
-  it('fetches again under a status filter when a change names only other forms', async () => {
+  it('fetches nothing again when the order changes while no place is asked for', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+    const { rerender } = renderHook(
+      ({ reversed }) =>
+        useConcordanceRowOf('jacob', { ...MOST_FREQUENT, reversed }, undefined, {}, false),
+      { wrapper, initialProps: { reversed: false } },
+    );
+    await settle();
+    const before = timesSent('interlinearizer.getConcordance');
+
+    rerender({ reversed: true });
+    await settle();
+
+    expect(timesSent('interlinearizer.getConcordance')).toBe(before);
+  });
+
+  it('fetches again under a status filter when a change names only other forms, while the place is asked for', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     renderHook(
-      () => useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, { statuses: ['unanalyzed'] }),
+      () =>
+        useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, { statuses: ['unanalyzed'] }, true),
       { wrapper },
     );
     await settle();
@@ -654,10 +693,10 @@ describe('useConcordanceRowOf', () => {
     expect(timesSent('interlinearizer.getConcordance')).toBe(before + 1);
   });
 
-  it('fetches again under a gloss search when a change names only other forms', async () => {
+  it('fetches again under a gloss search when a change names only other forms, while the place is asked for', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     renderHook(
-      () => useConcordanceRowOf('jacob', MOST_FREQUENT, { text: 'j', field: 'gloss' }, {}),
+      () => useConcordanceRowOf('jacob', MOST_FREQUENT, { text: 'j', field: 'gloss' }, {}, true),
       { wrapper },
     );
     await settle();
@@ -667,6 +706,22 @@ describe('useConcordanceRowOf', () => {
     await settle();
 
     expect(timesSent('interlinearizer.getConcordance')).toBe(before + 1);
+  });
+
+  it('skips a change that names only other forms under a status filter while no place is asked for', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+    renderHook(
+      () =>
+        useConcordanceRowOf('jacob', MOST_FREQUENT, undefined, { statuses: ['unanalyzed'] }, false),
+      { wrapper },
+    );
+    await settle();
+    const before = timesSent('interlinearizer.getConcordance');
+
+    relayTo('interlinearizer.getConcordance', ['and']);
+    await settle();
+
+    expect(timesSent('interlinearizer.getConcordance')).toBe(before);
   });
 });
 

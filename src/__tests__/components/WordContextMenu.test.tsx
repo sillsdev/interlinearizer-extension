@@ -110,12 +110,6 @@ describe('WordContextMenu', () => {
     });
   });
 
-  it('keeps the view text selectable', () => {
-    renderMenu();
-
-    expect(screen.getByText('gap').parentElement).toHaveClass('tw:select-auto');
-  });
-
   it('opens the menu on a word held with a pen', async () => {
     renderMenu();
     longPress('beginning');

@@ -278,6 +278,7 @@ export default function ConcordancePanel({
     order,
     search,
     filters,
+    rowToReveal?.form === selectedForm,
   );
   const revealedRowIndex =
     rowToReveal && rowToReveal.form === selectedForm ? pickLookup.index : undefined;

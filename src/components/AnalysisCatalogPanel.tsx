@@ -441,10 +441,7 @@ export default function AnalysisCatalogPanel({
    */
   const [mergeNotice, setMergeNotice] = useState<MergeNotice | undefined>(undefined);
 
-  /**
-   * The row to bring into view once, not again each time it remounts: the one a merge notice names,
-   * or the one an undo or redo acted on.
-   */
+  /** The row to bring into view once, not again each time it remounts. */
   const [rowToReveal, setRowToReveal] = useState<
     | Readonly<{
         analysisId: string;
@@ -742,7 +739,7 @@ export default function AnalysisCatalogPanel({
     onShowConcordance();
   }, [onShowConcordance]);
 
-  // A merge notice describes the latest edit, which an undo or redo has just moved past.
+  // A merge notice describes the latest edit, which a reveal moves the reader away from.
   const revealRow = useCallback((analysisId: string) => {
     setMergeNotice(undefined);
     setRowToReveal({ analysisId, picks: true });

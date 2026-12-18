@@ -440,7 +440,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
   /**
    * Times Save As from the seeded project into a new project, and Save over a project that holds a
    * copy of the tier under other ids. Then fails a Save over partway, checks that the next open of
-   * its target succeeds, and times the Save run again, resuming the copy.
+   * its target succeeds, and times a second Save that resumes the copy.
    */
   const timeSaves = async (): Promise<void> => {
     if (!['saveAsNew', 'saveOver', 'resumedSave'].some(wants)) return;
@@ -474,21 +474,22 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         await saveAs.time(() => copyToStoreProject(send, fresh.saved, from, fresh.summary));
       }
       // Deletes cost time in proportion to the whole store, so a run may skip saving over a copy.
-      if (['saveOver', 'resumedSave'].some(wants)) {
+      if (wants('saveOver')) {
         // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
         const filled = await filledTarget();
         // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
         await saveOver.time(() => copyToStoreProject(send, filled.saved, from, filled.summary));
-
+      }
+      if (wants('resumedSave')) {
         // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
         const halfway = await filledTarget();
         let applies = 0;
         const stopped = new Error('save stopped halfway');
-        /** Fails the copy near its middle apply. */
+        /** Fails the copy near its middle apply, after at least one apply of records. */
         const stopping: CommandSender = (command, args) => {
           if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) {
             applies += 1;
-            if (applies === Math.ceil(analysisRecords / APPLY_CHUNK_RECORDS)) throw stopped;
+            if (applies === 2 + Math.ceil(analysisRecords / APPLY_CHUNK_RECORDS)) throw stopped;
           }
           return send(command, args);
         };

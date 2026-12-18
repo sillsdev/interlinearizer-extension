@@ -38,7 +38,12 @@ import { sessionCatalogHandlers } from './services/sessionCatalogHandlers';
 import { sessionConcordanceHandlers } from './services/sessionConcordanceHandlers';
 import { sessionEditHandlers } from './services/sessionEditHandlers';
 import { sessionPageHandlers } from './services/sessionPageHandlers';
-import { copyToStoreProject, openStoreProject, type SavedProjects } from './services/storeProjects';
+import {
+  copyToStoreProject,
+  IncompleteCopyError,
+  openStoreProject,
+  type SavedProjects,
+} from './services/storeProjects';
 import { WebViewHolders } from './services/webViewHolders';
 import { UnreadableBooksError } from './types/analysis-repository';
 import { emptyAnalysis } from './types/empty-factories';
@@ -550,13 +555,14 @@ async function savingInSession<T>(
 
 /**
  * Copies everything that the session's project on the C# store holds over the interlinear project
- * `interlinearProjectId`, under fresh ids.
+ * `interlinearProjectId`, under ids derived from that project's id.
  *
- * @returns The saved project as emptied, or `undefined` when no project is saved under
- *   `interlinearProjectId`.
+ * @returns The saved project once copied, or `undefined` when the project saved under
+ *   `interlinearProjectId` is missing before the copy or deleted during it.
  * @throws {Error} If `interlinearProjectId` names a Paratext 9 import or the session's own project.
  * @throws {ReadOnlyAnalysisError} If Send/Receive blocks edits on the session's source.
- * @throws Whatever the copy throws.
+ * @throws {IncompleteCopyError} If the copy fails after emptying the saved project.
+ * @throws Whatever else the copy throws.
  */
 async function copyOverStoreProject(
   { scope, repository }: Session,
@@ -589,13 +595,23 @@ async function discardStoreProject(project: InterlinearProjectSummary): Promise<
   }
 }
 
+/** The notice to show for a failed save into an existing project. */
+function saveFailureNotice(e: unknown): LocalizeKey {
+  if (e instanceof IncompleteCopyError) return '%interlinearizer_error_save_incompleteCopy%';
+  return '%interlinearizer_error_save_analysis_failed%';
+}
+
 /**
  * Copies the source's draft into an existing interlinearizer project. A draft that cannot be read
  * for some book is not copied, and the user is told which books and how to recover. A session on
- * the C# store instead copies its project over the one named, on the store and under fresh ids.
+ * the C# store instead copies its project over the one named, on the store and under ids derived
+ * from the named one's id. When that copy stops partway, the user is told to save over the project
+ * again to finish the copy.
  *
  * @throws {Error} If `interlinearProjectId` names a Paratext 9 import or, on the C# store, the
  *   session's own project.
+ * @throws {IncompleteCopyError} If the copy onto the C# store stops after emptying the saved
+ *   project.
  * @throws {ReadOnlyAnalysisError} If the session is on the C# store and Send/Receive blocks edits
  *   on its source.
  */
@@ -630,12 +646,7 @@ async function saveDraftToProject(
     if (e instanceof UnreadableBooksError) {
       logger.error('Interlinearizer: failed to save the draft to a project', e);
       await reportUnreadableBooks(e.books, '%interlinearizer_error_save_unreadableBooks%', 'error');
-    } else
-      await reportFailure(
-        e,
-        'save the draft to a project',
-        '%interlinearizer_error_save_analysis_failed%',
-      );
+    } else await reportFailure(e, 'save the draft to a project', saveFailureNotice(e));
     throw e;
   }
 }
@@ -643,10 +654,12 @@ async function saveDraftToProject(
 /**
  * Creates an interlinearizer project holding a copy of the source's draft. A book of the draft that
  * cannot be read is left out, and the user is told which. A session on the C# store instead copies
- * its project into the new one on the store, under fresh ids, and deletes the new project when the
- * copy fails.
+ * its project into the new one on the store, under ids derived from the new one's id, and deletes
+ * the new project when the copy fails.
  *
  * @throws {Error} If the new project is deleted while the copy is saved.
+ * @throws {IncompleteCopyError} If the copy onto the C# store fails; the new project is deleted
+ *   first.
  * @throws {ReadOnlyAnalysisError} If the session is on the C# store and Send/Receive blocks edits
  *   on its source.
  */
@@ -1252,9 +1265,11 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     // Import time grows with the project's data, so any fixed timeout reports a false failure on a
     // large project while the host finishes the import.
     'interlinearizer.importPt9Project': { timeoutMilliseconds: 0 },
-    // Opening a saved project on the C# store first moves its analysis there, in applies that each
-    // finish within the timeout but together can take minutes.
+    // Opening a saved project on the C# store, or saving a session there, writes its analysis in
+    // applies that each finish within the timeout but together can take minutes.
     'interlinearizer.openSession': { timeoutMilliseconds: 0 },
+    'interlinearizer.saveDraftToProject': { timeoutMilliseconds: 0 },
+    'interlinearizer.saveDraftAsProject': { timeoutMilliseconds: 0 },
   };
 
   // Registered one at a time, so a failed registration leaves none in flight to leak.

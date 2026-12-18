@@ -11,7 +11,14 @@ import {
   REPOSITORY_COMMAND_PREFIX,
 } from '../../src/services/csharpRepository';
 import { sessionEditHandlers } from '../../src/services/sessionEditHandlers';
-import { openStoreProject, type SavedProjects } from '../../src/services/storeProjects';
+import {
+  APPLY_CHUNK_RECORDS,
+  copyAnalysisInto,
+  copyToStoreProject,
+  IncompleteCopyError,
+  openStoreProject,
+  type SavedProjects,
+} from '../../src/services/storeProjects';
 import { emptyAnalysis } from '../../src/types/empty-factories';
 import type { InterlinearProjectSummary } from '../../src/types/interlinear-project-summary';
 import { FakePapi } from '../../src/__tests__/c-sharp-host/fake-papi';
@@ -25,7 +32,7 @@ import { readCaptureMeta } from '../usj-cache';
 const RUNS = Number(process.env.PERF_RUNS ?? 3);
 /** Narrows a run to the operations whose keys start with it; opening a session always runs. */
 const ONLY = process.env.PERF_ONLY;
-/** Whether to time only the moves, skipping the seeded project's session. */
+/** Whether to time only the moves, skipping the seeded project's session and saves. */
 const MOVES_ONLY = process.env.PERF_MOVES_ONLY === 'true';
 /** How long PAPI waits on one request before failing it. */
 const PAPI_LIMIT_MS = 30_000;
@@ -161,6 +168,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
     analysisLanguages: draft.analysisLanguages,
     name: `perf ${name}`,
   };
+  const analysisRecords = Object.values(analysis).reduce((sum, records) => sum + records.length, 0);
   const links =
     analysis.segmentAnalysisLinks.length +
     analysis.tokenAnalysisLinks.length +
@@ -212,11 +220,41 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
   };
 
   /**
+   * Saved projects holding only the project that `summary` describes, with `stored` as its analysis
+   * and boundaries until they are emptied.
+   */
+  const savedHolding = (
+    summary: InterlinearProjectSummary,
+    stored: Pick<DraftProject, 'analysis' | 'segmentation'>,
+  ): SavedProjects => {
+    let saved: InterlinearProject | undefined = {
+      id: summary.id,
+      modelVersion: draft.modelVersion,
+      createdAt: now,
+      updatedAt: now,
+      name: summary.name,
+      sourceProjectId: summary.sourceProjectId,
+      analysisLanguages: summary.analysisLanguages,
+      analysis: stored.analysis,
+      ...(stored.segmentation && { segmentation: stored.segmentation }),
+    };
+    return {
+      getProject: async () => saved,
+      clearAnalysis: async () => {
+        saved = saved && { ...saved, analysis: emptyAnalysis(), segmentation: undefined };
+        return saved;
+      },
+      setAnalysisLanguages: async () => {},
+    };
+  };
+
+  /**
    * Times a first open that moves the tier from a saved project to the C# store, and a reopen that
    * finishes a move stopped halfway. Each move goes into a source database of its own, so the moves
    * never weigh on the session timings.
    */
   const timeMoves = async (): Promise<void> => {
+    if (!['firstOpenMove', 'reopenResumedMove'].some(wants)) return;
     /**
      * The summary of a fresh saved project that holds the tier, and sessions that move that project
      * to the C# store on open. Given `stopHalfway`, the first move throws once half its records
@@ -228,25 +266,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         id: crypto.randomUUID(),
         sourceProjectId: `perf-${name}-${run}`,
       };
-      let saved: InterlinearProject | undefined = {
-        id: summary.id,
-        modelVersion: draft.modelVersion,
-        createdAt: now,
-        updatedAt: now,
-        name: summary.name,
-        sourceProjectId: summary.sourceProjectId,
-        analysisLanguages: draft.analysisLanguages,
-        analysis,
-        ...(draft.segmentation && { segmentation: draft.segmentation }),
-      };
-      const savedProjects: SavedProjects = {
-        getProject: async () => saved,
-        clearAnalysis: async () => {
-          saved = saved && { ...saved, analysis: emptyAnalysis(), segmentation: undefined };
-          return saved;
-        },
-        setAnalysisLanguages: async () => {},
-      };
+      const savedProjects = savedHolding(summary, draft);
       const tierSessions = sessionsOn(summary, (s) =>
         openStoreProject(send, savedProjects, s, ({ moved, total }) => {
           if (stopHalfway && !stopHalfway.stopped && moved >= total / 2) {
@@ -417,6 +437,82 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
     }
     await untimed('close sessions', () => sessions.closeAll());
   };
+  /**
+   * Times Save As from the seeded project into a new project, and Save over a project that holds a
+   * copy of the tier under other ids. Then fails a Save over partway, checks that the next open of
+   * its target succeeds, and times a second Save that resumes the copy.
+   */
+  const timeSaves = async (): Promise<void> => {
+    if (!['saveAsNew', 'saveOver', 'resumedSave'].some(wants)) return;
+    const from = await openHostProject(send, project);
+    /** A new project over the seeded project's source, saved with no analysis. */
+    const newTarget = () => {
+      const summary: InterlinearProjectSummary = {
+        ...project,
+        id: crypto.randomUUID(),
+        name: `perf ${name} copy`,
+      };
+      return { summary, saved: savedHolding(summary, { analysis: emptyAnalysis() }) };
+    };
+    /** A new project that holds a copy of the tier under random ids. */
+    const filledTarget = async () => {
+      const target = newTarget();
+      await untimed('fill target', async () =>
+        copyAnalysisInto(await openHostProject(send, target.summary), draft, () =>
+          crypto.randomUUID(),
+        ),
+      );
+      return target;
+    };
+    const saveAs = series('saveAsNew', 'save as new', true);
+    const saveOver = series('saveOver', 'save over a copy', true);
+    const resumed = series('resumedSave', 'save again, resuming', true);
+    for (let i = 0; i < RUNS; i += 1) {
+      if (wants('saveAsNew')) {
+        const fresh = newTarget();
+        // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+        await saveAs.time(() => copyToStoreProject(send, fresh.saved, from, fresh.summary));
+      }
+      // Deletes cost time in proportion to the whole store, so a run may skip saving over a copy.
+      if (wants('saveOver')) {
+        // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+        const filled = await filledTarget();
+        // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+        await saveOver.time(() => copyToStoreProject(send, filled.saved, from, filled.summary));
+      }
+      if (wants('resumedSave')) {
+        // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+        const halfway = await filledTarget();
+        let applies = 0;
+        const stopped = new Error('save stopped halfway');
+        /** Fails the copy near its middle apply, after at least one apply of records. */
+        const stopping: CommandSender = (command, args) => {
+          if (command === `${REPOSITORY_COMMAND_PREFIX}apply`) {
+            applies += 1;
+            if (applies === 2 + Math.ceil(analysisRecords / APPLY_CHUNK_RECORDS)) throw stopped;
+          }
+          return send(command, args);
+        };
+        // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+        await untimed('save halfway', () =>
+          copyToStoreProject(stopping, halfway.saved, from, halfway.summary).then(
+            () => {
+              throw new Error('the save did not stop halfway');
+            },
+            (error: unknown) => {
+              if (!(error instanceof IncompleteCopyError && error.cause === stopped)) throw error;
+            },
+          ),
+        );
+        // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+        await untimed('open the target of the failed save', () =>
+          openStoreProject(send, halfway.saved, halfway.summary, () => {}),
+        );
+        // eslint-disable-next-line no-await-in-loop -- runs go one at a time so timings don't overlap
+        await resumed.time(() => copyToStoreProject(send, halfway.saved, from, halfway.summary));
+      }
+    }
+  };
   try {
     await timeMoves();
     if (MOVES_ONLY) return results();
@@ -425,6 +521,7 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
     seedMs = Math.round(performance.now() - seedStarted);
     console.log(`${name} seeded ${links} links in ${seedMs} ms`);
     await timeSession();
+    await timeSaves();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const where = untimedStep ? ` (untimed: ${untimedStep})` : '';

@@ -50,6 +50,7 @@ import useProjectBookIds from '../../hooks/useProjectBookIds';
 import useStaleAnalysisDismissal from '../../hooks/useStaleAnalysisDismissal';
 import useSyncWriteLock from '../../hooks/useSyncWriteLock';
 import type { StaleAnalysesReport } from '../../components/StaleAnalysesReporter';
+import { DEFAULT_LIST_SHARE } from '../../components/SidePanelSplit';
 import type { DraftCopyResult } from '../../types/project-api';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { PT9_MANIFEST_TIMEOUT_MS } from '../../utils/pt9-manifest';
@@ -5222,6 +5223,36 @@ describe('InterlinearizerLoader', () => {
       }
     });
 
+    /** How far each arrow key on the stub handle moves a split, as a percentage of it. */
+    const HANDLE_STEP = 5;
+
+    it("restores the catalog's list and detail split on remount", async () => {
+      const user = userEvent.setup();
+      const draftAnalysis = emptyAnalysis();
+      draftAnalysis.tokenAnalyses.push({ ...FIXTURE_STAMPS, id: 't1', surfaceText: 'In' });
+      await seedDraft({ ...emptyDraft(testProjectId), analysis: draftAnalysis });
+      const useWebViewState = makeWebViewState();
+      await flushHost(async () => {
+        renderLoader({ useWebViewState });
+      });
+      await user.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
+      await user.click(screen.getByTestId('catalog-row-surface'));
+      screen.getByTestId('analysis-catalog-detail-resize').focus();
+      await user.keyboard('{ArrowRight}');
+      await flushHost();
+
+      cleanup();
+      await flushHost(async () => {
+        renderLoader({ useWebViewState });
+      });
+      await user.click(screen.getByTestId('catalog-row-surface'));
+
+      expect(document.querySelector('[data-panel-id="analysis-catalog-list"]')).toHaveAttribute(
+        'data-panel-layout',
+        String(DEFAULT_LIST_SHARE - HANDLE_STEP),
+      );
+    });
+
     it('restores a remembered layout the group never mounted with', async () => {
       // Closing before the remount is what makes this the restoring effect's own test: a group that
       // mounts with the catalog open seeds itself from the stored layout, and one that never
@@ -5250,6 +5281,24 @@ describe('InterlinearizerLoader', () => {
       } finally {
         document.documentElement.removeAttribute('dir');
       }
+    });
+
+    it('gives each panel its remembered width as the size it falls back on', async () => {
+      // The real group lays out a group mounted with no width, such as one in a hidden tab, from
+      // each panel's default size once it gains a width, ignoring the layout it was given.
+      const useWebViewState = makeWebViewState({
+        sidePanel: 'catalog',
+        sidePanelLayout: { interlinearView: 60, sidePanel: 40 },
+      });
+      await flushHost(async () => {
+        renderLoader({ useWebViewState });
+      });
+
+      expect(document.querySelector('[data-panel-id="interlinearView"]')).toHaveAttribute(
+        'data-default-size',
+        '60%',
+      );
+      expect(catalogPanelElement()).toHaveAttribute('data-default-size', '40%');
     });
 
     it('restores the remembered layout only once the catalog panel has joined the group', async () => {

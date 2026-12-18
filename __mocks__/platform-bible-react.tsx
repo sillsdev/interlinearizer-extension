@@ -2375,7 +2375,8 @@ export function ResizablePanelGroup({
 }
 
 /**
- * Stub resizable panel, publishing the share of the group it holds as `data-panel-layout`.
+ * Stub resizable panel, publishing the share of the group it holds as `data-panel-layout` and the
+ * size it was given to fall back on as `data-default-size`.
  *
  * `panelRef` is handed a stand-in handle once the panel has registered with the group and `null` as
  * it unregisters, matching when the real panel's handle arrives and goes. That timing is the point
@@ -2383,12 +2384,14 @@ export function ResizablePanelGroup({
  */
 export function ResizablePanel({
   children,
+  defaultSize,
   id,
   minSize,
   maxSize,
   panelRef,
 }: Readonly<{
   children?: ReactNode;
+  defaultSize?: string | number;
   id?: string;
   minSize?: string | number;
   maxSize?: string | number;
@@ -2415,6 +2418,7 @@ export function ResizablePanel({
 
   return (
     <div
+      data-default-size={defaultSize}
       data-max-size={maxSize}
       data-min-size={minSize}
       data-panel-id={id}

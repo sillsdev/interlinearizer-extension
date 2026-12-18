@@ -1,5 +1,23 @@
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from 'platform-bible-react';
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ComponentProps, ReactNode, RefObject } from 'react';
+import useLatestRef from '../hooks/useLatestRef';
+
+/**
+ * A resizable group's layout: the percentage of the group each of its panels holds, by panel id.
+ * Percentages, because a group rescales any layout it is handed to sum to 100 and reports layouts
+ * in that unit.
+ */
+export type PanelLayout = Readonly<Record<string, number>>;
+
+/** Holds the handle that a resizable group exposes for moving its panels once the group has mounted. */
+export type GroupHandleRef = Extract<
+  ComponentProps<typeof ResizablePanelGroup>['groupRef'],
+  RefObject<unknown>
+>;
+
+/** The percentage of a split that its list holds before the reader has ever resized it. */
+export const DEFAULT_LIST_SHARE = 42;
 
 /** Props for {@link SidePanelSplit}. */
 type SidePanelSplitProps = Readonly<{
@@ -11,6 +29,10 @@ type SidePanelSplitProps = Readonly<{
   detail: ReactNode;
   /** Accessible name of the handle that resizes the two panes. */
   resizeLabel: string;
+  /** The percentage of the split that the list takes whenever a detail appears below it. */
+  listShare: number;
+  /** Receives the list's percentage of the split whenever the split changes while a detail shows. */
+  onListShareChange: (listShare: number) => void;
 }>;
 
 /** The DOM id of the detail pane of the split that `idPrefix` names, which its rows control. */
@@ -26,21 +48,72 @@ export function sidePanelDetailId(idPrefix: string): string {
  *
  * The group is rendered whether or not there is a detail, so that one arriving leaves the list in
  * the same place in the tree. A list that moved would remount and lose where it was scrolled to.
+ *
+ * The split's size is held by the caller rather than here, so that it outlasts this component. Each
+ * pane also takes its share as its default size, because a group that mounts with no height, as in
+ * a hidden tab, lays itself out from those once it gains one.
  */
 export default function SidePanelSplit({
   idPrefix,
   list,
   detail,
   resizeLabel,
+  listShare,
+  onListShareChange,
 }: SidePanelSplitProps) {
+  const listId = `${idPrefix}-list`;
+  const detailId = sidePanelDetailId(idPrefix);
+
+  // eslint-disable-next-line no-null/no-null
+  const groupRef: GroupHandleRef = useRef(null);
+
+  /** Whether the group knows of the detail pane, and so will accept a layout naming it. */
+  const [detailRegistered, setDetailRegistered] = useState(false);
+  const handleDetailRef = useCallback((handle: unknown) => {
+    setDetailRegistered(!!handle);
+  }, []);
+
+  /**
+   * Restores the split as the detail arrives. The group applies `defaultLayout` only when it mounts
+   * with every panel that the layout names, so a detail that arrives later needs the split set
+   * again. Waits on the detail having registered, because the group throws on a layout naming a
+   * panel it does not yet know of.
+   */
+  const listShareRef = useLatestRef(listShare);
+  useEffect(() => {
+    if (detailRegistered)
+      groupRef.current?.setLayout({
+        [listId]: listShareRef.current,
+        [detailId]: 100 - listShareRef.current,
+      });
+  }, [detailRegistered, listId, detailId, listShareRef]);
+
+  /**
+   * Records the split that the group reports, but only one that names the detail: a layout reported
+   * while the detail is absent gives the list the whole group, which is not the split to restore.
+   */
+  const handleLayoutChanged = useCallback(
+    (layout: PanelLayout) => {
+      const share = layout[listId];
+      if (share !== undefined && detailId in layout) onListShareChange(share);
+    },
+    [listId, detailId, onListShareChange],
+  );
+
   return (
-    <ResizablePanelGroup className="tw:flex tw:flex-1 tw:min-h-0" orientation="vertical">
+    <ResizablePanelGroup
+      className="tw:flex tw:flex-1 tw:min-h-0"
+      defaultLayout={{ [listId]: listShare, [detailId]: 100 - listShare }}
+      groupRef={groupRef}
+      onLayoutChanged={handleLayoutChanged}
+      orientation="vertical"
+    >
       {/* The panel renders a block box, so it is made a flex column here to pass its height down to
           the list's scroll container. */}
       <ResizablePanel
         className="tw:flex tw:min-h-0 tw:flex-col"
-        defaultSize="42%"
-        id={`${idPrefix}-list`}
+        defaultSize={`${listShare}%`}
+        id={listId}
         minSize="6rem"
       >
         {list}
@@ -56,9 +129,10 @@ export default function SidePanelSplit({
           />
           <ResizablePanel
             className="tw:flex tw:min-h-0 tw:flex-col"
-            defaultSize="58%"
-            id={sidePanelDetailId(idPrefix)}
+            defaultSize={`${100 - listShare}%`}
+            id={detailId}
             minSize="8rem"
+            panelRef={handleDetailRef}
           >
             {detail}
           </ResizablePanel>

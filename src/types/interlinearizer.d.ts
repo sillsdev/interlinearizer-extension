@@ -1079,8 +1079,10 @@ declare module 'papi-shared-types' {
      *
      * @returns A JSON string of the `CommandReply`: the changes it applied, with the pool buckets
      *   they touched.
-     * @throws If the session is read-only or not open, or the edit is refused or fails (logged
-     *   before rethrowing).
+     * @throws If the text, as the session segments it, has no segment `segmentId` (logged before
+     *   rethrowing).
+     * @throws If the session is read-only or not open, its source has no text for the segment's
+     *   book, or the edit is refused or fails (logged before rethrowing).
      */
     'interlinearizer.writeSegmentFreeTranslation': (
       args: import('interlinearizer').SessionEditArgs & {

@@ -1,8 +1,9 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { resetRefusedFreeTranslationsForTesting } from '../../cache/refusedFreeTranslations';
 import SegmentFreeTranslationInput from '../../components/SegmentFreeTranslationInput';
 import type { StaleFreeTranslation } from '../../utils/stale-free-translations';
 import { mockKeyAsValueLocalizedStrings } from './test-helpers';
@@ -36,11 +37,104 @@ describe('SegmentFreeTranslationInput', () => {
   beforeEach(() => {
     mockKeyAsValueLocalizedStrings();
     mockCommittedState.value = '';
+    resetRefusedFreeTranslationsForTesting();
   });
 
   afterEach(() => {
     mockReadOnlyState.value = false;
     mockHasApprovedState.value = false;
+  });
+
+  describe('when a boundary edit removed the segment', () => {
+    /** Calls the callback that the last dispatch handed for a removed segment. */
+    function refuseLastWrite() {
+      const onRemovedSegment: unknown = mockDispatch.mock.lastCall?.[4];
+      if (typeof onRemovedSegment !== 'function') throw new Error('no callback was handed');
+      act(() => onRemovedSegment());
+    }
+
+    const VERSE_2_TOKENS = [{ ref: 'GEN 1:2:0' }];
+    const MERGED_TOKENS = [{ ref: 'GEN 1:1:0' }, { ref: 'GEN 1:2:0' }];
+
+    it('appends the refused translation, as an uncommitted edit, to the segment that now holds it', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <SegmentFreeTranslationInput
+          segmentId="GEN 1:2"
+          surfaceText="And the earth"
+          tokens={VERSE_2_TOKENS}
+        />,
+      );
+      await user.type(screen.getByTestId('segment-free-translation-input'), 'Et la terre');
+      await user.tab();
+      unmount();
+      mockCommittedState.value = 'Au commencement';
+      render(
+        <SegmentFreeTranslationInput
+          segmentId="GEN 1:1"
+          surfaceText="In the beginning And the earth"
+          tokens={MERGED_TOKENS}
+        />,
+      );
+
+      refuseLastWrite();
+
+      const input = screen.getByTestId('segment-free-translation-input');
+      expect(input).toHaveValue('Au commencement Et la terre');
+      expect(input).toHaveAttribute('data-draft-field', 'pending');
+    });
+
+    it('fills an empty input that now holds the segment with the refused translation alone', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <SegmentFreeTranslationInput
+          segmentId="GEN 1:2"
+          surfaceText="And the earth"
+          tokens={VERSE_2_TOKENS}
+        />,
+      );
+      await user.type(screen.getByTestId('segment-free-translation-input'), 'Et la terre');
+      await user.tab();
+      unmount();
+      render(
+        <SegmentFreeTranslationInput
+          segmentId="GEN 1:1"
+          surfaceText="In the beginning And the earth"
+          tokens={MERGED_TOKENS}
+        />,
+      );
+
+      refuseLastWrite();
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('Et la terre');
+    });
+
+    it('drops a refused blank translation', async () => {
+      const user = userEvent.setup();
+      mockCommittedState.value = 'Et la terre';
+      const { unmount } = render(
+        <SegmentFreeTranslationInput
+          segmentId="GEN 1:2"
+          surfaceText="And the earth"
+          tokens={VERSE_2_TOKENS}
+        />,
+      );
+      await user.clear(screen.getByTestId('segment-free-translation-input'));
+      await user.tab();
+      unmount();
+      mockCommittedState.value = 'Au commencement';
+      render(
+        <SegmentFreeTranslationInput
+          segmentId="GEN 1:1"
+          surfaceText="In the beginning And the earth"
+          tokens={MERGED_TOKENS}
+        />,
+      );
+
+      refuseLastWrite();
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('Au commencement');
+    });
   });
 
   it('commits the typed translation on blur', async () => {
@@ -50,7 +144,13 @@ describe('SegmentFreeTranslationInput', () => {
     await userEvent.type(input, 'Au commencement');
     await userEvent.tab();
 
-    expect(mockDispatch).toHaveBeenCalledWith('GEN 1:1', 'In the beginning', 'Au commencement');
+    expect(mockDispatch).toHaveBeenCalledWith(
+      'GEN 1:1',
+      'In the beginning',
+      'Au commencement',
+      undefined,
+      expect.any(Function),
+    );
   });
 
   it('marks the input as holding nothing uncommitted', () => {
@@ -251,7 +351,13 @@ describe('SegmentFreeTranslationInput', () => {
       await userEvent.type(screen.getByTestId('segment-free-translation-input'), '!');
       await userEvent.tab();
 
-      expect(mockDispatch).toHaveBeenCalledWith('GEN 1:1', 'In the beginning', 'Au début!', 'sa-1');
+      expect(mockDispatch).toHaveBeenCalledWith(
+        'GEN 1:1',
+        'In the beginning',
+        'Au début!',
+        'sa-1',
+        expect.any(Function),
+      );
     });
 
     it('commits nothing when the stale text is left as it was', async () => {
@@ -295,7 +401,13 @@ describe('SegmentFreeTranslationInput', () => {
       await userEvent.type(screen.getByTestId('segment-free-translation-input'), '!');
       await userEvent.click(screen.getByTestId('stale-free-translation-keep'));
 
-      expect(mockDispatch).toHaveBeenCalledWith('GEN 1:1', 'In the beginning', 'Au début!', 'sa-1');
+      expect(mockDispatch).toHaveBeenCalledWith(
+        'GEN 1:1',
+        'In the beginning',
+        'Au début!',
+        'sa-1',
+        expect.any(Function),
+      );
       expect(mockKeep).not.toHaveBeenCalled();
     });
 
@@ -461,7 +573,13 @@ describe('SegmentFreeTranslationInput', () => {
       await userEvent.type(screen.getByTestId('segment-free-translation-input'), 'Au commencement');
       await userEvent.click(screen.getAllByTestId('stale-free-translation-discard')[0]);
 
-      expect(mockDispatch).toHaveBeenCalledWith('GEN 1:1', 'In the beginning', 'Au commencement');
+      expect(mockDispatch).toHaveBeenCalledWith(
+        'GEN 1:1',
+        'In the beginning',
+        'Au commencement',
+        undefined,
+        expect.any(Function),
+      );
       expect(mockDiscard).toHaveBeenCalledWith('sa-1');
     });
 

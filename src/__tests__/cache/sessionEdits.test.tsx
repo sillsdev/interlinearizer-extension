@@ -21,6 +21,7 @@ import {
   useBreakdownPreview,
   useStaleLocationDispatch,
 } from '../../cache/sessionEdits';
+import { RemovedSegmentError } from '../../types/removed-segment-error';
 import { makePhraseLink } from '../test-helpers';
 import { sessionOver } from './session-source';
 
@@ -266,6 +267,58 @@ describe('session edit hooks', () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       'Interlinearizer: failed to remove the breakdown of GEN 29:1:0',
+      expect.any(Error),
+    );
+  });
+});
+
+describe('useSegmentFreeTranslationDispatch', () => {
+  it('hands a write refused for a removed segment to its callback, logging nothing', async () => {
+    jest
+      .mocked(papi.commands.sendCommand)
+      .mockRejectedValue(new Error(new RemovedSegmentError('GEN 29:1').message));
+    const { wrapper } = await sessionWrapper();
+    const { result } = renderHook(() => useSegmentFreeTranslationDispatch(), { wrapper });
+    const onRemovedSegment = jest.fn();
+
+    await act(async () => {
+      result.current('GEN 29:1', 'Then his', 'Jacob set out', undefined, onRemovedSegment);
+    });
+
+    expect(onRemovedSegment).toHaveBeenCalledTimes(1);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('logs a write refused for another reason, leaving its callback uncalled', async () => {
+    jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error('read-only'));
+    const { wrapper } = await sessionWrapper();
+    const { result } = renderHook(() => useSegmentFreeTranslationDispatch(), { wrapper });
+    const onRemovedSegment = jest.fn();
+
+    await act(async () => {
+      result.current('GEN 29:1', 'Then his', 'Jacob set out', undefined, onRemovedSegment);
+    });
+
+    expect(onRemovedSegment).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      'Interlinearizer: failed to write the free translation of GEN 29:1',
+      expect.any(Error),
+    );
+  });
+
+  it('logs a write refused for a removed segment when no callback is given', async () => {
+    jest
+      .mocked(papi.commands.sendCommand)
+      .mockRejectedValue(new Error(new RemovedSegmentError('GEN 29:1').message));
+    const { wrapper } = await sessionWrapper();
+    const { result } = renderHook(() => useSegmentFreeTranslationDispatch(), { wrapper });
+
+    await act(async () => {
+      result.current('GEN 29:1', 'Then his', 'Jacob set out');
+    });
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Interlinearizer: failed to write the free translation of GEN 29:1',
       expect.any(Error),
     );
   });

@@ -29,6 +29,7 @@ import { catalogStepOf, deletionStepOf, phraseStartOf } from './editSteps';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- named only for its doc links
 import type { CommandReply } from '../types/command-reply';
 import { emptyAnalysis } from '../types/empty-factories';
+import { RemovedSegmentError } from '../types/removed-segment-error';
 import type { EditStep, StepSummary } from '../types/edit-step';
 import { bookOfRef } from '../utils/analysis-book';
 import { bookIndexesOf } from '../utils/book-indexes';
@@ -627,6 +628,26 @@ export function sessionEditHandlers({
     }
   }
 
+  /**
+   * Refuses a write to `segmentId` unless the text, under the staged boundaries, has that segment.
+   * A view still showing the segments from before a boundary edit can send the old id.
+   *
+   * @throws {RemovedSegmentError} If the text has no such segment.
+   * @throws If the project has no text for the segment's book, or the book cannot be read or
+   *   tokenized.
+   */
+  async function assertSegmentInText(
+    buffer: ChangeBuffer,
+    session: Session,
+    segmentId: string,
+  ): Promise<void> {
+    const { segmentation } = await buffer.getScope();
+    const { segments } = await readBookOf(session, segmentId, (sourceProjectId, bookId) =>
+      getSegmentedBook(sourceProjectId, bookId, segmentation),
+    );
+    if (!segments.some(({ id }) => id === segmentId)) throw new RemovedSegmentError(segmentId);
+  }
+
   function createPhrase({
     sessionId,
     tokens,
@@ -767,15 +788,17 @@ export function sessionEditHandlers({
     return runSessionEdit(
       { sessionId, changeId, step: { location: segmentId } },
       'writeSegmentFreeTranslation',
-      (buffer, session) =>
-        freeTranslationCommands.writeSegmentFreeTranslation(buffer, {
+      async (buffer, session) => {
+        await assertSegmentInText(buffer, session, segmentId);
+        await freeTranslationCommands.writeSegmentFreeTranslation(buffer, {
           ...editStamp(),
           segmentId,
           surfaceText,
           value,
           analysisLanguage: session.analysisLanguage,
           adoptStaleAnalysisId,
-        }),
+        });
+      },
     );
   }
 

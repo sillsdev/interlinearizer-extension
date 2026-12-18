@@ -1,6 +1,6 @@
 import { useLocalizedStrings } from '@papi/frontend/react';
 import { Button } from 'platform-bible-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   useAnalysisReadOnly,
   useReportGlossEditing,
@@ -9,6 +9,10 @@ import {
   useSegmentHasApprovedTranslation,
   useStaleFreeTranslationDispatch,
 } from './AnalysisStore';
+import {
+  keepRefusedFreeTranslation,
+  useTakeRefusedFreeTranslations,
+} from '../cache/refusedFreeTranslations';
 import { resolvedOrEmpty } from '../utils/localized-strings';
 import {
   adoptedStaleTranslation,
@@ -31,6 +35,7 @@ const STRING_KEYS = [
 ] as const satisfies `%${string}%`[];
 
 const NO_STALE: readonly StaleFreeTranslation[] = [];
+const NO_TOKENS: readonly Readonly<{ ref: string }>[] = [];
 
 /**
  * Moves the focus to the free-translation input after `input` in document order. Does nothing from
@@ -66,6 +71,10 @@ function clearRefocus() {
  * the analysis store. Kept in its own component so the analysis-store hooks are always called
  * unconditionally.
  *
+ * The session refuses a translation for a segment that a boundary edit removed. A non-blank refused
+ * text moves to the input of the segment that now holds the removed one's first token. It is
+ * appended there to the input's text as an uncommitted edit.
+ *
  * Also offers the stale translations the segment shows for review, each to keep for the text as it
  * now reads or to discard. A lone stale translation standing in for no approved one fills the input
  * instead, so editing it is where the reviewer starts.
@@ -76,17 +85,21 @@ function clearRefocus() {
  * @param props.onFocus - Called when the input receives focus, so the parent can make the segment
  *   active.
  * @param props.stale - The stale translations the segment shows, in document order.
+ * @param props.tokens - The segment's tokens. Without them, the input neither takes a refused
+ *   translation nor hands its own on.
  */
 export default function SegmentFreeTranslationInput({
   segmentId,
   surfaceText,
   onFocus,
   stale = NO_STALE,
+  tokens = NO_TOKENS,
 }: Readonly<{
   segmentId: string;
   surfaceText: string;
   onFocus?: () => void;
   stale?: readonly StaleFreeTranslation[];
+  tokens?: readonly Readonly<{ ref: string }>[];
 }>) {
   const committed = useSegmentFreeTranslation(segmentId);
   const hasApproved = useSegmentHasApprovedTranslation(segmentId);
@@ -127,11 +140,26 @@ export default function SegmentFreeTranslationInput({
     setDraft(initial);
   }, [initial]);
 
+  useTakeRefusedFreeTranslations(
+    tokens,
+    useCallback((text: string) => setDraft((typed) => (typed ? `${typed} ${text}` : text)), []),
+  );
+
+  /**
+   * Writes `value`. If a boundary edit removed this segment, hands a non-blank `value` to the
+   * segment that now holds its first token.
+   */
+  const write = (value: string, adoptStaleAnalysisId?: string) => {
+    const firstTokenRef = tokens[0]?.ref;
+    dispatchFreeTranslation(segmentId, surfaceText, value, adoptStaleAnalysisId, () => {
+      if (firstTokenRef !== undefined && value.trim() !== '')
+        keepRefusedFreeTranslation(firstTokenRef, value);
+    });
+  };
+
   /** Writes the draft translation only when it differs from what the input started from. */
   const commitDraft = () => {
-    if (draft === initial) return;
-    if (adopted) dispatchFreeTranslation(segmentId, surfaceText, draft, adopted.analysisId);
-    else dispatchFreeTranslation(segmentId, surfaceText, draft);
+    if (draft !== initial) write(draft, adopted?.analysisId);
   };
 
   // Surface uncommitted typing to the unsaved indicator before the translation commits on blur, and
@@ -203,7 +231,7 @@ export default function SegmentFreeTranslationInput({
           onClick={() => {
             // An edit of the adopted translation commits in its place, but a blank one would clear it.
             if (adopted && draft !== initial && draft.trim() !== '') {
-              dispatchFreeTranslation(segmentId, surfaceText, draft, adopted.analysisId);
+              write(draft, adopted.analysisId);
               return;
             }
             // Set here, since keeping an adopted translation leaves `initial` unchanged.

@@ -715,6 +715,7 @@ function SegmentBaselineView({
             surfaceText={segment.baselineText}
             onFocus={handleFreeTranslationFocus}
             stale={staleFreeTranslations}
+            tokens={segment.tokens}
           />
         )}
       </div>
@@ -1109,6 +1110,7 @@ function SegmentChipView({
             surfaceText={segment.baselineText}
             onFocus={handleFreeTranslationFocus}
             stale={staleFreeTranslations}
+            tokens={segment.tokens}
           />
         )}
       </div>

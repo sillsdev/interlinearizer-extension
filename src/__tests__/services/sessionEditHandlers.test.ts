@@ -1,5 +1,6 @@
 import type { Book, TextAnalysis } from 'interlinearizer';
 import { sessionEditHandlers, type SessionEditHost } from '../../services/sessionEditHandlers';
+import { RemovedSegmentError } from '../../types/removed-segment-error';
 import { BOOK, GLOSSED, ref, sessionOver } from '../cache/session-source';
 import { FIXTURE_STAMPS, makeStubProject, makeTokenLink } from '../test-helpers';
 
@@ -81,6 +82,51 @@ describe('sessionEditHandlers', () => {
         splitAfterTokenRef: ref('Jacob'),
       }),
     ).rejects.toThrow('project src has no text for book GEN');
+  });
+
+  it('writes a free translation to a segment that the text has', async () => {
+    const { edits, sessionId, sessions } = await handlersOver();
+
+    await edits['interlinearizer.writeSegmentFreeTranslation']({
+      sessionId,
+      segmentId: 'GEN 29:2',
+      surfaceText: 'And he looked, and behold a well',
+      value: 'and he saw a well',
+    });
+
+    const draft = await sessions.run(sessionId, (session) => session.repository.getWholeDraft());
+    expect(draft.analysis.segmentAnalysisLinks.map((link) => link.segmentId)).toStrictEqual([
+      'GEN 29:2',
+    ]);
+  });
+
+  it('refuses a free translation to a segment that a merge removed, storing nothing', async () => {
+    const { sessions, sessionId } = await sessionOver(GLOSSED, {
+      removedVerseStarts: ['GEN 29:2:0'],
+      addedStarts: [],
+    });
+    const merged = { ...BOOK, segments: BOOK.segments.filter(({ id }) => id !== 'GEN 29:2') };
+    const edits = sessionEditHandlers({
+      sessions,
+      logger: { error: jest.fn() },
+      getSegmentedBook: async (_source, _book, segmentation) =>
+        segmentation?.removedVerseStarts.length ? merged : BOOK,
+      getVerseBook: async () => BOOK,
+      getProject: async () => undefined,
+    });
+
+    await expect(
+      edits['interlinearizer.writeSegmentFreeTranslation']({
+        sessionId,
+        segmentId: 'GEN 29:2',
+        surfaceText: 'And he looked, and behold a well',
+        value: 'and he saw a well',
+      }),
+    ).rejects.toThrow(RemovedSegmentError);
+
+    const draft = await sessions.run(sessionId, (session) => session.repository.getWholeDraft());
+    expect(draft.analysis.segmentAnalysisLinks).toStrictEqual([]);
+    expect(draft.analysis.segmentAnalyses).toStrictEqual([]);
   });
 
   it('empties a draft that saves to no project when its changes are discarded', async () => {

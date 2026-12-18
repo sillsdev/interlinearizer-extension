@@ -11,6 +11,7 @@ import type {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { BreakdownPreview } from '../services/commands/morphemeCommands';
 import type { CommandReply } from '../types/command-reply';
+import { isRemovedSegmentError } from '../types/removed-segment-error';
 import type { AnalysisEditOutcome } from '../utils/edit-outcome';
 import { perfMark } from '../utils/perf-marks';
 import { usePageSession, useSessionEdit } from './pageHooks';
@@ -249,6 +250,9 @@ export function usePhraseDispatch(): {
  * When the segment has no approved translation, the stale translation that `adoptStaleAnalysisId`
  * names, if given, is adopted as the one the value was typed over.
  *
+ * A write that the session refuses because a boundary edit removed the segment calls
+ * `onRemovedSegment`, if given, rather than logging.
+ *
  * @throws When called outside a {@link PageClientProvider}.
  */
 export function useSegmentFreeTranslationDispatch(): (
@@ -256,11 +260,12 @@ export function useSegmentFreeTranslationDispatch(): (
   surfaceText: string,
   value: string,
   adoptStaleAnalysisId?: string,
+  onRemovedSegment?: () => void,
 ) => void {
-  const fire = useFireEdit();
+  const edit = useSessionEdit();
   return useCallback(
-    (segmentId, surfaceText, value, adoptStaleAnalysisId) =>
-      fire(`write the free translation of ${segmentId}`, (args) =>
+    (segmentId, surfaceText, value, adoptStaleAnalysisId, onRemovedSegment) => {
+      edit((args) =>
         papi.commands.sendCommand('interlinearizer.writeSegmentFreeTranslation', {
           ...args,
           segmentId,
@@ -268,8 +273,13 @@ export function useSegmentFreeTranslationDispatch(): (
           value,
           ...(adoptStaleAnalysisId !== undefined && { adoptStaleAnalysisId }),
         }),
-      ),
-    [fire],
+      ).catch((e) => {
+        if (onRemovedSegment && isRemovedSegmentError(e)) onRemovedSegment();
+        else
+          logger.error(`Interlinearizer: failed to write the free translation of ${segmentId}`, e);
+      });
+    },
+    [edit],
   );
 }
 

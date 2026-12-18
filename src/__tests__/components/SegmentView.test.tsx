@@ -12,6 +12,10 @@ import {
   SegmentationProvider,
   type SegmentationContextValue,
 } from '../../components/SegmentationStore';
+import {
+  keepRefusedFreeTranslation,
+  resetRefusedFreeTranslationsForTesting,
+} from '../../cache/refusedFreeTranslations';
 import { SEGMENT_STRING_KEYS, SegmentView, arePropsEqual } from '../../components/SegmentView';
 import { TextDirectionProvider, type TextDirection } from '../../components/TextDirectionContext';
 import type { ViewOptions } from '../../types/view-options';
@@ -294,6 +298,7 @@ describe('SegmentView', () => {
     );
     mockCandidateTokenRefs.current = new Set();
     mockSplitFreeTokenRefs.current = new Set();
+    resetRefusedFreeTranslationsForTesting();
   });
 
   it('renders word token chips in token-chip mode (default)', () => {
@@ -1570,8 +1575,28 @@ describe('SegmentView', () => {
       'GEN 1:1',
       'In the beginning.',
       'au commencement',
+      undefined,
+      expect.any(Function),
     );
   });
+
+  it.each(['token-chip', 'baseline-text'] as const)(
+    'takes a refused free translation whose token the segment holds (%s)',
+    (displayMode) => {
+      keepRefusedFreeTranslation(WORD_SEGMENT.tokens[0].ref, 'au commencement');
+
+      render(
+        <SegmentView
+          {...requiredProps()}
+          displayMode={displayMode}
+          viewOptions={{ ...requiredProps().viewOptions, showFreeTranslation: true }}
+        />,
+        withEmptyAnalysis,
+      );
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('au commencement');
+    },
+  );
 
   it('does not commit on blur when the draft is unchanged', async () => {
     render(

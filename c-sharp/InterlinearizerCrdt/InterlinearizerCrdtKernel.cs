@@ -56,6 +56,7 @@ public static class InterlinearizerCrdtKernel
     public static void ConfigureHarmony(HarmonyConfig config)
     {
         config.ConfigureJsonOptions(PatchFieldJson.Configure);
+        // Add a version, never edit one. ChangeSerializationTests says when a type must be listed.
         config.ModelVersionBuilder
             .Add(0, "Analysis entities", v => v
                 .Change<CreateSegmentAnalysisChange>()

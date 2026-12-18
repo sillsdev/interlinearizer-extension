@@ -82,7 +82,7 @@ function ContextLineView({ occurrence, sourceLanguageTag }: ContextLineViewProps
   const flatten = (text: string) => text.replace(/\s+/g, ' ');
   return (
     <span
-      className="tw:flex tw:flex-1 tw:min-w-0 tw:whitespace-pre"
+      className="tw:flex tw:min-w-0 tw:whitespace-pre"
       data-testid="concordance-context"
       dir="auto"
       lang={sourceLanguageTag}
@@ -190,26 +190,29 @@ export default function ConcordanceDetail({
       </p>
 
       <div className="tw:flex-1 tw:min-h-0 tw:overflow-y-auto" ref={scrollRef}>
-        <ul className="tw:flex tw:flex-col tw:px-2 tw:py-1">
+        {/* Rows are subgrids of one grid, so every row's form sits in one column however wide its
+            verse ref and gloss are. */}
+        <ul className="tw:grid tw:grid-cols-[auto_minmax(0,1fr)_fit-content(40%)] tw:gap-x-2 tw:px-2 tw:py-1">
           {visibleOccurrences.map((occurrence) => {
             const { analysisId } = occurrence;
             const tally = analysisId === undefined ? undefined : tallyByAnalysisId.get(analysisId);
             return (
-              <li key={occurrence.tokenRef}>
+              <li
+                className="tw:col-span-full tw:grid tw:grid-cols-subgrid"
+                key={occurrence.tokenRef}
+              >
                 <Button
-                  className="tw:flex tw:h-auto tw:w-full tw:items-baseline tw:justify-start tw:gap-2 tw:px-1 tw:py-0.5 tw:text-xs tw:font-normal"
+                  className="tw:col-span-full tw:grid tw:h-auto tw:grid-cols-subgrid tw:items-baseline tw:gap-x-2 tw:text-start tw:px-1 tw:py-0.5 tw:text-xs tw:font-normal"
                   data-testid="concordance-occurrence"
                   data-token-ref={occurrence.tokenRef}
                   onClick={() => onOccurrenceSelect(occurrence)}
                   variant="ghost"
                 >
-                  <span className="tw:shrink-0 tw:text-muted-foreground">
-                    {formatVerseRef(occurrence)}
-                  </span>
+                  <span className="tw:text-muted-foreground">{formatVerseRef(occurrence)}</span>
                   <ContextLineView occurrence={occurrence} sourceLanguageTag={sourceLanguageTag} />
                   <span
                     // End padding keeps an italic label's overhanging last letter clear of the clip.
-                    className={`tw:shrink-0 tw:max-w-[40%] tw:truncate tw:pe-1 ${
+                    className={`tw:truncate tw:pe-1 ${
                       tally === undefined ? 'tw:italic tw:text-muted-foreground' : ''
                     }`}
                     data-testid="concordance-occurrence-gloss"
@@ -229,7 +232,12 @@ export default function ConcordanceDetail({
             );
           })}
           {/* A list item rather than a bare div, because a `ul` may hold nothing else. */}
-          <li aria-hidden data-testid="concordance-occurrences-sentinel" ref={sentinelRef} />
+          <li
+            aria-hidden
+            className="tw:col-span-full"
+            data-testid="concordance-occurrences-sentinel"
+            ref={sentinelRef}
+          />
         </ul>
 
         {/* After the occurrences, because a later page can fail under those already shown. */}

@@ -110,7 +110,10 @@ export function createHostLexicons({
   const available = new Set<LexiconProvider>();
   const projects = new Map<string, ProjectLexicons>();
   let availabilityWatches: Promise<UnsubscriberAsync | undefined>[] | undefined;
-  /** The closes of watches that no project holds any more, each kept until it succeeds. */
+  /**
+   * The closes of watches that no project holds any more. A failed close stays in the set, so
+   * disposal reports it.
+   */
   const retiring = new Set<Promise<boolean>>();
   let disposed = false;
   let turns = 0;
@@ -257,7 +260,7 @@ export function createHostLexicons({
     if (disposed || available.has(provider) === isAvailable) return;
     if (isAvailable) available.add(provider);
     else available.delete(provider);
-    projects.forEach((project, projectId) => {
+    [...projects].forEach(([projectId, project]) => {
       if (isAvailable) watchLink(projectId, project, provider);
       else {
         const linkWatch = project.linkWatches.get(provider);

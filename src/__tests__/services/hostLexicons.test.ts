@@ -777,6 +777,27 @@ describe('createHostLexicons', () => {
     expect(fake.provider.subscribeToAvailability).toHaveBeenCalledTimes(1);
   });
 
+  it('watches the link of a project read during an availability report once, and closes that watch on disposal', async () => {
+    const fake = fakeProvider();
+    jest.mocked(fake.provider.subscribeToAvailability).mockImplementation(async (report) => {
+      report(true);
+      return fake.stopAvailability;
+    });
+    const { onChange, lexicons } = hostOver(fake);
+    onChange.mockImplementation((projectId: string) => {
+      if (projectId === 'src') lexicons.readSenses('other', []);
+    });
+
+    await lexicons.readSenses('src', []);
+    await flush();
+    await lexicons.dispose();
+
+    expect(
+      jest.mocked(fake.provider.subscribeToLink).mock.calls.map(([projectId]) => projectId),
+    ).toEqual(['src', 'other']);
+    expect(fake.stopLink).toHaveBeenCalledTimes(2);
+  });
+
   it('reports a failed disposal when an availability report made while subscribing prompts the disposal and that watch fails to close', async () => {
     const fake = fakeProvider();
     jest.mocked(fake.provider.subscribeToAvailability).mockImplementation(async (report) => {

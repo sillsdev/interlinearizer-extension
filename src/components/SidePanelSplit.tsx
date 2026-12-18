@@ -50,7 +50,7 @@ export default function SidePanelSplit({
           {/* Thicker than the platform's hairline, so the split reads as a boundary between panes. */}
           <ResizableHandle
             aria-label={resizeLabel}
-            className="tw:relative tw:z-10 tw:shadow-sm tw:aria-[orientation=horizontal]:h-2"
+            className="tw:aria-[orientation=horizontal]:h-2"
             data-testid={`${idPrefix}-detail-resize`}
             withHandle
           />

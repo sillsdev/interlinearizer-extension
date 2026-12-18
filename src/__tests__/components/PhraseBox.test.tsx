@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import type { PhraseAnalysisLink, SenseRef, Token } from 'interlinearizer';
@@ -1393,6 +1393,19 @@ describe('PhraseBox read-only', () => {
     renderBox(<PhraseBox {...requiredProps()} phraseLink={TEST_PHRASE_LINK} />);
 
     expect(screen.getByTestId('readonly-phrase-gloss')).toHaveClass('tw:min-h-lh');
+  });
+
+  it('holds the placeholder invisibly for a phrase with no gloss', () => {
+    mockAnalysisReadOnly.value = true;
+    mockUsePhraseGloss.mockReturnValue('');
+    mockUsePhraseLinkForToken.mockReturnValue(TEST_PHRASE_LINK);
+    renderBox(<PhraseBox {...requiredProps()} phraseLink={TEST_PHRASE_LINK} />, {
+      glossPlaceholder: 'gloss',
+    });
+
+    const gloss = screen.getByTestId('readonly-phrase-gloss');
+    expect(gloss).toHaveTextContent('gloss');
+    expect(within(gloss).getByText('gloss')).toHaveClass('tw:invisible');
   });
 
   it("flows a read-only phrase gloss by the gloss's own script, not the source text's direction", () => {

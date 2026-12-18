@@ -68,11 +68,11 @@ function PhraseGlossInput({
   useReportGlossEditing(!disabled && !readOnly && draftWrites, commitDraft);
 
   // A read-only analysis shows the phrase gloss as plain text, not as an input. It keeps the input's
-  // size, an empty gloss holding the placeholder's width.
+  // size, so it stays on one line as the input does. An empty gloss holds the placeholder's width.
   if (readOnly) {
     return (
       <span
-        className="tw:mt-0.5 tw:min-h-lh tw:gloss-box tw:border-transparent tw:px-1 tw:text-foreground"
+        className="tw:mt-0.5 tw:min-h-lh tw:whitespace-nowrap tw:gloss-box tw:border-transparent tw:px-1 tw:text-foreground"
         data-testid="readonly-phrase-gloss"
         dir="auto"
       >

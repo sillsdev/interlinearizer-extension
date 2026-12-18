@@ -531,7 +531,7 @@ export function TokenChip({
         )}
         {/* A read-only analysis shows the gloss as plain text, not as a disabled input, so the
             value reads as content rather than as an editing affordance switched off. It keeps the
-            input's size, an empty gloss holding the placeholder's width. */}
+            input's size. An empty gloss holds the placeholder's width. */}
         {readOnly && (
           <span
             className={`tw:mt-0.5 tw:min-h-lh tw:whitespace-nowrap tw:gloss-box tw:border-transparent tw:px-3 ${unapproved ? `${STATUS_TEXT_COLOR_CLASS.suggested} tw:italic` : STATUS_TEXT_COLOR_CLASS.approved}`}

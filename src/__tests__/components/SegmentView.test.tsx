@@ -12,6 +12,10 @@ import {
   SegmentationProvider,
   type SegmentationContextValue,
 } from '../../components/SegmentationStore';
+import {
+  keepRefusedFreeTranslation,
+  resetRefusedFreeTranslationsForTesting,
+} from '../../cache/refusedFreeTranslations';
 import { SEGMENT_STRING_KEYS, SegmentView, arePropsEqual } from '../../components/SegmentView';
 import { TextDirectionProvider, type TextDirection } from '../../components/TextDirectionContext';
 import type { ViewOptions } from '../../types/view-options';
@@ -52,12 +56,20 @@ const mockUsePhraseDispatch = jest.fn<jest.MockedObject<PhraseDispatch>, []>().m
 /** Stable mock fn capturing `useSegmentFreeTranslationDispatch` calls so tests can assert on them. */
 const mockSegmentFreeTranslationDispatch = jest.fn<void, [string, string, string]>();
 
+/** The analysis language that the mocked `useAnalysisLanguage` reports. */
+const mockAnalysisLanguage = 'fr';
+
+/** The session id that the mocked `useAnalysisSessionId` reports. */
+const mockSessionId = 'session-1';
+
 /** What the mocked `useAnalysisReadOnly` reports; reset in `beforeEach`. */
 let mockReadOnly = false;
 
 jest.mock('../../components/AnalysisStore', () => ({
   __esModule: true,
   useAnalysisReadOnly: () => mockReadOnly,
+  useAnalysisLanguage: () => mockAnalysisLanguage,
+  useAnalysisSessionId: () => mockSessionId,
   SessionAnalysisProvider({
     children,
   }: Readonly<{ children: ReactNode; analysisLanguage: string }>) {
@@ -294,6 +306,7 @@ describe('SegmentView', () => {
     );
     mockCandidateTokenRefs.current = new Set();
     mockSplitFreeTokenRefs.current = new Set();
+    resetRefusedFreeTranslationsForTesting();
   });
 
   it('renders word token chips in token-chip mode (default)', () => {
@@ -1570,8 +1583,35 @@ describe('SegmentView', () => {
       'GEN 1:1',
       'In the beginning.',
       'au commencement',
+      undefined,
+      expect.any(Function),
     );
   });
+
+  it.each(['token-chip', 'baseline-text'] as const)(
+    'takes a refused free translation whose token the segment holds (%s)',
+    (displayMode) => {
+      keepRefusedFreeTranslation({
+        sessionId: mockSessionId,
+        tokenRef: WORD_SEGMENT.tokens[0].ref,
+        segmentId: 'GEN 1:1',
+        language: mockAnalysisLanguage,
+        text: 'au commencement',
+        replaced: '',
+      });
+
+      render(
+        <SegmentView
+          {...requiredProps()}
+          displayMode={displayMode}
+          viewOptions={{ ...requiredProps().viewOptions, showFreeTranslation: true }}
+        />,
+        withEmptyAnalysis,
+      );
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('au commencement');
+    },
+  );
 
   it('does not commit on blur when the draft is unchanged', async () => {
     render(

@@ -1008,7 +1008,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
   },
   'interlinearizer.writeSegmentFreeTranslation': {
     summary:
-      "Write a segment's free translation in a session's analysis language; a blank value clears it",
+      "Write a segment's free translation in a session's analysis language; a blank value clears it. Refuses a segment id that the session's segmentation no longer has",
     params: sessionArgs(
       {
         name: 'segmentId',

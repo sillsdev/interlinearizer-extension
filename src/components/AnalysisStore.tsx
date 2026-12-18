@@ -45,6 +45,7 @@ import {
   useWholePool,
   useRepliesApplied,
   usePageSelector,
+  usePageSession,
 } from '../cache/pageHooks';
 import {
   useBreakdownPreview as useSessionBreakdownPreview,
@@ -457,6 +458,15 @@ export function useGlossClearReclaims(): (
   analysisIds: readonly string[],
 ) => Settles<readonly string[]> {
   return useRemovalPreviews().clearGlosses;
+}
+
+/**
+ * Returns the id of the session whose analysis the subtree shows.
+ *
+ * @throws When called outside a {@link SessionAnalysisProvider}.
+ */
+export function useAnalysisSessionId(): string {
+  return usePageSession().sessionId;
 }
 
 /**

@@ -67,16 +67,16 @@ function PhraseGlossInput({
   // the draft if the input unmounts mid-edit. A read-only phrase has no input, so it never reports.
   useReportGlossEditing(!disabled && !readOnly && draftWrites, commitDraft);
 
-  // A read-only analysis shows the phrase gloss as plain text, not as an input; an empty gloss still
-  // holds its line.
+  // A read-only analysis shows the phrase gloss as plain text, not as an input. It keeps the input's
+  // size, so it stays on one line as the input does. An empty gloss holds the placeholder's width.
   if (readOnly) {
     return (
       <span
-        className="tw:mt-0.5 tw:min-h-lh tw:px-1 tw:text-center tw:text-sm tw:text-foreground"
+        className="tw:mt-0.5 tw:min-h-lh tw:whitespace-nowrap tw:gloss-box tw:border-transparent tw:px-1 tw:text-foreground"
         data-testid="readonly-phrase-gloss"
         dir="auto"
       >
-        {committed}
+        {committed || <span className="tw:invisible">{glossPlaceholder}</span>}
       </span>
     );
   }

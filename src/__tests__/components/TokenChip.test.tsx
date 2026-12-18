@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AssignmentStatus, Token, TokenSnapshot } from 'interlinearizer';
 import type { ResolvedSense } from 'interlinearizer/lexicon';
@@ -1243,14 +1243,16 @@ describe('TokenChip read-only', () => {
       expect(screen.getByTestId('readonly-gloss')).toHaveClass(STATUS_TEXT_COLOR_CLASS.suggested);
     });
 
-    it('renders nothing for a record with no gloss in the analysis language', () => {
+    it('holds the placeholder invisibly for a record with no gloss in the analysis language', () => {
       render(
         <MockAnalysisProvider analysisLanguage="fr">
-          <TokenChip {...requiredProps()} />
+          <TokenChip {...requiredProps()} glossPlaceholder="gloss" />
         </MockAnalysisProvider>,
       );
 
-      expect(screen.getByTestId('readonly-gloss')).toBeEmptyDOMElement();
+      const gloss = screen.getByTestId('readonly-gloss');
+      expect(gloss).toHaveTextContent('gloss');
+      expect(within(gloss).getByText('gloss')).toHaveClass('tw:invisible');
     });
 
     it("shows the record's breakdown", () => {

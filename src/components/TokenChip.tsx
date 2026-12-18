@@ -436,14 +436,20 @@ export function TokenChip({
           {token.surfaceText}
         </span>
         {/* The define-breakdown affordance is an editing control, so read-only drops it but keeps an
-            inert slot, holding this token's gloss on its analyzed neighbors' line. */}
+            inert slot, holding this token's gloss on its analyzed neighbors' line. The wrapper's
+            border and the medium weight are the button's, so the slot keeps the button's size. */}
         {showMorphology && readOnly && !hasMorphemes && (
-          <span aria-hidden="true" className="tw:morphology-slot tw:border-transparent">
-            <span className="tw:whitespace-nowrap tw:font-mono tw:text-xs tw:italic tw:text-transparent">
-              {token.surfaceText}
-            </span>
-            <span className="tw:invisible tw:text-xs" data-testid="readonly-morphology-slot-spacer">
-              &nbsp;
+          <span className="tw:flex tw:border tw:border-transparent">
+            <span aria-hidden="true" className="tw:morphology-slot tw:border-transparent">
+              <span className="tw:whitespace-nowrap tw:font-mono tw:font-medium tw:text-xs tw:italic tw:text-transparent">
+                {token.surfaceText}
+              </span>
+              <span
+                className="tw:morphology-slot-spacer"
+                data-testid="readonly-morphology-slot-spacer"
+              >
+                &nbsp;
+              </span>
             </span>
           </span>
         )}
@@ -491,7 +497,7 @@ export function TokenChip({
                     <span className="tw:whitespace-nowrap">{token.surfaceText}</span>
                     <span
                       aria-hidden="true"
-                      className="tw:invisible tw:rounded tw:border tw:text-xs"
+                      className="tw:morphology-slot-spacer"
                       data-testid="morphology-slot-spacer"
                     >
                       &nbsp;
@@ -524,16 +530,18 @@ export function TokenChip({
           </Popover>
         )}
         {/* A read-only analysis shows the gloss as plain text, not as a disabled input, so the
-            value reads as content rather than as an editing affordance switched off. The sizing
-            mirrors the input it replaces, empty or not, so chips keep their shape. */}
+            value reads as content rather than as an editing affordance switched off. It keeps the
+            input's size. An empty gloss holds the placeholder's width. */}
         {readOnly && (
           <span
-            className={`tw:mt-0.5 tw:min-h-lh tw:whitespace-nowrap tw:px-3 tw:text-center tw:text-sm ${unapproved ? `${STATUS_TEXT_COLOR_CLASS.suggested} tw:italic` : STATUS_TEXT_COLOR_CLASS.approved}`}
+            className={`tw:mt-0.5 tw:min-h-lh tw:whitespace-nowrap tw:gloss-box tw:border-transparent tw:px-3 ${unapproved ? `${STATUS_TEXT_COLOR_CLASS.suggested} tw:italic` : STATUS_TEXT_COLOR_CLASS.approved}`}
             data-testid="readonly-gloss"
             dir="auto"
             style={{ minWidth: '5ch' }}
           >
-            {unapproved ? unapprovedGloss : committedGloss}
+            {(unapproved ? unapprovedGloss : committedGloss) || (
+              <span className="tw:invisible">{glossPlaceholder}</span>
+            )}
           </span>
         )}
         {/* A second popover root, independent of the morpheme editor's above. Anchoring the panel on

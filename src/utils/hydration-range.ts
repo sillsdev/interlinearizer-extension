@@ -4,10 +4,18 @@ import { segmentIndexAtOffset } from './segment-heights';
 /** A half-open `[start, end)` range of indices into the book's flat segment list. */
 export type IndexRange = Readonly<{ start: number; end: number }>;
 
+/**
+ * Distance beyond the viewport, in pixels, that segments hydrate ahead of the reader. Hydrating
+ * waits for the scroll to settle, so a short scroll from rest would otherwise reveal stand-ins.
+ * Kept well inside {@link DROP_MARGIN_PX}: the gap between the two is what stops a segment at the
+ * edge of the run from being dropped and re-added as the reader scrolls back and forth.
+ */
+export const HYDRATE_MARGIN_PX = 400;
+
 /** Distance beyond the viewport, in pixels, a hydrated segment must pass before it is dropped. */
 export const DROP_MARGIN_PX = 600;
 
-/** Which segments render as token chips: a contiguous run covering the viewport. */
+/** Which segments render as token chips: a contiguous run covering the viewport and its margin. */
 export type HydrationTarget = Readonly<{
   /** First segment of the run to hydrate. */
   start: number;
@@ -70,15 +78,16 @@ function bandAround(
 }
 
 /**
- * The segments that should render as token chips: those the viewport is showing. Every other
- * segment renders as plain baseline text, which costs a fraction of the elements.
+ * The segments that should render as token chips: those the viewport is showing, and those within
+ * {@link HYDRATE_MARGIN_PX} of it. Every other segment renders as plain baseline text, which costs a
+ * fraction of the elements.
  */
 export function hydrationTarget({
   table,
   scrollTop,
   viewportHeight,
 }: HydrationTargetArgs): HydrationTarget {
-  const { start, end } = bandAround(table, scrollTop, viewportHeight, 0);
+  const { start, end } = bandAround(table, scrollTop, viewportHeight, HYDRATE_MARGIN_PX);
   const drop = bandAround(table, scrollTop, viewportHeight, DROP_MARGIN_PX);
   return {
     start,

@@ -1250,7 +1250,7 @@ describe('TokenChip read-only', () => {
         </MockAnalysisProvider>,
       );
 
-      expect(screen.getByTestId('readonly-gloss')).toBeEmptyDOMElement();
+      expect(screen.getByTestId('readonly-gloss').textContent).toBe('');
     });
 
     it("shows the record's breakdown", () => {

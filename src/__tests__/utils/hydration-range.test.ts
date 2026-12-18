@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 
 import type { HydrationTarget } from '../../utils/hydration-range';
-import { hydrationTarget, rangeToHydrate } from '../../utils/hydration-range';
+import { HYDRATE_MARGIN_PX, hydrationTarget, rangeToHydrate } from '../../utils/hydration-range';
 import type { HeightTable } from '../../utils/segment-heights';
 
 /** Height the test table gives every segment, so a scroll offset reads as a round segment index. */
@@ -37,15 +37,34 @@ describe('hydrationTarget', () => {
     expect([2, 3, 4, 5].map((i) => hydrates(target, i))).toEqual([true, true, true, true]);
   });
 
-  it('leaves the segments above and below the viewport unhydrated', () => {
+  it('hydrates the segments within the margin above and below the viewport', () => {
     // Viewport covers 2000–2300px, i.e. segments 20 through 22.
     const target = hydrationTarget({
       table: uniformTable(50),
       scrollTop: 2000,
       viewportHeight: 300,
     });
+    const marginSegments = HYDRATE_MARGIN_PX / SEGMENT_PX;
 
-    expect([19, 23].map((i) => hydrates(target, i))).toEqual([false, false]);
+    expect([20 - marginSegments, 22 + marginSegments].map((i) => hydrates(target, i))).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it('leaves the segments beyond the margin unhydrated', () => {
+    // Viewport covers 2000–2300px, i.e. segments 20 through 22.
+    const target = hydrationTarget({
+      table: uniformTable(50),
+      scrollTop: 2000,
+      viewportHeight: 300,
+    });
+    const marginSegments = HYDRATE_MARGIN_PX / SEGMENT_PX;
+
+    expect([19 - marginSegments, 23 + marginSegments].map((i) => hydrates(target, i))).toEqual([
+      false,
+      false,
+    ]);
   });
 
   it('drops a segment only well beyond the viewport it was added in', () => {

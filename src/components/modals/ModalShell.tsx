@@ -90,7 +90,6 @@ export function ModalShell({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          // Focus that has left this view stays where the user put it.
           if (shouldSuppressFocusReturn(document, isRunningInWebView())) return;
           const target = returnFocusTo ?? focusedOnOpen;
           if (target instanceof HTMLElement) target.focus();

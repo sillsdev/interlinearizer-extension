@@ -91,9 +91,12 @@ describe('useConcordanceView', () => {
   it('serves the first rows of the concordance within the scope', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
-    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT, NO_FILTERS, 1), {
-      wrapper,
-    });
+    const { result } = renderHook(
+      () => useConcordanceView(MOST_FREQUENT, undefined, NO_FILTERS, 1),
+      {
+        wrapper,
+      },
+    );
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
@@ -120,7 +123,13 @@ describe('useConcordanceView', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
     const { result } = renderHook(
-      () => useConcordanceView({ sort: 'form', reversed: true, scope: WHOLE_TEXT }, NO_FILTERS, 1),
+      () =>
+        useConcordanceView(
+          { sort: 'form', reversed: true, scope: WHOLE_TEXT },
+          undefined,
+          NO_FILTERS,
+          1,
+        ),
       { wrapper },
     );
 
@@ -130,9 +139,12 @@ describe('useConcordanceView', () => {
   it('serves null while the text is still being read', async () => {
     const wrapper = await wrapperOver(unreadText());
 
-    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT, NO_FILTERS, 1), {
-      wrapper,
-    });
+    const { result } = renderHook(
+      () => useConcordanceView(MOST_FREQUENT, undefined, NO_FILTERS, 1),
+      {
+        wrapper,
+      },
+    );
     await settle();
 
     expect(result.current).toBeNull();
@@ -145,9 +157,12 @@ describe('useConcordanceView', () => {
       isFormInText: (form) => text.isFormInText(form),
       concordanceBooks: () => text.concordanceBooks?.(),
     });
-    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT, NO_FILTERS, 1), {
-      wrapper,
-    });
+    const { result } = renderHook(
+      () => useConcordanceView(MOST_FREQUENT, undefined, NO_FILTERS, 1),
+      {
+        wrapper,
+      },
+    );
     await settle();
 
     text = readText([], [BOOK]);
@@ -159,7 +174,7 @@ describe('useConcordanceView', () => {
 
   it('fetches again when a change names a form on the page', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceView(MOST_FREQUENT, NO_FILTERS, 1), {
+    renderHook(() => useConcordanceView(MOST_FREQUENT, undefined, NO_FILTERS, 1), {
       wrapper,
     });
     await settle();
@@ -173,7 +188,7 @@ describe('useConcordanceView', () => {
 
   it('skips a change that names only forms off the page', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceView(MOST_FREQUENT, NO_FILTERS, 1), {
+    renderHook(() => useConcordanceView(MOST_FREQUENT, undefined, NO_FILTERS, 1), {
       wrapper,
     });
     await settle();
@@ -189,7 +204,7 @@ describe('useConcordanceView', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
     const { result } = renderHook(
-      () => useConcordanceView(MOST_FREQUENT, { minOccurrences: 3 }, 40),
+      () => useConcordanceView(MOST_FREQUENT, undefined, { minOccurrences: 3 }, 40),
       { wrapper },
     );
 
@@ -200,7 +215,7 @@ describe('useConcordanceView', () => {
 
   it('fetches again under a status filter when a change names only forms off the page', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceView(MOST_FREQUENT, { statuses: ['analyzed'] }, 1), {
+    renderHook(() => useConcordanceView(MOST_FREQUENT, undefined, { statuses: ['analyzed'] }, 1), {
       wrapper,
     });
     await settle();
@@ -212,9 +227,38 @@ describe('useConcordanceView', () => {
     expect(timesSent('interlinearizer.getConcordance')).toBe(before + 1);
   });
 
+  it('serves only the rows that the search matches', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+
+    const { result } = renderHook(
+      () => useConcordanceView(MOST_FREQUENT, { text: 'we', field: 'surfaceForm' }, NO_FILTERS, 40),
+      { wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current?.rows.map((row) => row.form)).toEqual(['well', 'went']),
+    );
+    expect(result.current?.total).toBe(2);
+  });
+
+  it('fetches again under a gloss search when a change names only forms off the page', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+    renderHook(
+      () => useConcordanceView(MOST_FREQUENT, { text: 'j', field: 'gloss' }, NO_FILTERS, 1),
+      { wrapper },
+    );
+    await settle();
+    const before = timesSent('interlinearizer.getConcordance');
+
+    relayTo('interlinearizer.getConcordance', ['journey']);
+    await settle();
+
+    expect(timesSent('interlinearizer.getConcordance')).toBe(before + 1);
+  });
+
   it('fetches again when a change to the session names the concordance but no forms', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceView(MOST_FREQUENT, NO_FILTERS, 1), {
+    renderHook(() => useConcordanceView(MOST_FREQUENT, undefined, NO_FILTERS, 1), {
       wrapper,
     });
     await settle();
@@ -228,9 +272,12 @@ describe('useConcordanceView', () => {
 
   it('keeps the last rows when a fetch fails', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT, NO_FILTERS, 1), {
-      wrapper,
-    });
+    const { result } = renderHook(
+      () => useConcordanceView(MOST_FREQUENT, undefined, NO_FILTERS, 1),
+      {
+        wrapper,
+      },
+    );
     await settle();
     const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
@@ -247,9 +294,12 @@ describe('useConcordanceView', () => {
 
   it('offers a retry after a failed fetch that fetches the page again', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    const { result } = renderHook(() => useConcordanceView(MOST_FREQUENT, NO_FILTERS, 1), {
-      wrapper,
-    });
+    const { result } = renderHook(
+      () => useConcordanceView(MOST_FREQUENT, undefined, NO_FILTERS, 1),
+      {
+        wrapper,
+      },
+    );
     await settle();
     jest.spyOn(logger, 'warn').mockImplementation(() => {});
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
@@ -388,7 +438,13 @@ describe('useConcordanceRowOf', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
     const { result } = renderHook(
-      () => useConcordanceRowOf('jacob', { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' }, {}),
+      () =>
+        useConcordanceRowOf(
+          'jacob',
+          { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' },
+          undefined,
+          {},
+        ),
       { wrapper },
     );
 
@@ -411,7 +467,28 @@ describe('useConcordanceRowOf', () => {
   it('reports a form that the text lacks as absent', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
-    const { result } = renderHook(() => useConcordanceRowOf('light', WHOLE_TEXT, {}), { wrapper });
+    const { result } = renderHook(() => useConcordanceRowOf('light', WHOLE_TEXT, undefined, {}), {
+      wrapper,
+    });
+
+    await waitFor(() =>
+      expect(result.current).toStrictEqual({ row: undefined, isAbsent: true, retry: undefined }),
+    );
+  });
+
+  it('reports a form that the search rejects as absent', async () => {
+    const wrapper = await wrapperOver(readText([], [BOOK]));
+
+    const { result } = renderHook(
+      () =>
+        useConcordanceRowOf(
+          'jacob',
+          WHOLE_TEXT,
+          { text: 'well', field: 'surfaceForm' },
+          NO_FILTERS,
+        ),
+      { wrapper },
+    );
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({ row: undefined, isAbsent: true, retry: undefined }),
@@ -426,6 +503,7 @@ describe('useConcordanceRowOf', () => {
         useConcordanceRowOf(
           'jacob',
           { kind: 'segment', book: 'GEN', segment: 'GEN 29:4' },
+          undefined,
           { minOccurrences: 2 },
         ),
       { wrapper },
@@ -439,7 +517,9 @@ describe('useConcordanceRowOf', () => {
   it('reports no form as absent while the text is still being read', async () => {
     const wrapper = await wrapperOver(unreadText());
 
-    const { result } = renderHook(() => useConcordanceRowOf('light', WHOLE_TEXT, {}), { wrapper });
+    const { result } = renderHook(() => useConcordanceRowOf('light', WHOLE_TEXT, undefined, {}), {
+      wrapper,
+    });
     await settle();
 
     expect(timesSent('interlinearizer.getConcordance')).toBe(1);
@@ -450,7 +530,9 @@ describe('useConcordanceRowOf', () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
 
-    const { result } = renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, {}), { wrapper });
+    const { result } = renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, undefined, {}), {
+      wrapper,
+    });
 
     await waitFor(() =>
       expect(result.current).toStrictEqual({
@@ -464,7 +546,9 @@ describe('useConcordanceRowOf', () => {
   it('fetches the row again when retried after a failure', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
     jest.mocked(papi.commands.sendCommand).mockRejectedValueOnce(new Error('offline'));
-    const { result } = renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, {}), { wrapper });
+    const { result } = renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, undefined, {}), {
+      wrapper,
+    });
     await waitFor(() => expect(result.current.retry).toBeDefined());
 
     act(() => result.current.retry?.());
@@ -476,7 +560,7 @@ describe('useConcordanceRowOf', () => {
   it('fetches nothing while no form is given', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
 
-    renderHook(() => useConcordanceRowOf(undefined, WHOLE_TEXT, {}), { wrapper });
+    renderHook(() => useConcordanceRowOf(undefined, WHOLE_TEXT, undefined, {}), { wrapper });
     await settle();
 
     expect(timesSent('interlinearizer.getConcordance')).toBe(0);
@@ -484,7 +568,7 @@ describe('useConcordanceRowOf', () => {
 
   it('fetches again when a change names the form', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, {}), { wrapper });
+    renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, undefined, {}), { wrapper });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 
@@ -496,7 +580,7 @@ describe('useConcordanceRowOf', () => {
 
   it('skips a change that names only other forms', async () => {
     const wrapper = await wrapperOver(readText([], [BOOK]));
-    renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, {}), { wrapper });
+    renderHook(() => useConcordanceRowOf('jacob', WHOLE_TEXT, undefined, {}), { wrapper });
     await settle();
     const before = timesSent('interlinearizer.getConcordance');
 

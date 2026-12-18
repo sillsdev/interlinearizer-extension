@@ -1017,6 +1017,47 @@ describe('ConcordancePanel', () => {
     });
   });
 
+  describe('searching', () => {
+    /** Types `text` into the search box, then waits for the rows. */
+    async function search(text: string) {
+      await userEvent.type(
+        screen.getByPlaceholderText('%interlinearizer_concordance_searchPlaceholder_surfaceForm%'),
+        text,
+      );
+      await settle();
+    }
+
+    it('lists only the forms whose spelling the search matches', async () => {
+      await renderPanel({ scope: 'text' });
+
+      await search('LIG');
+
+      expect(listedForms()).toEqual(['light']);
+    });
+
+    it('says no word matches the search when none does', async () => {
+      await renderPanel({ scope: 'text' });
+
+      await search('zz');
+
+      expect(screen.getByTestId('concordance-filtered-empty')).toHaveTextContent(
+        '%interlinearizer_concordance_searchEmpty%',
+      );
+    });
+
+    it("says the filters' empty message, not the search's, for a query that folds to nothing", async () => {
+      await renderPanel({ scope: 'text' });
+      await userEvent.click(screen.getByTestId('concordance-filters-button'));
+      await userEvent.type(screen.getByTestId('concordance-filter-min'), '99');
+
+      await search('\u0301');
+
+      expect(screen.getByTestId('concordance-filtered-empty')).toHaveTextContent(
+        '%interlinearizer_concordance_filteredEmpty%',
+      );
+    });
+  });
+
   it('closes from its own close control', async () => {
     const onClose = jest.fn();
     await renderPanel({ onClose });

@@ -1330,7 +1330,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
       name: 'request',
       required: true,
       summary:
-        "ConcordanceRequest naming a page of rows with its scope and any filters, a page of one form's occurrences within a scope, one form whose row is counted within a scope, or a book whose sections are listed",
+        "ConcordanceRequest naming a page of rows with its scope and any search and filters, a page of one form's occurrences within a scope, one form whose row is counted within a scope, or a book whose sections are listed",
       schema: { type: 'object' },
     }),
     result: {

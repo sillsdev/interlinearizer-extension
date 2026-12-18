@@ -1,15 +1,19 @@
 import type { CommandHandlers } from 'papi-shared-types';
-import type { AnalysisRepository } from '../types/analysis-repository';
+import type { TokenAnalysis } from 'interlinearizer';
+import type { AnalysisRepository, ApprovalsByForm } from '../types/analysis-repository';
 import type { AnalysisSessions, Session } from './analysisSessions';
 import type * as bookService from './bookService';
 import {
   CONCORDANCE_SCOPE_KINDS,
+  CONCORDANCE_SEARCH_FIELDS,
   CONCORDANCE_SORTS,
   CONCORDANCE_STATUSES,
   ConcordanceEntryList,
   approvedAnalysisOf,
+  buildGlossIndex,
   deriveConcordanceRows,
   filterConcordanceEntries,
+  searchConcordanceEntries,
   segmentWords,
   tallyAnalyses,
   type BookConcordance,
@@ -18,19 +22,23 @@ import {
   type ConcordanceOccurrence,
   type ConcordanceOrder,
   type ConcordanceScope,
+  type ConcordanceSearch,
   type ConcordanceStatus,
+  type GlossIndex,
   type ListScope,
   type ScopedEntry,
   type SectionRange,
 } from '../utils/concordance';
+import { foldSearchQuery } from '../utils/search-fold';
 import { collatorForTag } from '../utils/language-tags';
 
 /**
  * A page of a session's concordance rows within a scope, in the order it asks for and narrowed by
- * its filters.
+ * its search and filters.
  */
 export type ConcordanceRowsRequest = ConcordanceOrder &
   Readonly<{
+    search?: ConcordanceSearch;
     filters?: ConcordanceFilters;
     offset: number;
     count: number;
@@ -50,6 +58,8 @@ export type ConcordanceRowRequest = Readonly<{
   /** The normalized form whose row is asked for. */
   rowOf: string;
   scope: ConcordanceScope;
+  /** A search that the row must match, or it is not found. */
+  search?: ConcordanceSearch;
   /** Filters that the row must pass, or it is not found. */
   filters?: ConcordanceFilters;
 }>;
@@ -84,9 +94,9 @@ export type ConcordanceRowSummary = Readonly<{
 
 /** A page of a session's concordance rows. */
 export type ConcordancePage = Readonly<{
-  /** How many rows the scope and the filters keep. */
+  /** How many rows the scope, the search and the filters keep. */
   total: number;
-  /** How many forms the whole text holds, whatever the scope and the filters keep. */
+  /** How many forms the whole text holds, whatever the scope, the search and the filters keep. */
   formCount: number;
   /**
    * How many books of the text the concordance holds, leaving out those that hold no text and those
@@ -99,8 +109,8 @@ export type ConcordancePage = Readonly<{
 /** One form's row, wherever it ranks. */
 export type ConcordanceRowAnswer = Readonly<{
   /**
-   * Absent when the form has no occurrence within the scope, or the request's filters reject its
-   * row.
+   * Absent when the form has no occurrence within the scope, or the request's search or filters
+   * reject its row.
    */
   row?: ConcordanceRowSummary;
 }>;
@@ -154,6 +164,22 @@ async function summarizeRows(
   );
 }
 
+/**
+ * The approvals of `forms`, and the token analyses that those approvals name.
+ *
+ * @throws Whatever reading the repository's approvals or analyses throws.
+ */
+async function approvedAnalysesOf(
+  repository: AnalysisRepository,
+  forms: string[],
+): Promise<{ approved: ApprovalsByForm; analyses: TokenAnalysis[] }> {
+  const approved = await repository.findApprovalsByForm(forms);
+  const analyses = await repository.getTokenAnalyses([
+    ...new Set(Object.values(approved).flatMap(Object.values)),
+  ]);
+  return { approved, analyses };
+}
+
 /** Throws on a scope of unknown kind. */
 function assertScopeValid(scope: ConcordanceScope): void {
   if (!CONCORDANCE_SCOPE_KINDS.includes(scope.kind))
@@ -186,6 +212,18 @@ function narrowingFilters(filters: ConcordanceFilters | undefined): ConcordanceF
   return statuses?.length || minOccurrences || maxOccurrences !== undefined ? filters : undefined;
 }
 
+/**
+ * `search` when its query folds to something, else `undefined`.
+ *
+ * @throws If `search` names an unknown field.
+ */
+function narrowingSearch(search: ConcordanceSearch | undefined): ConcordanceSearch | undefined {
+  if (!search) return undefined;
+  if (!CONCORDANCE_SEARCH_FIELDS.includes(search.field))
+    throw new Error(`Unknown concordance search field ${search.field}`);
+  return foldSearchQuery(search.text) ? search : undefined;
+}
+
 type ArgsOf<C extends keyof CommandHandlers> = Parameters<CommandHandlers[C]>[0];
 
 /** The handlers of the commands that read a session's concordance, keyed by command name. */
@@ -216,6 +254,45 @@ export function sessionConcordanceHandlers({
     const entries = new ConcordanceEntryList(books, collatorForTag(writingSystem));
     built.set(books, { writingSystem, entries });
     return entries;
+  }
+
+  /**
+   * The gloss index that each session's latest gloss search built, with the state that it was built
+   * against. Later searches reuse it until the session's history changes the stored analysis, the
+   * analysis language changes, or the text is read again.
+   */
+  const glossIndexes = new WeakMap<
+    Session,
+    Readonly<{
+      entries: ConcordanceEntryList;
+      analysisLanguage: string;
+      revision: number;
+      index: GlossIndex;
+    }>
+  >();
+
+  /**
+   * The gloss index of `entries` in `session`, built afresh unless {@link glossIndexes} holds a
+   * current one.
+   *
+   * @throws Whatever reading the session's approvals or analyses throws.
+   */
+  async function glossIndexOf(
+    session: Session,
+    entries: ConcordanceEntryList,
+  ): Promise<GlossIndex> {
+    const { analysisLanguage, history, repository } = session;
+    const kept = glossIndexes.get(session);
+    if (
+      kept?.entries === entries &&
+      kept.analysisLanguage === analysisLanguage &&
+      kept.revision === history.revision
+    )
+      return kept.index;
+    const { approved, analyses } = await approvedAnalysesOf(repository, entries.forms);
+    const index = buildGlossIndex(approved, analyses, analysisLanguage);
+    glossIndexes.set(session, { entries, analysisLanguage, revision: history.revision, index });
+    return index;
   }
 
   /**
@@ -274,10 +351,9 @@ export function sessionConcordanceHandlers({
         if ('form' in request) {
           const scoped = entries.findInScope(request.form, scope);
           const occurrences = scoped?.occurrences ?? [];
-          const approved = scoped ? await repository.findApprovalsByForm([request.form]) : {};
-          const analyses = await repository.getTokenAnalyses([
-            ...new Set(Object.values(approved).flatMap(Object.values)),
-          ]);
+          const { approved, analyses } = scoped
+            ? await approvedAnalysesOf(repository, [request.form])
+            : { approved: {}, analyses: [] };
           const analysesById = new Map(analyses.map((ta) => [ta.id, ta]));
           const page: ConcordanceOccurrencePage = {
             total: occurrences.length,
@@ -297,13 +373,20 @@ export function sessionConcordanceHandlers({
           };
           return JSON.stringify(page);
         }
+        const searching = narrowingSearch(request.search);
         const narrowing = narrowingFilters(request.filters);
-        const filtered = (scoped: readonly ScopedEntry[]) =>
-          narrowing
-            ? filterConcordanceEntries(scoped, narrowing, (forms) =>
-                repository.findApprovalsByForm(forms),
+        const filtered = async (scoped: readonly ScopedEntry[]) => {
+          const matched = searching
+            ? await searchConcordanceEntries(scoped, searching, () =>
+                glossIndexOf(session, entries),
               )
             : scoped;
+          return narrowing
+            ? filterConcordanceEntries(matched, narrowing, (forms) =>
+                repository.findApprovalsByForm(forms),
+              )
+            : matched;
+        };
         if ('rowOf' in request) {
           const scoped = entries.findInScope(request.rowOf, scope);
           const kept = scoped ? await filtered([scoped]) : [];
@@ -316,7 +399,7 @@ export function sessionConcordanceHandlers({
         const { offset, count } = request;
         let total: number;
         let pageEntries: readonly ScopedEntry[];
-        if (narrowing) {
+        if (searching || narrowing) {
           const kept = await filtered(entries.inOrder({ ...request, scope }));
           total = kept.length;
           pageEntries = kept.slice(offset, offset + count);

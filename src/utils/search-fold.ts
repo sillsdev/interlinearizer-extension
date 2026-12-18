@@ -56,3 +56,30 @@ export function foldForSearch(text: string): string {
       .replace(FINAL_LETTER_PATTERN, (letter) => FINAL_LETTER_FORMS[letter])
   );
 }
+
+/** Separates the fields a match may not span, and so the one character no field may hold. */
+const FIELD_SEPARATOR = '\n';
+
+/** Replaces every line and paragraph break that Unicode defines with a space. */
+function collapseLineEndings(text: string): string {
+  return text.replace(/\r\n?|[\n\v\f\u0085\u2028\u2029]/g, ' ');
+}
+
+/**
+ * Folds `fields` into the one text that a search query is matched against. Keeps the fields apart,
+ * so a query never matches across two of them. A line ending within a field reads as a space.
+ */
+export function foldSearchFields(fields: readonly string[]): string {
+  return foldForSearch(fields.map(collapseLineEndings).join(FIELD_SEPARATOR));
+}
+
+/**
+ * The folded, trimmed form of `query`, comparable with the text that {@link foldSearchFields} folds.
+ * A line ending typed or pasted into the query reads as the ordinary space it stands for, rather
+ * than as the separator that a match may not span.
+ */
+export function foldSearchQuery(query: string): string {
+  // Trimmed after the fold: a spacing diacritic decomposes to a bare space, so it is whitespace
+  // only once folded.
+  return foldForSearch(collapseLineEndings(query)).trim();
+}

@@ -774,6 +774,25 @@ describe('EditHistory re-anchoring', () => {
     );
   });
 
+  it('advances its revision, not its count of applies, for a pass with changes', async () => {
+    const { history, pass } = makeReanchoringHistory();
+    await history.apply(linking(betaLink(genesis('alpha beta'), 'ta-1')));
+
+    await pass(genesis('new alpha beta'));
+
+    expect(history.revision).toBe(2);
+    expect(history.applied).toBe(1);
+  });
+
+  it('leaves its revision as it was for a pass with nothing to change', async () => {
+    const { history, pass } = makeReanchoringHistory();
+    await history.apply(linking(betaLink(genesis('alpha beta'), 'ta-1')));
+
+    await pass(genesis('alpha beta'));
+
+    expect(history.revision).toBe(1);
+  });
+
   it('records the text that a pass anchors its book to', async () => {
     const { history, repository } = makeReanchoringHistory();
     await history.apply(linking(betaLink(genesis('alpha beta'), 'ta-1')));

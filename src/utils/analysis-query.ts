@@ -14,7 +14,7 @@ import type { TokenAnalysisSummary } from '../types/analysis-repository';
 import { bookOfRef } from './analysis-book';
 import { normalizeSurfaceForm } from './analysis-identity';
 import { multiStringText } from './multi-string';
-import { foldForSearch } from './search-fold';
+import { foldSearchFields, foldSearchQuery } from './search-fold';
 import { firstVerseNumber } from './verse-ref';
 
 /** The values every row is derived relative to. */
@@ -299,18 +299,6 @@ function groupLocationsByAnalysisId(
   );
 }
 
-/** Separates the fields a match may not span, and so the one character no field may hold. */
-const FIELD_SEPARATOR = '\n';
-
-/**
- * Reads a line ending as the ordinary space it stands for between words, taking every line and
- * paragraph break Unicode defines, so a field arriving from another format reads as a typed one
- * does.
- */
-function collapseLineEndings(text: string): string {
-  return text.replace(/\r\n?|[\n\v\f\u0085\u2028\u2029]/g, ' ');
-}
-
 /**
  * The folded text each analysis is searched by, held against the record it was folded from, so a
  * write re-folds the one analysis it replaced. A record edited in place keeps its old fold, so
@@ -332,11 +320,11 @@ function buildSearchText(ta: TokenAnalysis): string {
     m.form,
     ...Object.values(m.gloss ?? {}),
   ]);
-  const searchText = foldForSearch(
-    [ta.surfaceText, ...Object.values(ta.gloss ?? {}), ...morphemeText]
-      .map(collapseLineEndings)
-      .join(FIELD_SEPARATOR),
-  );
+  const searchText = foldSearchFields([
+    ta.surfaceText,
+    ...Object.values(ta.gloss ?? {}),
+    ...morphemeText,
+  ]);
   searchTextByAnalysis.set(ta, searchText);
   return searchText;
 }
@@ -844,12 +832,7 @@ export function narrowCatalog<Entry extends CatalogEntry>(
   rows: readonly Entry[],
   query: CatalogQuery,
 ): Entry[] {
-  // A line ending typed or pasted into the query reads as the ordinary space it stands for, rather
-  // than as the separator a match may not span, so it is collapsed here rather than inside
-  // foldForSearch, which also folds each row's search text, where the separators survive. Trimming
-  // follows the fold rather than preceding it: a spacing diacritic decomposes to a bare space, so
-  // it is whitespace only once folded.
-  const search = foldForSearch(collapseLineEndings(query.search)).trim();
+  const search = foldSearchQuery(query.search);
   return rows.filter(
     (row) =>
       row.searchText.includes(search) && passesFilters(row, query.filters, query.isFormInText),

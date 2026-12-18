@@ -1043,7 +1043,11 @@ describe('AnalysisSessions', () => {
       const { sessionId } = await sessions.open(SOURCE);
       sessions.setSyncLockedSources([LOCKED_SOURCE]);
 
-      await expect(sessions.setSaveTarget(sessionId, 'proj-1')).resolves.toBeUndefined();
+      await sessions.setSaveTarget(sessionId, 'proj-1');
+
+      await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toMatchObject({
+        interlinearProjectId: 'proj-1',
+      });
     });
 
     it('refuses a write outside the sessions on the blocked source', () => {
@@ -2421,7 +2425,7 @@ describe('AnalysisSessions', () => {
         const { sessions, sessionId, storage } = await reopenedAfterAnchoring();
         await sessions.run(sessionId, async (session) =>
           jest
-            .spyOn(session.repository, 'getDraftState')
+            .spyOn(session.repository, 'getState')
             .mockRejectedValueOnce(new Error('read failed')),
         );
         await expect(

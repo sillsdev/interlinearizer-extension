@@ -152,6 +152,12 @@ type SerializedVerseRef = { book: string; chapterNum: number; verseNum: number }
 const formatScrRef = (scrRef: SerializedVerseRef): string =>
   `${scrRef.book} ${scrRef.chapterNum}:${scrRef.verseNum}`;
 
+/** `error`'s message when it carries one, as the real function reads it, else `error` as JSON. */
+const getErrorMessage = (error: unknown): string =>
+  typeof error === 'object' && error && 'message' in error && typeof error.message === 'string'
+    ? error.message
+    : JSON.stringify(error);
+
 export {
   Collator,
   UnsubscriberAsyncList,
@@ -159,6 +165,7 @@ export {
   formatReplacementString,
   formatReplacementStringToArray,
   formatScrRef,
+  getErrorMessage,
   getProjectDisplayName,
   isPlatformError,
 };

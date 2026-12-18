@@ -8,7 +8,7 @@ import type {
   TextAnalysis,
 } from 'interlinearizer';
 import type {
-  AnalysisRepository,
+  DraftAnalysisRepository,
   DraftExport,
   KeyValueStorage,
 } from '../types/analysis-repository';
@@ -1110,15 +1110,7 @@ export async function updateProjectMetadata(
   description: string | undefined,
   targetProjectId?: string,
 ): Promise<InterlinearProject | undefined> {
-  return enqueueProjectOp(id, async () => {
-    const project = await getProject(token, id);
-    if (!project) return undefined;
-    if (project.pt9Import) throw pt9ImportReadOnlyError(id);
-    const updated: InterlinearProject = {
-      ...project,
-      modelVersion: CURRENT_MODEL_VERSION,
-      updatedAt: new Date().toISOString(),
-    };
+  return rewriteProject(token, id, (updated) => {
     if (name === undefined) {
       delete updated.name;
     } else {
@@ -1134,6 +1126,54 @@ export async function updateProjectMetadata(
     } else {
       updated.targetProjectId = targetProjectId;
     }
+  });
+}
+
+/**
+ * Gives an existing interlinearizer project `analysisLanguages`, leaving its other fields alone.
+ * Refreshes `updatedAt` to the current time.
+ *
+ * @returns The updated project record, or `undefined` if no project with the given ID exists or it
+ *   is unlisted.
+ * @throws {SyntaxError} If the project's storage value contains invalid JSON.
+ * @throws {Error} If the stored record was written by a newer build; nothing is written.
+ * @throws {Error} If the project is a Paratext 9 import (`pt9Import` present), because imports are
+ *   read-only.
+ * @throws If a storage read or write rejects for a reason other than a missing file.
+ */
+export async function updateAnalysisLanguages(
+  token: ExecutionToken,
+  id: string,
+  analysisLanguages: string[],
+): Promise<InterlinearProject | undefined> {
+  return rewriteProject(token, id, (updated) => {
+    updated.analysisLanguages = analysisLanguages;
+  });
+}
+
+/**
+ * Applies `change` in place to a restamped copy of a listed project's record, then writes the copy
+ * and refreshes the project's summary. Answers `undefined` when the project is missing or
+ * unlisted.
+ *
+ * @throws {Error} If the project is a Paratext 9 import, because imports are read-only.
+ * @throws Whatever {@link getProject} or a storage write throws.
+ */
+async function rewriteProject(
+  token: ExecutionToken,
+  id: string,
+  change: (updated: InterlinearProject) => void,
+): Promise<InterlinearProject | undefined> {
+  return enqueueProjectOp(id, async () => {
+    const project = await getProject(token, id);
+    if (!project) return undefined;
+    if (project.pt9Import) throw pt9ImportReadOnlyError(id);
+    const updated: InterlinearProject = {
+      ...project,
+      modelVersion: CURRENT_MODEL_VERSION,
+      updatedAt: new Date().toISOString(),
+    };
+    change(updated);
     await detachSummary(token, id);
     await papi.storage.writeUserData(token, projectKey(id), JSON.stringify(updated));
     return (await refreshSummary(token, storedSummaryOf(updated))) ? updated : undefined;
@@ -1288,19 +1328,21 @@ function countedDraftCall<T>(
 export function openDraftRepository(
   token: ExecutionToken,
   sourceProjectId: string,
-): AnalysisRepository {
+): DraftAnalysisRepository {
   const queued = <T>(call: (repository: DraftRepository) => Promise<T>) =>
     queuedDraftCall(token, sourceProjectId, call);
   const counted = <T>(call: (repository: DraftRepository) => Promise<T>) =>
     countedDraftCall(token, sourceProjectId, call);
   return {
     capabilities: { readOnly: false },
+    keepsDraft: true,
     exportAll: () => queued((repository) => repository.exportAll()),
     exportForCopy: () => queued((repository) => repository.exportForCopy()),
     markClean: () => queued((repository) => repository.markClean()),
     apply: (changes, options) => counted((repository) => repository.apply(changes, options)),
     getWholeDraft: () => queued((repository) => repository.getWholeDraft()),
     getScope: () => queued((repository) => repository.getScope()),
+    getState: () => queued((repository) => repository.getState()),
     getDraftState: () => queued((repository) => repository.getDraftState()),
     getTokenAnalyses: (ids) => queued((repository) => repository.getTokenAnalyses(ids)),
     getPhraseAnalyses: (ids) => queued((repository) => repository.getPhraseAnalyses(ids)),
@@ -1344,7 +1386,7 @@ export function releaseDraftRepository(sourceProjectId: string): Promise<void> {
 export function openPt9ImportRepository(
   token: ExecutionToken,
   interlinearProjectId: string,
-): AnalysisRepository {
+): DraftAnalysisRepository {
   return new Pt9ImportRepository(
     interlinearProjectId,
     () => getProject(token, interlinearProjectId),

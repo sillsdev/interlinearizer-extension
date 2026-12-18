@@ -59,9 +59,10 @@ async function tokensHeld(repository: CSharpRepository, ids: string[]): Promise<
 
 describe('the host over one source', () => {
   it('opens a source on its first command, in its data directory under the sources folder', async () => {
-    await expect(
-      command('listProjects', { sourceProjectId: 'source-folder' }),
-    ).resolves.toStrictEqual([]);
+    await command('createProject', {
+      sourceProjectId: 'source-folder',
+      projectId: crypto.randomUUID(),
+    });
 
     expect(readdirSync(path.join(dataDirectory, 'sources'))).toContain('SOURCE-FOLDER.sqlite');
   });
@@ -147,6 +148,18 @@ describe('the host over one source', () => {
     expect(listed.targetProjectId).toBeUndefined();
   });
 
+  it('clears the description that a patch sends as null', async () => {
+    const source = 'source-clear-description';
+    const a = crypto.randomUUID();
+    await command('createProject', { sourceProjectId: source, projectId: a, description: 'Old' });
+
+    // eslint-disable-next-line no-null/no-null
+    await command('updateProject', { sourceProjectId: source, projectId: a, description: null });
+
+    const [listed] = await command<ListedProject[]>('listProjects', { sourceProjectId: source });
+    expect(listed.description).toBeUndefined();
+  });
+
   it('deletes a project with its records, serving it no longer', async () => {
     const source = 'source-delete';
     const a = crypto.randomUUID();
@@ -171,6 +184,17 @@ describe('the host over one source', () => {
     });
 
     expect(existsSync(path.join(dataDirectory, 'sources', 'SOURCE-NEVER-STORED.sqlite'))).toBe(
+      false,
+    );
+  });
+
+  it('lists no projects and creates no database for a source that has none', async () => {
+    const listed = await command<ListedProject[]>('listProjects', {
+      sourceProjectId: 'source-never-listed',
+    });
+
+    expect(listed).toStrictEqual([]);
+    expect(existsSync(path.join(dataDirectory, 'sources', 'SOURCE-NEVER-LISTED.sqlite'))).toBe(
       false,
     );
   });

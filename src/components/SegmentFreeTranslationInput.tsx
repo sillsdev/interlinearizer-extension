@@ -2,6 +2,7 @@ import { useLocalizedStrings } from '@papi/frontend/react';
 import { Button } from 'platform-bible-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  useAnalysisLanguage,
   useAnalysisReadOnly,
   useReportGlossEditing,
   useSegmentFreeTranslation,
@@ -11,6 +12,7 @@ import {
 } from './AnalysisStore';
 import {
   keepRefusedFreeTranslation,
+  type RefusedFreeTranslation,
   useTakeRefusedFreeTranslations,
 } from '../cache/refusedFreeTranslations';
 import { resolvedOrEmpty } from '../utils/localized-strings';
@@ -49,6 +51,23 @@ function focusNextFreeTranslation(input: HTMLInputElement) {
 }
 
 /**
+ * Appends each of `recovered` to `typed`, after a space when the text so far is non-empty. A
+ * translation refused for `replaceable`'s segment instead replaces the text while it still equals
+ * `replaceable.text`, because the refused text edited that stale translation.
+ */
+function withRecovered(
+  typed: string,
+  recovered: readonly RefusedFreeTranslation[],
+  replaceable: Readonly<{ segmentId: string; text: string }> | undefined,
+): string {
+  return recovered.reduce((draft, { segmentId, text }) => {
+    if (replaceable && segmentId === replaceable.segmentId && draft === replaceable.text)
+      return text;
+    return draft ? `${draft} ${text}` : text;
+  }, typed);
+}
+
+/**
  * Segment whose input was focused when it unmounted, so the replacement can take the focus back.
  *
  * Focusing this input makes its segment active, which hydrates the segment — and hydration swaps
@@ -72,8 +91,13 @@ function clearRefocus() {
  * unconditionally.
  *
  * The session refuses a translation for a segment that a boundary edit removed. A non-blank refused
- * text moves to the input of the segment that now holds the removed one's first token. It is
- * appended there to the input's text as an uncommitted edit.
+ * text moves to the input of the segment that now holds the removed one's first token, once that
+ * input shows the language the text was written in. There it replaces the adopted stale translation
+ * that it edited, while the input still shows that translation unchanged. Otherwise it is appended
+ * as an uncommitted edit.
+ *
+ * Until the user edits, writes or discards in that input, the moved text survives changes to the
+ * input's starting text. A switch to another language hands it back to wait for its own language.
  *
  * Also offers the stale translations the segment shows for review, each to keep for the text as it
  * now reads or to discard. A lone stale translation standing in for no approved one fills the input
@@ -106,6 +130,7 @@ export default function SegmentFreeTranslationInput({
   const dispatchFreeTranslation = useSegmentFreeTranslationDispatch();
   const staleDispatch = useStaleFreeTranslationDispatch();
   const readOnly = useAnalysisReadOnly();
+  const language = useAnalysisLanguage();
   const [localizedStrings] = useLocalizedStrings(STRING_KEYS);
 
   /** The stale translation the input starts from, when one stands in for an approved translation. */
@@ -136,13 +161,42 @@ export default function SegmentFreeTranslationInput({
     [segmentId],
   );
 
+  /** Refused translations that this input took and still shows unedited. */
+  const recoveredRef = useRef<RefusedFreeTranslation[]>([]);
+  const adoptedSegmentId = adopted?.segmentId;
+
+  // Hands untouched recovered translations back for their own language, which this input no longer
+  // shows. Runs before the reset below, so that a reset in the same commit leaves them out.
   useEffect(() => {
+    const recovered = recoveredRef.current;
+    if (recovered.length === 0) return;
+    recoveredRef.current = [];
+    recovered.forEach((translation) => keepRefusedFreeTranslation(translation));
     setDraft(initial);
-  }, [initial]);
+    // Only a change of language hands them back; `initial` is read for the reset.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [language]);
+
+  useEffect(() => {
+    const replaceable =
+      adoptedSegmentId === undefined ? undefined : { segmentId: adoptedSegmentId, text: initial };
+    setDraft(withRecovered(initial, recoveredRef.current, replaceable));
+  }, [initial, adoptedSegmentId]);
 
   useTakeRefusedFreeTranslations(
     tokens,
-    useCallback((text: string) => setDraft((typed) => (typed ? `${typed} ${text}` : text)), []),
+    language,
+    useCallback(
+      (translation: RefusedFreeTranslation) => {
+        recoveredRef.current.push(translation);
+        const replaceable =
+          adoptedSegmentId === undefined
+            ? undefined
+            : { segmentId: adoptedSegmentId, text: initial };
+        setDraft((typed) => withRecovered(typed, [translation], replaceable));
+      },
+      [adoptedSegmentId, initial],
+    ),
   );
 
   /**
@@ -150,10 +204,11 @@ export default function SegmentFreeTranslationInput({
    * segment that now holds its first token.
    */
   const write = (value: string, adoptStaleAnalysisId?: string) => {
+    recoveredRef.current = [];
     const firstTokenRef = tokens[0]?.ref;
     dispatchFreeTranslation(segmentId, surfaceText, value, adoptStaleAnalysisId, () => {
       if (firstTokenRef !== undefined && value.trim() !== '')
-        keepRefusedFreeTranslation(firstTokenRef, value);
+        keepRefusedFreeTranslation({ tokenRef: firstTokenRef, segmentId, language, text: value });
     });
   };
 
@@ -207,7 +262,10 @@ export default function SegmentFreeTranslationInput({
         isFocusedRef.current = false;
         commitDraft();
       }}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => {
+        recoveredRef.current = [];
+        setDraft(e.target.value);
+      }}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
         e.preventDefault();
@@ -253,6 +311,7 @@ export default function SegmentFreeTranslationInput({
           // An edit of the adopted translation is discarded with it; one typed beside listed ones
           // is kept.
           if (!adopted) commitDraft();
+          recoveredRef.current = [];
           staleDispatch.discard(translation.analysisId);
         }}
         // Holds the input's focus, since a blur committing mid-click shifts this button from under

@@ -1,9 +1,13 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
 /** A free translation that the session refused because a boundary edit removed its segment. */
-type RefusedFreeTranslation = Readonly<{
+export type RefusedFreeTranslation = Readonly<{
   /** `Token.ref` of the removed segment's first token, which a segment of the new text holds. */
   tokenRef: string;
+  /** `Segment.id` of the removed segment. */
+  segmentId: string;
+  /** BCP 47 tag of the analysis language it was written in. */
+  language: string;
   text: string;
 }>;
 
@@ -20,31 +24,29 @@ function setRefused(next: readonly RefusedFreeTranslation[]): void {
   listeners.forEach((listener) => listener());
 }
 
-/**
- * Holds `text`, refused for a removed segment that began at `tokenRef`, until the segment that now
- * holds that token takes the text.
- */
-export function keepRefusedFreeTranslation(tokenRef: string, text: string): void {
-  setRefused([...refused, { tokenRef, text }]);
+/** Holds `translation` until the input of a segment containing its token takes it. */
+export function keepRefusedFreeTranslation(translation: RefusedFreeTranslation): void {
+  setRefused([...refused, translation]);
 }
 
 /**
- * Hands `take` the text of each held free translation whose token lies in `tokens`, in the order of
- * refusal. Those translations are then no longer held. The check runs again whenever the held
- * translations or `tokens` change.
+ * Hands `take` each held free translation in `language` whose token lies in `tokens`, in the order
+ * of refusal. Those translations are then no longer held. The check runs again whenever the held
+ * translations, `tokens` or `language` change.
  */
 export function useTakeRefusedFreeTranslations(
   tokens: readonly Readonly<{ ref: string }>[],
-  take: (text: string) => void,
+  language: string,
+  take: (translation: RefusedFreeTranslation) => void,
 ): void {
   const held = useSyncExternalStore(subscribe, () => refused);
   useEffect(() => {
     const refs = new Set(tokens.map(({ ref }) => ref));
-    const taken = held.filter(({ tokenRef }) => refs.has(tokenRef));
+    const taken = held.filter((entry) => entry.language === language && refs.has(entry.tokenRef));
     if (taken.length === 0) return;
     setRefused(refused.filter((entry) => !taken.includes(entry)));
-    taken.forEach(({ text }) => take(text));
-  }, [held, tokens, take]);
+    taken.forEach((translation) => take(translation));
+  }, [held, tokens, language, take]);
 }
 
 /** Lets go of every held free translation. */

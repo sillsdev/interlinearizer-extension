@@ -14,6 +14,7 @@ const mockDiscard = jest.fn();
 const mockReadOnlyState = { value: false };
 const mockCommittedState = { value: '' };
 const mockHasApprovedState = { value: false };
+const mockLanguageState = { value: 'fr' };
 
 jest.mock('../../components/AnalysisStore', () => ({
   __esModule: true,
@@ -23,6 +24,7 @@ jest.mock('../../components/AnalysisStore', () => ({
   useStaleFreeTranslationDispatch: () => ({ keep: mockKeep, discard: mockDiscard }),
   useReportGlossEditing: () => {},
   useAnalysisReadOnly: () => mockReadOnlyState.value,
+  useAnalysisLanguage: () => mockLanguageState.value,
 }));
 
 /** Builds a stale translation of GEN 1:1 reading `text`. */
@@ -37,6 +39,7 @@ describe('SegmentFreeTranslationInput', () => {
   beforeEach(() => {
     mockKeyAsValueLocalizedStrings();
     mockCommittedState.value = '';
+    mockLanguageState.value = 'fr';
     resetRefusedFreeTranslationsForTesting();
   });
 
@@ -56,7 +59,8 @@ describe('SegmentFreeTranslationInput', () => {
     const VERSE_2_TOKENS = [{ ref: 'GEN 1:2:0' }];
     const MERGED_TOKENS = [{ ref: 'GEN 1:1:0' }, { ref: 'GEN 1:2:0' }];
 
-    it('appends the refused translation, as an uncommitted edit, to the segment that now holds it', async () => {
+    /** Renders verse 2's input, commits `typed` there, and unmounts it as a merge would. */
+    async function writeInRemovedVerse2(typed: string) {
       const user = userEvent.setup();
       const { unmount } = render(
         <SegmentFreeTranslationInput
@@ -65,17 +69,29 @@ describe('SegmentFreeTranslationInput', () => {
           tokens={VERSE_2_TOKENS}
         />,
       );
-      await user.type(screen.getByTestId('segment-free-translation-input'), 'Et la terre');
+      const input = screen.getByTestId('segment-free-translation-input');
+      await user.clear(input);
+      await user.type(input, typed);
       await user.tab();
       unmount();
-      mockCommittedState.value = 'Au commencement';
-      render(
+    }
+
+    /** The merged segment's input, showing `staleTranslations`. */
+    function mergedInput(staleTranslations: readonly StaleFreeTranslation[] = []) {
+      return (
         <SegmentFreeTranslationInput
           segmentId="GEN 1:1"
           surfaceText="In the beginning And the earth"
+          stale={staleTranslations}
           tokens={MERGED_TOKENS}
-        />,
+        />
       );
+    }
+
+    it('appends the refused translation, as an uncommitted edit, to the segment that now holds it', async () => {
+      await writeInRemovedVerse2('Et la terre');
+      mockCommittedState.value = 'Au commencement';
+      render(mergedInput());
 
       refuseLastWrite();
 
@@ -85,28 +101,83 @@ describe('SegmentFreeTranslationInput', () => {
     });
 
     it('fills an empty input that now holds the segment with the refused translation alone', async () => {
-      const user = userEvent.setup();
-      const { unmount } = render(
-        <SegmentFreeTranslationInput
-          segmentId="GEN 1:2"
-          surfaceText="And the earth"
-          tokens={VERSE_2_TOKENS}
-        />,
-      );
-      await user.type(screen.getByTestId('segment-free-translation-input'), 'Et la terre');
-      await user.tab();
-      unmount();
-      render(
-        <SegmentFreeTranslationInput
-          segmentId="GEN 1:1"
-          surfaceText="In the beginning And the earth"
-          tokens={MERGED_TOKENS}
-        />,
-      );
+      await writeInRemovedVerse2('Et la terre');
+      render(mergedInput());
 
       refuseLastWrite();
 
       expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('Et la terre');
+    });
+
+    it('replaces the adopted stale translation of the removed segment that the refused one edited', async () => {
+      await writeInRemovedVerse2('Et le sol');
+      render(mergedInput([{ ...stale('sa-2', 'Et la terre'), segmentId: 'GEN 1:2' }]));
+
+      refuseLastWrite();
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('Et le sol');
+    });
+
+    it('appends the refused translation to an adopted stale translation of another segment', async () => {
+      await writeInRemovedVerse2('Et la terre');
+      render(mergedInput([stale('sa-1', 'Au début')]));
+
+      refuseLastWrite();
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue(
+        'Au début Et la terre',
+      );
+    });
+
+    it('keeps the refused translation when the starting text changes', async () => {
+      await writeInRemovedVerse2('Et la terre');
+      mockCommittedState.value = 'Au commencement';
+      const { rerender } = render(mergedInput());
+      refuseLastWrite();
+
+      mockCommittedState.value = 'Au début';
+      rerender(mergedInput());
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue(
+        'Au début Et la terre',
+      );
+    });
+
+    it('holds the refused translation back while another language shows', async () => {
+      await writeInRemovedVerse2('Et la terre');
+      const { rerender } = render(mergedInput());
+      refuseLastWrite();
+
+      mockLanguageState.value = 'en';
+      rerender(mergedInput());
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('');
+    });
+
+    it('restores the refused translation when its language shows again', async () => {
+      await writeInRemovedVerse2('Et la terre');
+      const { rerender } = render(mergedInput());
+      refuseLastWrite();
+      mockLanguageState.value = 'en';
+      rerender(mergedInput());
+
+      mockLanguageState.value = 'fr';
+      rerender(mergedInput());
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('Et la terre');
+    });
+
+    it('lets the starting text replace a refused translation once the user edits it', async () => {
+      const user = userEvent.setup();
+      await writeInRemovedVerse2('Et la terre');
+      const { rerender } = render(mergedInput());
+      refuseLastWrite();
+      await user.type(screen.getByTestId('segment-free-translation-input'), '!');
+
+      mockCommittedState.value = 'Au début';
+      rerender(mergedInput());
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('Au début');
     });
 
     it('drops a refused blank translation', async () => {
@@ -123,13 +194,7 @@ describe('SegmentFreeTranslationInput', () => {
       await user.tab();
       unmount();
       mockCommittedState.value = 'Au commencement';
-      render(
-        <SegmentFreeTranslationInput
-          segmentId="GEN 1:1"
-          surfaceText="In the beginning And the earth"
-          tokens={MERGED_TOKENS}
-        />,
-      );
+      render(mergedInput());
 
       refuseLastWrite();
 

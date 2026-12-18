@@ -103,8 +103,8 @@ function ContextLineView({ occurrence, sourceLanguageTag }: ContextLineViewProps
 
 /**
  * The detail of the form picked in the concordance: which analyses its occurrences within the scope
- * carry, above each of those occurrences listed in its verse. Its occurrences load as the list
- * scrolls, because the commonest words occur tens of thousands of times.
+ * carry, above a list of those occurrences, each shown in its verse. Its occurrences load as the
+ * list scrolls, because the commonest words occur tens of thousands of times.
  *
  * Must be remounted for each form and scope it shows.
  */
@@ -171,24 +171,25 @@ export default function ConcordanceDetail({
         titleId={CONCORDANCE_DETAIL_TITLE_ID}
       />
 
-      {/* The tallies scroll with the occurrences, because a form with many analyses can wrap its
-          tallies onto enough lines to fill a pane at its minimum size. */}
-      <div className="tw:flex-1 tw:min-h-0 tw:overflow-y-auto" ref={scrollRef}>
-        <p className="tw:flex tw:flex-wrap tw:gap-x-3 tw:border-b tw:border-border tw:px-3 tw:py-1 tw:text-xs">
-          {tallies.map((tally) => (
-            <span data-testid="concordance-tally" key={tally.analysisId}>
-              <TallyGloss analysisLanguage={analysisLanguage} noGloss={noGloss} tally={tally} />{' '}
-              <span className="tw:tabular-nums tw:text-muted-foreground">{tally.count}</span>
-            </span>
-          ))}
-          {unanalyzedCount > 0 && (
-            <span className="tw:italic" data-testid="concordance-tally-unanalyzed">
-              {unanalyzedLabel}{' '}
-              <span className="tw:tabular-nums tw:text-muted-foreground">{unanalyzedCount}</span>
-            </span>
-          )}
-        </p>
+      {/* The tallies stay in view as the occurrences scroll, because they summarize the whole list.
+          Their height is capped, because a form with many analyses can wrap its tallies onto enough
+          lines to fill a pane at its minimum size. */}
+      <p className="tw:flex tw:max-h-[calc(3.5rem+1px)] tw:shrink-0 tw:flex-wrap tw:gap-x-3 tw:overflow-y-auto tw:border-b tw:border-border tw:px-3 tw:py-1 tw:text-xs">
+        {tallies.map((tally) => (
+          <span data-testid="concordance-tally" key={tally.analysisId}>
+            <TallyGloss analysisLanguage={analysisLanguage} noGloss={noGloss} tally={tally} />{' '}
+            <span className="tw:tabular-nums tw:text-muted-foreground">{tally.count}</span>
+          </span>
+        ))}
+        {unanalyzedCount > 0 && (
+          <span className="tw:italic" data-testid="concordance-tally-unanalyzed">
+            {unanalyzedLabel}{' '}
+            <span className="tw:tabular-nums tw:text-muted-foreground">{unanalyzedCount}</span>
+          </span>
+        )}
+      </p>
 
+      <div className="tw:flex-1 tw:min-h-0 tw:overflow-y-auto" ref={scrollRef}>
         <ul className="tw:flex tw:flex-col tw:px-2 tw:py-1">
           {visibleOccurrences.map((occurrence) => {
             const { analysisId } = occurrence;

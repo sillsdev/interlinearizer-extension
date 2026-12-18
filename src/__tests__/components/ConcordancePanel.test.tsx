@@ -6,11 +6,12 @@ import papi, { logger } from '@papi/frontend';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Book, TextAnalysis } from 'interlinearizer';
-import { useEffect, useState, type ReactNode } from 'react';
+import { createRef, useEffect, useState, type ReactNode, type Ref } from 'react';
 import { useGlossDispatch } from '../../components/AnalysisStore';
 import ConcordancePanel, {
   CONCORDANCE_PANEL_STRING_KEYS,
   INITIAL_FETCH_COUNT,
+  type ConcordancePanelHandle,
 } from '../../components/ConcordancePanel';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
 import { DEFAULT_LIST_SHARE } from '../../components/SidePanelSplit';
@@ -122,6 +123,7 @@ function panelStrings(overrides: Record<string, string> = {}): Record<string, st
 const PANEL_STRINGS = panelStrings();
 
 type PanelOptions = Partial<{
+  ref: Ref<ConcordancePanelHandle>;
   /** The source text the host reads, {@link textOf}'s default by default. */
   text: FakeText;
   /**
@@ -169,6 +171,7 @@ function NavigatedPanel(props: Omit<Parameters<typeof ConcordancePanel>[0], 'cur
 /** The panel inside a real navigation provider, for {@link renderPanel} to seed an analysis under. */
 function panelTree(options: PanelOptions = {}) {
   const props = {
+    ref: options.ref,
     localizedStrings: options.localizedStrings ?? PANEL_STRINGS,
     onClose: options.onClose ?? (() => {}),
     onShowCatalog: options.onShowCatalog ?? (() => {}),
@@ -1058,6 +1061,113 @@ describe('ConcordancePanel', () => {
       expect(screen.getByTestId('concordance-filtered-empty')).toHaveTextContent(
         '%interlinearizer_concordance_filteredEmpty%',
       );
+    });
+  });
+
+  describe('searched by its owner', () => {
+    /** A verse where a form is outnumbered by a longer form that contains its spelling. */
+    const THERE_THE = makeVerseBook([{ sid: 'GEN 1:3', text: 'there there the' }]);
+
+    /** Renders the panel over {@link THERE_THE}, returning its handle. */
+    async function renderSearchable() {
+      const ref = createRef<ConcordancePanelHandle>();
+      await renderPanel({ ref, book: THERE_THE, text: textOf({ books: [THERE_THE] }) });
+      return ref;
+    }
+
+    it('lists the forms whose spelling the surface text matches', async () => {
+      const ref = await renderSearchable();
+
+      act(() => ref.current?.searchFor('the'));
+      await settle();
+
+      expect(
+        screen.getByPlaceholderText('%interlinearizer_concordance_searchPlaceholder_surfaceForm%'),
+      ).toHaveValue('the');
+      expect(listedForms()).toEqual(['there', 'the']);
+    });
+
+    it("picks the surface text's folded form below the list, not the top row", async () => {
+      const ref = await renderSearchable();
+
+      act(() => ref.current?.searchFor('The'));
+      await settle();
+
+      expect(screen.getByTestId('concordance-detail-form')).toHaveTextContent(/^the$/);
+    });
+
+    it('searches spellings after the reader searched glosses', async () => {
+      const ref = await renderSearchable();
+      await userEvent.click(screen.getByTestId('concordance-search-field-gloss'));
+
+      act(() => ref.current?.searchFor('the'));
+      await settle();
+
+      expect(listedForms()).toEqual(['there', 'the']);
+    });
+
+    describe('revealing the row', () => {
+      const scrollIntoView = jest.fn();
+
+      beforeEach(() => {
+        // jsdom implements no scrollIntoView.
+        Element.prototype.scrollIntoView = scrollIntoView;
+      });
+
+      afterEach(() => {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      });
+
+      it("scrolls to the form's row where it ranks past the rows first mounted", async () => {
+        // Each longer form occurs twice, so the searched form, which occurs once, ranks last.
+        const outranked = makeVerseBook([
+          {
+            sid: 'GEN 1:1',
+            text: Array.from(
+              { length: INITIAL_FETCH_COUNT },
+              (_unused, index) => `xw${index} xw${index}`,
+            )
+              .concat('xw')
+              .join(' '),
+          },
+        ]);
+        const ref = createRef<ConcordancePanelHandle>();
+        await renderPanel({
+          ref,
+          book: outranked,
+          scope: 'text',
+          text: textOf({ books: [outranked] }),
+        });
+
+        act(() => ref.current?.searchFor('xw'));
+        await settle();
+
+        expect(scrollIntoView.mock.contexts).toContain(rowFor('xw'));
+      });
+
+      it('leaves the list where it is once the reader picks another form first', async () => {
+        const ref = createRef<ConcordancePanelHandle>();
+        await renderPanel({ ref, book: THERE_THE, text: textOf({ books: [THERE_THE] }) });
+
+        act(() => ref.current?.searchFor('the'));
+        // Focused at once, so that the pick lands before the reveal's lookup answers.
+        act(() => rowFor('there').focus());
+        await settle();
+
+        expect(scrollIntoView).not.toHaveBeenCalled();
+      });
+    });
+
+    it('clears the filters that would hide the form', async () => {
+      const ref = await renderSearchable();
+      await userEvent.click(screen.getByTestId('concordance-filters-button'));
+      await userEvent.type(screen.getByTestId('concordance-filter-min'), '2');
+      await settle();
+
+      act(() => ref.current?.searchFor('the'));
+      await settle();
+
+      expect(listedForms()).toEqual(['there', 'the']);
     });
   });
 

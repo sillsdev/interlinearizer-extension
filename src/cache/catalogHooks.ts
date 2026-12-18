@@ -60,12 +60,17 @@ export type CatalogView = Readonly<{
  *
  * @returns The page as `view`, and as `retry` a call that fetches it again. `retry` is `undefined`
  *   unless the latest fetch failed. While a retry is fetched, `retry` stays defined and the same
- *   call.
+ *   call. `currentView` is `view` once that page answers this `request` and `count`. It is
+ *   `undefined` while the page is kept from an earlier request or count, and after a failed fetch.
  */
 export function useCatalogView(
   request: Omit<CatalogRowsRequest, 'offset' | 'count'>,
   count: number,
-): Readonly<{ view: CatalogView | undefined; retry: (() => void) | undefined }> {
+): Readonly<{
+  view: CatalogView | undefined;
+  currentView: CatalogView | undefined;
+  retry: (() => void) | undefined;
+}> {
   const { sessionId } = usePageSession();
   const key = JSON.stringify([request, count]);
   const fetched = useNamedFetch(
@@ -77,7 +82,8 @@ export function useCatalogView(
   );
   const view = fetched?.value;
   const retry = fetched?.failed ? fetched.retry : undefined;
-  return useMemo(() => ({ view, retry }), [view, retry]);
+  const currentView = fetched?.previous || fetched?.failed ? undefined : view;
+  return useMemo(() => ({ view, currentView, retry }), [view, currentView, retry]);
 }
 
 /**

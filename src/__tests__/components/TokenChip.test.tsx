@@ -167,6 +167,29 @@ describe('TokenChip', () => {
     expect(screen.getByText('hello')).toBeInTheDocument();
   });
 
+  it("names its token on the source word, for the view's word menu", () => {
+    const props = requiredProps();
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...props} />
+      </MockAnalysisProvider>,
+    );
+    expect(screen.getByText('hello')).toHaveAttribute('data-word-ref', props.token.ref);
+  });
+
+  it('leaves the gloss field outside the word marker, so it keeps the native editing menu', () => {
+    render(
+      <MockAnalysisProvider analysisLanguage="und">
+        <TokenChip {...requiredProps()} />
+      </MockAnalysisProvider>,
+    );
+    expect(
+      screen
+        .getByRole('textbox', { name: '%interlinearizer_tokenChip_glossLabel%' })
+        .closest('[data-word-ref]'),
+    ).toBeNull();
+  });
+
   it('applies a border class to the outer container', () => {
     render(
       <MockAnalysisProvider analysisLanguage="und">

@@ -428,11 +428,15 @@ export function TokenChip({
       <label
         className={`tw:inline-flex tw:flex-col tw:items-center tw:rounded tw:border tw:bg-muted tw:px-0.5 tw:py-0.5${isRemoveHovered || isSplitFree ? ' tw:border-destructive' : ' tw:border-border'}${disabled ? ' tw:pointer-events-none' : ''}`}
         onMouseDown={disabled || readOnly ? undefined : handleLabelMouseDown}
-        onMouseEnter={() => setChipHovered(true)}
-        onMouseLeave={() => setChipHovered(false)}
+        onMouseEnter={disabled ? undefined : () => setChipHovered(true)}
+        onMouseLeave={disabled ? undefined : () => setChipHovered(false)}
         htmlFor={readOnly ? undefined : glossInputId}
       >
-        <span className="tw:whitespace-nowrap tw:font-mono tw:text-sm tw:text-foreground tw:cursor-text">
+        {/* Hit-testable even in a disabled chip, so a right-click on the word opens the word menu. */}
+        <span
+          className={`tw:whitespace-nowrap tw:font-mono tw:text-sm tw:text-foreground${disabled ? ' tw:pointer-events-auto tw:cursor-[inherit]' : ' tw:cursor-text'}`}
+          data-word-ref={token.ref}
+        >
           {token.surfaceText}
         </span>
         {/* The define-breakdown affordance is an editing control, so read-only drops it but keeps an

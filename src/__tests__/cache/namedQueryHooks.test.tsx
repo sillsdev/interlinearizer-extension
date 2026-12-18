@@ -107,10 +107,16 @@ describe('useNamedFetch', () => {
     // Inside `act`, so that an answer resolving at once lands within it.
     return act(async () =>
       renderHook(
-        () => ({
-          answer: useNamedFetch('getConcordance', 'the answer', key.current, fetch, options)?.value,
-          session: usePageSession(),
-        }),
+        () => {
+          const fetched = useNamedFetch(
+            'getConcordance',
+            'the answer',
+            key.current,
+            fetch,
+            options,
+          );
+          return { answer: fetched?.value, previous: fetched?.previous, session: usePageSession() };
+        },
         { wrapper },
       ),
     );
@@ -186,6 +192,41 @@ describe('useNamedFetch', () => {
     expect(result.current.answer).toBeUndefined();
     await act(async () => release());
     expect(result.current.answer).toBe('second');
+  });
+
+  describe('keeping the previous answer', () => {
+    /** Renders under key `a`, answered at once, then moves to key `b`, whose answer waits. */
+    async function renderMovedOn() {
+      const key: { current: string | undefined } = { current: 'a' };
+      let release = () => {};
+      const rendered = await renderFetch(
+        key,
+        () =>
+          key.current === 'a'
+            ? Promise.resolve('first')
+            : new Promise((resolve) => {
+                release = () => resolve('second');
+              }),
+        { keepPrevious: true },
+      );
+      key.current = 'b';
+      await act(async () => rendered.rerender());
+      return { result: rendered.result, release: async () => act(async () => release()) };
+    }
+
+    it("marks the last key's answer as previous while the new key's is fetched", async () => {
+      const { result } = await renderMovedOn();
+
+      expect(result.current).toMatchObject({ answer: 'first', previous: true });
+    });
+
+    it("marks the new key's answer as not previous once it arrives", async () => {
+      const { result, release } = await renderMovedOn();
+
+      await release();
+
+      expect(result.current).toMatchObject({ answer: 'second', previous: false });
+    });
   });
 
   it('drops the last answer once the key is undefined, so the next key starts without it', async () => {

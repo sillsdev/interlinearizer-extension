@@ -120,6 +120,57 @@ describe('useCatalogView', () => {
     expect(shown).toStrictEqual(['ta-journey']);
   });
 
+  describe('the current view', () => {
+    /** Renders the hook over `REQUEST` with its search a prop, its first page arrived. */
+    async function renderSearchable() {
+      const wrapper = await wrapperOver();
+      const rendered = renderHook(
+        ({ search }: Readonly<{ search: string }>) =>
+          useCatalogView(
+            useMemo(() => ({ ...REQUEST, search }), [search]),
+            10,
+          ),
+        { wrapper, initialProps: { search: '' } },
+      );
+      await settle();
+      return rendered;
+    }
+
+    it('is the page once it answers the request', async () => {
+      const wrapper = await wrapperOver();
+
+      const { result } = renderHook(() => useCatalogView(REQUEST, 10), { wrapper });
+      await settle();
+
+      expect(result.current.currentView?.rows.map((row) => row.analysisId)).toStrictEqual([
+        'ta-journey',
+      ]);
+      expect(result.current.currentView).toBe(result.current.view);
+    });
+
+    it('is undefined while the last page stays for the next request', async () => {
+      const { result, rerender } = await renderSearchable();
+
+      rerender({ search: 'nothing matches this' });
+      const { view, currentView } = result.current;
+      await settle();
+
+      expect(view?.rows.map((row) => row.analysisId)).toStrictEqual(['ta-journey']);
+      expect(currentView).toBeUndefined();
+    });
+
+    it('is undefined while the last page stays after a failed fetch', async () => {
+      const { result, rerender } = await renderSearchable();
+      failing('interlinearizer.getCatalogRows');
+
+      rerender({ search: 'nothing matches this' });
+      await settle();
+
+      expect(result.current.view?.rows.map((row) => row.analysisId)).toStrictEqual(['ta-journey']);
+      expect(result.current.currentView).toBeUndefined();
+    });
+  });
+
   it('logs a page that could not be fetched', async () => {
     const wrapper = await wrapperOver();
     failing('interlinearizer.getCatalogRows');

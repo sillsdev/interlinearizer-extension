@@ -212,6 +212,12 @@ export type AnalysisCatalogPanelHandle = Readonly<{
   revealRow: (analysisId: string) => void;
   /** Narrows the listing to exactly `filters`, clearing the search so nothing else hides a row. */
   filterTo: (filters: CatalogFilters) => void;
+  /**
+   * Searches for `text`, clearing the filters so nothing else hides a row. When `analysisId` is
+   * given and the listing holds its row, also scrolls to that row and shows its detail. Without
+   * `analysisId`, shows the first row's detail once the rows arrive.
+   */
+  searchFor: (text: string, analysisId?: string) => void;
 }>;
 
 /** A merge picker being opened. */
@@ -365,7 +371,7 @@ export default function AnalysisCatalogPanel({
     [currentBook, search, sort, reversed, filters, sourceLanguageTag],
   );
 
-  const { view, retry } = useCatalogView(request, fetchCount);
+  const { view, currentView, retry } = useCatalogView(request, fetchCount);
   const hasRows = Boolean(view);
   // Times the wait from opening the panel to its first rows.
   useLayoutEffect(() => {
@@ -444,15 +450,12 @@ export default function AnalysisCatalogPanel({
    */
   const [mergeNotice, setMergeNotice] = useState<MergeNotice | undefined>(undefined);
 
-  /**
-   * The row to bring into view once, not again each time it remounts: the one a merge notice names,
-   * or the one an undo or redo acted on.
-   */
+  /** The row to bring into view once, not again each time it remounts. */
   const [rowToReveal, setRowToReveal] = useState<
     | Readonly<{
         analysisId: string;
         /**
-         * Makes the row the pick once the host sends it, leaving the pick alone when the listing
+         * Makes the row the pick once the window mounts it, leaving the pick alone when the listing
          * does not hold the row.
          */
         picks?: boolean;
@@ -485,16 +488,6 @@ export default function AnalysisCatalogPanel({
   const revealPositions = useCatalogPositions(request, rowToReveal && [rowToReveal.analysisId]);
   const revealedRowIndex = rowToReveal && revealPositions.value?.get(rowToReveal.analysisId);
 
-  // The reveal request holds until the host sends its row, because a row past the fetched page
-  // mounts only once the larger page arrives. A row the listing does not hold drops the request.
-  useEffect(() => {
-    if (!rowToReveal) return;
-    if (sentRows.has(rowToReveal.analysisId)) {
-      if (rowToReveal.picks) pick(rowToReveal.analysisId);
-      setRowToReveal(undefined);
-    } else if (revealPositions.value && revealedRowIndex === undefined) setRowToReveal(undefined);
-  }, [rowToReveal, sentRows, revealPositions, revealedRowIndex, pick]);
-
   /**
    * How many of the listing's leading rows are mounted. A draft accumulates analyses without bound,
    * so the list grows as it is scrolled rather than rendering whole. The window reaches a revealed
@@ -511,6 +504,19 @@ export default function AnalysisCatalogPanel({
     mustMount: revealedRowIndex,
     retry,
   });
+
+  // The reveal request holds until the window mounts its row from a page that answers the current
+  // listing and count. A page kept from an earlier listing is about to be replaced. For a fetched
+  // row past the window, the request waits until the row's position extends the window. A row that
+  // the listing does not hold drops the request.
+  useEffect(() => {
+    if (!rowToReveal) return;
+    const index = currentView?.rows.findIndex((row) => row.analysisId === rowToReveal.analysisId);
+    if (index !== undefined && index >= 0 && index < windowCount) {
+      if (rowToReveal.picks) pick(rowToReveal.analysisId);
+      setRowToReveal(undefined);
+    } else if (revealPositions.value && revealedRowIndex === undefined) setRowToReveal(undefined);
+  }, [rowToReveal, currentView, windowCount, revealPositions, revealedRowIndex, pick]);
 
   const { navigate, requestFocusToken, cancelFocusRequest } = useInterlinearNav();
 
@@ -742,7 +748,7 @@ export default function AnalysisCatalogPanel({
     onShowConcordance();
   }, [onShowConcordance]);
 
-  // A merge notice describes the latest edit, which an undo or redo has just moved past.
+  // A merge notice describes the latest edit, which a reveal moves the reader away from.
   const revealRow = useCallback((analysisId: string) => {
     setMergeNotice(undefined);
     setRowToReveal({ analysisId, picks: true });
@@ -753,6 +759,34 @@ export default function AnalysisCatalogPanel({
     setFilters(narrowedTo);
   }, []);
 
+  /**
+   * The search that an owner set without naming an analysis. Its first row becomes the pick once
+   * its rows arrive, unless the search changes first; otherwise a pick that the new query still
+   * matches would stay.
+   */
+  const [firstPickFor, setFirstPickFor] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (firstPickFor === undefined) return;
+    if (firstPickFor !== search) setFirstPickFor(undefined);
+    else if (currentView) {
+      const [first] = currentView.rows;
+      if (first) pick(first.analysisId);
+      setFirstPickFor(undefined);
+    }
+  }, [firstPickFor, search, currentView, pick]);
+
+  const searchFor = useCallback(
+    (text: string, analysisId?: string) => {
+      setSearch(text);
+      setFilters({});
+      setFirstPickFor(analysisId === undefined ? text : undefined);
+      if (analysisId === undefined) setRowToReveal(undefined);
+      else revealRow(analysisId);
+    },
+    [revealRow],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -760,8 +794,9 @@ export default function AnalysisCatalogPanel({
       requestClose: handleCloseRequest,
       revealRow,
       filterTo,
+      searchFor,
     }),
-    [handleSwitchRequest, handleCloseRequest, revealRow, filterTo],
+    [handleSwitchRequest, handleCloseRequest, revealRow, filterTo, searchFor],
   );
 
   /**

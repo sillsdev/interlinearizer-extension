@@ -23,12 +23,16 @@ import UnlinkPhraseConfirm from './modals/UnlinkPhraseConfirm';
 import { FocusProvider } from './FocusStore';
 import { useInterlinearNav } from './InterlinearNavContext';
 import { RECENTER_FADE_TRANSITION_STYLE } from './recenter-fade';
+import WordContextMenu, { type OpenWordIn } from './WordContextMenu';
 
 /** Stable empty map used as the `formerBoundaries` default so memoization holds. */
 const EMPTY_FORMER_BOUNDARIES: ReadonlyMap<string, string> = new Map();
 
 /** Stable empty set used as the `unmergeableStarts` default so memoization holds. */
 const EMPTY_UNMERGEABLE_STARTS: ReadonlySet<string> = new Set();
+
+/* v8 ignore next -- a no-op default */
+const NO_OP_OPEN_WORD_IN: OpenWordIn = () => {};
 
 /** Props for {@link Interlinearizer}. */
 type InterlinearizerProps = Readonly<{
@@ -61,6 +65,8 @@ type InterlinearizerProps = Readonly<{
   formerBoundaries?: ReadonlyMap<string, string>;
   /** Segment-start refs no merge can remove; when absent, none are. */
   unmergeableStarts?: ReadonlySet<string>;
+  /** Opens the side panel on a word that the reader right-clicked; does nothing when omitted. */
+  onOpenWordIn?: OpenWordIn;
 }>;
 
 /**
@@ -78,6 +84,7 @@ export default function Interlinearizer({
   segmentationDispatch = NO_OP_SEGMENTATION_DISPATCH,
   formerBoundaries = EMPTY_FORMER_BOUNDARIES,
   unmergeableStarts = EMPTY_UNMERGEABLE_STARTS,
+  onOpenWordIn = NO_OP_OPEN_WORD_IN,
 }: InterlinearizerProps) {
   // Navigation surface from the context: `consumeInternalNav` lets the segment window suppress the
   // fade for internal moves, `recenterRequest` asks it to frame a jump navigation alone would not,
@@ -174,49 +181,51 @@ export default function Interlinearizer({
               )}
             </div>
           )}
-          <div
-            className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:transition-opacity"
-            style={{ opacity: isModeToggleFading ? 0 : 1, ...RECENTER_FADE_TRANSITION_STYLE }}
-          >
-            <FocusProvider pages={pages} scrRef={scrRef} indexes={indexes}>
-              {displayContinuousScroll && (
-                <div className="tw:shrink-0 tw:border-b tw:border-border tw:bg-background tw:py-2">
-                  <ContinuousView
-                    pages={pages}
-                    editPhraseSegmentId={editPhraseSegmentId}
-                    gapTextByWordRef={gapTextByWordRef}
-                    phraseMode={phraseMode}
-                    setPhraseMode={setPhraseMode}
-                    tokenSegmentMap={tokenSegmentMap}
-                    tokenDocOrder={tokenDocOrder}
-                    wordTokenByRef={wordTokenByRef}
-                    viewOptions={viewOptions}
-                  />
-                </div>
-              )}
+          <WordContextMenu wordTokenByRef={wordTokenByRef} onOpenWordIn={onOpenWordIn}>
+            <div
+              className="tw:flex tw:flex-col tw:flex-1 tw:min-h-0 tw:transition-opacity"
+              style={{ opacity: isModeToggleFading ? 0 : 1, ...RECENTER_FADE_TRANSITION_STYLE }}
+            >
+              <FocusProvider pages={pages} scrRef={scrRef} indexes={indexes}>
+                {displayContinuousScroll && (
+                  <div className="tw:shrink-0 tw:border-b tw:border-border tw:bg-background tw:py-2">
+                    <ContinuousView
+                      pages={pages}
+                      editPhraseSegmentId={editPhraseSegmentId}
+                      gapTextByWordRef={gapTextByWordRef}
+                      phraseMode={phraseMode}
+                      setPhraseMode={setPhraseMode}
+                      tokenSegmentMap={tokenSegmentMap}
+                      tokenDocOrder={tokenDocOrder}
+                      wordTokenByRef={wordTokenByRef}
+                      viewOptions={viewOptions}
+                    />
+                  </div>
+                )}
 
-              <SegmentListView
-                pages={pages}
-                scrRef={scrRef}
-                continuousScroll={continuousScroll}
-                displayContinuousScroll={displayContinuousScroll}
-                onDisplayContinuousScrollChange={setDisplayContinuousScroll}
-                consumeInternalNav={consumeInternalNav}
-                recenterRequest={recenterRequest}
-                reportSettled={reportSettled}
-                phraseMode={phraseMode}
-                setPhraseMode={setPhraseMode}
-                viewOptions={viewOptions}
-                hoveredPhraseId={hoveredPhraseId}
-                setHoveredPhraseId={setHoveredPhraseId}
-                editPhraseSegmentId={editPhraseSegmentId}
-                gapTextByWordRef={gapTextByWordRef}
-                tokenSegmentMap={tokenSegmentMap}
-                tokenDocOrder={tokenDocOrder}
-                wordTokenByRef={wordTokenByRef}
-              />
-            </FocusProvider>
-          </div>
+                <SegmentListView
+                  pages={pages}
+                  scrRef={scrRef}
+                  continuousScroll={continuousScroll}
+                  displayContinuousScroll={displayContinuousScroll}
+                  onDisplayContinuousScrollChange={setDisplayContinuousScroll}
+                  consumeInternalNav={consumeInternalNav}
+                  recenterRequest={recenterRequest}
+                  reportSettled={reportSettled}
+                  phraseMode={phraseMode}
+                  setPhraseMode={setPhraseMode}
+                  viewOptions={viewOptions}
+                  hoveredPhraseId={hoveredPhraseId}
+                  setHoveredPhraseId={setHoveredPhraseId}
+                  editPhraseSegmentId={editPhraseSegmentId}
+                  gapTextByWordRef={gapTextByWordRef}
+                  tokenSegmentMap={tokenSegmentMap}
+                  tokenDocOrder={tokenDocOrder}
+                  wordTokenByRef={wordTokenByRef}
+                />
+              </FocusProvider>
+            </div>
+          </WordContextMenu>
         </div>
       </SegmentationProvider>
     </TooltipProvider>

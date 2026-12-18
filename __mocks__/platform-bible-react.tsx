@@ -26,6 +26,7 @@ import type {
   CSSProperties,
   KeyboardEventHandler,
   MouseEventHandler,
+  PointerEventHandler,
   ReactElement,
   ReactNode,
   Ref,
@@ -1907,6 +1908,139 @@ export function DropdownMenuItem({
     <button
       className={className}
       disabled={disabled}
+      role="menuitem"
+      type="button"
+      onClick={() => {
+        const event = new Event('select', { cancelable: true });
+        onSelect?.(event);
+        if (!event.defaultPrevented) setOpen(false);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Context sharing a {@link ContextMenu}'s open state with its parts. */
+const ContextMenuContext = createContext<{ open: boolean; setOpen: (open: boolean) => void }>({
+  open: false,
+  setOpen: () => {},
+});
+
+/** Stub context-menu root that holds the menu's open state, as the real uncontrolled root does. */
+export function ContextMenu({ children }: Readonly<{ children?: ReactNode }>): ReactElement {
+  const [open, setOpen] = useState(false);
+  const contextValue = useMemo(() => ({ open, setOpen }), [open]);
+  return <ContextMenuContext.Provider value={contextValue}>{children}</ContextMenuContext.Provider>;
+}
+
+/** How long the real trigger waits before a touch or pen press opens the menu. */
+const LONG_PRESS_MS = 700;
+
+/** The props that {@link ContextMenuTrigger} sets on its child. */
+type ContextMenuTriggerChildProps = {
+  className?: string;
+  onContextMenu?: MouseEventHandler;
+  onContextMenuCapture?: MouseEventHandler;
+  onPointerDown?: PointerEventHandler;
+  onPointerUp?: PointerEventHandler;
+  onPointerCancel?: PointerEventHandler;
+};
+
+/**
+ * Stub context-menu trigger that behaves as with `asChild`. It clones its single child, adding the
+ * trigger's class to the child's own, with the trigger's capture handler and pointer handlers, and a
+ * context-menu handler that opens the menu. The child's own context-menu handler runs first, and
+ * preventing its event keeps the menu shut, as in the real trigger.
+ *
+ * As in the real trigger, a touch or pen press held for {@link LONG_PRESS_MS} also opens the menu.
+ * While `disabled`, the trigger opens no menu and drops any pending long press.
+ */
+export function ContextMenuTrigger({
+  children,
+  className,
+  disabled = false,
+  onContextMenuCapture,
+  onPointerDown,
+  onPointerUp,
+  onPointerCancel,
+}: Readonly<{
+  children?: ReactNode;
+  asChild?: boolean;
+  className?: string;
+  disabled?: boolean;
+  onContextMenuCapture?: MouseEventHandler;
+  onPointerDown?: PointerEventHandler;
+  onPointerUp?: PointerEventHandler;
+  onPointerCancel?: PointerEventHandler;
+}>): ReactNode {
+  const { setOpen } = useContext(ContextMenuContext);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    if (disabled) clearTimeout(longPressTimer.current);
+  }, [disabled]);
+  useEffect(() => () => clearTimeout(longPressTimer.current), []);
+  if (!isValidElement<{ className?: string; onContextMenu?: MouseEventHandler }>(children))
+    return <>{children}</>;
+  const { className: childClassName, onContextMenu: childOnContextMenu } = children.props;
+  const endPress: PointerEventHandler = () => clearTimeout(longPressTimer.current);
+  return cloneElement<ContextMenuTriggerChildProps>(children, {
+    className: [className, childClassName].filter(Boolean).join(' ') || undefined,
+    onContextMenuCapture,
+    onContextMenu: disabled
+      ? childOnContextMenu
+      : (event) => {
+          childOnContextMenu?.(event);
+          if (event.defaultPrevented) return;
+          event.preventDefault();
+          setOpen(true);
+        },
+    onPointerDown: disabled
+      ? onPointerDown
+      : (event) => {
+          onPointerDown?.(event);
+          if (event.defaultPrevented || event.pointerType === 'mouse') return;
+          clearTimeout(longPressTimer.current);
+          longPressTimer.current = setTimeout(() => setOpen(true), LONG_PRESS_MS);
+        },
+    onPointerUp: disabled
+      ? onPointerUp
+      : (event) => {
+          onPointerUp?.(event);
+          endPress(event);
+        },
+    onPointerCancel: disabled
+      ? onPointerCancel
+      : (event) => {
+          onPointerCancel?.(event);
+          endPress(event);
+        },
+  });
+}
+
+/** Stub context-menu content, rendered as a `role="menu"` element only while the menu is open. */
+export function ContextMenuContent({
+  children,
+}: Readonly<{ children?: ReactNode }>): ReactElement | undefined {
+  const { open } = useContext(ContextMenuContext);
+  return open ? (
+    <div data-slot="context-menu-content" role="menu">
+      {children}
+    </div>
+  ) : undefined;
+}
+
+/**
+ * Stub context-menu item rendered as a `role="menuitem"` button. Choosing it fires `onSelect` and
+ * then closes the menu unless the handler prevents the event, as the real item does.
+ */
+export function ContextMenuItem({
+  children,
+  onSelect,
+}: Readonly<{ children?: ReactNode; onSelect?: (event: Event) => void }>): ReactElement {
+  const { setOpen } = useContext(ContextMenuContext);
+  return (
+    <button
       role="menuitem"
       type="button"
       onClick={() => {

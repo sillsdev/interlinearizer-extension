@@ -58,6 +58,8 @@ import type { PhraseMode } from '../../types/phrase-mode';
 import type { ViewOptions } from '../../types/view-options';
 import type { SegmentationDispatch } from '../../components/SegmentationStore';
 import { useTextDirection } from '../../components/TextDirectionContext';
+import type { SidePanelView } from '../../components/SidePanelTabs';
+import type { OpenWordIn, WordToFind } from '../../components/WordContextMenu';
 import {
   EMPTY_GEN_BOOK,
   FIXTURE_STAMPS,
@@ -197,6 +199,7 @@ type CapturedInterlinearizerProps = {
   formerBoundaries: ReadonlyMap<string, string>;
   unmergeableStarts?: ReadonlySet<string>;
   pages: SegmentPages;
+  onOpenWordIn: OpenWordIn;
 };
 let capturedInterlinearizerProps: CapturedInterlinearizerProps | undefined;
 let interlinearizerMountCount = 0;
@@ -4853,6 +4856,58 @@ describe('InterlinearizerLoader', () => {
       await userEvent.click(screen.getByTestId('tab-toolbar-save-as'));
 
       expect(screen.getByTestId('project-modals')).toHaveAttribute('data-modal', 'saveAs');
+    });
+  });
+
+  describe('word menu', () => {
+    /** Asks the side panel for a word as the view's word menu does. */
+    async function openWordIn(view: SidePanelView, word: WordToFind) {
+      if (!capturedInterlinearizerProps) throw new Error('Expected Interlinearizer to render');
+      const { onOpenWordIn } = capturedInterlinearizerProps;
+      await flushHost(() => onOpenWordIn(view, word));
+    }
+
+    it("opens the catalog on a search for the word, showing the word's analysis", async () => {
+      await seedDraft({
+        ...emptyDraft(testProjectId),
+        analysis: analysisApprovingAt('GEN 1:1:0', 'Alpha'),
+      });
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      await openWordIn('catalog', { surfaceText: 'Alpha', analysisId: 'ta-1' });
+
+      expect(
+        screen.getByPlaceholderText('%interlinearizer_analysisCatalog_searchPlaceholder%'),
+      ).toHaveValue('Alpha');
+      expect(screen.getByTestId('catalog-row-detail')).toHaveAttribute('data-analysis-id', 'ta-1');
+    });
+
+    it('opens the concordance on a search for the word', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+
+      await openWordIn('concordance', { surfaceText: 'beginning' });
+
+      expect(
+        screen.getByPlaceholderText('%interlinearizer_concordance_searchPlaceholder_surfaceForm%'),
+      ).toHaveValue('beginning');
+    });
+
+    it('switches an open catalog to the concordance on a search for the word', async () => {
+      await flushHost(async () => {
+        renderLoader();
+      });
+      await userEvent.click(screen.getByTestId('tab-toolbar-analysis-catalog'));
+
+      await openWordIn('concordance', { surfaceText: 'beginning' });
+
+      expect(screen.getByTestId('side-panel-slot-concordance')).not.toHaveAttribute('inert');
+      expect(
+        screen.getByPlaceholderText('%interlinearizer_concordance_searchPlaceholder_surfaceForm%'),
+      ).toHaveValue('beginning');
     });
   });
 

@@ -698,6 +698,110 @@ describe('AnalysisCatalogPanel', () => {
       expect(panel).toHaveTextContent('%interlinearizer_analysisCatalog_noMatches%');
       expect(panel).not.toHaveTextContent('%interlinearizer_analysisCatalog_empty%');
     });
+
+    describe('by its owner', () => {
+      /** Two analyses of one form, and one of another. */
+      const TWO_FORMS: TextAnalysis = {
+        ...emptyAnalysis(),
+        tokenAnalyses: [
+          { ...FIXTURE_STAMPS, id: 'word-a', surfaceText: 'λόγος' },
+          { ...FIXTURE_STAMPS, id: 'word-b', surfaceText: 'λόγος' },
+          { ...FIXTURE_STAMPS, id: 'was', surfaceText: 'ἦν' },
+        ],
+        tokenAnalysisLinks: [link('was', 'GEN 1:2:0', 'stale')],
+      };
+
+      it('keeps only the rows the text it is handed matches', async () => {
+        const ref = createRef<AnalysisCatalogPanelHandle>();
+        await renderPanel({ ref, analysis: TWO_FORMS });
+
+        act(() => ref.current?.searchFor('λόγος'));
+        await settle();
+
+        expect(searchBox()).toHaveValue('λόγος');
+        expect(listedAnalysisIds().sort()).toEqual(['word-a', 'word-b']);
+      });
+
+      it('clears the filters that would hide those rows', async () => {
+        const ref = createRef<AnalysisCatalogPanelHandle>();
+        await renderPanel({ ref, analysis: TWO_FORMS });
+        act(() => ref.current?.filterTo({ stale: true }));
+        await settle();
+
+        act(() => ref.current?.searchFor('λόγος'));
+        await settle();
+
+        expect(listedAnalysisIds().sort()).toEqual(['word-a', 'word-b']);
+      });
+
+      it('shows the detail of the analysis it is handed', async () => {
+        const ref = createRef<AnalysisCatalogPanelHandle>();
+        await renderPanel({ ref, analysis: TWO_FORMS });
+
+        act(() => ref.current?.searchFor('λόγος', 'word-b'));
+        await settle();
+
+        expect(detailFor('word-b')).toBeInTheDocument();
+      });
+
+      describe('naming no analysis', () => {
+        /** Two analyses of one form, `word-a` ranked first by its usage. */
+        const RANKED: TextAnalysis = {
+          ...emptyAnalysis(),
+          tokenAnalyses: [
+            { ...FIXTURE_STAMPS, id: 'word-a', surfaceText: 'λόγος' },
+            { ...FIXTURE_STAMPS, id: 'word-b', surfaceText: 'λόγος' },
+          ],
+          tokenAnalysisLinks: [
+            link('word-a', 'GEN 1:1:0'),
+            link('word-a', 'GEN 1:2:0'),
+            link('word-b', 'GEN 1:3:0'),
+          ],
+        };
+
+        it('shows the first row of a new query, though the pick still matches it', async () => {
+          const ref = createRef<AnalysisCatalogPanelHandle>();
+          await renderPanel({ ref, analysis: RANKED });
+          act(() => ref.current?.searchFor('λόγ', 'word-b'));
+          await settle();
+
+          act(() => ref.current?.searchFor('λόγος'));
+          await settle();
+
+          expect(detailFor('word-a')).toBeInTheDocument();
+        });
+
+        it('shows the first row when the query is the one already listed', async () => {
+          const ref = createRef<AnalysisCatalogPanelHandle>();
+          await renderPanel({ ref, analysis: RANKED });
+          act(() => ref.current?.searchFor('λόγος', 'word-b'));
+          await settle();
+
+          act(() => ref.current?.searchFor('λόγος'));
+          await settle();
+
+          expect(detailFor('word-a')).toBeInTheDocument();
+        });
+
+        it('leaves the pick to the reader once they type over its query', async () => {
+          const ref = createRef<AnalysisCatalogPanelHandle>();
+          await renderPanel({ ref, analysis: RANKED });
+          act(() => ref.current?.searchFor('λόγ', 'word-b'));
+          await settle();
+
+          // Typed in the same act, so the query changes before the owner's rows arrive.
+          act(() => {
+            ref.current?.searchFor('λόγος');
+            fireEvent.change(searchBox(), { target: { value: 'λό' } });
+          });
+          await settle();
+          await userEvent.type(searchBox(), 'γος');
+          await settle();
+
+          expect(detailFor('word-b')).toBeInTheDocument();
+        });
+      });
+    });
   });
 
   describe('sorting', () => {
@@ -5440,6 +5544,32 @@ describe('AnalysisCatalogPanel', () => {
       }
     });
 
+    it('scrolls to a row asked for that has arrived but is not mounted', async () => {
+      const scrollIntoView = jest.fn();
+      // jsdom implements no scrollIntoView.
+      Element.prototype.scrollIntoView = scrollIntoView;
+      try {
+        const user = userEvent.setup();
+        const ref = createRef<AnalysisCatalogPanelHandle>();
+        await renderPanel({
+          ref,
+          analysis: FILLERS,
+        });
+        await user.click(screen.getByTestId('catalog-sort-gloss'));
+        // Revealing filler-60 fetches rows beyond it that the window does not mount.
+        act(() => ref.current?.revealRow('filler-60'));
+        await settle();
+        expect(listedAnalysisIds()).not.toContain('filler-70');
+
+        act(() => ref.current?.revealRow('filler-70'));
+        await settle();
+
+        expect(scrollIntoView.mock.contexts).toContain(rowFor('filler-70'));
+      } finally {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    });
+
     it('stops holding a revealed row mounted once the listing changes', async () => {
       const ref = createRef<AnalysisCatalogPanelHandle>();
       await renderPanel({
@@ -5454,6 +5584,42 @@ describe('AnalysisCatalogPanel', () => {
       await userEvent.type(searchBox(), 'word');
 
       expect(listedAnalysisIds()).not.toContain('filler-99');
+    });
+
+    it('mounts a row asked for with a new search, though the previous listing held it', async () => {
+      const ref = createRef<AnalysisCatalogPanelHandle>();
+      await renderPanel({
+        ref,
+        analysis: FILLERS,
+      });
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      act(() => ref.current?.revealRow('filler-99'));
+      await settle();
+
+      // Matches every row, so filler-99 stays in the listing, past the end of its first chunk.
+      act(() => ref.current?.searchFor('word', 'filler-99'));
+      await settle();
+
+      expect(listedAnalysisIds()).toContain('filler-99');
+    });
+
+    it("shows the detail of a search's first row when the search names no analysis, though an earlier row asked for arrives later", async () => {
+      const ref = createRef<AnalysisCatalogPanelHandle>();
+      await renderPanel({
+        ref,
+        analysis: FILLERS,
+      });
+      await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+      const release = holding('interlinearizer.locateCatalogRows');
+      act(() => ref.current?.searchFor('word', 'filler-99'));
+      await settle();
+      act(() => ref.current?.searchFor('word'));
+      await settle();
+
+      release();
+      await settle();
+
+      expect(detailFor('filler-0')).toBeInTheDocument();
     });
   });
 

@@ -113,45 +113,65 @@ export type ConcordanceRowLookup = Readonly<{
    * the search or the filters.
    */
   isAbsent: boolean;
+  /**
+   * The row's zero-based place in the listing that `order`, `search` and `filters` give;
+   * `undefined` while {@link ConcordanceRowLookup.row} is, and unless the place was asked for.
+   */
+  index: number | undefined;
   /** Fetches the row again; `undefined` unless the latest fetch of it failed. */
   retry: (() => void) | undefined;
 }>;
 
 /**
- * The row of `form` in the session's concordance within `scope`, wherever it ranks, if `search` and
- * `filters` keep it. Fetched again whenever a change names the concordance or the text's read
- * status, unless the change provably leaves `form` as it was. Nothing is fetched while `form` is
- * `undefined`.
+ * The row of `form` in the session's concordance within `order`'s scope, if `search` and `filters`
+ * keep it. When `withPlace` is set, the lookup also gives the row's place in that listing. Ask for
+ * the place only when it is needed, because it is costly for the host. Nothing is fetched while
+ * `form` is `undefined`.
+ *
+ * Fetched again whenever a change names the concordance or the text's read status, unless the
+ * change provably leaves `form` as it was. While `withPlace` is set under a status filter or a
+ * gloss search, no change is ruled out. A change to another form can move that other form into or
+ * out of the rows ranked ahead of `form`.
  */
 export function useConcordanceRowOf(
   form: string | undefined,
-  scope: ConcordanceScope,
+  order: ConcordanceOrder,
   search: ConcordanceSearch | undefined,
   filters: ConcordanceFilters,
+  withPlace: boolean,
 ): ConcordanceRowLookup {
   const { sessionId } = usePageSession();
+  const { scope } = order;
+  const sort = withPlace ? order.sort : undefined;
+  const reversed = withPlace ? order.reversed : undefined;
+  const byAnalysis = withPlace && (Boolean(filters.statuses?.length) || search?.field === 'gloss');
   const fetched = useNamedFetch(
     CONCORDANCE_QUERIES,
     "a form's concordance row",
-    form === undefined ? undefined : JSON.stringify([form, scope, search, filters]),
+    form === undefined
+      ? undefined
+      : JSON.stringify([form, sort, Boolean(reversed), scope, search, filters]),
     async (): Promise<ConcordanceRowAnswer | null> =>
       JSON.parse(
         await papi.commands.sendCommand('interlinearizer.getConcordance', {
           sessionId,
           /* v8 ignore next -- fetched only under a key, which a form gives */
-          request: { rowOf: form ?? '', scope, search, filters },
+          request: { rowOf: form ?? '', sort, reversed, scope, search, filters },
         }),
       ),
     {
-      /* v8 ignore next -- consulted only for an answer held under a key, which a form gives */
-      affects: (change) => mayAlterConcordance(change, new Set(form === undefined ? [] : [form])),
+      affects: (change) =>
+        byAnalysis ||
+        /* v8 ignore next -- consulted only for an answer held under a key, which a form gives */
+        mayAlterConcordance(change, new Set(form === undefined ? [] : [form])),
     },
   );
   const answer = fetched?.value;
   const row = answer?.row;
   const isAbsent = answer ? !row : false;
+  const index = answer?.index;
   const retry = fetched?.failed ? fetched.retry : undefined;
-  return useMemo(() => ({ row, isAbsent, retry }), [row, isAbsent, retry]);
+  return useMemo(() => ({ row, isAbsent, index, retry }), [row, isAbsent, index, retry]);
 }
 
 /**

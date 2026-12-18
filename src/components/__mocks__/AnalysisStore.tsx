@@ -128,6 +128,11 @@ export function useBreakdownPreview(
   return isOpen ? { solelyOwned: false, resetLosesAnnotation: false } : undefined;
 }
 
+/** Reports no approved analysis in mock context; tests covering one mock this module member directly. */
+export function useApprovedAnalysisId(): string | undefined {
+  return undefined;
+}
+
 /** Reports no stale breakdown in mock context; tests covering one mock this module member directly. */
 export function useStaleMorphemesAnalysisId(): string | undefined {
   return undefined;

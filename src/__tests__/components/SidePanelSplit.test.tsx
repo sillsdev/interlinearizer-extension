@@ -15,19 +15,23 @@ function CountingList({ onMount }: Readonly<{ onMount: () => void }>) {
 /** How far the stub handle moves the split per arrow key, as a percentage of it. */
 const HANDLE_STEP = 5;
 
-/** A split over a plain list that holds `listShare`, with resizes reported to `onChange`. */
+/**
+ * A split over `list`, a plain list by default, that holds `listShare`, with resizes reported to
+ * `onChange`.
+ */
 function split(
   detail: ReactNode,
   {
+    list = <ul data-testid="list" />,
     listShare = DEFAULT_LIST_SHARE,
     onChange = () => {},
-  }: { listShare?: number; onChange?: (share: number) => void } = {},
+  }: { list?: ReactNode; listShare?: number; onChange?: (share: number) => void } = {},
 ) {
   return (
     <SidePanelSplit
       detail={detail}
       idPrefix="test"
-      list={<ul data-testid="list" />}
+      list={list}
       listShare={listShare}
       onListShareChange={onChange}
       resizeLabel="Resize"
@@ -58,31 +62,15 @@ describe('SidePanelSplit', () => {
   it('keeps the list mounted when a row is picked', () => {
     const onMount = jest.fn();
     const list = <CountingList onMount={onMount} />;
-    const props = {
-      idPrefix: 'test',
-      list,
-      listShare: DEFAULT_LIST_SHARE,
-      onListShareChange: () => {},
-    };
-    const { rerender } = render(
-      <SidePanelSplit {...props} detail={undefined} resizeLabel="Resize" />,
-    );
+    const { rerender } = render(split(undefined, { list }));
 
-    rerender(<SidePanelSplit {...props} detail={<div />} resizeLabel="Resize" />);
+    rerender(split(<div />, { list }));
 
     expect(onMount).toHaveBeenCalledTimes(1);
   });
 
   it('gives the list its share when mounting with a detail', () => {
     render(split(<div />, { listShare: 30 }));
-
-    expect(listLayout()).toBe('30');
-  });
-
-  it('gives the list its share when a detail arrives after mounting', () => {
-    const { rerender } = render(split(undefined, { listShare: 30 }));
-
-    rerender(split(<div />, { listShare: 30 }));
 
     expect(listLayout()).toBe('30');
   });

@@ -1,7 +1,6 @@
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from 'platform-bible-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import type { ComponentProps, ReactNode, RefObject } from 'react';
-import useLatestRef from '../hooks/useLatestRef';
 
 /**
  * A resizable group's layout: the percentage of the group each of its panels holds, by panel id.
@@ -64,30 +63,6 @@ export default function SidePanelSplit({
   const listId = `${idPrefix}-list`;
   const detailId = sidePanelDetailId(idPrefix);
 
-  // eslint-disable-next-line no-null/no-null
-  const groupRef: GroupHandleRef = useRef(null);
-
-  /** Whether the group knows of the detail pane, and so will accept a layout naming it. */
-  const [detailRegistered, setDetailRegistered] = useState(false);
-  const handleDetailRef = useCallback((handle: unknown) => {
-    setDetailRegistered(!!handle);
-  }, []);
-
-  /**
-   * Restores the split as the detail arrives. The group applies `defaultLayout` only when it mounts
-   * with every panel that the layout names, so a detail that arrives later needs the split set
-   * again. Waits on the detail having registered, because the group throws on a layout naming a
-   * panel it does not yet know of.
-   */
-  const listShareRef = useLatestRef(listShare);
-  useEffect(() => {
-    if (detailRegistered)
-      groupRef.current?.setLayout({
-        [listId]: listShareRef.current,
-        [detailId]: 100 - listShareRef.current,
-      });
-  }, [detailRegistered, listId, detailId, listShareRef]);
-
   /**
    * Records the split that the group reports, but only one that names the detail: a layout reported
    * while the detail is absent gives the list the whole group, which is not the split to restore.
@@ -104,7 +79,6 @@ export default function SidePanelSplit({
     <ResizablePanelGroup
       className="tw:flex tw:flex-1 tw:min-h-0"
       defaultLayout={{ [listId]: listShare, [detailId]: 100 - listShare }}
-      groupRef={groupRef}
       onLayoutChanged={handleLayoutChanged}
       orientation="vertical"
     >
@@ -132,7 +106,6 @@ export default function SidePanelSplit({
             defaultSize={`${100 - listShare}%`}
             id={detailId}
             minSize="8rem"
-            panelRef={handleDetailRef}
           >
             {detail}
           </ResizablePanel>

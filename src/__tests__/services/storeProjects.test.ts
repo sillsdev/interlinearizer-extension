@@ -538,14 +538,14 @@ describe('openStoreProject', () => {
     expect(setAnalysisLanguages).toHaveBeenCalledWith('proj-1', ['de']);
   });
 
-  it('refuses to move while Send/Receive blocks writes to the source, applying nothing', async () => {
-    const { sender, applied } = fakeHostCommands();
+  it('refuses to move while Send/Receive blocks writes to the source, sending the host nothing', async () => {
+    const sender = jest.fn();
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
     await expect(
       openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, () => true),
     ).rejects.toThrow(moveRefusedWhileSyncLocked('proj-1').message);
-    expect(applied).toStrictEqual([]);
+    expect(sender).not.toHaveBeenCalled();
     expect(clearAnalysis).not.toHaveBeenCalled();
   });
 

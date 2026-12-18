@@ -251,10 +251,10 @@ export interface SavedProjects {
 
 /**
  * A repository over the interlinear project that `summary` describes, on the C# host. Opens the
- * project on the host, first moving any analysis that the saved project holds. A move that stops
- * partway is finished by the next open. The saved project takes the host's analysis languages when
- * they differ from the summary's. It takes them again after each apply that changes them, so that
- * the project list shows them.
+ * project on the host and moves into it any analysis that the saved project holds. A move that
+ * stops partway is finished by the next open. The saved project takes the host's analysis languages
+ * when they differ from the summary's. It takes them again after each apply that changes them, so
+ * that the project list shows them.
  *
  * @throws If the host's project holds a record or boundaries that differ from what the move
  *   creates, timestamps aside, because either project may hold work that the other lacks; nothing
@@ -272,10 +272,13 @@ export async function openStoreProject(
 ): Promise<CSharpRepository> {
   const setLanguages = (analysisLanguages: string[]) =>
     saved.setAnalysisLanguages(summary.id, analysisLanguages);
-  const moving = await openHostProject(send, summary);
   const project = await saved.getProject(summary.id);
-  if (project && !isEmptyDraft(project)) {
-    await moveAnalysisInto(moving, project, onProgress, isSyncLocked);
+  const toMove = project && !isEmptyDraft(project) ? project : undefined;
+  // Opening the project on the host may create it or write its metadata.
+  if (toMove && isSyncLocked()) throw moveRefusedWhileSyncLocked(toMove.id);
+  const moving = await openHostProject(send, summary);
+  if (toMove) {
+    await moveAnalysisInto(moving, toMove, onProgress, isSyncLocked);
     await saved.clearAnalysis(summary.id);
   }
   const repository = new CSharpRepository(send, summary.sourceProjectId, summary.id, setLanguages);

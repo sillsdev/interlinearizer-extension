@@ -31,6 +31,7 @@ import AnalysisCatalogPanel, {
   type AnalysisCatalogPanelHandle,
 } from '../../components/AnalysisCatalogPanel';
 import { useGlossDispatch } from '../../components/AnalysisStore';
+import { DEFAULT_LIST_SHARE } from '../../components/SidePanelSplit';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
 import { readText, type FakeText } from '../cache/fake-host';
 import { failing, failingOnce, holding } from '../cache/hook-sessions';
@@ -252,6 +253,9 @@ function manyAnalyses(prefix: string, glossRank: (index: number) => number): Tok
   }));
 }
 
+/** Split props for a panel whose split the reader has never resized. */
+const UNRESIZED_SPLIT = { onSplitShareChange: () => {}, splitShare: DEFAULT_LIST_SHARE };
+
 /** Renders the panel inside a seeded analysis store and a real navigation provider. */
 function renderPanel(overrides: PanelOptions = {}) {
   const panel = (
@@ -263,6 +267,7 @@ function renderPanel(overrides: PanelOptions = {}) {
         liveSurfaceText={overrides.liveSurfaceText ?? undriftedText}
         onClose={overrides.onClose ?? (() => {})}
         onShowConcordance={overrides.onShowConcordance ?? (() => {})}
+        {...UNRESIZED_SPLIT}
         showMorphology={overrides.showMorphology ?? true}
         sourceLanguageTag="el"
       />
@@ -289,6 +294,7 @@ function panelInBook(currentBook: string) {
         liveSurfaceText={undriftedText}
         onClose={() => {}}
         onShowConcordance={() => {}}
+        {...UNRESIZED_SPLIT}
         showMorphology
         sourceLanguageTag="el"
       />
@@ -313,6 +319,7 @@ function ReopenableCatalog() {
           liveSurfaceText={undriftedText}
           onClose={() => setIsOpen(false)}
           onShowConcordance={() => {}}
+          {...UNRESIZED_SPLIT}
           showMorphology
           sourceLanguageTag="el"
         />
@@ -354,6 +361,7 @@ function renderPanelWithGlossEditing(overrides: PanelOptions = {}) {
         liveSurfaceText={overrides.liveSurfaceText ?? undriftedText}
         onClose={overrides.onClose ?? (() => {})}
         onShowConcordance={overrides.onShowConcordance ?? (() => {})}
+        {...UNRESIZED_SPLIT}
         showMorphology={overrides.showMorphology ?? true}
         sourceLanguageTag="el"
       />
@@ -1542,6 +1550,7 @@ describe('AnalysisCatalogPanel', () => {
             liveSurfaceText={undriftedText}
             onClose={() => {}}
             onShowConcordance={() => {}}
+            {...UNRESIZED_SPLIT}
             showMorphology={false}
             sourceLanguageTag="el"
           />
@@ -1696,6 +1705,7 @@ describe('AnalysisCatalogPanel', () => {
             liveSurfaceText={undriftedText}
             onClose={() => {}}
             onShowConcordance={() => {}}
+            {...UNRESIZED_SPLIT}
             showMorphology
             sourceLanguageTag="el"
           />
@@ -1718,6 +1728,7 @@ describe('AnalysisCatalogPanel', () => {
             liveSurfaceText={undriftedText}
             onClose={() => {}}
             onShowConcordance={() => {}}
+            {...UNRESIZED_SPLIT}
             showMorphology
             sourceLanguageTag="el"
           />
@@ -1828,6 +1839,7 @@ describe('AnalysisCatalogPanel', () => {
             liveSurfaceText={undriftedText}
             onClose={() => {}}
             onShowConcordance={() => {}}
+            {...UNRESIZED_SPLIT}
             showMorphology
             sourceLanguageTag="el"
           />
@@ -1852,6 +1864,7 @@ describe('AnalysisCatalogPanel', () => {
             liveSurfaceText={undriftedText}
             onClose={() => {}}
             onShowConcordance={() => {}}
+            {...UNRESIZED_SPLIT}
             showMorphology
             sourceLanguageTag="el"
           />
@@ -1871,6 +1884,7 @@ describe('AnalysisCatalogPanel', () => {
             liveSurfaceText={undriftedText}
             onClose={() => {}}
             onShowConcordance={() => {}}
+            {...UNRESIZED_SPLIT}
             showMorphology
             sourceLanguageTag="el"
           />

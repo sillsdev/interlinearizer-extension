@@ -240,6 +240,13 @@ type AnalysisCatalogPanelProps = Readonly<{
   showMorphology: boolean;
   /** BCP 47 tag of the source text, so surface forms collate by their own language. */
   sourceLanguageTag: string;
+  /** The percentage of the panel's split that the list takes whenever a detail appears below it. */
+  splitShare: number;
+  /**
+   * Receives the list's percentage of the panel's split whenever the split changes while a detail
+   * shows.
+   */
+  onSplitShareChange: (splitShare: number) => void;
   /** Resolved localizations covering at least {@link ANALYSIS_CATALOG_PANEL_STRING_KEYS}. */
   localizedStrings: LanguageStrings;
   /** What the current book is called wherever the panel names it in prose. */
@@ -267,6 +274,8 @@ export default function AnalysisCatalogPanel({
   liveSurfaceText,
   showMorphology,
   sourceLanguageTag,
+  splitShare,
+  onSplitShareChange,
   localizedStrings,
   currentBookName,
 }: AnalysisCatalogPanelProps) {
@@ -1376,6 +1385,8 @@ export default function AnalysisCatalogPanel({
                 )
               }
               idPrefix={SPLIT_ID_PREFIX}
+              listShare={splitShare}
+              onListShareChange={onSplitShareChange}
               list={
                 <CatalogList
                   hasChecks={!readOnly}

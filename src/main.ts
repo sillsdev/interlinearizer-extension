@@ -23,6 +23,7 @@ import {
   type Session,
 } from './services/analysisSessions';
 import * as bookService from './services/bookService';
+import { createFwLiteLexiconProvider } from './utils/fw-lite-lexicon';
 import { sendRepositoryCommand, startCSharpHost } from './services/csharpHost';
 import { REPOSITORY_COMMAND_PREFIX } from './services/csharpRepository';
 import {
@@ -39,6 +40,7 @@ import { sessionConcordanceHandlers } from './services/sessionConcordanceHandler
 import { sessionEditHandlers } from './services/sessionEditHandlers';
 import { sessionPageHandlers } from './services/sessionPageHandlers';
 import { copyToStoreProject, openStoreProject, type SavedProjects } from './services/storeProjects';
+import { createHostLexicons, type HostLexicons } from './services/hostLexicons';
 import { WebViewHolders } from './services/webViewHolders';
 import { UnreadableBooksError } from './types/analysis-repository';
 import { emptyAnalysis } from './types/empty-factories';
@@ -166,11 +168,13 @@ function savedProjects(): SavedProjects {
 
 /**
  * Builds the sessions, reporting each change through `emitter` and the progress of each move to the
- * C# store through `moveEmitter`.
+ * C# store through `moveEmitter`, and releasing a closed session's lexicon senses through
+ * `lexicons`.
  */
 function createSessions(
   emitter: PlatformEventEmitter<NetworkEvents['interlinearizer.onAnalysisChanged']>,
   moveEmitter: PlatformEventEmitter<NetworkEvents['interlinearizer.onStoreMoveProgress']>,
+  lexicons: HostLexicons,
 ): AnalysisSessions {
   return new AnalysisSessions({
     findProject: async (sourceProjectId, interlinearProjectId) =>
@@ -198,6 +202,7 @@ function createSessions(
       if (!sessionReadsAreSkipped()) await bookService.startTextRead(sourceProjectId);
     },
     stopTextRead: (sourceProjectId) => bookService.stopTextRead(sourceProjectId),
+    releaseLexicons: lexicons.release,
     holdTextRead: bookService.holdTextRead,
     heldBook: (sourceProjectId, bookId, segmentation) =>
       bookService.heldBook(sourceProjectId, bookId, segmentation),
@@ -1013,7 +1018,19 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
   const moveEmitter = await keep(
     papi.network.createNetworkEventEmitterAsync('interlinearizer.onStoreMoveProgress'),
   );
-  const activeSessions = createSessions(emitter, moveEmitter);
+  const lexicons = createHostLexicons({
+    providers: [createFwLiteLexiconProvider(papi, logger)],
+    onChange: (sourceProjectId) =>
+      sessions
+        .reportLexiconChange(sourceProjectId)
+        .catch(
+          warnOnFailure(
+            `Interlinearizer: could not report the lexicon change to project ${sourceProjectId}`,
+          ),
+        ),
+    logger,
+  });
+  const activeSessions = createSessions(emitter, moveEmitter, lexicons);
   sessions = activeSessions;
   activeSessions.setCSharpStore(
     await projectStorage.getCSharpStore(executionToken).catch((e) => {
@@ -1043,6 +1060,8 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     getOpenVerseBook: bookService.getOpenVerseBook,
     getVerseBook: bookService.getVerseBook,
     isFormInText: bookService.isFormInText,
+    readSenses: lexicons.readSenses,
+    heldSenses: lexicons.heldSenses,
   });
   const concordance = sessionConcordanceHandlers({
     sessions: activeSessions,
@@ -1117,6 +1136,7 @@ export async function activate(context: ExecutionActivationContext): Promise<voi
     textReadUnsubscriber,
     textReadProgressUnsubscriber,
     bookTextUnsubscriber,
+    lexicons.dispose,
   );
 
   await keep(papi.webViewProviders.registerWebViewProvider(mainWebViewType, mainWebViewProvider));

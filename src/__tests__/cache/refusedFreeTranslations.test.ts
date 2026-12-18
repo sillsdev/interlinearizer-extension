@@ -11,11 +11,12 @@ const VERSE_1 = [{ ref: 'GEN 29:1:0' }, { ref: 'GEN 29:1:5' }];
 const MERGED = [...VERSE_1, { ref: 'GEN 29:2:0' }];
 
 /**
- * A translation refused for the segment that began at `tokenRef`, in French unless `language` names
- * another.
+ * A translation that session `s1` refused for the segment that began at `tokenRef`, in French
+ * unless `language` names another.
  */
 function refusal(tokenRef: string, text: string, language = 'fr') {
-  return { tokenRef, segmentId: tokenRef.slice(0, tokenRef.lastIndexOf(':')), language, text };
+  const segmentId = tokenRef.slice(0, tokenRef.lastIndexOf(':'));
+  return { sessionId: 's1', tokenRef, segmentId, language, text, replaced: '' };
 }
 
 beforeEach(() => resetRefusedFreeTranslationsForTesting());
@@ -25,14 +26,14 @@ describe('useTakeRefusedFreeTranslations', () => {
     keepRefusedFreeTranslation(refusal('GEN 29:2:0', 'and he saw a well'));
     const take = jest.fn();
 
-    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 'fr', take));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'fr', take));
 
     expect(take.mock.calls).toStrictEqual([[refusal('GEN 29:2:0', 'and he saw a well')]]);
   });
 
   it('takes a translation refused after it mounted', () => {
     const take = jest.fn();
-    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 'fr', take));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'fr', take));
 
     act(() => keepRefusedFreeTranslation(refusal('GEN 29:2:0', 'and he saw a well')));
 
@@ -44,7 +45,7 @@ describe('useTakeRefusedFreeTranslations', () => {
     keepRefusedFreeTranslation(refusal('GEN 29:1:5', 'second'));
     const take = jest.fn();
 
-    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 'fr', take));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'fr', take));
 
     expect(take.mock.calls).toStrictEqual([
       [refusal('GEN 29:2:0', 'first')],
@@ -57,8 +58,8 @@ describe('useTakeRefusedFreeTranslations', () => {
     const elsewhere = jest.fn();
     const holder = jest.fn();
 
-    renderHook(() => useTakeRefusedFreeTranslations(VERSE_1, 'fr', elsewhere));
-    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 'fr', holder));
+    renderHook(() => useTakeRefusedFreeTranslations(VERSE_1, 's1', 'fr', elsewhere));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'fr', holder));
 
     expect(elsewhere).not.toHaveBeenCalled();
     expect(holder).toHaveBeenCalledWith(refusal('GEN 29:2:0', 'and he saw a well'));
@@ -69,8 +70,8 @@ describe('useTakeRefusedFreeTranslations', () => {
     const first = jest.fn();
     const second = jest.fn();
 
-    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 'fr', first));
-    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 'fr', second));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'fr', first));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'fr', second));
 
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).not.toHaveBeenCalled();
@@ -81,10 +82,22 @@ describe('useTakeRefusedFreeTranslations', () => {
     const french = jest.fn();
     const english = jest.fn();
 
-    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 'fr', french));
-    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 'en', english));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'fr', french));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'en', english));
 
     expect(french).not.toHaveBeenCalled();
     expect(english).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a translation refused in another session for an input of that session', () => {
+    keepRefusedFreeTranslation(refusal('GEN 29:2:0', 'and he saw a well'));
+    const otherSession = jest.fn();
+    const refusingSession = jest.fn();
+
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's2', 'fr', otherSession));
+    renderHook(() => useTakeRefusedFreeTranslations(MERGED, 's1', 'fr', refusingSession));
+
+    expect(otherSession).not.toHaveBeenCalled();
+    expect(refusingSession).toHaveBeenCalledTimes(1);
   });
 });

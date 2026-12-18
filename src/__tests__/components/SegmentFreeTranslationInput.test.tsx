@@ -15,6 +15,7 @@ const mockReadOnlyState = { value: false };
 const mockCommittedState = { value: '' };
 const mockHasApprovedState = { value: false };
 const mockLanguageState = { value: 'fr' };
+const mockSessionState = { value: 's1' };
 
 jest.mock('../../components/AnalysisStore', () => ({
   __esModule: true,
@@ -25,6 +26,7 @@ jest.mock('../../components/AnalysisStore', () => ({
   useReportGlossEditing: () => {},
   useAnalysisReadOnly: () => mockReadOnlyState.value,
   useAnalysisLanguage: () => mockLanguageState.value,
+  useAnalysisSessionId: () => mockSessionState.value,
 }));
 
 /** Builds a stale translation of GEN 1:1 reading `text`. */
@@ -40,6 +42,7 @@ describe('SegmentFreeTranslationInput', () => {
     mockKeyAsValueLocalizedStrings();
     mockCommittedState.value = '';
     mockLanguageState.value = 'fr';
+    mockSessionState.value = 's1';
     resetRefusedFreeTranslationsForTesting();
   });
 
@@ -59,16 +62,19 @@ describe('SegmentFreeTranslationInput', () => {
     const VERSE_2_TOKENS = [{ ref: 'GEN 1:2:0' }];
     const MERGED_TOKENS = [{ ref: 'GEN 1:1:0' }, { ref: 'GEN 1:2:0' }];
 
+    /** Verse 2's input, before a merge removes it or once an undo restores it. */
+    const verse2Input = (
+      <SegmentFreeTranslationInput
+        segmentId="GEN 1:2"
+        surfaceText="And the earth"
+        tokens={VERSE_2_TOKENS}
+      />
+    );
+
     /** Renders verse 2's input, commits `typed` there, and unmounts it as a merge would. */
     async function writeInRemovedVerse2(typed: string) {
       const user = userEvent.setup();
-      const { unmount } = render(
-        <SegmentFreeTranslationInput
-          segmentId="GEN 1:2"
-          surfaceText="And the earth"
-          tokens={VERSE_2_TOKENS}
-        />,
-      );
+      const { unmount } = render(verse2Input);
       const input = screen.getByTestId('segment-free-translation-input');
       await user.clear(input);
       await user.type(input, typed);
@@ -165,6 +171,41 @@ describe('SegmentFreeTranslationInput', () => {
       rerender(mergedInput());
 
       expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('Et la terre');
+    });
+
+    it('takes no translation that another session refused', async () => {
+      await writeInRemovedVerse2('Et la terre');
+      refuseLastWrite();
+      mockSessionState.value = 's2';
+
+      render(mergedInput());
+
+      expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('');
+    });
+
+    describe('once an undo restores the segment', () => {
+      it('replaces the translation that the refused one edited, while it shows unchanged', async () => {
+        mockCommittedState.value = 'Et la terre';
+        await writeInRemovedVerse2('Et le sol');
+        refuseLastWrite();
+
+        render(verse2Input);
+
+        expect(screen.getByTestId('segment-free-translation-input')).toHaveValue('Et le sol');
+      });
+
+      it('appends the refused translation to a translation other than the one it edited', async () => {
+        mockCommittedState.value = 'Et la terre';
+        await writeInRemovedVerse2('Et le sol');
+        refuseLastWrite();
+        mockCommittedState.value = 'Et la terre ferme';
+
+        render(verse2Input);
+
+        expect(screen.getByTestId('segment-free-translation-input')).toHaveValue(
+          'Et la terre ferme Et le sol',
+        );
+      });
     });
 
     it('lets the starting text replace a refused translation once the user edits it', async () => {

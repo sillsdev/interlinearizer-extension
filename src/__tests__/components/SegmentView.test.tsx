@@ -59,6 +59,9 @@ const mockSegmentFreeTranslationDispatch = jest.fn<void, [string, string, string
 /** The analysis language that the mocked `useAnalysisLanguage` reports. */
 const mockAnalysisLanguage = 'fr';
 
+/** The session id that the mocked `useAnalysisSessionId` reports. */
+const mockSessionId = 'session-1';
+
 /** What the mocked `useAnalysisReadOnly` reports; reset in `beforeEach`. */
 let mockReadOnly = false;
 
@@ -66,6 +69,7 @@ jest.mock('../../components/AnalysisStore', () => ({
   __esModule: true,
   useAnalysisReadOnly: () => mockReadOnly,
   useAnalysisLanguage: () => mockAnalysisLanguage,
+  useAnalysisSessionId: () => mockSessionId,
   SessionAnalysisProvider({
     children,
   }: Readonly<{ children: ReactNode; analysisLanguage: string }>) {
@@ -1588,10 +1592,12 @@ describe('SegmentView', () => {
     'takes a refused free translation whose token the segment holds (%s)',
     (displayMode) => {
       keepRefusedFreeTranslation({
+        sessionId: mockSessionId,
         tokenRef: WORD_SEGMENT.tokens[0].ref,
         segmentId: 'GEN 1:1',
         language: mockAnalysisLanguage,
         text: 'au commencement',
+        replaced: '',
       });
 
       render(

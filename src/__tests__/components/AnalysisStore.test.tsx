@@ -12,6 +12,7 @@ import {
   useBreakdownPreview,
   useAnalysisLanguage,
   useAnalysisReadOnly,
+  useAnalysisSessionId,
   useFreeTranslationsBySegment,
   useMorphemes,
   usePhraseGloss,
@@ -727,6 +728,14 @@ const READS: [string, () => unknown, unknown][] = [
 ];
 
 describe('AnalysisStore reads', () => {
+  it('useAnalysisSessionId answers with the id of the session', async () => {
+    const { sessionId, wrapper } = await sessionProviderOver(READ_FIXTURE);
+
+    const { result } = renderHook(() => useAnalysisSessionId(), { wrapper });
+
+    expect(result.current).toBe(sessionId);
+  });
+
   it.each(READS)('%s answers from the session', async (_name, useRead, expected) => {
     const { wrapper } = await sessionProviderOver(READ_FIXTURE);
 

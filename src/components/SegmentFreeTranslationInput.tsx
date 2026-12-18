@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   useAnalysisLanguage,
   useAnalysisReadOnly,
+  useAnalysisSessionId,
   useReportGlossEditing,
   useSegmentFreeTranslation,
   useSegmentFreeTranslationDispatch,
@@ -52,18 +53,17 @@ function focusNextFreeTranslation(input: HTMLInputElement) {
 
 /**
  * Appends each of `recovered` to `typed`, after a space when the text so far is non-empty. A
- * translation refused for `replaceable`'s segment instead replaces the text while it still equals
- * `replaceable.text`, because the refused text edited that stale translation.
+ * translation instead replaces the text when the text equals what `editedTextOf` returns for that
+ * translation.
  */
 function withRecovered(
   typed: string,
   recovered: readonly RefusedFreeTranslation[],
-  replaceable: Readonly<{ segmentId: string; text: string }> | undefined,
+  editedTextOf: (translation: RefusedFreeTranslation) => string | undefined,
 ): string {
-  return recovered.reduce((draft, { segmentId, text }) => {
-    if (replaceable && segmentId === replaceable.segmentId && draft === replaceable.text)
-      return text;
-    return draft ? `${draft} ${text}` : text;
+  return recovered.reduce((draft, translation) => {
+    if (draft === editedTextOf(translation)) return translation.text;
+    return draft ? `${draft} ${translation.text}` : translation.text;
   }, typed);
 }
 
@@ -91,10 +91,13 @@ function clearRefocus() {
  * unconditionally.
  *
  * The session refuses a translation for a segment that a boundary edit removed. A non-blank refused
- * text moves to the input of the segment that now holds the removed one's first token, once that
- * input shows the language the text was written in. There it replaces the adopted stale translation
- * that it edited, while the input still shows that translation unchanged. Otherwise it is appended
- * as an uncommitted edit.
+ * text moves to the input of the segment that now holds the removed one's first token. It waits
+ * until that input shows the text's language and belongs to the session that refused it.
+ *
+ * There it replaces the translation that it edited, when the input shows that translation
+ * unchanged. That is the removed segment's adopted stale translation, or, once an undo restores
+ * that segment, the text that its input started from before the edit. Otherwise it is appended as
+ * an uncommitted edit.
  *
  * Until the user edits, writes or discards in that input, the moved text survives changes to the
  * input's starting text. A switch to another language hands it back to wait for its own language.
@@ -131,6 +134,7 @@ export default function SegmentFreeTranslationInput({
   const staleDispatch = useStaleFreeTranslationDispatch();
   const readOnly = useAnalysisReadOnly();
   const language = useAnalysisLanguage();
+  const sessionId = useAnalysisSessionId();
   const [localizedStrings] = useLocalizedStrings(STRING_KEYS);
 
   /** The stale translation the input starts from, when one stands in for an approved translation. */
@@ -177,25 +181,34 @@ export default function SegmentFreeTranslationInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [language]);
 
+  /**
+   * The text that `translation` edited, or `undefined` when that text belongs to neither this
+   * segment nor the stale translation that this input adopted. For this segment, it is the starting
+   * text recorded at the refusal.
+   */
+  const editedTextOf = useCallback(
+    (translation: RefusedFreeTranslation) => {
+      if (translation.segmentId === segmentId) return translation.replaced;
+      if (translation.segmentId === adoptedSegmentId) return initial;
+      return undefined;
+    },
+    [segmentId, adoptedSegmentId, initial],
+  );
+
   useEffect(() => {
-    const replaceable =
-      adoptedSegmentId === undefined ? undefined : { segmentId: adoptedSegmentId, text: initial };
-    setDraft(withRecovered(initial, recoveredRef.current, replaceable));
-  }, [initial, adoptedSegmentId]);
+    setDraft(withRecovered(initial, recoveredRef.current, editedTextOf));
+  }, [initial, editedTextOf]);
 
   useTakeRefusedFreeTranslations(
     tokens,
+    sessionId,
     language,
     useCallback(
       (translation: RefusedFreeTranslation) => {
         recoveredRef.current.push(translation);
-        const replaceable =
-          adoptedSegmentId === undefined
-            ? undefined
-            : { segmentId: adoptedSegmentId, text: initial };
-        setDraft((typed) => withRecovered(typed, [translation], replaceable));
+        setDraft((typed) => withRecovered(typed, [translation], editedTextOf));
       },
-      [adoptedSegmentId, initial],
+      [editedTextOf],
     ),
   );
 
@@ -208,7 +221,14 @@ export default function SegmentFreeTranslationInput({
     const firstTokenRef = tokens[0]?.ref;
     dispatchFreeTranslation(segmentId, surfaceText, value, adoptStaleAnalysisId, () => {
       if (firstTokenRef !== undefined && value.trim() !== '')
-        keepRefusedFreeTranslation({ tokenRef: firstTokenRef, segmentId, language, text: value });
+        keepRefusedFreeTranslation({
+          sessionId,
+          tokenRef: firstTokenRef,
+          segmentId,
+          language,
+          text: value,
+          replaced: initial,
+        });
     });
   };
 

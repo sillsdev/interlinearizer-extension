@@ -1,5 +1,6 @@
 import type { CommandHandlers } from 'papi-shared-types';
-import type { AnalysisRepository } from '../types/analysis-repository';
+import type { TokenAnalysis } from 'interlinearizer';
+import type { AnalysisRepository, ApprovalsByForm } from '../types/analysis-repository';
 import type { AnalysisSessions, Session } from './analysisSessions';
 import type * as bookService from './bookService';
 import {
@@ -163,6 +164,22 @@ async function summarizeRows(
   );
 }
 
+/**
+ * The approvals of `forms`, and the token analyses that those approvals name.
+ *
+ * @throws Whatever reading the repository's approvals or analyses throws.
+ */
+async function approvedAnalysesOf(
+  repository: AnalysisRepository,
+  forms: string[],
+): Promise<{ approved: ApprovalsByForm; analyses: TokenAnalysis[] }> {
+  const approved = await repository.findApprovalsByForm(forms);
+  const analyses = await repository.getTokenAnalyses([
+    ...new Set(Object.values(approved).flatMap(Object.values)),
+  ]);
+  return { approved, analyses };
+}
+
 /** Throws on a scope of unknown kind. */
 function assertScopeValid(scope: ConcordanceScope): void {
   if (!CONCORDANCE_SCOPE_KINDS.includes(scope.kind))
@@ -272,10 +289,7 @@ export function sessionConcordanceHandlers({
       kept.revision === history.revision
     )
       return kept.index;
-    const approved = await repository.findApprovalsByForm(entries.forms);
-    const analyses = await repository.getTokenAnalyses([
-      ...new Set(Object.values(approved).flatMap(Object.values)),
-    ]);
+    const { approved, analyses } = await approvedAnalysesOf(repository, entries.forms);
     const index = buildGlossIndex(approved, analyses, analysisLanguage);
     glossIndexes.set(session, { entries, analysisLanguage, revision: history.revision, index });
     return index;
@@ -337,10 +351,9 @@ export function sessionConcordanceHandlers({
         if ('form' in request) {
           const scoped = entries.findInScope(request.form, scope);
           const occurrences = scoped?.occurrences ?? [];
-          const approved = scoped ? await repository.findApprovalsByForm([request.form]) : {};
-          const analyses = await repository.getTokenAnalyses([
-            ...new Set(Object.values(approved).flatMap(Object.values)),
-          ]);
+          const { approved, analyses } = scoped
+            ? await approvedAnalysesOf(repository, [request.form])
+            : { approved: {}, analyses: [] };
           const analysesById = new Map(analyses.map((ta) => [ta.id, ta]));
           const page: ConcordanceOccurrencePage = {
             total: occurrences.length,

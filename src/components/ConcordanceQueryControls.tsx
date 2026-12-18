@@ -67,12 +67,50 @@ export const CONCORDANCE_QUERY_STRING_KEYS = [
   ...CONCORDANCE_FILTER_STRING_KEYS,
 ] as const satisfies `%${string}%`[];
 
-function isScopeKind(value: string): value is ConcordanceScopeKind {
-  return CONCORDANCE_SCOPE_KINDS.some((kind) => kind === value);
-}
+/** Props for {@link OptionSelect}. */
+type OptionSelectProps<K extends string> = Readonly<{
+  /** The options offered, in the order the menu lists them. */
+  options: readonly K[];
+  value: K;
+  onChange: (value: K) => void;
+  /** What an option is called in the menu and on the trigger. */
+  labelOf: (option: K) => string;
+  /** Names the control for assistive technology. */
+  ariaLabel: string;
+  /** The trigger's test id, and the prefix of each item's. */
+  testId: string;
+}>;
 
-function isSearchField(value: string): value is ConcordanceSearchField {
-  return CONCORDANCE_SEARCH_FIELDS.some((field) => field === value);
+/** A menu of one setting's options. */
+function OptionSelect<K extends string>({
+  options,
+  value,
+  onChange,
+  labelOf,
+  ariaLabel,
+  testId,
+}: OptionSelectProps<K>) {
+  return (
+    <Select
+      onValueChange={(picked) => {
+        const option = options.find((o) => o === picked);
+        /* v8 ignore next -- the select only ever reports back one of the options it was given */
+        if (option !== undefined) onChange(option);
+      }}
+      value={value}
+    >
+      <SelectTrigger aria-label={ariaLabel} className="tw:shrink-0" data-testid={testId} size="sm">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem data-testid={`${testId}-${option}`} key={option} value={option}>
+            {labelOf(option)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
 }
 
 /** Props for {@link ConcordanceQueryControls}. */
@@ -146,33 +184,14 @@ export default function ConcordanceQueryControls({
           />
         </div>
 
-        <Select
-          onValueChange={(value) => {
-            /* v8 ignore next -- the select only ever reports back one of the fields it was given */
-            if (isSearchField(value)) onSearchFieldChange(value);
-          }}
+        <OptionSelect
+          ariaLabel={localizedStrings['%interlinearizer_concordance_searchField%']}
+          labelOf={(field) => localizedStrings[SEARCH_FIELD_KEYS[field].label]}
+          onChange={onSearchFieldChange}
+          options={CONCORDANCE_SEARCH_FIELDS}
+          testId="concordance-search-field"
           value={searchField}
-        >
-          <SelectTrigger
-            aria-label={localizedStrings['%interlinearizer_concordance_searchField%']}
-            className="tw:shrink-0"
-            data-testid="concordance-search-field"
-            size="sm"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {CONCORDANCE_SEARCH_FIELDS.map((field) => (
-              <SelectItem
-                data-testid={`concordance-search-field-${field}`}
-                key={field}
-                value={field}
-              >
-                {localizedStrings[SEARCH_FIELD_KEYS[field].label]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
       </div>
 
       <div className="tw:flex tw:items-center tw:gap-2">
@@ -186,29 +205,14 @@ export default function ConcordanceQueryControls({
           testId="concordance-sort"
         />
 
-        <Select
-          onValueChange={(value) => {
-            /* v8 ignore next -- the select only ever reports back one of the kinds it was given */
-            if (isScopeKind(value)) onScopeKindChange(value);
-          }}
+        <OptionSelect
+          ariaLabel={localizedStrings['%interlinearizer_concordance_scope%']}
+          labelOf={scopeLabel}
+          onChange={onScopeKindChange}
+          options={CONCORDANCE_SCOPE_KINDS}
+          testId="concordance-scope"
           value={scopeKind}
-        >
-          <SelectTrigger
-            aria-label={localizedStrings['%interlinearizer_concordance_scope%']}
-            className="tw:shrink-0"
-            data-testid="concordance-scope"
-            size="sm"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {CONCORDANCE_SCOPE_KINDS.map((kind) => (
-              <SelectItem data-testid={`concordance-scope-${kind}`} key={kind} value={kind}>
-                {scopeLabel(kind)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
 
         <ConcordanceFilterPopover
           filters={filters}

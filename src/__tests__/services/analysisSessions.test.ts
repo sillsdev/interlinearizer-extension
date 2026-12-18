@@ -959,15 +959,6 @@ describe('AnalysisSessions', () => {
       buffer.create('tokenAnalyses', { id: 'a', ...FIXTURE_STAMPS, surfaceText: 'a' });
     };
 
-    it('reports which sources it blocks edits on, ignoring case', () => {
-      const { sessions } = makeSessions();
-
-      sessions.setSyncLockedSources([LOCKED_SOURCE]);
-
-      expect(sessions.blocksEditsOn(SOURCE)).toBe(true);
-      expect(sessions.blocksEditsOn(OTHER_SOURCE)).toBe(false);
-    });
-
     it('refuses an edit to the blocked source without running it', async () => {
       const { sessions } = makeSessions();
       const { sessionId } = await sessions.open(SOURCE);
@@ -1052,7 +1043,11 @@ describe('AnalysisSessions', () => {
       const { sessionId } = await sessions.open(SOURCE);
       sessions.setSyncLockedSources([LOCKED_SOURCE]);
 
-      await expect(sessions.setSaveTarget(sessionId, 'proj-1')).resolves.toBeUndefined();
+      await sessions.setSaveTarget(sessionId, 'proj-1');
+
+      await expect(sessions.run(sessionId, async ({ scope }) => scope)).resolves.toMatchObject({
+        interlinearProjectId: 'proj-1',
+      });
     });
 
     it('refuses a write outside the sessions on the blocked source', () => {

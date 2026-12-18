@@ -1335,6 +1335,7 @@ export function openDraftRepository(
     countedDraftCall(token, sourceProjectId, call);
   return {
     capabilities: { readOnly: false },
+    keepsDraft: true,
     exportAll: () => queued((repository) => repository.exportAll()),
     exportForCopy: () => queued((repository) => repository.exportForCopy()),
     markClean: () => queued((repository) => repository.markClean()),

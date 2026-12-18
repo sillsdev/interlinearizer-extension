@@ -1465,7 +1465,7 @@ export const commandDocs: Record<ExtensionCommand, MethodDocumentationWithoutNam
     result: {
       name: 'return value',
       summary:
-        "JSON-stringified InterlinearProjectSummary of the updated project, or undefined if no project with that ID exists; rejects (throws) on storage failure, or on the C# store while Send/Receive blocks edits on the project's source",
+        "JSON-stringified InterlinearProjectSummary of the updated project, or undefined if no project with that ID exists; rejects (throws) on storage failure, or while Send/Receive blocks edits on the project's source",
       schema: { type: 'string' },
     },
   },

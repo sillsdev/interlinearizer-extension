@@ -399,12 +399,8 @@ async function updateProjectMetadata(
     // A session that opened on the store before the store was turned off still edits the host's copy.
     const onStore =
       sessions.opensOnCSharpStore() || sessions.editsOnCSharpStore(interlinearProjectId);
-    const stored =
-      onStore && (await projectStorage.getProjectSummary(executionToken, interlinearProjectId));
-    if (stored && sessions.blocksEditsOn(stored.sourceProjectId))
-      throw new Error(
-        `Interlinearizer: cannot update ${interlinearProjectId} on the C# store while Send/Receive runs`,
-      );
+    const stored = await projectStorage.getProjectSummary(executionToken, interlinearProjectId);
+    if (stored) sessions.refuseWritesWhileSyncLocked(stored.sourceProjectId);
     const updated = await projectStorage.updateProjectMetadata(
       executionToken,
       interlinearProjectId,

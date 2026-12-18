@@ -483,6 +483,8 @@ export interface AnalysisRepository {
  * adds the draft's unsaved mark and the copy that Save takes.
  */
 export interface DraftAnalysisRepository extends AnalysisRepository {
+  /** Tells a {@link DraftAnalysisRepository} apart from other repositories at runtime. */
+  readonly keepsDraft: true;
   /**
    * Loads the whole stored draft for copying into a project, or, from a writable repository, an
    * empty one for the source project when none is stored.
@@ -533,5 +535,5 @@ export interface DraftAnalysisRepository extends AnalysisRepository {
 export function isDraftRepository(
   repository: AnalysisRepository,
 ): repository is DraftAnalysisRepository {
-  return 'markClean' in repository;
+  return 'keepsDraft' in repository;
 }

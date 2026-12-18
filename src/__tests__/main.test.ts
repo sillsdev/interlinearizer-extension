@@ -1880,14 +1880,32 @@ describe('main', () => {
       expect(JSON.parse(result ?? '')).toStrictEqual(toProjectSummary(updated));
     });
 
-    it('updates a project off the C# store while Send/Receive blocks edits on its source', async () => {
+    it('updates a project while Send/Receive blocks edits on another source', async () => {
+      jest
+        .mocked(projectStorage.getProjectSummary)
+        .mockResolvedValue(toProjectSummary(stubProject));
       mockUpdateProjectMetadata.mockResolvedValue(stubProject);
-      jest.spyOn(AnalysisSessions.prototype, 'blocksEditsOn').mockReturnValue(true);
+      __mockSendCommand.mockResolvedValue({ isBlocking: true, projectIds: ['OTHER-PROJECT'] });
       const handler = await getUpdateProjectMetadataHandler();
+      await new Promise(process.nextTick);
 
       await expect(handler('proj-id', 'My Name', undefined)).resolves.toBe(
         JSON.stringify(toProjectSummary(stubProject)),
       );
+    });
+
+    it('refuses a metadata edit while Send/Receive blocks edits on its source', async () => {
+      jest
+        .mocked(projectStorage.getProjectSummary)
+        .mockResolvedValue(toProjectSummary(stubProject));
+      __mockSendCommand.mockResolvedValue({ isBlocking: true, projectIds: ['SRC-PROJECT'] });
+      const handler = await getUpdateProjectMetadataHandler();
+      await new Promise(process.nextTick);
+
+      await expect(handler('proj-id', 'My Name', undefined)).rejects.toThrow(
+        'read-only while Send/Receive runs',
+      );
+      expect(mockUpdateProjectMetadata).not.toHaveBeenCalled();
     });
 
     it('returns undefined when the project does not exist', async () => {
@@ -3174,22 +3192,6 @@ describe('main', () => {
         expect(sentAs('updateProject')).toStrictEqual([
           { sourceProjectId: 'src-project', projectId: 'proj-1', name: 'Renamed' },
         ]);
-      });
-
-      it('refuses a metadata edit while Send/Receive blocks edits on its source', async () => {
-        const { updateProjectMetadata } = await openOnCSharpStore();
-        jest
-          .mocked(projectStorage.getProjectSummary)
-          .mockResolvedValue(toProjectSummary(makeStubProject('proj-1')));
-        jest
-          .spyOn(AnalysisSessions.prototype, 'blocksEditsOn')
-          .mockImplementation((sourceProjectId) => sourceProjectId === 'src-project');
-
-        await expect(updateProjectMetadata('proj-1', 'Renamed', undefined)).rejects.toThrow(
-          'while Send/Receive runs',
-        );
-        expect(projectStorage.updateProjectMetadata).not.toHaveBeenCalled();
-        expect(sentAs('updateProject')).toStrictEqual([]);
       });
 
       it("logs a failed metadata edit on the host, keeping the saved project's", async () => {

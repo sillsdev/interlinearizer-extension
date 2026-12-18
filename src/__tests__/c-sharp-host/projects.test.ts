@@ -148,6 +148,18 @@ describe('the host over one source', () => {
     expect(listed.targetProjectId).toBeUndefined();
   });
 
+  it('clears the description that a patch sends as null', async () => {
+    const source = 'source-clear-description';
+    const a = crypto.randomUUID();
+    await command('createProject', { sourceProjectId: source, projectId: a, description: 'Old' });
+
+    // eslint-disable-next-line no-null/no-null
+    await command('updateProject', { sourceProjectId: source, projectId: a, description: null });
+
+    const [listed] = await command<ListedProject[]>('listProjects', { sourceProjectId: source });
+    expect(listed.description).toBeUndefined();
+  });
+
   it('deletes a project with its records, serving it no longer', async () => {
     const source = 'source-delete';
     const a = crypto.randomUUID();

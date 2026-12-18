@@ -202,6 +202,8 @@ function describeLoadedDraft(sourceProjectId: string): string {
 export class DraftRepository extends IndexedRepository implements DraftAnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: false };
 
+  readonly keepsDraft = true;
+
   private readonly storage: KeyValueStorage;
 
   private readonly logger: WarningLogger;

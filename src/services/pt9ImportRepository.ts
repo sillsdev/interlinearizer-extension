@@ -18,6 +18,8 @@ import { IndexedRepository, type IndexedDraft } from './indexedRepository';
 export class Pt9ImportRepository extends IndexedRepository implements DraftAnalysisRepository {
   readonly capabilities: RepositoryCapabilities = { readOnly: true };
 
+  readonly keepsDraft = true;
+
   private readonly interlinearProjectId: string;
 
   private readonly readProject: () => Promise<InterlinearProject | undefined>;

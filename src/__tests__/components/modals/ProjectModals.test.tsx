@@ -1680,7 +1680,7 @@ describe('ProjectModals', () => {
         expect(screen.getByTestId('metadata-change-languages')).toBeDisabled();
       });
 
-      it('tells Project Info that Send/Receive blocks edits, without blocking Save', () => {
+      it('tells Project Info that Send/Receive blocks edits', () => {
         render(
           <ProjectModals
             {...buildProps({ modal: 'metadata', activeProject: MOCK_PROJECT, isSyncLocked: true })}
@@ -1688,46 +1688,12 @@ describe('ProjectModals', () => {
         );
 
         expect(screen.getByTestId('metadata-modal')).toHaveAttribute('data-sync-locked', 'true');
-        expect(screen.getByTestId('metadata-save')).toBeEnabled();
       });
 
-      it('blocks Save while Send/Receive blocks edits and projects open on the C# store', () => {
-        render(
-          <ProjectModals
-            {...buildProps({
-              modal: 'metadata',
-              activeProject: MOCK_PROJECT,
-              isSyncLocked: true,
-              projectsOpenOnCSharpStore: true,
-            })}
-          />,
-        );
+      it('blocks Save during Send/Receive for a project other than the active one', async () => {
+        await renderOther({ isSyncLocked: true });
 
         expect(screen.getByTestId('metadata-save')).toBeDisabled();
-      });
-
-      it('blocks Save while Send/Receive blocks edits on a project whose session is on the C# store', () => {
-        render(
-          <ProjectModals
-            {...buildProps({
-              modal: 'metadata',
-              activeProject: MOCK_PROJECT,
-              isSyncLocked: true,
-              onCSharpStore: true,
-            })}
-          />,
-        );
-
-        expect(screen.getByTestId('metadata-save')).toBeDisabled();
-      });
-
-      it("doesn't block Save during Send/Receive for a project that no session edits on the C# store", async () => {
-        await renderOther({
-          isSyncLocked: true,
-          onCSharpStore: true,
-        });
-
-        expect(screen.getByTestId('metadata-save')).toBeEnabled();
       });
 
       it("gives Project Info the linked lexicon's analysis languages and the draft's view language", () => {

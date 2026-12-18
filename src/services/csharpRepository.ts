@@ -89,7 +89,8 @@ export class CSharpRepository implements AnalysisRepository {
    * @param projectId - The interlinear project the host stores in that source, which every command
    *   names.
    * @param onLanguagesApplied - Called with the analysis languages that an apply leaves, after each
-   *   apply that changes them; the apply waits for it.
+   *   apply that changes them; the apply waits for it. Must not reject, because the changes are
+   *   already applied.
    */
   constructor(
     private readonly send: CommandSender,
@@ -115,7 +116,6 @@ export class CSharpRepository implements AnalysisRepository {
    *
    * @throws {Error} If the scope's record names another source project; nothing is applied.
    * @throws If the host refuses the changes or cannot store them; nothing is applied.
-   * @throws Whatever `onLanguagesApplied` throws; the changes stay applied.
    */
   async apply({ scope, ...records }: ChangeSet): Promise<ApplyResult> {
     if (scope && scope.after.sourceProjectId !== this.sourceProjectId) {

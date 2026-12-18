@@ -1438,7 +1438,8 @@ declare module 'papi-shared-types' {
     /**
      * Updates the metadata of an existing interlinearizer project, and of any copy the C# host
      * holds while the store is on or a session edits the project there. A failure to update the
-     * host's copy is only logged.
+     * host's copy is only logged. Logs any other failure and sends an error notification before
+     * rethrowing, so callers need not send a second one.
      *
      * @param interlinearProjectId - UUID of the interlinearizer project to update.
      * @param name - New user-facing name; omit or pass `undefined` to clear.
@@ -1447,10 +1448,8 @@ declare module 'papi-shared-types' {
      *   the target-side text binding).
      * @returns The updated project's `InterlinearProjectSummary` as a JSON string, or `undefined`
      *   if no project with that ID exists.
-     * @throws If storage fails. The error is logged and an error notification is sent before
-     *   rethrowing so callers do not need to send a second notification.
-     * @throws If Send/Receive blocks edits on the project's source while the C# store is on, or
-     *   while a session edits the project there.
+     * @throws If storage fails.
+     * @throws If Send/Receive blocks edits on the project's source.
      */
     'interlinearizer.updateProjectMetadata': (
       interlinearProjectId: string,

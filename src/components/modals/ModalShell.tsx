@@ -2,7 +2,9 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
+  isRunningInWebView,
   PopoverPortalContainerProvider,
+  shouldSuppressFocusReturn,
 } from 'platform-bible-react';
 import { useState, type ReactNode } from 'react';
 
@@ -34,7 +36,8 @@ import { useState, type ReactNode } from 'react';
  *   the whole modal rather than any one field in it.
  * @param props.returnFocusTo - Element to focus once the modal closes, for a modal opened from
  *   something that is gone by the time it mounts, such as a menu item. Defaults to whatever held
- *   focus when the modal opened.
+ *   focus when the modal opened. Neither is focused when focus has left this view by the time the
+ *   modal closes.
  * @param props.allowsUndo - Whether undo and redo may run while this modal is open, because it
  *   shows the draft as it is now rather than as it was when the modal opened.
  */
@@ -87,6 +90,7 @@ export function ModalShell({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
+          if (shouldSuppressFocusReturn(document, isRunningInWebView())) return;
           const target = returnFocusTo ?? focusedOnOpen;
           if (target instanceof HTMLElement) target.focus();
         }}

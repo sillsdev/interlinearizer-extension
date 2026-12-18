@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 /// <reference types="@testing-library/jest-dom" />
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Popover, PopoverContent } from 'platform-bible-react';
 import { useState } from 'react';
@@ -120,6 +120,31 @@ describe('ModalShell', () => {
     await userEvent.keyboard('{Escape}');
 
     expect(screen.getByRole('button', { name: 'Return target' })).toHaveFocus();
+  });
+
+  it('leaves focus in another frame when the modal closes while that frame holds it', async () => {
+    function Host() {
+      const [isOpen, setIsOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setIsOpen(true)}>
+            Open
+          </button>
+          <iframe title="Other view" />
+          {isOpen && <ModalShell {...defaultProps} onClose={() => setIsOpen(false)} />}
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Host />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    screen.getByTitle('Other view').focus();
+
+    // user-event would type into the frame's own document, which this dialog never hears.
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(screen.queryByRole('heading', { name: 'Test modal' })).not.toBeInTheDocument();
+    expect(screen.getByTitle('Other view')).toHaveFocus();
   });
 
   it('calls onClose when the user presses Escape', async () => {

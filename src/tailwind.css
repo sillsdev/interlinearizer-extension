@@ -79,8 +79,17 @@
   @apply tw:overflow-auto tw:rounded-md tw:bg-muted tw:text-foreground tw:p-4 tw:text-sm;
 }
 
+/*
+ * A gloss field's box without its look or padding, shared by the input and the read-only text that
+ * stands in for it. The list's height model is measured on the input, so a read-only gloss in a
+ * different box would throw off which segments the list hydrates.
+ */
+@utility gloss-box {
+  @apply tw:rounded tw:border tw:text-center tw:text-sm;
+}
+
 @utility gloss-input {
-  @apply tw:rounded tw:border tw:border-border tw:bg-background tw:px-1 tw:text-center tw:text-sm tw:text-foreground tw:outline-none tw:focus:border-ring tw:focus:ring-1 tw:focus:ring-ring tw:disabled:opacity-50 tw:disabled:cursor-default;
+  @apply tw:gloss-box tw:border-border tw:bg-background tw:px-1 tw:text-foreground tw:outline-none tw:focus:border-ring tw:focus:ring-1 tw:focus:ring-ring tw:disabled:opacity-50 tw:disabled:cursor-default;
 }
 
 /*
@@ -199,6 +208,11 @@
  */
 @utility morphology-slot {
   @apply tw:inline-grid tw:w-fit tw:items-center tw:gap-x-0.5 tw:gap-y-0.5 tw:rounded tw:border tw:p-0.5;
+}
+
+/* Holds a morphology slot's second line open when it has no morphemes to show there. */
+@utility morphology-slot-spacer {
+  @apply tw:invisible tw:rounded tw:border tw:text-xs;
 }
 
 @utility section-label {

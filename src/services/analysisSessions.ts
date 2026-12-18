@@ -497,6 +497,11 @@ export class AnalysisSessions {
     this.onCSharpStore = on;
   }
 
+  /** Whether Send/Receive blocks edits on the source project `sourceProjectId`. */
+  isSyncLocked(sourceProjectId: string): boolean {
+    return isSyncLocked(this.syncLockedProjectIds, sourceProjectId);
+  }
+
   /**
    * Guards a write that is made outside any session's edits, such as a copy or a delete, on the
    * source project `sourceProjectId`.
@@ -504,7 +509,7 @@ export class AnalysisSessions {
    * @throws {ReadOnlyAnalysisError} If Send/Receive blocks edits on `sourceProjectId`.
    */
   refuseWritesWhileSyncLocked(sourceProjectId: string): void {
-    if (isSyncLocked(this.syncLockedProjectIds, sourceProjectId)) {
+    if (this.isSyncLocked(sourceProjectId)) {
       throw new ReadOnlyAnalysisError(
         `Interlinearizer: ${sourceProjectId} is read-only while Send/Receive runs`,
       );

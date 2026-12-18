@@ -59,7 +59,7 @@ import { BOOKLESS_PARTITION } from './utils/analysis-book';
 import { isEmptyDraft } from './utils/empty-draft';
 import type { InterlinearizerWebViewState } from './types/webview-state';
 import { perfTime, perfTimeAsync } from './utils/perf-marks';
-import { followSyncWriteLock } from './utils/sync-write-lock';
+import { followSyncWriteLock, isMoveRefusedWhileSyncLocked } from './utils/sync-write-lock';
 
 // #region WebView provider
 
@@ -191,12 +191,17 @@ function createSessions(
     openPt9ImportRepository: (interlinearProjectId) =>
       projectStorage.openPt9ImportRepository(executionToken, interlinearProjectId),
     openCSharpRepository: (project) =>
-      openStoreProject(sendRepositoryCommand, savedProjects(), project, (progress) =>
-        moveEmitter.emit({
-          sourceProjectId: project.sourceProjectId,
-          interlinearProjectId: project.id,
-          ...progress,
-        }),
+      openStoreProject(
+        sendRepositoryCommand,
+        savedProjects(),
+        project,
+        (progress) =>
+          moveEmitter.emit({
+            sourceProjectId: project.sourceProjectId,
+            interlinearProjectId: project.id,
+            ...progress,
+          }),
+        () => sessions.isSyncLocked(project.sourceProjectId),
       ),
     releaseCSharpSource: (sourceProjectId) =>
       sendRepositoryCommand(`${REPOSITORY_COMMAND_PREFIX}closeSource`, { sourceProjectId }),
@@ -850,8 +855,9 @@ async function openSession({
     return JSON.stringify(opened);
   } catch (e) {
     const description = `open a session on project ${sourceProjectId}`;
-    // Refusing a newer record sends no notice; the view's inline alert already tells the user to update.
-    if (isNewerModelVersionRefusal(e)) logger.error(`Interlinearizer: failed to ${description}`, e);
+    // These refusals send no notice; the view's inline message already explains them.
+    if (isNewerModelVersionRefusal(e) || isMoveRefusedWhileSyncLocked(e))
+      logger.error(`Interlinearizer: failed to ${description}`, e);
     else await reportFailure(e, description, '%interlinearizer_error_open_session_failed%');
     throw e;
   }

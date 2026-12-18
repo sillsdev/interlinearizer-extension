@@ -1050,6 +1050,20 @@ describe('AnalysisSessions', () => {
       });
     });
 
+    it('says that Send/Receive blocks the source that it names, ignoring case', () => {
+      const { sessions } = makeSessions();
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+
+      expect(sessions.isSyncLocked(SOURCE)).toBe(true);
+    });
+
+    it('says that Send/Receive does not block a source left out', () => {
+      const { sessions } = makeSessions();
+      sessions.setSyncLockedSources([LOCKED_SOURCE]);
+
+      expect(sessions.isSyncLocked(OTHER_SOURCE)).toBe(false);
+    });
+
     it('refuses a write outside the sessions on the blocked source', () => {
       const { sessions } = makeSessions();
       sessions.setSyncLockedSources([LOCKED_SOURCE]);

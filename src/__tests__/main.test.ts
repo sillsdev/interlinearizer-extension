@@ -33,6 +33,7 @@ import { emptyAnalysis, emptyDraft } from '../types/empty-factories';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
 import type { CommandReply } from '../types/command-reply';
 import { toProjectSummary } from '../types/interlinear-project-summary';
+import { moveRefusedWhileSyncLocked } from '../utils/sync-write-lock';
 import {
   createTestActivationContext,
   FIXTURE_STAMPS,
@@ -3009,6 +3010,19 @@ describe('main', () => {
           [{ ...progress, moved: 0 }],
           [{ ...progress, moved: 1 }],
         ]);
+      });
+
+      it('refuses, sending no notification, to move a saved project while Send/Receive blocks writes to its source', async () => {
+        __mockSendCommand.mockResolvedValue({ isBlocking: true, projectIds: ['src-project'] });
+        const saved = makeStubProject('proj-1');
+        saved.analysis.segmentAnalysisLinks.push(makeSegmentLink('seg-analysis', 'GEN 1:1'));
+        jest.mocked(projectStorage.getProject).mockResolvedValue(saved);
+
+        await expect(openOnCSharpStore()).rejects.toThrow(
+          moveRefusedWhileSyncLocked('proj-1').message,
+        );
+        expect(sentAs('apply')).toStrictEqual([]);
+        expect(__mockNotificationsSend).not.toHaveBeenCalled();
       });
 
       it('refuses to discard a book', async () => {

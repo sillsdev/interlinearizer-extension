@@ -354,6 +354,7 @@ const STRING_KEYS = [
   '%interlinearizer_loading%',
   '%interlinearizer_loading_storeMove%',
   '%interlinearizer_error_storeMoveStalled%',
+  '%interlinearizer_status_storeMoveWaitsForSync%',
   '%interlinearizer_error_projectUnavailable%',
   '%interlinearizer_error_newer_model_version%',
   '%interlinearizer_sidePanel_resize%',
@@ -618,6 +619,9 @@ function InterlinearizerLoaderInner({
       isCurrent = false;
     };
   }, [projectId]);
+  /** Whether Send/Receive blocks edits on the source. The view renders read-only meanwhile. */
+  const isSyncLocked = useSyncWriteLock(projectId);
+
   // On a draft, edits land in the session's draft, which Save or Save As copies into a project. On
   // the C# store, edits land in the active project itself.
   const {
@@ -626,6 +630,7 @@ function InterlinearizerLoaderInner({
     openError,
     moveProgress,
     moveStalled,
+    moveWaitsForSync,
     draft,
     draftVersion,
     dirty,
@@ -655,6 +660,7 @@ function InterlinearizerLoaderInner({
     bookId: isBookMissing ? undefined : scrRef.book,
     scrRef,
     onProjectMissing: resetActiveProject,
+    isSyncLocked,
   });
 
   /**
@@ -662,9 +668,6 @@ function InterlinearizerLoaderInner({
    * from the stored analysis rather than the draft, and every editing affordance stays away.
    */
   const isImportView = activeProject?.pt9Import !== undefined;
-
-  /** Whether Send/Receive blocks edits on the source. The draft renders read-only meanwhile. */
-  const isSyncLocked = useSyncWriteLock(projectId);
 
   /** Whether the view refuses edits: an import is the view, or Send/Receive blocks edits. */
   const editsBlocked = isImportView || isSyncLocked;
@@ -932,7 +935,8 @@ function InterlinearizerLoaderInner({
     !!loadError ||
     isDraftNewer ||
     !!openError ||
-    moveStalled;
+    moveStalled ||
+    moveWaitsForSync;
   const isSettingLoading =
     isContinuousScrollLoading || isShowMorphologyLoading || isShowFreeTranslationLoading;
   // True during a cross-book swap: the live `scrRef` already names the new book but the held pages are
@@ -1947,6 +1951,12 @@ function InterlinearizerLoaderInner({
             {localizedStrings['%interlinearizer_error_storeMoveStalled%']}
           </p>
         </div>
+      )}
+
+      {moveWaitsForSync && !stringsLoading && (
+        <p className="tw:text-sm" role="status">
+          {localizedStrings['%interlinearizer_status_storeMoveWaitsForSync%']}
+        </p>
       )}
 
       {openError && (

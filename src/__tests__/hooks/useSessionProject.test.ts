@@ -3,7 +3,7 @@
 import papi, { logger } from '@papi/frontend';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useEvent } from 'platform-bible-react';
-import useSessionProject, { MOVE_STALL_MS } from '../../hooks/useSessionProject';
+import useSessionProject, { MOVE_STALL_MS, SYNC_REOPEN_MS } from '../../hooks/useSessionProject';
 import type { ScopeRecord } from '../../types/analysis-repository';
 import {
   fakeHost,
@@ -16,11 +16,14 @@ import {
   STORED_PROJECT,
 } from '../cache/fake-host';
 import { glossing, ref } from '../cache/session-source';
+import { moveRefusedWhileSyncLocked } from '../../utils/sync-write-lock';
 import { makeVerseBook } from '../test-helpers';
 
 const SCR_REF = { book: 'GEN', chapterNum: 1, verseNum: 1 };
 
-type ViewProps = Partial<Record<'saveTargetId' | 'importProjectId' | 'importVersion', string>>;
+type ViewProps = Partial<Record<'saveTargetId' | 'importProjectId' | 'importVersion', string>> & {
+  isSyncLocked?: boolean;
+};
 
 /** The message of the error that refuses a draft stamped past this build's model version. */
 const NEWER_DRAFT_REFUSAL =
@@ -28,14 +31,16 @@ const NEWER_DRAFT_REFUSAL =
 
 /**
  * Renders the hook over the source `src`, saving to `saveTargetId` or viewing `importProjectId`,
- * and calling `onProjectMissing` when its session opens on a missing project.
+ * and calling `onProjectMissing` when its session opens on a missing project. Send/Receive blocks
+ * the source while `isSyncLocked`.
  */
 function renderProject(
   saveTargetId?: string,
   importProjectId?: string,
   onProjectMissing?: () => void,
+  isSyncLocked = false,
 ) {
-  const initialProps: ViewProps = { saveTargetId, importProjectId };
+  const initialProps: ViewProps = { saveTargetId, importProjectId, isSyncLocked };
   return renderHook(
     (props: ViewProps) =>
       useSessionProject('src', {
@@ -45,6 +50,7 @@ function renderProject(
         bookId: 'GEN',
         scrRef: SCR_REF,
         onProjectMissing,
+        isSyncLocked: props.isSyncLocked ?? false,
       }),
     { initialProps },
   );
@@ -59,6 +65,7 @@ function renderWithoutBook() {
       importVersion: undefined,
       bookId: undefined,
       scrRef: SCR_REF,
+      isSyncLocked: false,
     }),
   );
 }
@@ -170,6 +177,7 @@ describe('useSessionProject', () => {
         importVersion: undefined,
         bookId: 'GEN',
         scrRef: SCR_REF,
+        isSyncLocked: false,
       });
     });
     await waitFor(() => expect(result.current.session?.client).toBeDefined());
@@ -204,6 +212,7 @@ describe('useSessionProject', () => {
         importVersion: undefined,
         bookId: undefined,
         scrRef: SCR_REF,
+        isSyncLocked: false,
       }),
     );
     await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
@@ -435,6 +444,70 @@ describe('useSessionProject moving to the C# store', () => {
     relayMove(5, 10);
 
     expect(result.current.moveProgress).toBeUndefined();
+  });
+
+  describe('an open that would move the saved project during Send/Receive', () => {
+    const SYNC_REFUSAL = moveRefusedWhileSyncLocked('proj-1').message;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    /** Renders the hook while Send/Receive blocks the source, its first open refused. */
+    async function renderRefused() {
+      jest.mocked(papi.commands.sendCommand).mockRejectedValue(new Error(SYNC_REFUSAL));
+      const rendered = renderProject('proj-1', undefined, undefined, true);
+      await waitFor(() => expect(rendered.result.current.moveWaitsForSync).toBe(true));
+      return rendered;
+    }
+
+    /** The number of times that the view has asked to open a session. */
+    function opens(): number {
+      return jest
+        .mocked(papi.commands.sendCommand)
+        .mock.calls.filter(([command]) => command === 'interlinearizer.openSession').length;
+    }
+
+    it('notes the wait rather than an open error', async () => {
+      const { result } = await renderRefused();
+
+      expect(result.current.moveWaitsForSync).toBe(true);
+      expect(result.current.openError).toBeUndefined();
+    });
+
+    it('opens again once Send/Receive has stopped blocking the source for a moment', async () => {
+      const { result, rerender } = await renderRefused();
+      await fakeHost();
+
+      rerender({ saveTargetId: 'proj-1', isSyncLocked: false });
+      act(() => jest.advanceTimersByTime(SYNC_REOPEN_MS));
+
+      await waitFor(() => expect(result.current.isDraftLoading).toBe(false));
+      expect(result.current.moveWaitsForSync).toBe(false);
+      expect(opens()).toBe(2);
+    });
+
+    it('does not open again at once when Send/Receive stops blocking the source', async () => {
+      const { rerender } = await renderRefused();
+
+      rerender({ saveTargetId: 'proj-1', isSyncLocked: false });
+      act(() => jest.advanceTimersByTime(SYNC_REOPEN_MS - 1));
+
+      expect(opens()).toBe(1);
+    });
+
+    it('does not open again while Send/Receive still blocks the source', async () => {
+      const { rerender } = await renderRefused();
+
+      rerender({ saveTargetId: 'proj-1', isSyncLocked: true });
+      act(() => jest.advanceTimersByTime(SYNC_REOPEN_MS));
+
+      expect(opens()).toBe(1);
+    });
   });
 });
 

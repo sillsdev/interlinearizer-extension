@@ -68,6 +68,12 @@ export type ProjectApi = {
    * gives up on the open, until the session opens afresh.
    */
   moveStalled: boolean;
+  /**
+   * True once the open was refused because it would move the saved project's analysis to the C#
+   * store while Send/Receive blocks edits on the source. The session opens afresh once the block
+   * has stayed lifted for `SYNC_REOPEN_MS`.
+   */
+  moveWaitsForSync: boolean;
   /** The draft's envelope as last read from the session, or `undefined` until the first read. */
   draft: DraftEnvelope | undefined;
   /** Bumped each time the draft is replaced wholesale: New, Open, Discard, or an undo of one. */
@@ -176,4 +182,6 @@ export type ProjectViewOptions = Readonly<{
    * that project. The session views the draft instead, which saves to no project.
    */
   onProjectMissing?: () => void;
+  /** Whether Send/Receive blocks edits on the source. */
+  isSyncLocked: boolean;
 }>;

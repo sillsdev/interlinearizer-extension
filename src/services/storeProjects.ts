@@ -10,6 +10,7 @@ import type { InterlinearProjectSummary } from '../types/interlinear-project-sum
 import { deepEqual } from '../utils/analysis-identity';
 import { isEmptyDraft } from '../utils/empty-draft';
 import { isEmptyDelta } from '../utils/segmentation';
+import { moveRefusedWhileSyncLocked } from '../utils/sync-write-lock';
 import { type CommandSender, CSharpRepository, openHostProject } from './csharpRepository';
 
 /** What {@link copyAnalysisInto} copies: an analysis and the fields of a scope that go with it. */
@@ -157,12 +158,18 @@ function sameContent<T extends { createdAt: string; updatedAt: string }>(a: T, b
  *   timestamps aside, because they may be work that `project` lacks; nothing is applied. Also
  *   whatever reading `target` or applying to it throws; the applies that finished before stay
  *   applied.
+ * @throws {ReadOnlyAnalysisError} From {@link moveRefusedWhileSyncLocked}, if `isSyncLocked` answers
+ *   `true` before an apply; the applies that finished before stay applied.
  */
 async function moveAnalysisInto(
   target: AnalysisRepository,
   project: InterlinearProject,
   onProgress: MoveProgressListener,
+  isSyncLocked: () => boolean,
 ): Promise<void> {
+  const refuseWhileSyncLocked = () => {
+    if (isSyncLocked()) throw moveRefusedWhileSyncLocked(project.id);
+  };
   const { draft } = await target.exportAll();
   const moved = withFreshIds(project.analysis, (id) => movedId(project.id, id));
   const conflict = new Error(
@@ -186,6 +193,7 @@ async function moveAnalysisInto(
     return [kind, moved[kind].filter((record) => !stored.has(record.id))] as const;
   });
   const intent = 'moveSavedProject';
+  refuseWhileSyncLocked();
   await target.apply({ intent, scope: scopesFor(draft, project) });
   const chunks = pending.flatMap(([kind, records]) =>
     Array.from({ length: Math.ceil(records.length / MOVE_CHUNK_RECORDS) }, (_, index) => {
@@ -201,7 +209,10 @@ async function moveAnalysisInto(
   await chunks.reduce<Promise<void>>(
     (previous, { changes, count }) =>
       previous
-        .then(() => target.apply(changes))
+        .then(() => {
+          refuseWhileSyncLocked();
+          return target.apply(changes);
+        })
         .then(() => {
           held += count;
           return onProgress({ moved: held, total });
@@ -249,19 +260,22 @@ export interface SavedProjects {
  *   creates, timestamps aside, because either project may hold work that the other lacks; nothing
  *   is moved. Also whatever opening or reading the host's project, reading or emptying the saved
  *   project, or the move throws.
+ * @throws {ReadOnlyAnalysisError} From {@link moveRefusedWhileSyncLocked}, if the saved project
+ *   holds analysis to move while `isSyncLocked` answers `true`.
  */
 export async function openStoreProject(
   send: CommandSender,
   saved: SavedProjects,
   summary: InterlinearProjectSummary,
   onProgress: MoveProgressListener,
+  isSyncLocked: () => boolean,
 ): Promise<CSharpRepository> {
   const setLanguages = (analysisLanguages: string[]) =>
     saved.setAnalysisLanguages(summary.id, analysisLanguages);
   const moving = await openHostProject(send, summary);
   const project = await saved.getProject(summary.id);
   if (project && !isEmptyDraft(project)) {
-    await moveAnalysisInto(moving, project, onProgress);
+    await moveAnalysisInto(moving, project, onProgress, isSyncLocked);
     await saved.clearAnalysis(summary.id);
   }
   const repository = new CSharpRepository(send, summary.sourceProjectId, summary.id, setLanguages);

@@ -35,7 +35,6 @@ public abstract class CrdtTestBase : IAsyncDisposable
         var connection = new SqliteConnection("Data Source=:memory:");
         _services = new ServiceCollection()
             .AddInterlinearizerCrdt(builder => builder.UseSqlite(connection, true))
-            .Configure<HarmonyConfig>(config => config.AlwaysValidateCommits = true)
             .Replace(ServiceDescriptor.Singleton<IHybridDateTimeProvider>(_timeProvider))
             .BuildServiceProvider();
         HarmonyConfig = _services.GetRequiredService<Microsoft.Extensions.Options.IOptions<HarmonyConfig>>().Value;

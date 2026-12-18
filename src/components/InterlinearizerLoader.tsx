@@ -41,7 +41,7 @@ import {
   useState,
   useTransition,
 } from 'react';
-import type { ComponentProps, ReactNode, RefObject } from 'react';
+import type { ReactNode } from 'react';
 import type { Pt9InterlinearProjectManifest } from 'platform-scripture';
 import type { SenseRef } from 'interlinearizer';
 import useLatestRef from '../hooks/useLatestRef';
@@ -93,6 +93,7 @@ import ConcordancePanel, {
   type ConcordancePanelHandle,
 } from './ConcordancePanel';
 import type { SidePanelView } from './SidePanelTabs';
+import { DEFAULT_LIST_SHARE, type GroupHandleRef, type PanelLayout } from './SidePanelSplit';
 import type { OpenWordIn, WordToFind } from './WordContextMenu';
 import AnalysisLanguageSelect from './controls/AnalysisLanguageSelect';
 import type { PhraseMode } from '../types/phrase-mode';
@@ -306,19 +307,6 @@ const MIN_SIDE_PANEL_WIDTH = '220px';
 
 /** Widest the side panel may be resized to, past which no gloss needs the room. */
 const MAX_SIDE_PANEL_WIDTH = '800px';
-
-/**
- * A resizable group's layout: the percentage of the group each of its panels holds, by panel id.
- * Percentages rather than fractions because a group rescales any layout it is handed to sum to 100,
- * so that is the unit one comes back in.
- */
-type PanelLayout = Readonly<Record<string, number>>;
-
-/** Holds the handle a resizable group exposes for moving its panels after it has mounted. */
-type GroupHandleRef = Extract<
-  ComponentProps<typeof ResizablePanelGroup>['groupRef'],
-  RefObject<unknown>
->;
 
 /**
  * How the side-panel group is laid out before the user has ever resized it: enough of the container
@@ -1005,6 +993,18 @@ function InterlinearizerLoaderInner({
   const [sidePanelLayout, setSidePanelLayout] = useWebViewState<PanelLayout>(
     'sidePanelLayout',
     DEFAULT_SIDE_PANEL_LAYOUT,
+  );
+
+  /** The percentage of the analysis catalog's height that its list holds above a row's detail. */
+  const [catalogSplitShare, setCatalogSplitShare] = useWebViewState<number>(
+    'catalogSplitShare',
+    DEFAULT_LIST_SHARE,
+  );
+
+  /** The percentage of the concordance's height that its list holds above a form's detail. */
+  const [concordanceSplitShare, setConcordanceSplitShare] = useWebViewState<number>(
+    'concordanceSplitShare',
+    DEFAULT_LIST_SHARE,
   );
 
   const [modal, setModal] = useState<ModalState>('none');
@@ -2053,6 +2053,9 @@ function InterlinearizerLoaderInner({
    * coming and going, so that the view keeps one place in the tree. A view that changed place
    * here would remount, losing what the reader was in the middle of: where the segment list was
    * scrolled to, a gloss typed but not yet committed, an open breakdown editor.
+   *
+   * Each panel takes its remembered width as its default size, because a group that mounts with no
+   * width, as in a hidden tab, lays itself out from those once it gains one.
    */
   const panelGroup = (
     <ResizablePanelGroup
@@ -2066,6 +2069,7 @@ function InterlinearizerLoaderInner({
           it is made a flex column here. */}
       <ResizablePanel
         className="tw:flex tw:min-h-0 tw:flex-col"
+        defaultSize={`${sidePanelLayout[VIEW_PANEL_ID]}%`}
         id={VIEW_PANEL_ID}
         minSize={MIN_VIEW_WIDTH}
       >
@@ -2080,6 +2084,7 @@ function InterlinearizerLoaderInner({
           />
           <ResizablePanel
             className="tw:relative tw:flex tw:min-h-0 tw:flex-col"
+            defaultSize={`${sidePanelLayout[SIDE_PANEL_ID]}%`}
             id={SIDE_PANEL_ID}
             maxSize={MAX_SIDE_PANEL_WIDTH}
             minSize={MIN_SIDE_PANEL_WIDTH}
@@ -2099,8 +2104,10 @@ function InterlinearizerLoaderInner({
                   localizedStrings={localizedStrings}
                   onClose={handleSidePanelClose}
                   onShowConcordance={handleShowConcordance}
+                  onSplitShareChange={setCatalogSplitShare}
                   showMorphology={showMorphology}
                   sourceLanguageTag={writingSystem}
+                  splitShare={catalogSplitShare}
                 />
               </SidePanelSlot>
             )}
@@ -2113,7 +2120,9 @@ function InterlinearizerLoaderInner({
                   localizedStrings={localizedStrings}
                   onClose={handleConcordanceClose}
                   onShowCatalog={handleShowCatalog}
+                  onSplitShareChange={setConcordanceSplitShare}
                   sourceLanguageTag={writingSystem}
+                  splitShare={concordanceSplitShare}
                 />
               </SidePanelSlot>
             )}

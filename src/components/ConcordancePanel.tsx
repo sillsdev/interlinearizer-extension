@@ -125,6 +125,13 @@ type ConcordancePanelProps = Readonly<{
   onClose: () => void;
   /** Switches the side panel to the analysis catalog. */
   onShowCatalog: () => void;
+  /** The percentage of the panel's split that the list takes whenever a detail appears below it. */
+  splitShare: number;
+  /**
+   * Receives the list's percentage of the panel's split whenever the split changes while a detail
+   * shows.
+   */
+  onSplitShareChange: (splitShare: number) => void;
   /** Resolved localizations covering at least {@link CONCORDANCE_PANEL_STRING_KEYS}. */
   localizedStrings: LanguageStrings;
 }>;
@@ -146,6 +153,8 @@ export default function ConcordancePanel({
   sourceLanguageTag,
   onClose,
   onShowCatalog,
+  splitShare,
+  onSplitShareChange,
   localizedStrings,
 }: ConcordancePanelProps) {
   useLayoutEffect(() => perfMark('concordance-start'), []);
@@ -464,6 +473,8 @@ export default function ConcordancePanel({
           )
         }
         idPrefix={SPLIT_ID_PREFIX}
+        listShare={splitShare}
+        onListShareChange={onSplitShareChange}
         list={
           <div className="tw:flex-1 tw:min-h-0 tw:overflow-auto" ref={scrollRef}>
             <Table

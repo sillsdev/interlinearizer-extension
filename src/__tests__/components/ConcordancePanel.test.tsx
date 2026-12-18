@@ -14,6 +14,7 @@ import ConcordancePanel, {
   type ConcordancePanelHandle,
 } from '../../components/ConcordancePanel';
 import { InterlinearNavProvider, useInterlinearNav } from '../../components/InterlinearNavContext';
+import { DEFAULT_LIST_SHARE } from '../../components/SidePanelSplit';
 import { resegmentBook } from '../../parsers/papi/resegmentBook';
 import { emptyAnalysis } from '../../types/empty-factories';
 import type { OutlineSegment } from '../../types/segment-pages';
@@ -174,8 +175,10 @@ function panelTree(options: PanelOptions = {}) {
     localizedStrings: options.localizedStrings ?? PANEL_STRINGS,
     onClose: options.onClose ?? (() => {}),
     onShowCatalog: options.onShowCatalog ?? (() => {}),
+    onSplitShareChange: () => {},
     outline: options.outline,
     sourceLanguageTag: 'en',
+    splitShare: DEFAULT_LIST_SHARE,
   };
   return (
     <InterlinearNavProvider

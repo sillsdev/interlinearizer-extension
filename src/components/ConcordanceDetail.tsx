@@ -81,20 +81,20 @@ function ContextLineView({ occurrence, sourceLanguageTag }: ContextLineViewProps
   // first.
   const flatten = (text: string) => text.replace(/\s+/g, ' ');
   return (
+    // Spans the list's before, form and after tracks, so the form gets a column of its own. The
+    // subgrid's own gap is zero because whitespace sets the gaps beside the form.
     <span
-      className="tw:flex tw:min-w-0 tw:whitespace-pre"
+      className="tw:col-span-3 tw:grid tw:grid-cols-subgrid tw:gap-x-0 tw:whitespace-pre"
       data-testid="concordance-context"
       dir="auto"
       lang={sourceLanguageTag}
     >
       {/* Packed against the form, so what overflows is the far end of the leading text. */}
-      <span className="tw:flex tw:flex-1 tw:min-w-0 tw:justify-end tw:overflow-hidden">
+      <span className="tw:flex tw:justify-end tw:overflow-hidden">
         <span>{`${line.clippedBefore ? '…' : ''}${flatten(line.before)}`}</span>
       </span>
-      <mark className="tw:shrink-0 tw:bg-transparent tw:font-semibold tw:text-foreground">
-        {line.form}
-      </mark>
-      <span className="tw:flex-1 tw:min-w-0 tw:overflow-hidden tw:text-ellipsis tw:text-start">
+      <mark className="tw:bg-transparent tw:font-semibold tw:text-foreground">{line.form}</mark>
+      <span className="tw:overflow-hidden tw:text-ellipsis tw:text-start">
         {`${flatten(line.after)}${line.clippedAfter ? '…' : ''}`}
       </span>
     </span>
@@ -190,8 +190,9 @@ export default function ConcordanceDetail({
         </p>
 
         {/* Rows are subgrids of one grid, so every row's form sits in one column however wide its
-            verse ref and gloss are. */}
-        <ul className="tw:grid tw:grid-cols-[auto_minmax(0,1fr)_fit-content(40%)] tw:gap-x-2 tw:px-2 tw:py-1">
+            verse ref and gloss are. The form's column never narrows below its form; the gloss column
+            gives way first. A row too wide for the panel is clipped at the panel's edge. */}
+        <ul className="tw:grid tw:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_fit-content(40%)] tw:gap-x-2 tw:overflow-x-hidden tw:px-2 tw:py-1">
           {visibleOccurrences.map((occurrence) => {
             const { analysisId } = occurrence;
             const tally = analysisId === undefined ? undefined : tallyByAnalysisId.get(analysisId);
@@ -207,7 +208,9 @@ export default function ConcordanceDetail({
                   onClick={() => onOccurrenceSelect(occurrence)}
                   variant="ghost"
                 >
-                  <span className="tw:text-muted-foreground">{formatVerseRef(occurrence)}</span>
+                  <span className="tw:whitespace-nowrap tw:text-muted-foreground">
+                    {formatVerseRef(occurrence)}
+                  </span>
                   <ContextLineView occurrence={occurrence} sourceLanguageTag={sourceLanguageTag} />
                   <span
                     // End padding keeps an italic label's overhanging last letter clear of the clip.

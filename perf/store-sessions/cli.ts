@@ -248,12 +248,18 @@ async function measureTier(papi: FakePapi, name: string, books: readonly Book[])
         setAnalysisLanguages: async () => {},
       };
       const tierSessions = sessionsOn(summary, (s) =>
-        openStoreProject(send, savedProjects, s, ({ moved, total }) => {
-          if (stopHalfway && !stopHalfway.stopped && moved >= total / 2) {
-            stopHalfway.stopped = true;
-            throw new Error('move stopped halfway');
-          }
-        }),
+        openStoreProject(
+          send,
+          savedProjects,
+          s,
+          ({ moved, total }) => {
+            if (stopHalfway && !stopHalfway.stopped && moved >= total / 2) {
+              stopHalfway.stopped = true;
+              throw new Error('move stopped halfway');
+            }
+          },
+          () => false,
+        ),
       );
       return { summary, tierSessions };
     };

@@ -1,8 +1,11 @@
 /// <reference types="jest" />
 
+import { ReadOnlyAnalysisError } from '../../types/read-only-analysis-error';
 import {
   followSyncWriteLock,
+  isMoveRefusedWhileSyncLocked,
   isSyncLocked,
+  moveRefusedWhileSyncLocked,
   readSyncLockedProjects,
 } from '../../utils/sync-write-lock';
 
@@ -40,6 +43,41 @@ describe('isSyncLocked', () => {
 
   it('does not match a project left out', () => {
     expect(isSyncLocked(['ABC'], 'def')).toBe(false);
+  });
+});
+
+describe('moveRefusedWhileSyncLocked', () => {
+  it('refuses as read-only analysis, naming the project', () => {
+    const refusal = moveRefusedWhileSyncLocked('proj-1');
+
+    expect(refusal).toBeInstanceOf(ReadOnlyAnalysisError);
+    expect(refusal.message).toBe(
+      'Interlinearizer: proj-1 cannot move to the C# store while Send/Receive runs',
+    );
+  });
+});
+
+describe('isMoveRefusedWhileSyncLocked', () => {
+  it.each([
+    ['as thrown', moveRefusedWhileSyncLocked('proj-1')],
+    [
+      'once it has crossed PAPI as a plain object',
+      { message: moveRefusedWhileSyncLocked('proj-1').message },
+    ],
+  ])('knows the refusal %s', (_case, failure) => {
+    expect(isMoveRefusedWhileSyncLocked(failure)).toBe(true);
+  });
+
+  it('knows the refusal from its message alone', () => {
+    expect(isMoveRefusedWhileSyncLocked(moveRefusedWhileSyncLocked('proj-1').message)).toBe(true);
+  });
+
+  it.each([
+    ['another error', new Error('storage is down')],
+    ['undefined', undefined],
+    ['an object whose message is not a string', { message: 1 }],
+  ])('does not know %s', (_case, failure) => {
+    expect(isMoveRefusedWhileSyncLocked(failure)).toBe(false);
   });
 });
 

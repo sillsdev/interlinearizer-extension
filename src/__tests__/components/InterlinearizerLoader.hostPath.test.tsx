@@ -22,6 +22,7 @@ import {
 import { ref } from '../cache/session-source';
 import { makeScrollGroupHook, makeWebViewState } from '../test-helpers';
 import { mockKeyAsValueLocalizedStrings } from './test-helpers';
+import { moveRefusedWhileSyncLocked } from '../../utils/sync-write-lock';
 
 jest.mock('../../hooks/useLexiconRegistry');
 jest.mock('../../hooks/useLostBoundaryDismissal');
@@ -459,6 +460,30 @@ describe('InterlinearizerLoader moving to the C# store', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('says that the interlinear opens once Send/Receive finishes, in place of the loading indicator', async () => {
+    await fakeHost(undefined, (command) =>
+      command === 'interlinearizer.openSession'
+        ? Promise.reject(moveRefusedWhileSyncLocked('proj-1'))
+        : undefined,
+    );
+    mockKeyAsValueLocalizedStrings({
+      '%interlinearizer_status_storeMoveWaitsForSync%': 'Waiting for Send/Receive',
+    });
+
+    render(
+      <InterlinearizerLoader
+        projectId="src"
+        webViewId="web-view-1"
+        useWebViewScrollGroupScrRef={makeScrollGroupHook()}
+        useWebViewState={makeWebViewState({ activeProject: ACTIVE_PROJECT })}
+        updateWebViewDefinition={jest.fn(() => true)}
+      />,
+    );
+
+    expect(await screen.findByText('Waiting for Send/Receive')).toBeInTheDocument();
+    expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
   });
 });
 

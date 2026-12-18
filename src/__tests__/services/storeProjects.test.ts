@@ -17,6 +17,7 @@ import {
 } from '../../services/storeProjects';
 import { emptyAnalysis, emptyDraft } from '../../types/empty-factories';
 import { toProjectSummary } from '../../types/interlinear-project-summary';
+import { moveRefusedWhileSyncLocked } from '../../utils/sync-write-lock';
 import {
   FIXTURE_STAMPS,
   makeSegmentLink,
@@ -256,6 +257,10 @@ const MOVED_BEGINNING: TokenAnalysis = { ...BEGINNING, id: movedId('proj-1', 'ta
 
 function ignoreProgress(): void {}
 
+function unlocked(): boolean {
+  return false;
+}
+
 /** `proj-1`'s summary, as the host opens it. */
 const PROJ_1_SUMMARY = toProjectSummary(makeStubProject('proj-1'));
 
@@ -285,7 +290,7 @@ describe('openStoreProject', () => {
     };
     const { saved, clearAnalysis } = savedHolding(project);
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked);
 
     expect(applied).toStrictEqual([
       {
@@ -343,7 +348,7 @@ describe('openStoreProject', () => {
       analysis: { ...emptyAnalysis(), tokenAnalyses },
     });
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked);
 
     expect(createsOf(applied)).toStrictEqual([
       {},
@@ -358,7 +363,7 @@ describe('openStoreProject', () => {
     });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked);
 
     expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalysisLinks: 1 }]);
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
@@ -377,7 +382,13 @@ describe('openStoreProject', () => {
     });
 
     // Reports join the applies in one log, so the log shows when each report came.
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, (progress) => applied.push(progress));
+    await openStoreProject(
+      sender,
+      saved,
+      PROJ_1_SUMMARY,
+      (progress) => applied.push(progress),
+      unlocked,
+    );
 
     const total = MOVE_CHUNK_RECORDS + 2;
     const log = applied.map((entry) =>
@@ -399,9 +410,9 @@ describe('openStoreProject', () => {
     });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
-      'proj-1 holds analysis both on the C# store and in its saved project',
-    );
+    await expect(
+      openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked),
+    ).rejects.toThrow('proj-1 holds analysis both on the C# store and in its saved project');
     expect(applied).toStrictEqual([]);
     expect(clearAnalysis).not.toHaveBeenCalled();
   });
@@ -415,7 +426,7 @@ describe('openStoreProject', () => {
     });
     const { saved } = savedHolding(savedWithAnalysis());
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked);
 
     expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalysisLinks: 1 }]);
   });
@@ -429,9 +440,9 @@ describe('openStoreProject', () => {
     });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
-      'proj-1 holds analysis both on the C# store and in its saved project',
-    );
+    await expect(
+      openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked),
+    ).rejects.toThrow('proj-1 holds analysis both on the C# store and in its saved project');
     expect(applied).toStrictEqual([]);
     expect(clearAnalysis).not.toHaveBeenCalled();
   });
@@ -440,9 +451,9 @@ describe('openStoreProject', () => {
     const { sender, applied } = fakeHostCommands({ hostSegmentation: MOVED_BOUNDARY });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
-      'proj-1 holds analysis both on the C# store and in its saved project',
-    );
+    await expect(
+      openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked),
+    ).rejects.toThrow('proj-1 holds analysis both on the C# store and in its saved project');
     expect(applied).toStrictEqual([]);
     expect(clearAnalysis).not.toHaveBeenCalled();
   });
@@ -458,7 +469,7 @@ describe('openStoreProject', () => {
       segmentation: reordered,
     });
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked);
 
     expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }, { tokenAnalysisLinks: 1 }]);
     expect(clearAnalysis).toHaveBeenCalledWith('proj-1');
@@ -471,7 +482,7 @@ describe('openStoreProject', () => {
     const { sender, applied } = fakeHostCommands();
     const { saved, clearAnalysis } = savedHolding(project);
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked);
 
     expect(applied).toStrictEqual([]);
     expect(clearAnalysis).not.toHaveBeenCalled();
@@ -482,9 +493,9 @@ describe('openStoreProject', () => {
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
     clearAnalysis.mockRejectedValue(new Error('storage refused the write'));
 
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
-      'storage refused the write',
-    );
+    await expect(
+      openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked),
+    ).rejects.toThrow('storage refused the write');
     expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }, { tokenAnalysisLinks: 1 }]);
   });
 
@@ -492,7 +503,7 @@ describe('openStoreProject', () => {
     const { sender } = fakeHostCommands({ hostLanguages: ['fr'] });
     const { saved, setAnalysisLanguages } = savedHolding(makeStubProject('proj-1'));
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked);
 
     expect(setAnalysisLanguages).toHaveBeenCalledWith('proj-1', ['fr']);
   });
@@ -501,7 +512,7 @@ describe('openStoreProject', () => {
     const { sender } = fakeHostCommands();
     const { saved, setAnalysisLanguages } = savedHolding(makeStubProject('proj-1'));
 
-    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress);
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked);
 
     expect(setAnalysisLanguages).not.toHaveBeenCalled();
   });
@@ -514,6 +525,7 @@ describe('openStoreProject', () => {
       saved,
       { ...PROJ_1_SUMMARY, analysisLanguages: ['de'] },
       ignoreProgress,
+      unlocked,
     );
     const before = await repository.getScope();
     expect(setAnalysisLanguages).not.toHaveBeenCalled();
@@ -526,6 +538,47 @@ describe('openStoreProject', () => {
     expect(setAnalysisLanguages).toHaveBeenCalledWith('proj-1', ['de']);
   });
 
+  it('refuses to move while Send/Receive blocks writes to the source, sending the host nothing', async () => {
+    const sender = jest.fn();
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+
+    await expect(
+      openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, () => true),
+    ).rejects.toThrow(moveRefusedWhileSyncLocked('proj-1').message);
+    expect(sender).not.toHaveBeenCalled();
+    expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('stops a move at the next apply once Send/Receive blocks writes, keeping the applies before', async () => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
+    let locked = false;
+
+    await expect(
+      openStoreProject(
+        sender,
+        saved,
+        PROJ_1_SUMMARY,
+        // A report after the first chunk stands in for Send/Receive starting mid-move.
+        (progress) => {
+          locked = progress.moved > 0;
+        },
+        () => locked,
+      ),
+    ).rejects.toThrow(moveRefusedWhileSyncLocked('proj-1').message);
+    expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }]);
+    expect(clearAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('opens a project with nothing to move while Send/Receive blocks writes', async () => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved } = savedHolding(makeStubProject('proj-1'));
+
+    await openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, () => true);
+
+    expect(applied).toStrictEqual([]);
+  });
+
   it('keeps the saved project when the move fails', async () => {
     const { sender } = fakeHostCommands();
     const answer = sender.getMockImplementation();
@@ -536,9 +589,9 @@ describe('openStoreProject', () => {
     });
     const { saved, clearAnalysis } = savedHolding(savedWithAnalysis());
 
-    await expect(openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress)).rejects.toThrow(
-      'the host refused the changes',
-    );
+    await expect(
+      openStoreProject(sender, saved, PROJ_1_SUMMARY, ignoreProgress, unlocked),
+    ).rejects.toThrow('the host refused the changes');
     expect(clearAnalysis).not.toHaveBeenCalled();
   });
 });

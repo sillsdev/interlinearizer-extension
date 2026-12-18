@@ -2846,14 +2846,15 @@ describe('main', () => {
         const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
         const created = makeStubProject('proj-2');
         jest.mocked(projectStorage.createProject).mockResolvedValue(created);
-        const emptied = { ...created, updatedAt: '2026-03-01T00:00:00.000Z' };
-        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(emptied);
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(created);
+        const copied = { ...created, updatedAt: '2026-03-02T00:00:00.000Z' };
+        jest.mocked(projectStorage.getProject).mockResolvedValue(copied);
 
         const saved = JSON.parse(
           await saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
         );
 
-        expect(saved).toStrictEqual({ project: toProjectSummary(emptied), omittedBooks: [] });
+        expect(saved).toStrictEqual({ project: toProjectSummary(copied), omittedBooks: [] });
         expect(projectStorage.createProject).toHaveBeenCalledWith(
           expect.anything(),
           'src-project',
@@ -2901,7 +2902,8 @@ describe('main', () => {
       it('fails the save when the new project is deleted during the copy', async () => {
         const { sessionId, saveDraftAsProject } = await openOnCSharpStore();
         jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-2'));
-        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(undefined);
+        jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(makeStubProject('proj-2'));
+        jest.mocked(projectStorage.getProject).mockResolvedValue(undefined);
 
         await expect(
           saveDraftAsProject(sessionId, 'src-project', ['en'], undefined, 'Copy'),
@@ -2913,10 +2915,12 @@ describe('main', () => {
         const target = makeStubProject('proj-2');
         jest.mocked(projectStorage.getProjectSummary).mockResolvedValue(toProjectSummary(target));
         jest.mocked(projectStorage.updateAnalysis).mockResolvedValue(target);
+        const copied = { ...target, updatedAt: '2026-03-02T00:00:00.000Z' };
+        jest.mocked(projectStorage.getProject).mockResolvedValue(copied);
 
         const saved = await saveDraftToProject(sessionId, 'src-project', 'proj-2');
 
-        expect(saved && JSON.parse(saved)).toStrictEqual(toProjectSummary(target));
+        expect(saved && JSON.parse(saved)).toStrictEqual(toProjectSummary(copied));
         expect(sentAs('apply')).toContainEqual(expect.objectContaining({ projectId: 'proj-2' }));
         expect(projectStorage.updateAnalysis).toHaveBeenCalledWith(
           expect.anything(),

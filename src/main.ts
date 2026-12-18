@@ -557,8 +557,8 @@ async function savingInSession<T>(
  * Copies everything that the session's project on the C# store holds over the interlinear project
  * `interlinearProjectId`, under ids derived from that project's id.
  *
- * @returns The saved project as emptied, or `undefined` when no project is saved under
- *   `interlinearProjectId`.
+ * @returns The saved project once copied, or `undefined` when the project saved under
+ *   `interlinearProjectId` is missing before the copy or deleted during it.
  * @throws {Error} If `interlinearProjectId` names a Paratext 9 import or the session's own project.
  * @throws {ReadOnlyAnalysisError} If Send/Receive blocks edits on the session's source.
  * @throws {IncompleteCopyError} If the copy fails after emptying the saved project.

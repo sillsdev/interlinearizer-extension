@@ -340,12 +340,12 @@ export class IncompleteCopyError extends Error {
  * Copies everything that `from` stores over the interlinear project that `to` describes on the C#
  * host, under ids from {@link movedId}. Before copying, the saved project is emptied and given the
  * copy's languages and target project, so that its old analysis never moves over the copy, even
- * when the copy fails partway.
+ * when the copy fails partway. Nothing is copied when no project is saved under `to`'s id.
  *
- * @returns The saved project as emptied, or `undefined`, copying nothing, when it was no longer
- *   saved.
+ * @returns The saved project once copied, or `undefined` when it is missing before the copy or
+ *   deleted during it.
  * @throws {IncompleteCopyError} If opening `to` or the copy fails, with that failure as its cause.
- * @throws Whatever reading `from`, or emptying the saved project, throws.
+ * @throws Whatever reading `from`, or emptying or reading the saved project, throws.
  */
 export async function copyToStoreProject(
   send: CommandSender,
@@ -365,5 +365,5 @@ export async function copyToStoreProject(
   } catch (e) {
     throw new IncompleteCopyError(to.id, { cause: e });
   }
-  return emptied;
+  return saved.getProject(to.id);
 }

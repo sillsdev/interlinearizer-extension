@@ -651,10 +651,11 @@ describe('openStoreProject', () => {
 });
 
 describe('copyToStoreProject', () => {
-  it('copies what the repository stores into the project on the host under moved ids, returning the emptied project', async () => {
+  it('copies what the repository stores into the project on the host under moved ids, returning the saved project', async () => {
     const { sender, applied } = fakeHostCommands();
     const target = makeStubProject('proj-1');
-    const { saved } = savedHolding(target);
+    const { saved, clearAnalysis } = savedHolding(target);
+    clearAnalysis.mockResolvedValue({ ...target, updatedAt: '2026-03-01T00:00:00.000Z' });
     const from = memoryRepository();
     await seedRepository(from, { ...emptyDraft(SOURCE), analysis: analysisOfBeginning() });
 
@@ -699,6 +700,17 @@ describe('copyToStoreProject', () => {
 
     await expect(copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY)).resolves.toBeUndefined();
     expect(sender).not.toHaveBeenCalled();
+  });
+
+  it('resolves undefined when the saved project is deleted during the copy', async () => {
+    const { sender, applied } = fakeHostCommands();
+    const { saved, clearAnalysis } = savedHolding(undefined);
+    clearAnalysis.mockResolvedValue(makeStubProject('proj-1'));
+    const from = memoryRepository();
+    await seedRepository(from, { ...emptyDraft(SOURCE), analysis: analysisOfBeginning() });
+
+    await expect(copyToStoreProject(sender, saved, from, PROJ_1_SUMMARY)).resolves.toBeUndefined();
+    expect(createsOf(applied)).toStrictEqual([{}, { tokenAnalyses: 1 }, { tokenAnalysisLinks: 1 }]);
   });
 
   it(`writes at most ${APPLY_CHUNK_RECORDS} records in each apply`, async () => {

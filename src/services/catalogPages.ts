@@ -1,4 +1,5 @@
-import type { TextAnalysis } from 'interlinearizer';
+import type { SenseRef, TextAnalysis } from 'interlinearizer';
+import type { ResolvedSense } from 'interlinearizer/lexicon';
 import { SUMMARY_PLACE_COUNT, type TokenAnalysisSummary } from '../types/analysis-repository';
 import {
   applyCatalogQuery,
@@ -77,6 +78,9 @@ export interface CatalogPage {
   /** The filter choices worth offering, taken against every row rather than the kept ones. */
   facets: CatalogFacets;
 }
+
+/** Reads the lexicon sense that a ref names, `undefined` when the sense is not known. */
+export type SenseLookup = (ref: SenseRef) => ResolvedSense | undefined;
 
 /** How a {@link CatalogPageRequest} narrows and orders the entries. */
 function queryOf(

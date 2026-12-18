@@ -6,6 +6,7 @@ import type {
   ResolvedSense,
   SenseCandidate,
 } from 'interlinearizer/lexicon';
+import type { UnsubscriberAsync } from 'platform-bible-utils';
 
 /**
  * The lexicons connected for one project. Ordinarily there is one, and a project with none
@@ -70,6 +71,14 @@ export type LexiconRegistry = {
    * link is left to the software that owns it.
    */
   openChooser: (() => Promise<boolean>) | undefined;
+
+  /**
+   * Watches every connected lexicon that reports edits, as {@link LexiconResolver.subscribeToEdits}
+   * does. A lexicon whose watch cannot open reports nothing.
+   *
+   * @returns Closes every watch.
+   */
+  subscribeToEdits: (callback: (refs: SenseRef[]) => void) => Promise<UnsubscriberAsync>;
 };
 
 /**
@@ -101,6 +110,16 @@ export function createLexiconRegistry(
       return answered.length > 0 ? [...new Set(answered.flat())] : undefined;
     },
     openChooser,
+    subscribeToEdits: async (callback) => {
+      const opened = await Promise.allSettled(
+        resolvers.map(async (resolver) => resolver.subscribeToEdits?.(callback)),
+      );
+      const unsubscribers = opened.flatMap((watch) =>
+        watch.status === 'fulfilled' && watch.value ? [watch.value] : [],
+      );
+      return async () =>
+        (await Promise.all(unsubscribers.map((unsubscribe) => unsubscribe()))).every(Boolean);
+    },
   };
 }
 

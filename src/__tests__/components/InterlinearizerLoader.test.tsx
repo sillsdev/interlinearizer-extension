@@ -921,6 +921,7 @@ function mockLexiconRegistry(openChooser?: () => Promise<boolean>) {
     resolveSense: async () => undefined,
     listEntrySenses: async () => undefined,
     listAnalysisLanguages: async () => undefined,
+    subscribeToEdits: async () => async () => true,
     openChooser,
   });
 }
@@ -933,6 +934,7 @@ function mockLexiconLanguages(languages: string[]) {
     resolveSense: async () => undefined,
     listEntrySenses: async () => undefined,
     listAnalysisLanguages: async () => languages,
+    subscribeToEdits: async () => async () => true,
     openChooser: undefined,
   });
 }
@@ -7114,6 +7116,7 @@ describe('jumping to the segments to review', () => {
         senseId === senseWith.senseId ? alphaInEnglish : betaInFrench,
       listEntrySenses: async () => undefined,
       listAnalysisLanguages: async () => undefined,
+      subscribeToEdits: async () => async () => true,
       openChooser: undefined,
     });
     const setScrRef = await renderAtVerse(1, {

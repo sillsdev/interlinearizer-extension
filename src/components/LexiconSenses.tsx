@@ -1,3 +1,4 @@
+import { logger } from '@papi/frontend';
 import type { SenseRef } from 'interlinearizer';
 import type { ResolvedSense, SenseCandidate, SenseQuery } from 'interlinearizer/lexicon';
 import {
@@ -24,6 +25,9 @@ const LexiconRegistryContext = createContext<LexiconRegistry>(createLexiconRegis
  * Resolves lexicon senses through `registry` for everything beneath this provider. A new registry
  * starts over with no senses resolved. The registry changes when a project's lexicon is chosen or
  * switched, and when lexicon software arrives or leaves.
+ *
+ * A sense that a connected lexicon reports edited is resolved again, so an edit made elsewhere
+ * shows here without a reload.
  */
 export function LexiconSensesProvider({
   registry,
@@ -40,6 +44,21 @@ export function LexiconSensesProvider({
 }>) {
   const ownSenses = useMemo(() => createSenseCache(registry.resolveSense), [registry]);
   const senses = givenSenses ?? ownSenses;
+
+  useEffect(() => {
+    let closed = false;
+    const watching = registry.subscribeToEdits((refs) => {
+      // The watch may report while it is closing.
+      if (!closed) senses.refresh(refs);
+    });
+    return () => {
+      closed = true;
+      watching
+        .then((unsubscribe) => unsubscribe())
+        .catch((e: unknown) => logger.debug('Interlinearizer: a lexicon watch did not close', e));
+    };
+  }, [registry, senses]);
+
   return (
     <LexiconRegistryContext.Provider value={registry}>
       <LexiconSensesContext.Provider value={senses}>{children}</LexiconSensesContext.Provider>

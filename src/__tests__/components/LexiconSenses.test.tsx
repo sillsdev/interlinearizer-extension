@@ -1,8 +1,9 @@
 /// <reference types="jest" />
 
+import { logger } from '@papi/frontend';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { SenseRef } from 'interlinearizer';
-import type { SenseQuery } from 'interlinearizer/lexicon';
+import type { ResolvedSense, SenseQuery } from 'interlinearizer/lexicon';
 import type { ReactNode } from 'react';
 import {
   LexiconSensesProvider,
@@ -347,5 +348,96 @@ describe('useEntrySenses', () => {
 
     await expect(result.current(testSenseRef('s-1'))).resolves.toBe(senses);
     expect(listEntrySenses).toHaveBeenCalledWith(testSenseRef('s-1'));
+  });
+});
+
+describe('LexiconSensesProvider on a reported edit', () => {
+  /**
+   * Shows s-1's gloss under a provider whose lexicon reports edits through `reportEdit`, once the
+   * gloss has arrived.
+   */
+  async function renderShowingSense() {
+    const senses: Record<string, ResolvedSense> = { 's-1': { gloss: { en: 'water' } } };
+    const editListeners = new Set<(refs: SenseRef[]) => void>();
+    const unsubscribe = jest.fn(async () => true);
+    const resolveSense = jest.fn(async ({ senseId }: SenseRef) => senses[senseId]);
+    const registry = createLexiconRegistry([
+      {
+        ...nullLexiconResolver,
+        authorities: [TEST_LEXICON_AUTHORITY],
+        resolveSense,
+        subscribeToEdits: async (callback) => {
+          editListeners.add(callback);
+          return async () => {
+            editListeners.delete(callback);
+            return unsubscribe();
+          };
+        },
+      },
+    ]);
+    const wrapper = ({ children }: Readonly<{ children: ReactNode }>) => (
+      <LexiconSensesProvider registry={registry}>{children}</LexiconSensesProvider>
+    );
+    const rendered = renderHook(() => useDisplayedGloss('', testSenseRef('s-1'), 'en'), {
+      wrapper,
+    });
+    await waitFor(() => expect(rendered.result.current.text).toBe('water'));
+    const reportEdit = (refs: SenseRef[]) => editListeners.forEach((listener) => listener(refs));
+    return { ...rendered, senses, reportEdit, editListeners, unsubscribe, resolveSense };
+  }
+
+  it('shows a sense the lexicon reports edited', async () => {
+    const { result, senses, reportEdit } = await renderShowingSense();
+    senses['s-1'] = { gloss: { en: 'river' } };
+
+    await act(async () => {
+      reportEdit([testSenseRef('s-1')]);
+    });
+
+    await waitFor(() => expect(result.current.text).toBe('river'));
+  });
+
+  it('keeps showing a sense the lexicon does not report edited', async () => {
+    const { result, senses, reportEdit } = await renderShowingSense();
+    senses['s-1'] = { gloss: { en: 'river' } };
+
+    await act(async () => {
+      reportEdit([testSenseRef('s-2')]);
+    });
+
+    expect(result.current.text).toBe('water');
+  });
+
+  it('closes its watch once unmounted', async () => {
+    const { unmount, editListeners, unsubscribe } = await renderShowingSense();
+
+    unmount();
+
+    await waitFor(() => expect(unsubscribe).toHaveBeenCalled());
+    expect(editListeners.size).toBe(0);
+  });
+
+  it('asks nothing for an edit reported while its watch closes', async () => {
+    const { unmount, reportEdit, resolveSense } = await renderShowingSense();
+    resolveSense.mockClear();
+
+    unmount();
+    reportEdit([testSenseRef('s-1')]);
+
+    expect(resolveSense).not.toHaveBeenCalled();
+  });
+
+  it('logs a watch that fails to close', async () => {
+    const { unmount, unsubscribe } = await renderShowingSense();
+    unsubscribe.mockRejectedValueOnce(new Error('gone'));
+
+    unmount();
+
+    await waitFor(() =>
+      expect(logger.debug).toHaveBeenCalledWith(
+        'Interlinearizer: a lexicon watch did not close',
+        expect.any(Error),
+      ),
+    );
   });
 });

@@ -205,6 +205,16 @@ declare module 'interlinearizer/lexicon' {
      * @throws When this lexicon cannot be written to, which its capabilities declare in advance.
      */
     createEntry: (draft: EntryDraft) => Promise<CreatedEntry>;
+
+    /**
+     * Watches this lexicon for edits made anywhere: here, in the lexicon's own software, or by a
+     * sync. Reports the refs, among those this resolver has resolved, of the senses that may now
+     * resolve differently, a removed sense included.
+     *
+     * Best effort, so an edit can go unreported. Absent from a lexicon that reports no edits, whose
+     * senses then read as they were first resolved.
+     */
+    subscribeToEdits?: (callback: (refs: SenseRef[]) => void) => Promise<UnsubscriberAsync>;
   }
 
   /**

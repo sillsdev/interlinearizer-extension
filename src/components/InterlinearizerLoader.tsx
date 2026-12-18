@@ -1780,20 +1780,8 @@ function InterlinearizerLoaderInner({
   /** Routes top-menu commands to the appropriate action. */
   const menuCommandHandler = useCallback<SelectMenuItemHandler>(
     (item) => {
-      // The platform's menu items cannot be disabled per state, so while a read-only import is
-      // open the draft-editing commands do nothing at all - deliberately without a notification;
-      // the banner is the on-screen signal, and the storage guard is the backstop.
-      const draftCommandsInert =
-        isImportView &&
-        (item.command === 'interlinearizer.save' ||
-          item.command === 'interlinearizer.openSaveAsModal' ||
-          item.command === 'interlinearizer.openDiscardChangesModal');
-      // While Send/Receive blocks edits, Discard does nothing too; the banner says why.
-      if (
-        draftCommandsInert ||
-        (editsBlocked && item.command === 'interlinearizer.openDiscardChangesModal')
-      )
-        return;
+      // While Send/Receive blocks edits, Discard does nothing; the banner says why.
+      if (editsBlocked && item.command === 'interlinearizer.openDiscardChangesModal') return;
       // A save copies the draft as it stood when it began, so nothing may replace or save the draft
       // until it ends. The toolbar shows the save running; the notification says why the command
       // did nothing.
@@ -1895,7 +1883,16 @@ function InterlinearizerLoaderInner({
       inertCommands.add('interlinearizer.openProjectInfoModal');
       inertCommands.add('interlinearizer.openDeleteProjectModal');
     }
-    if (!isImportView) inertCommands.add('interlinearizer.openCopyToEditableModal');
+    // A read-only import has no draft to save, discard, undo, or redo.
+    if (isImportView) {
+      inertCommands.add('interlinearizer.save');
+      inertCommands.add('interlinearizer.openSaveAsModal');
+      inertCommands.add('interlinearizer.openDiscardChangesModal');
+      inertCommands.add('interlinearizer.undo');
+      inertCommands.add('interlinearizer.redo');
+    } else {
+      inertCommands.add('interlinearizer.openCopyToEditableModal');
+    }
     if (!openLexiconChooser) inertCommands.add('interlinearizer.openLexiconChooser');
     // The C# store keeps no draft, so there is nothing to save or discard. The host refuses to
     // delete the project that a session edits there.

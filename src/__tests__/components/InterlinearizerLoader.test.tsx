@@ -2084,20 +2084,61 @@ describe('InterlinearizerLoader', () => {
       expect(screen.getByTestId('project-modals')).toHaveAttribute('data-modal', 'delete');
     });
 
-    it('silences Save, Save As, and Discard Unsaved Changes while an import is open', async () => {
-      mockImportCommands();
-      await renderImportView();
-      await waitForFirstPage();
-      mockSendCommand.mockClear();
+    describe('the draft-editing items', () => {
+      /** Serves a project menu holding the draft-editing items and one that is never filtered out. */
+      function serveMenuWithEditItems() {
+        const item = (command: string) => ({
+          command,
+          label: command,
+          group: 'interlinearizer.fileActions',
+          order: 1,
+          localizeNotes: '',
+        });
+        const menu = {
+          topMenu: {
+            label: 'top',
+            items: [
+              item('interlinearizer.save'),
+              item('interlinearizer.openSaveAsModal'),
+              item('interlinearizer.openDiscardChangesModal'),
+              item('interlinearizer.undo'),
+              item('interlinearizer.redo'),
+              item('interlinearizer.openSelectProjectModal'),
+            ],
+          },
+          includeDefaults: true,
+          contextMenu: undefined,
+        };
+        jest
+          .mocked(useData)
+          .mockReturnValue(
+            new Proxy({}, { get: () => jest.fn().mockReturnValue([menu, jest.fn(), false]) }),
+          );
+      }
 
-      await userEvent.click(screen.getByTestId('tab-toolbar-save'));
-      await userEvent.click(screen.getByTestId('tab-toolbar-save-as'));
-      await userEvent.click(screen.getByTestId('tab-toolbar-discard-changes'));
-      await flushHost();
+      it('are gone while a read-only import is open', async () => {
+        serveMenuWithEditItems();
+        await renderImportView();
 
-      expect(mockSendCommand).not.toHaveBeenCalled();
-      expect(screen.queryByTestId('save-as-modal')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('discard-changes-modal-panel')).not.toBeInTheDocument();
+        expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+          'data-project-menu-commands',
+          'interlinearizer.openSelectProjectModal',
+        );
+      });
+
+      it('are offered while an editable interlinear is open', async () => {
+        serveMenuWithEditItems();
+        await act(async () =>
+          renderLoader({
+            useWebViewState: makeWebViewState({ activeProject: STUB_ACTIVE_PROJECT }),
+          }),
+        );
+
+        expect(screen.getByTestId('tab-toolbar')).toHaveAttribute(
+          'data-project-menu-commands',
+          'interlinearizer.save interlinearizer.openSaveAsModal interlinearizer.openDiscardChangesModal interlinearizer.undo interlinearizer.redo interlinearizer.openSelectProjectModal',
+        );
+      });
     });
 
     /**

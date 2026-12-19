@@ -53,6 +53,8 @@ import {
   isNewerModelVersionRefusal,
 } from './types/model-version';
 import type { TextReadStatus } from './types/text-read-status';
+import { StoreOffError } from './types/store-off-error';
+import { sessionKept } from './types/session-kept';
 import { isDraftProject, isInterlinearProjectSummary } from './types/type-guards';
 import { commandDocs, extensionCommands, type ExtensionCommand } from './commandDocs';
 import { BOOKLESS_PARTITION } from './utils/analysis-book';
@@ -158,6 +160,7 @@ let sessions: AnalysisSessions;
 function savedProjects(): SavedProjects {
   return {
     getProject: (id) => projectStorage.getProject(executionToken, id),
+    markStoreProject: (id) => projectStorage.markStoreProject(executionToken, id),
     clearAnalysis: (id, config) =>
       // eslint-disable-next-line no-null/no-null -- null clears the project's stored boundaries
       projectStorage.updateAnalysis(executionToken, id, emptyAnalysis(), null, config),
@@ -184,6 +187,10 @@ function createSessions(
       (await projectStorage.getProjectSummariesForSource(executionToken, sourceProjectId)).find(
         (summary) => summary.id === interlinearProjectId,
       ),
+    createProject: (sourceProjectId, analysisLanguages) =>
+      projectStorage
+        .createProject(executionToken, sourceProjectId, analysisLanguages)
+        .then(toProjectSummary),
     openDraftRepository: (sourceProjectId) =>
       projectStorage.openDraftRepository(executionToken, sourceProjectId),
     releaseDraftRepository: (sourceProjectId) =>
@@ -198,6 +205,8 @@ function createSessions(
           ...progress,
         }),
       ),
+    isStoreProject: (interlinearProjectId) =>
+      projectStorage.isStoreProject(executionToken, interlinearProjectId),
     releaseCSharpSource: (sourceProjectId) =>
       sendRepositoryCommand(`${REPOSITORY_COMMAND_PREFIX}closeSource`, { sourceProjectId }),
     getInterfaceLanguages: () => papi.settings.get('platform.interfaceLanguage'),
@@ -598,6 +607,8 @@ async function discardStoreProject(project: InterlinearProjectSummary): Promise<
  *   session's own project.
  * @throws {ReadOnlyAnalysisError} If the session is on the C# store and Send/Receive blocks edits
  *   on its source.
+ * @throws {StoreProjectSaveError} If the session is on a draft and `interlinearProjectId` is marked
+ *   as on the C# store; the user is told to use Save As.
  */
 async function saveDraftToProject(
   sessionId: string,
@@ -634,7 +645,9 @@ async function saveDraftToProject(
       await reportFailure(
         e,
         'save the draft to a project',
-        '%interlinearizer_error_save_analysis_failed%',
+        e instanceof projectStorage.StoreProjectSaveError
+          ? '%interlinearizer_error_save_storeProject%'
+          : '%interlinearizer_error_save_analysis_failed%',
       );
     throw e;
   }
@@ -769,6 +782,7 @@ async function retryTextRead({ sessionId }: SessionAddress): Promise<void> {
  * project's analysis and configuration, or an empty draft with a New dialog's configuration.
  *
  * @throws {Error} If `from` names a project that is not stored.
+ * @throws {StoreOffError} If `from` names a project whose analysis the C# store holds.
  * @throws {TypeError} If the draft does not conform to {@link DraftProject}.
  * @throws Whatever reading the project throws.
  */
@@ -776,6 +790,10 @@ async function startedDraft(sourceProjectId: string, from: DraftStart): Promise<
   const started = { sourceProjectId, modelVersion: CURRENT_MODEL_VERSION, dirty: false };
   let draft: DraftProject;
   if ('interlinearProjectId' in from) {
+    if (await projectStorage.isStoreProject(executionToken, from.interlinearProjectId))
+      throw new StoreOffError(
+        `Interlinearizer: ${from.interlinearProjectId} is on the C# store, so it was not loaded into the draft of ${sourceProjectId}`,
+      );
     const project = await projectStorage.getProject(executionToken, from.interlinearProjectId);
     if (!project)
       throw new Error(
@@ -807,14 +825,22 @@ async function startDraftOver({
   sourceProjectId,
   from,
 }: ArgsOf<'interlinearizer.startDraftOver'>): Promise<void> {
+  let closing = false;
   try {
     const draft = await startedDraft(sourceProjectId, from);
+    closing = true;
     await sessions.closeAndRun(sourceProjectId, () =>
       projectStorage.startDraftOver(executionToken, sourceProjectId, draft),
     );
   } catch (e) {
-    await reportFailure(e, 'save draft', '%interlinearizer_error_save_draft_failed%');
-    throw e;
+    await reportFailure(
+      e,
+      'save draft',
+      e instanceof StoreOffError
+        ? '%interlinearizer_error_open_storeOff%'
+        : '%interlinearizer_error_save_draft_failed%',
+    );
+    throw closing ? e : sessionKept(e);
   }
 }
 
@@ -852,7 +878,14 @@ async function openSession({
     const description = `open a session on project ${sourceProjectId}`;
     // Refusing a newer record sends no notice; the view's inline alert already tells the user to update.
     if (isNewerModelVersionRefusal(e)) logger.error(`Interlinearizer: failed to ${description}`, e);
-    else await reportFailure(e, description, '%interlinearizer_error_open_session_failed%');
+    else
+      await reportFailure(
+        e,
+        description,
+        e instanceof StoreOffError
+          ? '%interlinearizer_error_open_storeOff%'
+          : '%interlinearizer_error_open_session_failed%',
+      );
     throw e;
   }
 }

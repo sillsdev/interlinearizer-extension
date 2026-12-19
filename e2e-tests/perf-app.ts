@@ -20,6 +20,15 @@ export const STORAGE_DIR = PACKAGED_APP_PATH
   ? path.join(PERF_HOME_DIR, '.platform.bible', 'extensions', 'interlinearizer', 'user-data')
   : DEV_STORAGE_DIR;
 
+/** The folder of the C# host's project databases in the packaged app, under .NET's local app data. */
+export const HOST_SOURCES_DIR = path.join(
+  PERF_HOME_DIR,
+  { win32: 'AppData/Local', darwin: 'Library/Application Support' }[process.platform.toString()] ??
+    '.local/share',
+  'interlinearizer',
+  'sources',
+);
+
 /** Display backend the app runs on under Linux, overridable with `PERF_OZONE_PLATFORM`. */
 export const OZONE_PLATFORM =
   process.platform === 'linux' ? (process.env.PERF_OZONE_PLATFORM ?? 'x11') : undefined;

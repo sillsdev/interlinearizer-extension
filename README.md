@@ -168,9 +168,14 @@ If you cloned `paranext-core` anywhere other than in the same parent directory i
 
 ### Running Platform.Bible with this extension
 
-To run Platform.Bible with this extension:
+To run Platform.Bible with this extension, first publish the C# host for this machine (which needs the .NET 11 SDK), then start:
 
-`npm start`
+```bash
+npm run build:c-sharp -- <runtime id>   # e.g. linux-x64, win-x64, osx-arm64
+npm start
+```
+
+Sessions other than a Paratext 9 import's open on the C# host by default, so they fail to open until it is published. Publish it again after changing anything under `c-sharp/`.
 
 Note: The built extension will be in the `dist` folder. In order for Platform.Bible to run this extension, you must provide the directory to this built extension to Platform.Bible via a command-line argument. This command-line argument is already provided in this `package.json`'s `start` script. If you want to start Platform.Bible and use this extension any other way, you must provide this command-line argument or put the `dist` folder into Platform.Bible's `extensions` folder.
 

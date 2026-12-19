@@ -1,6 +1,7 @@
 import type { Browser, Frame, Page } from '@playwright/test';
 import type { DraftProject } from 'interlinearizer';
 import { execFileSync } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { readDraftJson, readManifest } from '../../../perf/dataset/store';
 import { TIERS, type TierSpec } from '../../../perf/dataset/tiers';
@@ -12,6 +13,7 @@ import type { TextReadStatus } from '../../../src/types/text-read-status';
 import { expect, test } from '../../fixtures/cdp.fixture';
 import { waitForAppAndInterlinearizerReady } from '../../fixtures/helpers';
 import {
+  HOST_SOURCES_DIR,
   launchPackagedApp,
   OZONE_PLATFORM,
   PACKAGED_APP_PATH,
@@ -46,6 +48,18 @@ import {
 } from './view-driver';
 
 const RUNS = Number(process.env.PERF_RUNS ?? 10);
+
+/** Whether sessions open on the C# store, the app's default; `PERF_STORE=off` measures drafts. */
+const STORE_ON = process.env.PERF_STORE !== 'off';
+
+/** How long the untimed open that moves a tier's saved project to the C# store may take. */
+const MOVE_TIMEOUT_MS = 30 * 60_000;
+
+/**
+ * The summary of the saved project that a tier's views open on the C# store; `undefined` on drafts,
+ * where a view opens on the source's draft.
+ */
+let storeProject: unknown;
 
 /** Whether sessions open without reading the whole text, to isolate that read's cost. */
 const SKIP_SESSION_READS = process.env.PERF_SKIP_SESSION_READS === 'true';
@@ -104,7 +118,7 @@ function tokenGlossInputs(frame: Frame) {
  *
  * @returns When that input was first seen editable, in milliseconds since the epoch.
  */
-async function editableAt(frame: Frame): Promise<number> {
+async function editableAt(frame: Frame, timeout = 60_000): Promise<number> {
   const handle = await frame.waitForFunction(
     (selector) => {
       const input = document.querySelector(selector);
@@ -116,7 +130,7 @@ async function editableAt(frame: Frame): Promise<number> {
       );
     },
     TOKEN_GLOSS_INPUT,
-    { polling: 'raf', timeout: 60_000 },
+    { polling: 'raf', timeout },
   );
   return Number(await handle.jsonValue());
 }
@@ -130,16 +144,24 @@ async function editGloss(frame: Frame, index: number, value: string): Promise<vo
 
 /**
  * Milliseconds from the gloss commit timed in `measures` until the view shows both the gloss and
- * the focus move of the Tab that follows the commit. When that Tab moves no focus, as within the
- * focused phrase, the time ends with the gloss.
+ * the focus move of the Tab that follows the commit. When that Tab moves no word focus, as within
+ * the focused phrase or onto a segment's free translation, the time ends with the gloss.
  *
- * @throws If `measures` holds no `gloss-render`, or the view made no focus write.
+ * @throws If `measures` holds no `gloss-render`, or the Tab ended on a word's gloss with no focus
+ *   write.
  */
 async function glossSettle(frame: Frame, measures: Measure[]): Promise<number> {
   const render = measures.find(({ name }) => name === 'gloss-render');
   if (!render) throw new Error('No gloss-render measure to settle');
   const write = await lastFocusWrite(frame);
-  if (!write) throw new Error('No focus write to settle');
+  if (!write) {
+    const onWordGloss = await frame.evaluate(
+      (selector) => document.activeElement?.matches(selector) ?? false,
+      TOKEN_GLOSS_INPUT,
+    );
+    if (onWordGloss) throw new Error('No focus write to settle');
+    return render.duration;
+  }
   if (!write.moved) return render.duration;
   const focusAt = await waitForMark(frame, 'focus-render', write.at);
   return Math.max(render.end, focusAt) - (render.end - render.duration);
@@ -377,7 +399,7 @@ async function measureAfterRead(
   await closeView(page);
   try {
     if (SKIP_SESSION_READS) await sendCommand(page, 'interlinearizer.setSkipSessionReads', true);
-    const { frame } = await openView(page, projectId, tier.viewBook);
+    const { frame } = await openView(page, projectId, tier.viewBook, storeProject);
     await editableAt(frame);
 
     await textReadStatus(page, projectId);
@@ -537,6 +559,31 @@ async function realDataset(
   };
 }
 
+/**
+ * Restarts the app with the C# host's databases deleted, so that deleting the run's saved projects
+ * stays quick: deleting a project's records on the store can outlast PAPI's 30-second limit.
+ */
+async function restartWithoutHostStore(app: App): Promise<void> {
+  await restart(app, async () => fs.rmSync(HOST_SOURCES_DIR, { recursive: true, force: true }));
+}
+
+/**
+ * The summary of `projectId`'s saved project `savedProjectId`, as the picker opens it.
+ *
+ * @throws If the source lists no such project.
+ */
+async function projectSummary(
+  page: Page,
+  projectId: string,
+  savedProjectId: string,
+): Promise<unknown> {
+  const json = await sendCommand(page, 'interlinearizer.getProjectsForSource', projectId);
+  const projects: { id: string }[] = typeof json === 'string' ? JSON.parse(json) : [];
+  const project = projects.find(({ id }) => id === savedProjectId);
+  if (!project) throw new Error(`${projectId} lists no saved project ${savedProjectId}`);
+  return project;
+}
+
 /** Deletes saved projects an interrupted run left behind, so the picker lists only this run's. */
 async function deleteLeftoverProjects(page: Page, projectId: string): Promise<void> {
   const json = await sendCommand(page, 'interlinearizer.getProjectsForSource', projectId);
@@ -560,7 +607,7 @@ async function measureOpen(
   open: ScenarioSamples,
 ): Promise<void> {
   await takeHostEntries(page);
-  const { frame, openedAt } = await openView(page, projectId, book);
+  const { frame, openedAt } = await openView(page, projectId, book, storeProject);
   const editable = editableAt(frame);
   const settled = await waitForMeasure(frame, 'book-render', book);
   open.webView.add(settled);
@@ -603,15 +650,29 @@ async function measureTier(
 
   const { seed } = tier;
   await closeView(app.page);
+  storeProject = undefined;
+  if (STORE_ON) {
+    // A packaged app is seeded while stopped.
+    if (PACKAGED_APP_PATH) await restart(app, seed);
+    else await seed?.();
+    storeProject = await projectSummary(app.page, projectId, tier.savedProjectId());
+    // The first open moves the saved project to the store, a move that takes minutes on a large tier.
+    const { frame } = await openView(app.page, projectId, tier.viewBook, storeProject);
+    await editableAt(frame, MOVE_TIMEOUT_MS);
+    await closeView(app.page);
+  }
   // A packaged app restarts before its first open below, so it is seeded while stopped.
-  if (!PACKAGED_APP_PATH) await seed?.();
+  else if (!PACKAGED_APP_PATH) await seed?.();
 
   // The first open after each app start.
   if (PACKAGED_APP_PATH) {
     const cold = scenarioSamples();
     /* eslint-disable no-await-in-loop */
     for (let run = 0; run < RUNS; run += 1) {
-      cold.webView.addValue('app-startup', await restart(app, run === 0 ? seed : undefined));
+      cold.webView.addValue(
+        'app-startup',
+        await restart(app, run === 0 && !STORE_ON ? seed : undefined),
+      );
       await measureOpen(app.page, projectId, tier.viewBook, cold);
     }
     /* eslint-enable no-await-in-loop */
@@ -653,7 +714,7 @@ async function measureTier(
   result.open = open.summary();
 
   // Switching back to the view book in a WebView that already holds the draft.
-  const { frame } = await openView(page, projectId, tier.viewBook);
+  const { frame } = await openView(page, projectId, tier.viewBook, storeProject);
   await waitForMeasure(frame, 'book-render', tier.viewBook);
   await recordMemory('viewLoaded');
   const switchBook = new Samples();
@@ -707,36 +768,39 @@ async function measureTier(
   wire.projectsForSource = wireBytes(projectsJson);
   await recordMemory('afterPicker');
 
-  // Save: writing the draft's analysis to the project it was opened from.
-  await clearMeasures(frame);
-  await openProjectMenuItem(frame, /Select interlinear/i);
-  await dialog
-    .locator(`li[data-project-id="${tier.savedProjectId()}"] > button:first-child`)
-    .click();
-  // Replacing an edited draft asks first; an unedited one opens straight away.
-  await frame
-    .getByTestId('discard-draft-confirm')
-    .click({ timeout: 5_000 })
-    .catch(() => {});
-  await expect(dialog).toHaveCount(0, { timeout: 60_000 });
-  // Opening the project reopens the session; a menu opened before the view is editable again is
-  // dismissed by it.
-  await editableAt(frame);
-  const saves = scenarioSamples();
-  /* eslint-disable no-await-in-loop */
-  for (let run = 0; run < RUNS; run += 1) {
+  // Save: writing the draft's analysis to the project it was opened from. The C# store has no
+  // Save, because each edit is stored as it is made.
+  if (!STORE_ON) {
     await clearMeasures(frame);
-    await takeHostEntries(page);
-    await openProjectMenuItem(frame, /^Save(?! As)/);
-    const measures = await waitForMeasure(frame, 'save');
-    saves.webView.add(measures, ['save']);
-    const bytes = detailBytes(measures, 'save');
-    if (bytes !== undefined) saves.webView.addValue('save-bytes', bytes);
-    saves.addHostCall(HOST_CALLS.saveDraftToProject, await takeHostEntries(page), measures);
+    await openProjectMenuItem(frame, /Select interlinear/i);
+    await dialog
+      .locator(`li[data-project-id="${tier.savedProjectId()}"] > button:first-child`)
+      .click();
+    // Replacing an edited draft asks first; an unedited one opens straight away.
+    await frame
+      .getByTestId('discard-draft-confirm')
+      .click({ timeout: 5_000 })
+      .catch(() => {});
+    await expect(dialog).toHaveCount(0, { timeout: 60_000 });
+    // Opening the project reopens the session; a menu opened before the view is editable again is
+    // dismissed by it.
+    await editableAt(frame);
+    const saves = scenarioSamples();
+    /* eslint-disable no-await-in-loop */
+    for (let run = 0; run < RUNS; run += 1) {
+      await clearMeasures(frame);
+      await takeHostEntries(page);
+      await openProjectMenuItem(frame, /^Save(?! As)/);
+      const measures = await waitForMeasure(frame, 'save');
+      saves.webView.add(measures, ['save']);
+      const bytes = detailBytes(measures, 'save');
+      if (bytes !== undefined) saves.webView.addValue('save-bytes', bytes);
+      saves.addHostCall(HOST_CALLS.saveDraftToProject, await takeHostEntries(page), measures);
+    }
+    /* eslint-enable no-await-in-loop */
+    result.save = saves.summary();
+    await recordMemory('afterSave');
   }
-  /* eslint-enable no-await-in-loop */
-  result.save = saves.summary();
-  await recordMemory('afterSave');
 
   // Catalog: from opening the panel to its first rows, closing it between runs.
   const catalog = scenarioSamples();
@@ -760,7 +824,7 @@ async function measureTier(
   /* eslint-disable no-await-in-loop */
   for (let run = 0; run < RUNS; run += 1) {
     await closeView(page);
-    const { frame: view } = await openView(page, projectId, tier.viewBook);
+    const { frame: view } = await openView(page, projectId, tier.viewBook, storeProject);
     await waitForMeasure(view, 'book-render', tier.viewBook);
     await clearMeasures(view);
     await openProjectMenuItem(view, /^Concordance/);
@@ -776,7 +840,7 @@ async function measureTier(
   for (let run = 0; run < RUNS; run += 1) {
     const isLast = run === RUNS - 1;
     await closeView(page);
-    const { frame: view } = await openView(page, projectId, tier.viewBook);
+    const { frame: view } = await openView(page, projectId, tier.viewBook, storeProject);
     await waitForMeasure(view, 'book-render', tier.viewBook);
     if (isLast) await recordMemory('beforeTextRead');
     await takeHostEntries(page);
@@ -799,7 +863,7 @@ async function measureTier(
   // Scripture saves with no whole-text read running; closing the last view ended it.
   const cpuPid = hostBefore ? await hostPid(page) : undefined;
   await closeView(page);
-  const { frame: saveView } = await openView(page, projectId, tier.viewBook);
+  const { frame: saveView } = await openView(page, projectId, tier.viewBook, storeProject);
   await waitForMeasure(saveView, 'book-render', tier.viewBook);
   result.scriptureSave = await measureScriptureSaves(
     page,
@@ -818,6 +882,10 @@ test('measure the app', async ({ mainPage }) => {
   await waitForAppAndInterlinearizerReady(mainPage, { cdp: true });
   if (REAL_SOURCE && !(REAL_PROJECT && REAL_BOOK))
     throw new Error('PERF_REAL_SOURCE needs PERF_REAL_PROJECT and PERF_REAL_BOOK');
+  if (STORE_ON && !PACKAGED_APP_PATH)
+    throw new Error('PERF_STORE=on needs PERF_APP_PATH: a run restarts the app to clear the store');
+  if (REAL_SOURCE && STORE_ON)
+    throw new Error('PERF_REAL_SOURCE needs PERF_STORE=off: it measures a stored draft');
   if (REAL_SOURCE && !PACKAGED_APP_PATH)
     throw new Error('PERF_REAL_SOURCE needs PERF_APP_PATH: a dev-core run measures empty storage');
   if (REAL_BOOK === AWAY_BOOK)
@@ -825,6 +893,8 @@ test('measure the app', async ({ mainPage }) => {
       `PERF_REAL_BOOK cannot be ${AWAY_BOOK}, the book that the book switch leaves for`,
     );
   const projectId = REAL_SOURCE ?? (await sourceProjectId(mainPage));
+  // A run sets the store choice because the app keeps the last run's choice across restarts.
+  await sendCommand(mainPage, 'interlinearizer.setCSharpStore', STORE_ON);
   await makeEditable(mainPage, projectId);
 
   const originalDraft = await readDraft(STORAGE_DIR, projectId);
@@ -844,9 +914,10 @@ test('measure the app', async ({ mainPage }) => {
           read: async () => tierDataset(projectId, t, createdProjects),
         }));
   await closeView(mainPage);
+  if (STORE_ON) await restartWithoutHostStore(app);
   // A real project's saved projects are its own, whatever their names.
-  if (!REAL_SOURCE) await deleteLeftoverProjects(mainPage, projectId);
-  await enableMarks(mainPage);
+  if (!REAL_SOURCE) await deleteLeftoverProjects(app.page, projectId);
+  await enableMarks(app.page);
 
   const results: Record<string, Record<string, unknown>> = {};
   try {
@@ -861,6 +932,7 @@ test('measure the app', async ({ mainPage }) => {
       } finally {
         // Each tier's picker lists only the projects that tier seeded.
         await closeView(app.page);
+        if (STORE_ON) await restartWithoutHostStore(app);
         await Promise.all(
           createdProjects
             .splice(0)
@@ -890,6 +962,7 @@ test('measure the app', async ({ mainPage }) => {
     extensionBuild:
       process.env.E2E_BUILD_SCRIPT === 'build:production' ? 'production' : 'development',
     runs: RUNS,
+    store: STORE_ON ? 'on' : 'off',
     ...(SKIP_SESSION_READS ? { skipSessionReads: true } : {}),
     tiers: results,
   });

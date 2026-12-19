@@ -1,0 +1,1698 @@
+{
+  "kind": "app",
+  "commit": "f39543482e988661cc5b761c0d0613309b6bbddb",
+  "dirty": false,
+  "coreCommit": "67bd450d6ab91be21ff04bb75a4ae0ff6011e075",
+  "recordedAt": "2026-12-19T05:25:40.259Z",
+  "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF",
+    "cores": 20,
+    "memoryGb": 34,
+    "os": "Windows_NT 10.0.26200",
+    "node": "v25.8.1",
+    "loadAverage": [0, 0, 0]
+  },
+  "appBuild": "packaged",
+  "extensionBuild": "production",
+  "runs": 10,
+  "store": "on",
+  "tiers": {
+    "small": {
+      "viewBook": "PHP",
+      "dataset": {
+        "counts": {
+          "segments": 109,
+          "wordTokens": 2232,
+          "tokenAnalyses": 756,
+          "tokenAnalysisLinks": {
+            "approved": 2169,
+            "stale": 63,
+            "rejected": 120,
+            "suggested": 104
+          },
+          "phraseAnalyses": 47,
+          "phraseAnalysisLinks": 47,
+          "segmentAnalyses": 36
+        },
+        "bytes": { "draftJson": 822734, "largestShard": 822536 }
+      },
+      "wireBytes": { "projectsForSource": 1461 },
+      "cold": {
+        "webView": {
+          "app-startup": {
+            "runs": 10,
+            "medianMs": 2179,
+            "p90Ms": 2374,
+            "minMs": 2173,
+            "maxMs": 2394
+          },
+          "book-render": {
+            "runs": 10,
+            "medianMs": 1961.2,
+            "p90Ms": 1980.7,
+            "minMs": 1939,
+            "maxMs": 1984.6
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 144.9,
+            "p90Ms": 180.6,
+            "minMs": 120.1,
+            "maxMs": 195.1
+          },
+          "open-to-editable": {
+            "runs": 10,
+            "medianMs": 3321.6,
+            "p90Ms": 3345.6,
+            "minMs": 2334.7,
+            "maxMs": 3357.3
+          },
+          "open-to-interactive": {
+            "runs": 10,
+            "medianMs": 3203.9,
+            "p90Ms": 3229,
+            "minMs": 2214.9,
+            "maxMs": 3241.1
+          }
+        },
+        "host": {
+          "outline-fetch": {
+            "runs": 10,
+            "medianMs": 591.445,
+            "p90Ms": 604.95,
+            "minMs": 583.234,
+            "maxMs": 607.878
+          },
+          "outline-fetch:usj": {
+            "runs": 10,
+            "medianMs": 340.403,
+            "p90Ms": 344.927,
+            "minMs": 333.162,
+            "maxMs": 344.951
+          },
+          "outline-fetch:tokenize": {
+            "runs": 10,
+            "medianMs": 5.633,
+            "p90Ms": 5.898,
+            "minMs": 5.501,
+            "maxMs": 6.891
+          },
+          "outline-fetch:resegment": {
+            "runs": 10,
+            "medianMs": 0.01,
+            "p90Ms": 0.011,
+            "minMs": 0.01,
+            "maxMs": 0.011
+          },
+          "outline-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 0.229,
+            "p90Ms": 0.267,
+            "minMs": 0.219,
+            "maxMs": 0.271
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 139.471,
+            "p90Ms": 175.305,
+            "minMs": 114.676,
+            "maxMs": 190.153
+          }
+        }
+      },
+      "memory": {
+        "webView": {
+          "heapBeforeOpenBytes": 19159192,
+          "viewLoadedBytes": 92481240,
+          "withFullUndoHistoryBytes": 99692064,
+          "afterPickerBytes": 100306416,
+          "beforeTextReadBytes": 240794860,
+          "afterTextReadBytes": 240825764
+        },
+        "host": {
+          "heapBeforeOpenBytes": 104948836,
+          "viewLoadedBytes": 7524668,
+          "viewLoadedExternalBytes": 63137,
+          "viewLoadedRssBytes": 9674752,
+          "withFullUndoHistoryBytes": 7981276,
+          "withFullUndoHistoryExternalBytes": 63137,
+          "withFullUndoHistoryRssBytes": 10760192,
+          "afterPickerBytes": 8472680,
+          "afterPickerExternalBytes": 119695,
+          "afterPickerRssBytes": 11837440,
+          "beforeTextReadBytes": 10050160,
+          "beforeTextReadExternalBytes": 119695,
+          "beforeTextReadRssBytes": 18329600,
+          "afterTextReadBytes": 177412768,
+          "afterTextReadExternalBytes": 119756,
+          "afterTextReadRssBytes": 201232384
+        }
+      },
+      "open": {
+        "webView": {
+          "book-render": {
+            "runs": 10,
+            "medianMs": 540.5,
+            "p90Ms": 577.1,
+            "minMs": 478.7,
+            "maxMs": 1966.4
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 97.2,
+            "p90Ms": 140,
+            "minMs": 66.6,
+            "maxMs": 172.3
+          },
+          "open-to-editable": {
+            "runs": 10,
+            "medianMs": 846.2,
+            "p90Ms": 899.5,
+            "minMs": 795.2,
+            "maxMs": 3273.7
+          },
+          "open-to-interactive": {
+            "runs": 10,
+            "medianMs": 740.7,
+            "p90Ms": 794.4,
+            "minMs": 686,
+            "maxMs": 3225.5
+          }
+        },
+        "host": {
+          "outline-fetch": {
+            "runs": 10,
+            "medianMs": 158.271,
+            "p90Ms": 178.925,
+            "minMs": 134.786,
+            "maxMs": 611.469
+          },
+          "outline-fetch:usj": {
+            "runs": 10,
+            "medianMs": 6.044,
+            "p90Ms": 10.552,
+            "minMs": 5.041,
+            "maxMs": 347.747
+          },
+          "outline-fetch:tokenize": {
+            "runs": 10,
+            "medianMs": 2.053,
+            "p90Ms": 2.432,
+            "minMs": 1.242,
+            "maxMs": 6.146
+          },
+          "outline-fetch:resegment": {
+            "runs": 10,
+            "medianMs": 0.005,
+            "p90Ms": 0.006,
+            "minMs": 0.003,
+            "maxMs": 0.01
+          },
+          "outline-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 0.089,
+            "p90Ms": 0.14,
+            "minMs": 0.055,
+            "maxMs": 0.231
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 92.79,
+            "p90Ms": 135.761,
+            "minMs": 61.303,
+            "maxMs": 167.491
+          }
+        }
+      },
+      "switchBook": {
+        "book-render": {
+          "runs": 10,
+          "medianMs": 134.8,
+          "p90Ms": 138.1,
+          "minMs": 119.2,
+          "maxMs": 145.1
+        }
+      },
+      "edit": {
+        "webView": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 20.8,
+            "p90Ms": 36.7,
+            "minMs": 16.9,
+            "maxMs": 340.1
+          },
+          "gloss-render": {
+            "runs": 10,
+            "medianMs": 22.7,
+            "p90Ms": 38.6,
+            "minMs": 19,
+            "maxMs": 344.6
+          },
+          "reply-apply": {
+            "runs": 10,
+            "medianMs": 0.7,
+            "p90Ms": 0.8,
+            "minMs": 0.6,
+            "maxMs": 1.6
+          },
+          "gloss-settle": {
+            "runs": 10,
+            "medianMs": 22.7,
+            "p90Ms": 38.6,
+            "minMs": 19,
+            "maxMs": 344.6
+          },
+          "edit-command:transport": {
+            "runs": 10,
+            "medianMs": 0.738,
+            "p90Ms": 2.111,
+            "minMs": 0.705,
+            "maxMs": 2.506
+          },
+          "edit-command:outbound": {
+            "runs": 10,
+            "medianMs": -0.087,
+            "p90Ms": -0.053,
+            "minMs": -0.134,
+            "maxMs": -0.015
+          },
+          "edit-command:inbound": {
+            "runs": 10,
+            "medianMs": 0.863,
+            "p90Ms": 2.264,
+            "minMs": 0.787,
+            "maxMs": 2.578
+          }
+        },
+        "host": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 18.294,
+            "p90Ms": 35.965,
+            "minMs": 14.789,
+            "maxMs": 339.283
+          },
+          "edit-command:stage": {
+            "runs": 10,
+            "medianMs": 4.522,
+            "p90Ms": 6.412,
+            "minMs": 3.832,
+            "maxMs": 24.107
+          },
+          "edit-command:apply": {
+            "runs": 10,
+            "medianMs": 9.649,
+            "p90Ms": 26.555,
+            "minMs": 8.061,
+            "maxMs": 296.399
+          },
+          "edit-command:reply": {
+            "runs": 10,
+            "medianMs": 2.879,
+            "p90Ms": 8.435,
+            "minMs": 2.568,
+            "maxMs": 18.361
+          },
+          "edit-command:serialize": {
+            "runs": 10,
+            "medianMs": 0.009,
+            "p90Ms": 0.017,
+            "minMs": 0.008,
+            "maxMs": 0.019
+          }
+        }
+      },
+      "picker": {
+        "webView": {
+          "projects-fetch": {
+            "runs": 10,
+            "medianMs": 77.6,
+            "p90Ms": 79.9,
+            "minMs": 75.9,
+            "maxMs": 81.7
+          },
+          "projects-fetch:transport": {
+            "runs": 10,
+            "medianMs": 77.124,
+            "p90Ms": 79.135,
+            "minMs": 75.253,
+            "maxMs": 80.752
+          }
+        },
+        "host": {
+          "projects-fetch": {
+            "runs": 10,
+            "medianMs": 0.593,
+            "p90Ms": 0.765,
+            "minMs": 0.476,
+            "maxMs": 0.948
+          },
+          "projects-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 0.007,
+            "p90Ms": 0.013,
+            "minMs": 0.006,
+            "maxMs": 0.019
+          }
+        }
+      },
+      "catalog": {
+        "webView": {
+          "catalog-rows": {
+            "runs": 10,
+            "medianMs": 116,
+            "p90Ms": 122.6,
+            "minMs": 112.9,
+            "maxMs": 128.5
+          },
+          "catalog-fetch": {
+            "runs": 10,
+            "medianMs": 96.4,
+            "p90Ms": 101.7,
+            "minMs": 93.2,
+            "maxMs": 102.7
+          },
+          "catalog-fetch:transport": {
+            "runs": 10,
+            "medianMs": 76.415,
+            "p90Ms": 78.601,
+            "minMs": 42.894,
+            "maxMs": 84.462
+          }
+        },
+        "host": {
+          "catalog-fetch": {
+            "runs": 10,
+            "medianMs": 19.76,
+            "p90Ms": 24.099,
+            "minMs": 16.522,
+            "maxMs": 58.806
+          },
+          "catalog-fetch:query": {
+            "runs": 10,
+            "medianMs": 2.522,
+            "p90Ms": 3.226,
+            "minMs": 2.252,
+            "maxMs": 7.434
+          },
+          "catalog-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 0.075,
+            "p90Ms": 0.098,
+            "minMs": 0.059,
+            "maxMs": 0.106
+          }
+        }
+      },
+      "concordance": {
+        "concordance-entries": {
+          "runs": 10,
+          "medianMs": 1297.7,
+          "p90Ms": 1326.7,
+          "minMs": 1249.1,
+          "maxMs": 1405.5
+        }
+      },
+      "textRead": {
+        "text-read": {
+          "runs": 10,
+          "medianMs": 1158.168,
+          "p90Ms": 1181.973,
+          "minMs": 1120.351,
+          "maxMs": 1262.325
+        },
+        "text-read-tokenize": {
+          "runs": 10,
+          "medianMs": 567.023,
+          "p90Ms": 591.343,
+          "minMs": 541.01,
+          "maxMs": 607.074
+        }
+      },
+      "scriptureSave": {
+        "scripture-save": {
+          "runs": 10,
+          "medianMs": 5.7,
+          "p90Ms": 6.6,
+          "minMs": 5.1,
+          "maxMs": 30.2
+        },
+        "gloss-render": {
+          "runs": 10,
+          "medianMs": 51.5,
+          "p90Ms": 68.7,
+          "minMs": 17,
+          "maxMs": 135.3
+        },
+        "save-host-cpu": {
+          "runs": 10,
+          "medianMs": 125,
+          "p90Ms": 188,
+          "minMs": 47,
+          "maxMs": 203
+        }
+      },
+      "editDuringRead": {
+        "gloss-render": {
+          "runs": 4,
+          "medianMs": 145.9,
+          "p90Ms": 326.9,
+          "minMs": 124.5,
+          "maxMs": 326.9
+        }
+      },
+      "editAfterRead": {
+        "webView": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 16.1,
+            "p90Ms": 24.5,
+            "minMs": 14.8,
+            "maxMs": 34.8
+          },
+          "gloss-render": {
+            "runs": 10,
+            "medianMs": 18,
+            "p90Ms": 27.1,
+            "minMs": 16.9,
+            "maxMs": 36.8
+          },
+          "reply-apply": {
+            "runs": 10,
+            "medianMs": 0.7,
+            "p90Ms": 0.7,
+            "minMs": 0.6,
+            "maxMs": 0.9
+          },
+          "gloss-settle": {
+            "runs": 10,
+            "medianMs": 18,
+            "p90Ms": 27.1,
+            "minMs": 16.9,
+            "maxMs": 36.8
+          },
+          "edit-command:transport": {
+            "runs": 10,
+            "medianMs": 0.777,
+            "p90Ms": 5.755,
+            "minMs": 0.593,
+            "maxMs": 21.135
+          },
+          "edit-command:outbound": {
+            "runs": 10,
+            "medianMs": -0.031,
+            "p90Ms": 4.971,
+            "minMs": -0.105,
+            "maxMs": 20.311
+          },
+          "edit-command:inbound": {
+            "runs": 10,
+            "medianMs": 0.784,
+            "p90Ms": 0.824,
+            "minMs": 0.672,
+            "maxMs": 1.5
+          }
+        },
+        "host": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 14.223,
+            "p90Ms": 17.984,
+            "minMs": 13.345,
+            "maxMs": 23.683
+          },
+          "edit-command:stage": {
+            "runs": 10,
+            "medianMs": 3.494,
+            "p90Ms": 4.281,
+            "minMs": 2.823,
+            "maxMs": 4.769
+          },
+          "edit-command:apply": {
+            "runs": 10,
+            "medianMs": 7.041,
+            "p90Ms": 7.437,
+            "minMs": 6.18,
+            "maxMs": 8.045
+          },
+          "edit-command:reply": {
+            "runs": 10,
+            "medianMs": 2.851,
+            "p90Ms": 3.143,
+            "minMs": 2.579,
+            "maxMs": 5.337
+          },
+          "edit-command:serialize": {
+            "runs": 10,
+            "medianMs": 0.008,
+            "p90Ms": 0.012,
+            "minMs": 0.007,
+            "maxMs": 0.02
+          }
+        }
+      },
+      "scriptureSaveAfterRead": {
+        "scripture-save": {
+          "runs": 10,
+          "medianMs": 6.2,
+          "p90Ms": 7.2,
+          "minMs": 5.6,
+          "maxMs": 9.7
+        },
+        "gloss-render": {
+          "runs": 10,
+          "medianMs": 391.2,
+          "p90Ms": 415.1,
+          "minMs": 184.6,
+          "maxMs": 417.7
+        },
+        "save-host-cpu": {
+          "runs": 10,
+          "medianMs": 516,
+          "p90Ms": 563,
+          "minMs": 453,
+          "maxMs": 594
+        }
+      }
+    },
+    "medium": {
+      "viewBook": "PSA",
+      "dataset": {
+        "counts": {
+          "segments": 2589,
+          "wordTokens": 41332,
+          "tokenAnalyses": 4758,
+          "tokenAnalysisLinks": {
+            "approved": 40107,
+            "suggested": 1996,
+            "stale": 1225,
+            "rejected": 2091
+          },
+          "phraseAnalyses": 736,
+          "phraseAnalysisLinks": 762,
+          "segmentAnalyses": 770
+        },
+        "bytes": { "draftJson": 13321699, "largestShard": 13319279 }
+      },
+      "wireBytes": { "projectsForSource": 1470 },
+      "cold": {
+        "webView": {
+          "app-startup": {
+            "runs": 10,
+            "medianMs": 2176,
+            "p90Ms": 2292,
+            "minMs": 2158,
+            "maxMs": 2305
+          },
+          "book-render": {
+            "runs": 10,
+            "medianMs": 3403,
+            "p90Ms": 3450.4,
+            "minMs": 3386.6,
+            "maxMs": 3461.4
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 360.5,
+            "p90Ms": 622.9,
+            "minMs": 323.5,
+            "maxMs": 657.6
+          },
+          "open-to-editable": {
+            "runs": 10,
+            "medianMs": 4755.7,
+            "p90Ms": 4816.1,
+            "minMs": 3812.9,
+            "maxMs": 4816.4
+          },
+          "open-to-interactive": {
+            "runs": 10,
+            "medianMs": 4653.1,
+            "p90Ms": 4703.5,
+            "minMs": 3700.8,
+            "maxMs": 4703.6
+          }
+        },
+        "host": {
+          "outline-fetch": {
+            "runs": 10,
+            "medianMs": 1593.444,
+            "p90Ms": 1603.168,
+            "minMs": 1574.867,
+            "maxMs": 1604.237
+          },
+          "outline-fetch:usj": {
+            "runs": 10,
+            "medianMs": 447.761,
+            "p90Ms": 460.417,
+            "minMs": 437.326,
+            "maxMs": 469.762
+          },
+          "outline-fetch:tokenize": {
+            "runs": 10,
+            "medianMs": 43.691,
+            "p90Ms": 55.011,
+            "minMs": 38.872,
+            "maxMs": 56.044
+          },
+          "outline-fetch:resegment": {
+            "runs": 10,
+            "medianMs": 0.011,
+            "p90Ms": 0.011,
+            "minMs": 0.01,
+            "maxMs": 0.011
+          },
+          "outline-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 1.393,
+            "p90Ms": 1.476,
+            "minMs": 1.312,
+            "maxMs": 1.557
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 355.175,
+            "p90Ms": 618.225,
+            "minMs": 317.885,
+            "maxMs": 652.913
+          }
+        }
+      },
+      "memory": {
+        "webView": {
+          "heapBeforeOpenBytes": 19159076,
+          "viewLoadedBytes": 90033316,
+          "withFullUndoHistoryBytes": 107698236,
+          "afterPickerBytes": 108415120,
+          "beforeTextReadBytes": 244852908,
+          "afterTextReadBytes": 243762080
+        },
+        "host": {
+          "heapBeforeOpenBytes": 105402552,
+          "viewLoadedBytes": 21731028,
+          "viewLoadedExternalBytes": 63137,
+          "viewLoadedRssBytes": 29368320,
+          "withFullUndoHistoryBytes": 22626268,
+          "withFullUndoHistoryExternalBytes": 119695,
+          "withFullUndoHistoryRssBytes": 30658560,
+          "afterPickerBytes": 22669720,
+          "afterPickerExternalBytes": 119695,
+          "afterPickerRssBytes": 29995008,
+          "beforeTextReadBytes": 25030772,
+          "beforeTextReadExternalBytes": 119695,
+          "beforeTextReadRssBytes": 36499456,
+          "afterTextReadBytes": 188015680,
+          "afterTextReadExternalBytes": 119756,
+          "afterTextReadRssBytes": 211734528
+        }
+      },
+      "open": {
+        "webView": {
+          "book-render": {
+            "runs": 10,
+            "medianMs": 1534.9,
+            "p90Ms": 2091,
+            "minMs": 1455.1,
+            "maxMs": 3467.9
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 346.7,
+            "p90Ms": 526.7,
+            "minMs": 211.7,
+            "maxMs": 635.9
+          },
+          "open-to-editable": {
+            "runs": 10,
+            "medianMs": 1830.9,
+            "p90Ms": 2415.8,
+            "minMs": 1743.2,
+            "maxMs": 4831.4
+          },
+          "open-to-interactive": {
+            "runs": 10,
+            "medianMs": 1746.2,
+            "p90Ms": 2293.7,
+            "minMs": 1674.6,
+            "maxMs": 4731
+          }
+        },
+        "host": {
+          "outline-fetch": {
+            "runs": 10,
+            "medianMs": 872.646,
+            "p90Ms": 1179.804,
+            "minMs": 835.111,
+            "maxMs": 1625.034
+          },
+          "outline-fetch:usj": {
+            "runs": 10,
+            "medianMs": 75.141,
+            "p90Ms": 108.723,
+            "minMs": 62.146,
+            "maxMs": 453.395
+          },
+          "outline-fetch:tokenize": {
+            "runs": 10,
+            "medianMs": 33.565,
+            "p90Ms": 44.264,
+            "minMs": 25.595,
+            "maxMs": 48.449
+          },
+          "outline-fetch:resegment": {
+            "runs": 10,
+            "medianMs": 0.005,
+            "p90Ms": 0.009,
+            "minMs": 0.004,
+            "maxMs": 0.011
+          },
+          "outline-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 1.137,
+            "p90Ms": 1.38,
+            "minMs": 0.715,
+            "maxMs": 1.491
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 341.575,
+            "p90Ms": 522.353,
+            "minMs": 206.543,
+            "maxMs": 631.159
+          }
+        }
+      },
+      "switchBook": {
+        "book-render": {
+          "runs": 10,
+          "medianMs": 598,
+          "p90Ms": 631.1,
+          "minMs": 578.4,
+          "maxMs": 639
+        }
+      },
+      "edit": {
+        "webView": {
+          "gloss-render": {
+            "runs": 10,
+            "medianMs": 36.2,
+            "p90Ms": 48.3,
+            "minMs": 30,
+            "maxMs": 403.7
+          },
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 33.5,
+            "p90Ms": 45.4,
+            "minMs": 27.5,
+            "maxMs": 398.8
+          },
+          "reply-apply": {
+            "runs": 10,
+            "medianMs": 0.5,
+            "p90Ms": 0.6,
+            "minMs": 0.4,
+            "maxMs": 1.1
+          },
+          "gloss-settle": {
+            "runs": 10,
+            "medianMs": 36.2,
+            "p90Ms": 48.3,
+            "minMs": 30,
+            "maxMs": 403.7
+          },
+          "edit-command:transport": {
+            "runs": 10,
+            "medianMs": 0.787,
+            "p90Ms": 4.782,
+            "minMs": 0.488,
+            "maxMs": 10.909
+          },
+          "edit-command:outbound": {
+            "runs": 10,
+            "medianMs": -0.373,
+            "p90Ms": -0.089,
+            "minMs": -0.608,
+            "maxMs": 2.245
+          },
+          "edit-command:inbound": {
+            "runs": 10,
+            "medianMs": 1.149,
+            "p90Ms": 2.537,
+            "minMs": 1.09,
+            "maxMs": 11.367
+          }
+        },
+        "host": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 29.591,
+            "p90Ms": 44.538,
+            "minMs": 26.713,
+            "maxMs": 397.618
+          },
+          "edit-command:stage": {
+            "runs": 10,
+            "medianMs": 7.296,
+            "p90Ms": 9.118,
+            "minMs": 6.714,
+            "maxMs": 32.663
+          },
+          "edit-command:apply": {
+            "runs": 10,
+            "medianMs": 17.569,
+            "p90Ms": 23.353,
+            "minMs": 14.869,
+            "maxMs": 319.609
+          },
+          "edit-command:reply": {
+            "runs": 10,
+            "medianMs": 4.255,
+            "p90Ms": 20.557,
+            "minMs": 2.622,
+            "maxMs": 44.865
+          },
+          "edit-command:serialize": {
+            "runs": 10,
+            "medianMs": 0.009,
+            "p90Ms": 0.016,
+            "minMs": 0.008,
+            "maxMs": 0.018
+          }
+        }
+      },
+      "picker": {
+        "webView": {
+          "projects-fetch": {
+            "runs": 10,
+            "medianMs": 98.8,
+            "p90Ms": 100.5,
+            "minMs": 96.8,
+            "maxMs": 101.5
+          },
+          "projects-fetch:transport": {
+            "runs": 10,
+            "medianMs": 97.958,
+            "p90Ms": 99.752,
+            "minMs": 96.324,
+            "maxMs": 101.011
+          }
+        },
+        "host": {
+          "projects-fetch": {
+            "runs": 10,
+            "medianMs": 0.552,
+            "p90Ms": 0.842,
+            "minMs": 0.466,
+            "maxMs": 0.851
+          },
+          "projects-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 0.006,
+            "p90Ms": 0.019,
+            "minMs": 0.006,
+            "maxMs": 0.04
+          }
+        }
+      },
+      "catalog": {
+        "webView": {
+          "catalog-rows": {
+            "runs": 10,
+            "medianMs": 209,
+            "p90Ms": 233.9,
+            "minMs": 197.6,
+            "maxMs": 329.8
+          },
+          "catalog-fetch": {
+            "runs": 10,
+            "medianMs": 189.4,
+            "p90Ms": 212.1,
+            "minMs": 175.6,
+            "maxMs": 301.9
+          },
+          "catalog-fetch:transport": {
+            "runs": 10,
+            "medianMs": 25.691,
+            "p90Ms": 27.777,
+            "minMs": 24.506,
+            "maxMs": 30.422
+          }
+        },
+        "host": {
+          "catalog-fetch": {
+            "runs": 10,
+            "medianMs": 163.848,
+            "p90Ms": 187.469,
+            "minMs": 149.909,
+            "maxMs": 274.123
+          },
+          "catalog-fetch:query": {
+            "runs": 10,
+            "medianMs": 16.941,
+            "p90Ms": 26.142,
+            "minMs": 14.375,
+            "maxMs": 27.616
+          },
+          "catalog-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 0.085,
+            "p90Ms": 0.116,
+            "minMs": 0.074,
+            "maxMs": 0.119
+          }
+        }
+      },
+      "concordance": {
+        "concordance-entries": {
+          "runs": 10,
+          "medianMs": 1430.7,
+          "p90Ms": 1513.1,
+          "minMs": 1367.7,
+          "maxMs": 1548.2
+        }
+      },
+      "textRead": {
+        "text-read": {
+          "runs": 10,
+          "medianMs": 1156.775,
+          "p90Ms": 1183.684,
+          "minMs": 1110.192,
+          "maxMs": 1191.538
+        },
+        "text-read-tokenize": {
+          "runs": 10,
+          "medianMs": 555.764,
+          "p90Ms": 570.024,
+          "minMs": 526.914,
+          "maxMs": 572.599
+        }
+      },
+      "scriptureSave": {
+        "scripture-save": {
+          "runs": 10,
+          "medianMs": 9.3,
+          "p90Ms": 16.2,
+          "minMs": 7.7,
+          "maxMs": 30.2
+        },
+        "gloss-render": {
+          "runs": 10,
+          "medianMs": 66.6,
+          "p90Ms": 139.3,
+          "minMs": 46.3,
+          "maxMs": 236.9
+        },
+        "save-host-cpu": {
+          "runs": 10,
+          "medianMs": 781,
+          "p90Ms": 922,
+          "minMs": 641,
+          "maxMs": 969
+        }
+      },
+      "editDuringRead": {
+        "gloss-render": {
+          "runs": 3,
+          "medianMs": 136.9,
+          "p90Ms": 281.2,
+          "minMs": 86.3,
+          "maxMs": 281.2
+        }
+      },
+      "editAfterRead": {
+        "webView": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 31.1,
+            "p90Ms": 44.3,
+            "minMs": 24,
+            "maxMs": 46.1
+          },
+          "gloss-render": {
+            "runs": 10,
+            "medianMs": 34.5,
+            "p90Ms": 47.9,
+            "minMs": 26.9,
+            "maxMs": 49.7
+          },
+          "reply-apply": {
+            "runs": 10,
+            "medianMs": 0.6,
+            "p90Ms": 0.8,
+            "minMs": 0.5,
+            "maxMs": 0.8
+          },
+          "gloss-settle": {
+            "runs": 10,
+            "medianMs": 34.5,
+            "p90Ms": 47.9,
+            "minMs": 26.9,
+            "maxMs": 49.7
+          },
+          "edit-command:transport": {
+            "runs": 10,
+            "medianMs": 0.841,
+            "p90Ms": 2.91,
+            "minMs": 0.603,
+            "maxMs": 7.611
+          },
+          "edit-command:outbound": {
+            "runs": 10,
+            "medianMs": -0.484,
+            "p90Ms": -0.269,
+            "minMs": -0.618,
+            "maxMs": 6.392
+          },
+          "edit-command:inbound": {
+            "runs": 10,
+            "medianMs": 1.219,
+            "p90Ms": 2.693,
+            "minMs": 1.12,
+            "maxMs": 3.179
+          }
+        },
+        "host": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 29.022,
+            "p90Ms": 42.569,
+            "minMs": 23.395,
+            "maxMs": 43.891
+          },
+          "edit-command:stage": {
+            "runs": 10,
+            "medianMs": 6.416,
+            "p90Ms": 7.939,
+            "minMs": 4.752,
+            "maxMs": 8.301
+          },
+          "edit-command:apply": {
+            "runs": 10,
+            "medianMs": 15.165,
+            "p90Ms": 24.569,
+            "minMs": 13.846,
+            "maxMs": 24.747
+          },
+          "edit-command:reply": {
+            "runs": 10,
+            "medianMs": 2.923,
+            "p90Ms": 18.282,
+            "minMs": 2.58,
+            "maxMs": 20.48
+          },
+          "edit-command:serialize": {
+            "runs": 10,
+            "medianMs": 0.008,
+            "p90Ms": 0.01,
+            "minMs": 0.007,
+            "maxMs": 0.012
+          }
+        }
+      },
+      "scriptureSaveAfterRead": {
+        "scripture-save": {
+          "runs": 10,
+          "medianMs": 9.2,
+          "p90Ms": 14.8,
+          "minMs": 6.9,
+          "maxMs": 15.7
+        },
+        "gloss-render": {
+          "runs": 10,
+          "medianMs": 470.3,
+          "p90Ms": 544.3,
+          "minMs": 467.5,
+          "maxMs": 590.3
+        },
+        "save-host-cpu": {
+          "runs": 10,
+          "medianMs": 1328,
+          "p90Ms": 1656,
+          "minMs": 1156,
+          "maxMs": 1844
+        }
+      }
+    },
+    "large-loadable": {
+      "viewBook": "PSA",
+      "dataset": {
+        "counts": {
+          "segments": 38294,
+          "wordTokens": 912512,
+          "tokenAnalyses": 16406,
+          "tokenAnalysisLinks": {
+            "approved": 264507,
+            "stale": 8217,
+            "suggested": 13137,
+            "rejected": 13284
+          },
+          "phraseAnalyses": 4719,
+          "phraseAnalysisLinks": 5271,
+          "segmentAnalyses": 11553
+        },
+        "bytes": { "draftJson": 89159424, "largestShard": 4530856 }
+      },
+      "wireBytes": { "projectsForSource": 270 },
+      "cold": {
+        "webView": {
+          "app-startup": {
+            "runs": 10,
+            "medianMs": 2194,
+            "p90Ms": 2224,
+            "minMs": 2173,
+            "maxMs": 2230
+          },
+          "book-render": {
+            "runs": 10,
+            "medianMs": 5099.5,
+            "p90Ms": 5192.6,
+            "minMs": 5040.5,
+            "maxMs": 5250.6
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 1513.6,
+            "p90Ms": 2837.7,
+            "minMs": 1460.5,
+            "maxMs": 2849.5
+          },
+          "open-to-editable": {
+            "runs": 10,
+            "medianMs": 6448.9,
+            "p90Ms": 6536.2,
+            "minMs": 6402.1,
+            "maxMs": 6599.5
+          },
+          "open-to-interactive": {
+            "runs": 10,
+            "medianMs": 6344.4,
+            "p90Ms": 6441,
+            "minMs": 6297.4,
+            "maxMs": 6492.6
+          }
+        },
+        "host": {
+          "outline-fetch": {
+            "runs": 10,
+            "medianMs": 1044.217,
+            "p90Ms": 1058.728,
+            "minMs": 1019.319,
+            "maxMs": 1102.423
+          },
+          "outline-fetch:usj": {
+            "runs": 10,
+            "medianMs": 461.138,
+            "p90Ms": 464.686,
+            "minMs": 437.735,
+            "maxMs": 480.57
+          },
+          "outline-fetch:tokenize": {
+            "runs": 10,
+            "medianMs": 45.334,
+            "p90Ms": 56.874,
+            "minMs": 37.07,
+            "maxMs": 56.899
+          },
+          "outline-fetch:resegment": {
+            "runs": 10,
+            "medianMs": 0.011,
+            "p90Ms": 0.011,
+            "minMs": 0.01,
+            "maxMs": 0.012
+          },
+          "outline-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 1.451,
+            "p90Ms": 1.612,
+            "minMs": 1.361,
+            "maxMs": 1.695
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 1509.672,
+            "p90Ms": 2833.962,
+            "minMs": 1455.133,
+            "maxMs": 2845.29
+          }
+        }
+      },
+      "memory": {
+        "webView": {
+          "heapBeforeOpenBytes": 19145788,
+          "viewLoadedBytes": 87965112,
+          "withFullUndoHistoryBytes": 104663368,
+          "afterPickerBytes": 105241988,
+          "beforeTextReadBytes": 238192760,
+          "afterTextReadBytes": 236227892
+        },
+        "host": {
+          "heapBeforeOpenBytes": 104969140,
+          "viewLoadedBytes": 22532116,
+          "viewLoadedExternalBytes": 119667,
+          "viewLoadedRssBytes": 28676096,
+          "withFullUndoHistoryBytes": 23046956,
+          "withFullUndoHistoryExternalBytes": 119667,
+          "withFullUndoHistoryRssBytes": 28950528,
+          "afterPickerBytes": 23069220,
+          "afterPickerExternalBytes": 119667,
+          "afterPickerRssBytes": 28999680,
+          "beforeTextReadBytes": 25470900,
+          "beforeTextReadExternalBytes": 119667,
+          "beforeTextReadRssBytes": 37482496,
+          "afterTextReadBytes": 213754832,
+          "afterTextReadExternalBytes": 316275,
+          "afterTextReadRssBytes": 235229184
+        }
+      },
+      "open": {
+        "webView": {
+          "book-render": {
+            "runs": 10,
+            "medianMs": 2739.4,
+            "p90Ms": 2847.8,
+            "minMs": 2698.5,
+            "maxMs": 5061.2
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 1493.5,
+            "p90Ms": 2077.3,
+            "minMs": 1015.8,
+            "maxMs": 2812.5
+          },
+          "open-to-editable": {
+            "runs": 10,
+            "medianMs": 3034.6,
+            "p90Ms": 3147.5,
+            "minMs": 3004.5,
+            "maxMs": 6408.5
+          },
+          "open-to-interactive": {
+            "runs": 10,
+            "medianMs": 2947,
+            "p90Ms": 3061.6,
+            "minMs": 2907.8,
+            "maxMs": 6302.2
+          }
+        },
+        "host": {
+          "outline-fetch": {
+            "runs": 10,
+            "medianMs": 437.121,
+            "p90Ms": 502.807,
+            "minMs": 405.884,
+            "maxMs": 1018.645
+          },
+          "outline-fetch:usj": {
+            "runs": 10,
+            "medianMs": 83.935,
+            "p90Ms": 114.392,
+            "minMs": 58.017,
+            "maxMs": 452.919
+          },
+          "outline-fetch:tokenize": {
+            "runs": 10,
+            "medianMs": 29.049,
+            "p90Ms": 35.021,
+            "minMs": 27.989,
+            "maxMs": 37.749
+          },
+          "outline-fetch:resegment": {
+            "runs": 10,
+            "medianMs": 0.005,
+            "p90Ms": 0.007,
+            "minMs": 0.004,
+            "maxMs": 0.011
+          },
+          "outline-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 1.046,
+            "p90Ms": 1.254,
+            "minMs": 1.014,
+            "maxMs": 1.4
+          },
+          "page-fetch": {
+            "runs": 20,
+            "medianMs": 1487.723,
+            "p90Ms": 2073.987,
+            "minMs": 1011.756,
+            "maxMs": 2807.142
+          }
+        }
+      },
+      "switchBook": {
+        "book-render": {
+          "runs": 10,
+          "medianMs": 2144.7,
+          "p90Ms": 2189.3,
+          "minMs": 2120.3,
+          "maxMs": 2198.9
+        }
+      },
+      "edit": {
+        "webView": {
+          "gloss-render": {
+            "runs": 10,
+            "medianMs": 30.6,
+            "p90Ms": 179.5,
+            "minMs": 24.7,
+            "maxMs": 477.9
+          },
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 28.5,
+            "p90Ms": 176.5,
+            "minMs": 22.5,
+            "maxMs": 473.6
+          },
+          "reply-apply": {
+            "runs": 10,
+            "medianMs": 0.5,
+            "p90Ms": 0.6,
+            "minMs": 0.4,
+            "maxMs": 0.9
+          },
+          "gloss-settle": {
+            "runs": 10,
+            "medianMs": 30.6,
+            "p90Ms": 179.5,
+            "minMs": 24.7,
+            "maxMs": 477.9
+          },
+          "edit-command:transport": {
+            "runs": 10,
+            "medianMs": 0.827,
+            "p90Ms": 2.151,
+            "minMs": 0.713,
+            "maxMs": 13.946
+          },
+          "edit-command:outbound": {
+            "runs": 10,
+            "medianMs": 0.238,
+            "p90Ms": 0.336,
+            "minMs": -0.033,
+            "maxMs": 1.36
+          },
+          "edit-command:inbound": {
+            "runs": 10,
+            "medianMs": 0.575,
+            "p90Ms": 1.925,
+            "minMs": 0.436,
+            "maxMs": 13.741
+          }
+        },
+        "host": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 23.373,
+            "p90Ms": 174.566,
+            "minMs": 20.954,
+            "maxMs": 472.773
+          },
+          "edit-command:stage": {
+            "runs": 10,
+            "medianMs": 5.218,
+            "p90Ms": 7.035,
+            "minMs": 4.021,
+            "maxMs": 25.821
+          },
+          "edit-command:apply": {
+            "runs": 10,
+            "medianMs": 13.194,
+            "p90Ms": 28.809,
+            "minMs": 11.685,
+            "maxMs": 294.208
+          },
+          "edit-command:reply": {
+            "runs": 10,
+            "medianMs": 3.119,
+            "p90Ms": 154.559,
+            "minMs": 2.842,
+            "maxMs": 172.935
+          },
+          "edit-command:serialize": {
+            "runs": 10,
+            "medianMs": 0.009,
+            "p90Ms": 0.016,
+            "minMs": 0.007,
+            "maxMs": 0.017
+          }
+        }
+      },
+      "picker": {
+        "webView": {
+          "projects-fetch": {
+            "runs": 10,
+            "medianMs": 87.9,
+            "p90Ms": 90.2,
+            "minMs": 86.1,
+            "maxMs": 90.4
+          },
+          "projects-fetch:transport": {
+            "runs": 10,
+            "medianMs": 87.448,
+            "p90Ms": 89.643,
+            "minMs": 85.34,
+            "maxMs": 89.651
+          }
+        },
+        "host": {
+          "projects-fetch": {
+            "runs": 10,
+            "medianMs": 0.557,
+            "p90Ms": 0.749,
+            "minMs": 0.452,
+            "maxMs": 0.76
+          },
+          "projects-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 0.005,
+            "p90Ms": 0.007,
+            "minMs": 0.005,
+            "maxMs": 0.017
+          }
+        }
+      },
+      "catalog": {
+        "webView": {
+          "catalog-rows": {
+            "runs": 10,
+            "medianMs": 876.8,
+            "p90Ms": 911.3,
+            "minMs": 846.5,
+            "maxMs": 1031
+          },
+          "catalog-fetch": {
+            "runs": 10,
+            "medianMs": 857.3,
+            "p90Ms": 890.6,
+            "minMs": 825.9,
+            "maxMs": 1002.8
+          },
+          "catalog-fetch:transport": {
+            "runs": 10,
+            "medianMs": 25.952,
+            "p90Ms": 27.447,
+            "minMs": 25.748,
+            "maxMs": 27.507
+          }
+        },
+        "host": {
+          "catalog-fetch": {
+            "runs": 10,
+            "medianMs": 831.348,
+            "p90Ms": 864.845,
+            "minMs": 799.876,
+            "maxMs": 975.293
+          },
+          "catalog-fetch:query": {
+            "runs": 10,
+            "medianMs": 83.182,
+            "p90Ms": 92.305,
+            "minMs": 65.125,
+            "maxMs": 107.143
+          },
+          "catalog-fetch:serialize": {
+            "runs": 10,
+            "medianMs": 0.101,
+            "p90Ms": 0.115,
+            "minMs": 0.096,
+            "maxMs": 0.157
+          }
+        }
+      },
+      "concordance": {
+        "concordance-entries": {
+          "runs": 10,
+          "medianMs": 2597.4,
+          "p90Ms": 2687,
+          "minMs": 2524.7,
+          "maxMs": 2716.2
+        }
+      },
+      "textRead": {
+        "text-read": {
+          "runs": 10,
+          "medianMs": 1420.622,
+          "p90Ms": 1503.672,
+          "minMs": 1327.971,
+          "maxMs": 1523.79
+        },
+        "text-read-tokenize": {
+          "runs": 10,
+          "medianMs": 549.674,
+          "p90Ms": 583.379,
+          "minMs": 524.069,
+          "maxMs": 591.411
+        }
+      },
+      "scriptureSave": {
+        "scripture-save": {
+          "runs": 10,
+          "medianMs": 9.4,
+          "p90Ms": 14.7,
+          "minMs": 7.2,
+          "maxMs": 29.7
+        },
+        "gloss-render": {
+          "runs": 10,
+          "medianMs": 64.7,
+          "p90Ms": 293.2,
+          "minMs": 26.4,
+          "maxMs": 376.3
+        },
+        "save-host-cpu": {
+          "runs": 10,
+          "medianMs": 437,
+          "p90Ms": 563,
+          "minMs": 359,
+          "maxMs": 595
+        }
+      },
+      "editDuringRead": {
+        "gloss-render": {
+          "runs": 3,
+          "medianMs": 219.1,
+          "p90Ms": 554.8,
+          "minMs": 186.4,
+          "maxMs": 554.8
+        }
+      },
+      "editAfterRead": {
+        "webView": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 97,
+            "p90Ms": 211.4,
+            "minMs": 35.5,
+            "maxMs": 212
+          },
+          "gloss-render": {
+            "runs": 10,
+            "medianMs": 99.9,
+            "p90Ms": 213.7,
+            "minMs": 37.7,
+            "maxMs": 214.9
+          },
+          "reply-apply": {
+            "runs": 10,
+            "medianMs": 0.6,
+            "p90Ms": 0.6,
+            "minMs": 0.5,
+            "maxMs": 0.7
+          },
+          "gloss-settle": {
+            "runs": 10,
+            "medianMs": 99.9,
+            "p90Ms": 213.7,
+            "minMs": 37.7,
+            "maxMs": 214.9
+          },
+          "edit-command:transport": {
+            "runs": 10,
+            "medianMs": 2.422,
+            "p90Ms": 40.548,
+            "minMs": 0.654,
+            "maxMs": 69.322
+          },
+          "edit-command:outbound": {
+            "runs": 10,
+            "medianMs": 1.956,
+            "p90Ms": 39.961,
+            "minMs": 0.23,
+            "maxMs": 67.388
+          },
+          "edit-command:inbound": {
+            "runs": 10,
+            "medianMs": 0.542,
+            "p90Ms": 1.603,
+            "minMs": 0.424,
+            "maxMs": 1.933
+          }
+        },
+        "host": {
+          "edit-command": {
+            "runs": 10,
+            "medianMs": 96.081,
+            "p90Ms": 183.546,
+            "minMs": 18.671,
+            "maxMs": 210.647
+          },
+          "edit-command:stage": {
+            "runs": 10,
+            "medianMs": 3.895,
+            "p90Ms": 4.652,
+            "minMs": 2.853,
+            "maxMs": 5.016
+          },
+          "edit-command:apply": {
+            "runs": 10,
+            "medianMs": 10.892,
+            "p90Ms": 25.684,
+            "minMs": 10.655,
+            "maxMs": 27.001
+          },
+          "edit-command:reply": {
+            "runs": 10,
+            "medianMs": 3.063,
+            "p90Ms": 139.505,
+            "minMs": 2.69,
+            "maxMs": 150.991
+          },
+          "edit-command:serialize": {
+            "runs": 10,
+            "medianMs": 0.008,
+            "p90Ms": 0.011,
+            "minMs": 0.007,
+            "maxMs": 0.013
+          }
+        }
+      },
+      "scriptureSaveAfterRead": {
+        "scripture-save": {
+          "runs": 10,
+          "medianMs": 7.8,
+          "p90Ms": 13.4,
+          "minMs": 7.1,
+          "maxMs": 14.9
+        },
+        "gloss-render": {
+          "runs": 10,
+          "medianMs": 485.6,
+          "p90Ms": 675.6,
+          "minMs": 467.3,
+          "maxMs": 836.8
+        },
+        "save-host-cpu": {
+          "runs": 10,
+          "medianMs": 907,
+          "p90Ms": 1266,
+          "minMs": 797,
+          "maxMs": 1500
+        }
+      }
+    }
+  }
+}

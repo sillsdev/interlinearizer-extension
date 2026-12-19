@@ -28,6 +28,7 @@ import { SUMMARY_PLACE_COUNT } from '../types/analysis-repository';
 import { emptyDraft } from '../types/empty-factories';
 import type { InterlinearProjectSummary } from '../types/interlinear-project-summary';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
+import { perfTimeAsync } from '../utils/perf-marks';
 import { deepEqual } from '../utils/analysis-identity';
 import type { TextCountsByTag } from '../utils/text-counts';
 
@@ -129,9 +130,9 @@ export class CSharpRepository implements AnalysisRepository {
         scope: { before: toHostScope(scope.before), after: toHostScope(scope.after) },
       }),
     };
-    const { scope: appliedScope, ...applied } = await this.command<HostAppliedChangeSet>('apply', {
-      changes,
-    });
+    const { scope: appliedScope, ...applied } = await perfTimeAsync('storeApply', () =>
+      this.command<HostAppliedChangeSet>('apply', { changes }),
+    );
     if (
       appliedScope &&
       scope &&

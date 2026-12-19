@@ -61,8 +61,12 @@ async function benchTier(tier: TierSpec, books: readonly Book[]) {
   const held = (bookId: string) => bookById.get(bookId);
   const host: SessionHost = {
     findProject: async () => undefined,
+    createProject: async () => {
+      throw new Error('no projects created here');
+    },
     openDraftRepository: (id) => new DraftRepository(storage, id, SILENT),
     releaseDraftRepository: async () => {},
+    isStoreProject: async () => false,
     openPt9ImportRepository: () => {
       throw new Error('no imports');
     },

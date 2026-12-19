@@ -22,3 +22,8 @@ export function draftJournalKey(sourceProjectId: string): string {
 export function activeProjectKey(sourceProjectId: string): string {
   return `activeProject:${sourceProjectId}`;
 }
+
+/** Returns the storage key marking a project whose analysis the C# store holds. */
+export function storeProjectKey(id: string): string {
+  return `storeProject:${id}`;
+}

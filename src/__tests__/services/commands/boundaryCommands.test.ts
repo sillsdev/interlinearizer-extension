@@ -61,9 +61,13 @@ describe('splitSegment', () => {
     await seedRepository(new DraftRepository(storage, SOURCE, logger), seeded);
     const sessions = new AnalysisSessions({
       findProject: async () => undefined,
+      createProject: async () => {
+        throw new Error('no projects created here');
+      },
       openDraftRepository: (sourceProjectId) =>
         new DraftRepository(storage, sourceProjectId, logger),
       releaseDraftRepository: async () => {},
+      isStoreProject: async () => false,
       openPt9ImportRepository: () => {
         throw new Error('no import in this test');
       },

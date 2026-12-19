@@ -33,6 +33,8 @@ import { emptyAnalysis, emptyDraft } from '../types/empty-factories';
 import { CURRENT_MODEL_VERSION } from '../types/model-version';
 import type { CommandReply } from '../types/command-reply';
 import { toProjectSummary } from '../types/interlinear-project-summary';
+import { StoreOffError } from '../types/store-off-error';
+import { isSessionKept } from '../types/session-kept';
 import {
   createTestActivationContext,
   FIXTURE_STAMPS,
@@ -2048,6 +2050,18 @@ describe('main', () => {
         severity: 'error',
       });
     });
+
+    it('tells the user to use Save As, and rethrows, when the project is on the C# store', async () => {
+      const refusal = new projectStorage.StoreProjectSaveError('on the store');
+      mockSaveDraftToProject.mockRejectedValue(refusal);
+      const handler = await getSaveDraftToProjectHandler();
+
+      await expect(handler('src-project', 'proj-id')).rejects.toBe(refusal);
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_save_storeProject%',
+        severity: 'error',
+      });
+    });
   });
 
   describe('interlinearizer.saveDraftAsProject command', () => {
@@ -2247,13 +2261,19 @@ describe('main', () => {
       });
     });
 
-    it('logs, notifies, and rethrows for a project that is not stored, writing nothing', async () => {
+    it('logs, notifies, and rethrows it as leaving the session open, for a project that is not stored, writing nothing', async () => {
       jest.mocked(projectStorage.getProject).mockResolvedValue(undefined);
       const handler = await getStartDraftOverHandler();
 
-      await expect(
-        handler({ sourceProjectId: 'src-project', from: { interlinearProjectId: 'gone' } }),
-      ).rejects.toThrow('interlinear project gone is not stored');
+      const failure = await handler({
+        sourceProjectId: 'src-project',
+        from: { interlinearProjectId: 'gone' },
+      }).catch((e: unknown) => e);
+
+      expect(failure).toMatchObject({
+        message: expect.stringContaining('interlinear project gone is not stored'),
+      });
+      expect(isSessionKept(failure)).toBe(true);
       expect(__mockLogger.error).toHaveBeenCalledWith(
         'Interlinearizer: failed to save draft',
         expect.any(Error),
@@ -2261,6 +2281,23 @@ describe('main', () => {
       expect(__mockNotificationsSend).toHaveBeenCalledWith(
         expect.objectContaining({ severity: 'error' }),
       );
+      expect(mockStartDraftOver).not.toHaveBeenCalled();
+    });
+
+    it('tells the user the storage is off, and rethrows it as leaving the session open, for a project that the C# store holds, writing nothing', async () => {
+      jest.mocked(projectStorage.isStoreProject).mockResolvedValue(true);
+      const handler = await getStartDraftOverHandler();
+
+      const failure = await handler({
+        sourceProjectId: 'src-project',
+        from: { interlinearProjectId: 'proj-id' },
+      }).catch((e: unknown) => e);
+
+      expect(isSessionKept(failure)).toBe(true);
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_open_storeOff%',
+        severity: 'error',
+      });
       expect(mockStartDraftOver).not.toHaveBeenCalled();
     });
 
@@ -2272,8 +2309,21 @@ describe('main', () => {
           sourceProjectId: 'src-project',
           from: JSON.parse('{ "analysisLanguages": "fr" }'),
         }),
-      ).rejects.toThrow(TypeError);
+      ).rejects.toThrow('does not conform to DraftProject');
       expect(mockStartDraftOver).not.toHaveBeenCalled();
+    });
+
+    it('rejects a failed write without marking the session as left open', async () => {
+      const diskFull = new Error('disk full');
+      mockStartDraftOver.mockRejectedValue(diskFull);
+      const handler = await getStartDraftOverHandler();
+
+      const failure = await handler({
+        sourceProjectId: 'src-project',
+        from: { analysisLanguages: ['fr'] },
+      }).catch((e: unknown) => e);
+
+      expect(failure).toBe(diskFull);
     });
   });
 
@@ -2716,7 +2766,24 @@ describe('main', () => {
       expect(projectStorage.openDraftRepository).not.toHaveBeenCalled();
     });
 
-    it('keeps the C# store off, logging why, when reading the stored choice fails', async () => {
+    it('creates the project in storage when a session on the C# store opens on none', async () => {
+      mockEmptyHostProject();
+      jest.mocked(projectStorage.getCSharpStore).mockResolvedValue(true);
+      jest.mocked(projectStorage.createProject).mockResolvedValue(makeStubProject('proj-1'));
+      __mockSettingsGet.mockResolvedValue(['fr']);
+      const { context, openSession } = await activateSessionCommands();
+
+      const opened = JSON.parse(await openSession({ sourceProjectId: 'src-project' }));
+
+      expect(projectStorage.createProject).toHaveBeenCalledWith(
+        context.executionToken,
+        'src-project',
+        ['fr'],
+      );
+      expect(opened.createdProject).toStrictEqual(toProjectSummary(makeStubProject('proj-1')));
+    });
+
+    it('leaves the C# store off, logging why, when reading the stored choice fails', async () => {
       jest.mocked(projectStorage.getCSharpStore).mockRejectedValue(new Error('disk'));
       const { projectsOpenOnCSharpStore } = await activateSessionCommands();
 
@@ -3261,6 +3328,22 @@ describe('main', () => {
       );
       expect(__mockNotificationsSend).toHaveBeenCalledWith({
         message: '%interlinearizer_error_open_session_failed%',
+        severity: 'error',
+      });
+    });
+
+    it('tells the user the storage is off, and rethrows, when the C# store holds the project', async () => {
+      jest
+        .mocked(projectStorage.getProjectSummariesForSource)
+        .mockResolvedValue([toProjectSummary(makeStubProject('proj-1'))]);
+      jest.mocked(projectStorage.isStoreProject).mockResolvedValue(true);
+      const { openSession } = await activateSessionCommands();
+
+      await expect(
+        openSession({ sourceProjectId: 'src-project', interlinearProjectId: 'proj-1' }),
+      ).rejects.toThrow(StoreOffError);
+      expect(__mockNotificationsSend).toHaveBeenCalledWith({
+        message: '%interlinearizer_error_open_storeOff%',
         severity: 'error',
       });
     });

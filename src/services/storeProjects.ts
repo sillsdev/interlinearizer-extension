@@ -225,6 +225,8 @@ export type MoveProgressListener = (progress: MoveProgress) => void;
 export interface SavedProjects {
   /** The saved project `id`, or `undefined` when none is saved under it. */
   getProject(id: string): Promise<InterlinearProject | undefined>;
+  /** Marks the saved project `id` as one whose analysis the C# store holds. */
+  markStoreProject(id: string): Promise<void>;
   /**
    * Empties the analysis and boundaries of the saved project `id`, giving it `config` when given.
    * Resolves the project as written, or `undefined`, writing nothing, when no project is saved
@@ -239,16 +241,16 @@ export interface SavedProjects {
 }
 
 /**
- * A repository over the interlinear project that `summary` describes, on the C# host. Opens the
- * project on the host, first moving any analysis that the saved project holds. A move that stops
- * partway is finished by the next open. The saved project takes the host's analysis languages when
- * they differ from the summary's. It takes them again after each apply that changes them, so that
- * the project list shows them.
+ * A repository over the interlinear project that `summary` describes, on the C# host. Marks the
+ * saved project as on the store, then opens the project on the host, first moving any analysis that
+ * the saved project holds. A move that stops partway is finished by the next open. The saved
+ * project takes the host's analysis languages when they differ from the summary's. It takes them
+ * again after each apply that changes them, so that the project list shows them.
  *
  * @throws If the host's project holds a record or boundaries that differ from what the move
  *   creates, timestamps aside, because either project may hold work that the other lacks; nothing
- *   is moved. Also whatever opening or reading the host's project, reading or emptying the saved
- *   project, or the move throws.
+ *   is moved. Also whatever marking the saved project, opening or reading the host's project,
+ *   reading or emptying the saved project, or the move throws.
  */
 export async function openStoreProject(
   send: CommandSender,
@@ -256,6 +258,7 @@ export async function openStoreProject(
   summary: InterlinearProjectSummary,
   onProgress: MoveProgressListener,
 ): Promise<CSharpRepository> {
+  await saved.markStoreProject(summary.id);
   const setLanguages = (analysisLanguages: string[]) =>
     saved.setAnalysisLanguages(summary.id, analysisLanguages);
   const moving = await openHostProject(send, summary);
@@ -273,12 +276,13 @@ export async function openStoreProject(
 
 /**
  * Copies everything that `from` stores into the interlinear project that `to` describes on the C#
- * host, replacing what the host stored there, under fresh ids. The saved project is emptied and
- * given the copy's languages and target project, so that it never moves its old analysis over the
- * copy.
+ * host, replacing what the host stored there, under fresh ids. The saved project is marked as on
+ * the store, then emptied and given the copy's languages and target project, so that it never moves
+ * its old analysis over the copy.
  *
  * @returns The saved project as emptied, or `undefined` when it was no longer saved.
- * @throws Whatever reading `from`, opening `to`, the copy, or emptying the saved project throws.
+ * @throws Whatever reading `from`, marking the saved project, opening `to`, the copy, or emptying
+ *   the saved project throws.
  */
 export async function copyToStoreProject(
   send: CommandSender,
@@ -287,6 +291,7 @@ export async function copyToStoreProject(
   to: InterlinearProjectSummary,
 ): Promise<InterlinearProject | undefined> {
   const { draft } = await from.exportAll();
+  await saved.markStoreProject(to.id);
   const repository = await openHostProject(send, to);
   await copyAnalysisInto(repository, draft);
   return saved.clearAnalysis(to.id, {

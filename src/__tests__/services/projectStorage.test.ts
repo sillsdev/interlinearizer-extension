@@ -19,6 +19,8 @@ import {
   getPt9ImportForSource,
   getRememberedActiveProject,
   hasDraft,
+  isStoreProject,
+  markStoreProject,
   openDraftRepository,
   openPt9ImportRepository,
   rememberActiveProject,
@@ -29,6 +31,7 @@ import {
   savePt9Import,
   setCSharpStore,
   startDraftOver,
+  StoreProjectSaveError,
   sweepPendingCleanup,
   updateAnalysis,
   updateAnalysisLanguages,
@@ -1841,27 +1844,43 @@ describe('projectStorage', () => {
   });
 
   describe('the C# store flag', () => {
-    it('answers false when no choice was stored', async () => {
+    it('answers true when no choice was stored', async () => {
       writeThroughStore();
-
-      await expect(getCSharpStore(token)).resolves.toBe(false);
-    });
-
-    it('answers true once turned on', async () => {
-      writeThroughStore();
-
-      await setCSharpStore(token, true);
 
       await expect(getCSharpStore(token)).resolves.toBe(true);
     });
 
-    it('answers false once turned off again', async () => {
+    it('answers false once turned off', async () => {
       writeThroughStore();
 
-      await setCSharpStore(token, true);
       await setCSharpStore(token, false);
 
       await expect(getCSharpStore(token)).resolves.toBe(false);
+    });
+
+    it('answers true once turned on again', async () => {
+      writeThroughStore();
+
+      await setCSharpStore(token, false);
+      await setCSharpStore(token, true);
+
+      await expect(getCSharpStore(token)).resolves.toBe(true);
+    });
+  });
+
+  describe('the C# store mark', () => {
+    it('answers false for a project never marked', async () => {
+      writeThroughStore();
+
+      await expect(isStoreProject(token, 'proj-id')).resolves.toBe(false);
+    });
+
+    it('answers true for a marked project', async () => {
+      writeThroughStore();
+
+      await markStoreProject(token, 'proj-id');
+
+      await expect(isStoreProject(token, 'proj-id')).resolves.toBe(true);
     });
   });
 
@@ -1927,6 +1946,19 @@ describe('projectStorage', () => {
         };
         expect(result).toEqual(expected);
         expect(storedProject(stored, 'proj-id')).toEqual(expected);
+      });
+
+      it('refuses a project marked as on the C# store, writing nothing', async () => {
+        const stored = backStorageWithMap();
+        storeListedProject(stored, makeStubProject('proj-id'));
+        await storeDraft(token, 'src-proj', makeDraftSpanningBooks('src-proj', 'GEN'));
+        await markStoreProject(token, 'proj-id');
+        __mockWriteUserData.mockClear();
+
+        await expect(saveDraftToProject(token, 'src-proj', 'proj-id')).rejects.toThrow(
+          StoreProjectSaveError,
+        );
+        expect(__mockWriteUserData).not.toHaveBeenCalled();
       });
 
       it('clears the boundaries the project stored when the draft has none', async () => {

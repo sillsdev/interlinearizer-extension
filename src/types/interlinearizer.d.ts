@@ -457,9 +457,11 @@ declare module 'papi-shared-types' {
      *
      * The host builds and writes the draft from `from`, so no draft crosses PAPI.
      *
-     * @throws If `from` names a project that is not stored, or if reading that project, closing the
-     *   session, or writing the draft fails. The error is logged and an error notification is sent
-     *   before rethrowing; the stored draft is left as it was.
+     * @throws If `from` names a project that is not stored or that the C# store holds, or if
+     *   reading that project, closing the session, or writing the draft fails. The error is logged
+     *   and an error notification is sent before rethrowing; the stored draft is left as it was. A
+     *   failure before the source's session starts to close leaves that session open, and the
+     *   rethrown error is marked as such.
      */
     'interlinearizer.startDraftOver': (args: {
       sourceProjectId: string;
@@ -471,16 +473,19 @@ declare module 'papi-shared-types' {
      * the source project's draft, which saves to `interlinearProjectId` when given. When the source
      * has no project of the id named, the session opens on the draft, which then saves to no
      * project. A draft that holds analysis is then marked unsaved, unless the missing project was
-     * an import. Once the C# store is turned on, a session on an interlinear project other than an
-     * import opens on the store instead. Opening it there first moves any analysis that the saved
-     * project holds to the store, reporting `onStoreMoveProgress`. Closes the source's earlier
-     * session, if any. Warns the user of each book whose stored analysis could not be read.
+     * an import. While projects open on the C# store, a session on a named interlinear project
+     * other than an import edits that project there, first moving any analysis that the saved
+     * project holds to the store and reporting `onStoreMoveProgress`, and an open that names none
+     * creates a project and edits that. While they do not, an open of a project that the C# store
+     * holds is refused. Closes the source's earlier session, if any. Warns the user of each book
+     * whose stored analysis could not be read.
      *
      * @returns A JSON string of an `OpenedSession`.
-     * @throws If both ids are given, an id names a project of the wrong kind, or finding the
-     *   project, opening it on the C# store, loading the analysis, or marking the draft unsaved
-     *   fails. The error is logged and an error notification is sent before rethrowing, except for
-     *   a refused newer model version, which is only logged.
+     * @throws If both ids are given, an id names a project of the wrong kind, the C# store holds
+     *   the named project while projects do not open there, or creating or finding the project,
+     *   checking whether the C# store holds the project, opening it on the C# store, loading the
+     *   analysis, or marking the draft unsaved fails. The error is logged and an error notification
+     *   is sent before rethrowing, except for a refused newer model version, which is only logged.
      */
     'interlinearizer.openSession': (args: {
       sourceProjectId: string;
@@ -1396,7 +1401,9 @@ declare module 'papi-shared-types' {
     /**
      * Turns on or off opening interlinear projects other than Paratext 9 imports on the C# store,
      * for sessions opened from now on. A session there edits the project itself rather than a
-     * draft. The choice is stored, so it outlasts a restart. Off until turned on.
+     * draft. The choice is stored, so it outlasts a restart. On until turned off.
+     *
+     * For testing only. Issue #952 removes this command.
      *
      * @throws If storing the choice fails; the choice then stays as it was.
      */

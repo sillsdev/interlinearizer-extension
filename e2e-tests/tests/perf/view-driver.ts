@@ -31,7 +31,7 @@ export const HOST_CALLS = {
   writeGloss: {
     measure: 'edit-command',
     command: 'writeGloss',
-    phasePrefixes: ['writeGloss', 'saveDraft'],
+    phasePrefixes: ['writeGloss', 'saveDraft', 'storeApply'],
   },
   getProjectsForSource: {
     measure: 'projects-fetch',
@@ -145,7 +145,8 @@ export async function viewFrame(page: Page): Promise<Frame> {
 }
 
 /**
- * Opens a view on `book`.
+ * Opens a view on `book`. Given `activeProject`, a saved project's summary, the view opens that
+ * project as the picker would.
  *
  * @returns The view's frame, and when the open was requested in epoch milliseconds, comparable with
  *   any frame's `performance.timeOrigin` plus its timeline.
@@ -154,15 +155,20 @@ export async function openView(
   page: Page,
   projectId: string,
   book: string,
+  activeProject?: unknown,
 ): Promise<{ frame: Frame; openedAt: number }> {
   await setBook(page, book);
-  const openedAt = await page.evaluate(async (id) => {
-    const at = performance.timeOrigin + performance.now();
-    await window.papi.webViews.openWebView('interlinearizer.mainWebView', undefined, {
-      projectId: id,
-    });
-    return at;
-  }, projectId);
+  const openedAt = await page.evaluate(
+    async ([id, active]) => {
+      const at = performance.timeOrigin + performance.now();
+      await window.papi.webViews.openWebView('interlinearizer.mainWebView', undefined, {
+        projectId: id,
+        ...(active !== undefined && { activeProject: active }),
+      });
+      return at;
+    },
+    [projectId, activeProject] as const,
+  );
   return { frame: await viewFrame(page), openedAt };
 }
 

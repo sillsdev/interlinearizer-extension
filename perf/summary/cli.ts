@@ -348,6 +348,7 @@ function report(result: Json): string {
       result.display && `${result.display} display`,
       result.extensionBuild && `${result.extensionBuild} extension`,
       `${result.runs} runs`,
+      result.store && (result.store === 'on' ? 'sessions on the C# store' : 'sessions on drafts'),
       result.skipSessionReads && 'host-path sessions read no text',
     ]
       .filter(Boolean)

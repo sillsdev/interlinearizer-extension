@@ -56,4 +56,19 @@ describe('localizedStrings contribution', () => {
     const referenced = new Set(references.map(({ key }) => key));
     expect(definedKeys.filter((key) => !referenced.has(key))).toEqual([]);
   });
+
+  // A missing or extra key falls back silently, and a lost placeholder drops the value from the message.
+  it.each(
+    Object.entries(localizedStringsContribution.localizedStrings).filter(
+      ([language]) => language !== 'en',
+    ),
+  )('matches the English keys and placeholders in %s', (_language, strings) => {
+    const placeholders = (table: Record<string, string>) =>
+      Object.fromEntries(
+        Object.entries(table).map(([key, value]) => [key, (value.match(/\{\w+\}/g) ?? []).sort()]),
+      );
+    expect(placeholders(strings)).toEqual(
+      placeholders(localizedStringsContribution.localizedStrings.en),
+    );
+  });
 });

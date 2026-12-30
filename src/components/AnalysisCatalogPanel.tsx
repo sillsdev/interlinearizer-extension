@@ -290,28 +290,16 @@ export default function AnalysisCatalogPanel({
   const [search, setSearch] = useState('');
 
   /** How the listing is ordered. Most-used first, the question the catalog is opened to answer. */
-  const [sort, setSort] = useState<CatalogSort>('usageCount');
+  const [chosenSort, setSort] = useState<CatalogSort>('usageCount');
 
-  /** Whether the listing is in reverse of the order that `sort` sets. */
-  const [reversed, setReversed] = useState(false);
+  /** Whether the listing is in reverse of the order that `chosenSort` sets. */
+  const [chosenReversed, setReversed] = useState(false);
 
   /** Orders the listing by `next`, in the direction that key sets. */
   const handleSortChange = useCallback((next: CatalogSort) => {
     setSort(next);
     setReversed(false);
   }, []);
-
-  /**
-   * Orders the listing by a column's key, or reverses the listing when it is already ordered by
-   * that key.
-   */
-  const handleColumnSort = useCallback(
-    (column: CatalogSort) => {
-      if (column === sort) setReversed((wasReversed) => !wasReversed);
-      else handleSortChange(column);
-    },
-    [sort, handleSortChange],
-  );
 
   /**
    * Which rows the listing keeps, as the reader last chose them. A choice here can be withdrawn by
@@ -357,8 +345,19 @@ export default function AnalysisCatalogPanel({
   // reconciled filters being the chosen set itself once every choice survives.
   if (filters !== chosenFilters) setFilters(filters);
 
-  // A usage sort would tie every row that the unused-only filter keeps, because none is used.
-  if (filters.zeroUsages && USAGE_SORTS.has(sort)) handleSortChange('surfaceText');
+  // Unused rows tie on usage. Show them by form without overwriting the reader's choice.
+  const fallback = filters.zeroUsages && USAGE_SORTS.has(chosenSort);
+  const sort = fallback ? 'surfaceText' : chosenSort;
+  const reversed = !fallback && chosenReversed;
+
+  /** Clicking the displayed column makes its reversed order an explicit choice. */
+  const handleColumnSort = useCallback(
+    (column: CatalogSort) => {
+      setSort(column);
+      setReversed(column === sort && !reversed);
+    },
+    [sort, reversed],
+  );
 
   const request = useMemo(
     () => ({ currentBook, search, sort, reversed, filters, sourceLanguageTag }),

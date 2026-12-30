@@ -847,12 +847,65 @@ describe('AnalysisCatalogPanel', () => {
 
       async function keepOnlyUnused() {
         await openFilters();
+        await toggleUnused();
+      }
+
+      async function toggleUnused() {
         await userEvent.click(
           screen.getByRole('checkbox', {
             name: '%interlinearizer_analysisCatalog_filter_zeroUsages%',
           }),
         );
       }
+
+      it.each(USAGE_SORT_KEYS)('restores %s when Unused is turned off', async (sortKey) => {
+        await renderPanel({ analysis: WITH_UNUSED });
+        await userEvent.click(screen.getByTestId(`catalog-sort-${sortKey}`));
+
+        await keepOnlyUnused();
+        await toggleUnused();
+
+        expect(screen.getByTestId(`catalog-sort-${sortKey}`)).toHaveAttribute(
+          'aria-selected',
+          'true',
+        );
+      });
+
+      it('restores the reversed usage order when Unused is turned off', async () => {
+        await renderPanel({ analysis: WITH_UNUSED });
+        await userEvent.click(screen.getByTestId('catalog-sort-column-usageCount'));
+
+        await keepOnlyUnused();
+        await toggleUnused();
+
+        expect(screen.getByTestId('catalog-sort-column-usageCount').closest('th')).toHaveAttribute(
+          'aria-sort',
+          'ascending',
+        );
+        expect(listedAnalysisIds()).toEqual(['unused', 'used']);
+      });
+
+      it('keeps the gloss sort chosen while Unused was on', async () => {
+        await renderPanel({ analysis: WITH_UNUSED });
+        await keepOnlyUnused();
+        await userEvent.click(screen.getByTestId('catalog-sort-gloss'));
+        await toggleUnused();
+
+        expect(screen.getByTestId('catalog-sort-gloss')).toHaveAttribute('aria-selected', 'true');
+      });
+
+      it('keeps a reversed form sort chosen while Unused was on', async () => {
+        await renderPanel({ analysis: WITH_UNUSED });
+        await keepOnlyUnused();
+        await userEvent.click(screen.getByTestId('catalog-sort-column-surfaceText'));
+        await toggleUnused();
+
+        expect(screen.getByTestId('catalog-sort-column-surfaceText').closest('th')).toHaveAttribute(
+          'aria-sort',
+          'descending',
+        );
+        expect(listedAnalysisIds()).toEqual(['used', 'unused']);
+      });
 
       it.each(USAGE_SORT_KEYS)(
         'offers the %s sort while the unused-only filter is off',
